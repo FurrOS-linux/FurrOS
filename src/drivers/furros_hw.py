@@ -243,8 +243,8 @@ def installed_kernels():
 
 
 def multilib_enabled():
-    conf = Path("/etc/pacman.conf").read_text()
-    return "[multilib]" in conf and "#[multilib]" not in conf
+    result = subprocess.run(["pacman-conf", "--repo-list"], capture_output=True, text=True, check=True)
+    return "multilib" in result.stdout.splitlines()
 
 
 def main(argv):
@@ -271,15 +271,15 @@ def main(argv):
                   "  sudo pacman -S --needed vulkan-nouveau lib32-vulkan-nouveau && sudo pacman -R nvidia-utils lib32-nvidia-utils")
         return 0
     if missing:
-        r = subprocess.run(["pacman", "-S", "--needed", "--noconfirm", *missing])
+        r = subprocess.run(["pacman", "-Syu", "--needed", *missing])
         if r.returncode:
             return r.returncode
+    rebuild = bool(p["early_kms"])
     for name, text in (p.get("modprobe") or {}).items():
         f = Path("/etc/modprobe.d") / name
         if not f.exists() or f.read_text() != text:
             f.write_text(text)
-            if not p["early_kms"]:
-                subprocess.run(["mkinitcpio", "-P"])
+            rebuild = True
     if p["early_kms"]:
         Path("/etc/mkinitcpio.conf.d").mkdir(parents=True, exist_ok=True)
         Path("/etc/mkinitcpio.conf.d/furros-nvidia.conf").write_text(
@@ -288,7 +288,10 @@ def main(argv):
         if conf.exists():
             conf.write_text(re.sub(r"\bkms ", "", conf.read_text()))
         subprocess.run(["sh", "-c", NVIDIA_SLEEP_FIX])
-        subprocess.run(["mkinitcpio", "-P"])
+    if rebuild:
+        result = subprocess.run(["mkinitcpio", "-P"])
+        if result.returncode:
+            return result.returncode
     print("✓ Готово. Перезагрузи компьютер / Done, please reboot")
     return 0
 
@@ -302,11 +305,6 @@ NVIDIA_SLEEP_FIX = ("printf 'options nvidia NVreg_PreserveVideoMemoryAllocations
 def legacy_nvidia(argv):
     """Proprietary driver for Maxwell/Pascal cards: prebuilt in [furros] when available, otherwise from the AUR."""
     pkgs = [k + "-headers" for k in installed_kernels()] + ["nvidia-580xx-dkms", "nvidia-580xx-utils"]
-    # a fresh install may have no local copy of the [furros] database yet: without it -Si fails and we'd build
-    # from the AUR for nothing. Sync first; the install below is a full -Syu, so linux-headers matches the kernel
-    print("Обновляю списки пакетов…")
-    if subprocess.run(["sudo", "pacman", "-Sy"]).returncode:
-        return 1
     in_repo = subprocess.run(["pacman", "-Si", "furros/nvidia-580xx-dkms"], capture_output=True).returncode == 0
     if in_repo:
         if multilib_enabled():
@@ -328,9 +326,11 @@ def legacy_nvidia(argv):
         return r
     # same as the open driver: load it from the initramfs and keep nouveau out of it
     conf = "/etc/mkinitcpio.conf.d/furros.conf"
-    subprocess.run(["sudo", "sh", "-c",
+    result = subprocess.run(["sudo", "sh", "-c",
                     "printf 'MODULES=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)\\n' > /etc/mkinitcpio.conf.d/furros-nvidia.conf"
                     f" && {{ [ ! -f {conf} ] || sed -i 's/\\bkms //' {conf}; }} && {{ {NVIDIA_SLEEP_FIX}; }} && mkinitcpio -P"])
+    if result.returncode:
+        return result.returncode
     print("✓ Готово. Перезагрузи компьютер / Done, please reboot")
     return 0
 

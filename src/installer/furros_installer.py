@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """FurrOS graphical installer ("Лапа-установщик")."""
 import json
+from html import escape
 import os
 import platform
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
 import threading
-import urllib.request
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QProcess, QPropertyAnimation, Qt, QTimer, Signal, QObject
@@ -31,7 +30,7 @@ from terms import TERMS  # noqa: E402
 import furros_hw  # noqa: E402
 
 LINUX = platform.system() == "Linux"
-ROOT = Path(os.environ.get("FURROS_ROOT", "/" if LINUX else r"D:\FurrOS\profile\airootfs"))
+ROOT = Path(os.environ.get("FURROS_ROOT", "/" if LINUX else HERE.parents[1] / "profile/airootfs"))
 SHARE = ROOT / "usr/share/furros"
 DRY = not LINUX or "--dry-run" in sys.argv or os.environ.get("FURROS_DRY") == "1"
 LANG = os.environ.get("FURROS_LANG", "ru")
@@ -401,17 +400,13 @@ class Async(QObject):
         threading.Thread(target=target, daemon=True).start()
 
 
-def check_internet():
+def local_timezone():
+    if not LINUX or DRY:
+        return None
     try:
-        socket.create_connection(("archlinux.org", 443), timeout=5).close()
-        return True
-    except OSError:
-        return False
-
-
-def geo_timezone():
-    with urllib.request.urlopen("https://ipapi.co/timezone", timeout=4) as r:
-        return r.read().decode().strip()
+        return Path("/etc/localtime").resolve(strict=True).relative_to("/usr/share/zoneinfo").as_posix()
+    except (OSError, ValueError):
+        return None
 
 
 # ------------------------------------------------------------------ pages
@@ -588,12 +583,11 @@ class ChecksPage(Page):
         self.changed.emit()
 
     def enter(self):
-        self.set("net", "wait", tr("Стучусь на archlinux.org…"))
-        self.async_.run("net", lambda: True if DRY else check_internet())
+        self.set("net", "warn", tr("Проверю зеркало пакетов перед изменением диска."))
         uefi = Path("/sys/firmware/efi").exists() or (DRY and os.environ.get("FURROS_DRY_BIOS") != "1")
         self.plan["_uefi"] = uefi
         self.set("boot", "ok", tr("UEFI: современный режим, всё отлично") if uefi
-                 else tr("Legacy BIOS: тоже подойдёт, поставлю загрузчик Limine"))
+                 else tr("Legacy BIOS: установлю совместимый загрузчик"))
         ram = 8 * 1024 ** 3
         if LINUX:
             try:
@@ -644,9 +638,6 @@ class ChecksPage(Page):
                 self.set("disk", "ok", tr('Нашла {0} шт.: ').format(len(big)) + ", ".join(f"{d['model']} ({human(d['size'])})" for d in big))
             else:
                 self.set("disk", "bad", tr("Нет диска на 20 ГБ и больше"))
-        if key == "net":
-            self.set("net", "ok" if res is True else "bad",
-                     tr("Есть соединение") if res is True else tr("Нет интернета. Подключись к сети и нажми «Проверить снова»"))
 
     def valid(self):
         return all(self.state.get(k) in ("ok", "warn") for k in ("net", "ram", "disk"))
@@ -657,7 +648,7 @@ class RegionPage(Page):
     subtitle = "Часовой пояс и раскладки клавиатуры"
     step_name = "Регион"
     mood = "hoodie"
-    tip = "Часовой пояс я попробовала угадать по интернету. Раскладки переключаются выбранным сочетанием клавиш, а первая в списке будет основной."
+    tip = "Проверь часовой пояс. Первая раскладка в списке станет основной."
 
     def __init__(self, win):
         super().__init__(win)
@@ -716,20 +707,16 @@ class RegionPage(Page):
         self.body.addLayout(grid)
         self.body.addStretch()
         self.select_tz(catalog.LANGUAGES[LANG][3])
-        self.async_ = Async()
-        self.async_.done.connect(self.on_geo)
-        self.async_.run("geo", geo_timezone)
+        timezone = local_timezone()
+        if timezone in self.all_tz:
+            self.select_tz(timezone)
+            self.tz_hint.setText(tr('Определила автоматически: <b>{0}</b>').format(timezone))
 
     def select_tz(self, z):
         items = self.tz.findItems(z, Qt.MatchExactly)
         if items:
             self.tz.setCurrentItem(items[0])
             self.tz.scrollToItem(items[0])
-
-    def on_geo(self, _key, res):
-        if isinstance(res, str) and res in self.all_tz:
-            self.select_tz(res)
-            self.tz_hint.setText(tr('Определила автоматически: <b>{0}</b>').format(res))
 
     def filter(self, text):
         t = text.lower().replace(" ", "_")
@@ -1789,26 +1776,36 @@ class InstallPage(Page):
         self.tip_i += 1
 
     def start(self):
+        global LOG_PATH
         self.next_tip()
         self.timer.start(9000)
         plan = {k: v for k, v in self.plan.items() if not k.startswith("_")}
-        if self.plan.get("encrypt"):
-            plan["_root_part"] = None
-        fd, path = tempfile.mkstemp(prefix="furros-plan-", suffix=".json")
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(plan, fh, ensure_ascii=False)
-        os.chmod(path, 0o600)
-        self.logf = open(LOG_PATH, "w", encoding="utf-8")
+        fd, log_path = tempfile.mkstemp(prefix="furros-install-", suffix=".log")
+        LOG_PATH = Path(log_path)
+        self.logf = os.fdopen(fd, "w", encoding="utf-8")
+        self.error = ""
+        self.warnings = []
+        self._buf = ""
         self.proc = QProcess(self)
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self.read)
         self.proc.finished.connect(self.done)
+        self.proc.errorOccurred.connect(self.process_error)
+        self.proc.started.connect(lambda: self.send_plan(plan))
         backend = str(HERE / "backend.py")
         if DRY:
-            self.proc.start(sys.executable, ["-u", backend, "--dry-run", path])
+            self.proc.start(sys.executable, ["-u", backend, "--dry-run"])
         else:
-            self.proc.start("sudo", ["-n", "python3", "-u", backend, path])
-        self._buf = ""
+            self.proc.start("sudo", ["-n", "python3", "-u", backend])
+
+    def send_plan(self, plan):
+        self.proc.write(json.dumps(plan, ensure_ascii=False).encode("utf-8"))
+        self.proc.closeWriteChannel()
+
+    def process_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.error = self.proc.errorString()
+            self.done(1, QProcess.ExitStatus.CrashExit)
 
     def read(self):
         self._buf += bytes(self.proc.readAllStandardOutput()).decode("utf-8", "replace")
@@ -1824,6 +1821,9 @@ class InstallPage(Page):
             elif line.startswith("@@E "):
                 self.error = line[4:]
                 self.log.appendPlainText(tr("ОШИБКА: ") + self.error)
+            elif line.startswith("@@W "):
+                self.warnings.append(line[4:])
+                self.log.appendPlainText(line[4:])
             else:
                 self.log.appendPlainText(line)
         self.logf.flush()
@@ -1837,14 +1837,15 @@ class InstallPage(Page):
             l, name = self.step_labels[sid]
             l.setText(f"<span style='color:{C['primary']}'>●</span>&nbsp; <b>{name}</b>")
 
-    def done(self, code, _status):
+    def done(self, code, status):
         self.read()
         self.timer.stop()
         self.logf.close()
-        ok = code == 0 and not self.error
+        ok = code == 0 and status == QProcess.ExitStatus.NormalExit and not self.error
         if ok and self.current:
             self.mark("__end__")
-        self.finished.emit(ok, self.error or tr('Процесс завершился с кодом {0}').format(code))
+        message = "\n".join(self.warnings) if ok else self.error or tr('Процесс завершился с кодом {0}').format(code)
+        self.finished.emit(ok, message)
 
 
 class FinishPage(Page):
@@ -1876,7 +1877,8 @@ class FinishPage(Page):
             self.win.header_title.setText(tr("FurrOS установлена! 🎉"))
             self.msg.setText(tr("Ура! Система готова. Вытащи установочную флешку (или диск из виртуальной машины) "
                              "и перезагрузись.<br><br>После входа тебя встретит Данёк, а потом я покажу, "
-                             "где тут что, в «Школе Лапы». <b>Гав!</b>"))
+                             "где тут что, в «Школе Лапы». <b>Гав!</b>") +
+                             ("<br><br>" + escape(err).replace("\n", "<br>") if err else ""))
             mascot = SHARE / "mascot" / "mascot-small.png"
             self.img.setPixmap(pix(mascot if mascot.exists() else SHARE / "lapa" / "lapa-wave-small.png", h=420))
             b = button(tr("Перезагрузить сейчас"), "primary")
@@ -1887,14 +1889,14 @@ class FinishPage(Page):
             self.buttons.addWidget(s)
         else:
             self.win.header_title.setText(tr("Ой… что-то пошло не так"))
-            self.msg.setText(tr("Грр. Установка остановилась с ошибкой:<br><br><b style='color:#FF8C94'>{0}</b><br><br>Полный журнал сохранён в <b>{1}</b>. Чаще всего помогает проверить интернет и попробовать снова.").format(err, LOG_PATH))
+            self.msg.setText(tr("Грр. Установка остановилась с ошибкой:<br><br><b style='color:#FF8C94'>{0}</b><br><br>Полный журнал сохранён в <b>{1}</b>. Чаще всего помогает проверить интернет и попробовать снова.").format(escape(err), escape(str(LOG_PATH))))
             self.img.setPixmap(pix(SHARE / "lapa" / "lapa-grr-small.png", h=420))
             b = button(tr("Попробовать снова"), "primary")
             b.clicked.connect(lambda: self.win.go(self.win.pages.index(self.win.summary)))
             self.buttons.addWidget(b)
             # one file with the log, the disks and the graphics card, saved to a USB stick or shared as a link
             r = button(tr("Отчёт об ошибке"))
-            r.clicked.connect(lambda: subprocess.Popen(["furros-report-gui"], start_new_session=True) if LINUX else None)
+            r.clicked.connect(lambda: subprocess.Popen(["furros-report-gui", str(LOG_PATH)], start_new_session=True) if LINUX else None)
             self.buttons.addWidget(r)
             s = button(tr("Закрыть"))
             s.clicked.connect(QApplication.quit)
@@ -2080,7 +2082,7 @@ def main():
         i = sys.argv.index("--screenshot")
         page, outp = int(sys.argv[i + 1]), sys.argv[i + 2]
         w.disks = list_disks()  # the checks page scans in the background: the disk page must not start empty
-        w.plan.setdefault("timezone", "Europe/Moscow")  # the region page fills these from a network lookup, too slow here
+        w.plan.setdefault("timezone", catalog.LANGUAGES[LANG][3])
         w.plan.setdefault("layouts", ["us"])
         w.show()
         for k in range(page + 1):

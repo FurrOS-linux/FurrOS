@@ -1,0 +1,55 @@
+name: Build FurrOS ISO
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      compare_rebuild:
+        description: Compare the ISO hash from two clean builds
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ARCH_IMAGE: archlinux@sha256:25f10772416c8021a1a6bbdc2598c76b71645cc405335b52c02d13bdf37059a3
+      FURROS_ARCH_SNAPSHOT: "2026/12/01"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build from a read-only checkout
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          build() {
+            mkdir -p "$1"
+            docker run --rm --privileged --platform linux/amd64 \
+              --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
+              --mount "type=bind,source=$1,target=/out" \
+              --env SOURCE_DATE_EPOCH --env FURROS_ARCH_SNAPSHOT "$ARCH_IMAGE" bash -euo pipefail -c '
+                printf "Server = https://archive.archlinux.org/repos/%s/\$repo/os/\$arch\n" "$FURROS_ARCH_SNAPSHOT" > /etc/pacman.d/mirrorlist
+                pacman-key --init
+                pacman-key --populate archlinux
+                pacman -Syyuu --needed --noconfirm archiso git gettext python
+                bash /src/tools/build.sh /src /out
+              '
+          }
+          build "$RUNNER_TEMP/furros-iso"
+          if [[ '${{ inputs.compare_rebuild }}' == 'true' ]]; then
+            build "$RUNNER_TEMP/furros-rebuild"
+            diff -u "$RUNNER_TEMP/furros-iso/"*.iso.sha256 "$RUNNER_TEMP/furros-rebuild/"*.iso.sha256
+          fi
+      - name: Upload ISO and manifests
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: furros-source-iso
+          path: ${{ runner.temp }}/furros-iso/*
+          if-no-files-found: error
+          compression-level: 0

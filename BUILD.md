@@ -1,0 +1,76 @@
+# Сборка FurrOS из исходников
+
+На Arch Linux x86‑64 понадобятся `archiso`, `python`, `gettext` и `git`. Запускайте сборку из доверенного checkout в отдельной сборочной среде. Каталог для ISO должен быть пустым.
+
+```bash
+sudo pacman -Syu --needed archiso python gettext git
+sudo bash tools/build.sh "$PWD" "$PWD/out"
+```
+
+Базовый образ использует зеркала Arch, ресурсы из checkout, systemd‑boot для live UEFI и GRUB для установленной системы. Ключ выпуска и недоступные внешние видео, курсоры и бинарные пакеты для этой сборки не требуются. Кастомное ядро, проприетарный драйвер для старых NVIDIA, FurrBoot и видеообои из прежних сборок требуют отдельных входов. Установщик сообщает о недоступных опциях.
+
+Workflow `Build FurrOS ISO` использует образ Arch по digest и датированный снимок пакетов. Он публикует артефакт проверки с ISO, SHA‑256, списком входных файлов и версиями инструментов. Опция `compare_rebuild` запускает две сборки с одного исходного коммита и сравнивает хеши. Локально дату зеркала можно задать через `FURROS_ARCH_SNAPSHOT=YYYY/MM/DD`. `SOURCE_DATE_EPOCH` берётся из Git или задаётся явно для распакованного архива исходников. Побитовую воспроизводимость подтверждает совпадение двух независимо собранных образов.
+
+Проверка разрешения зависимостей наборов установщика запускается на Arch командой `sudo bash tools/check-packages.sh`. Проверка UEFI, BIOS, установки рядом с Windows и полного сценария на медленной сети требует отдельной виртуальной машины. Патчи Deepin из Arch соответствуют тегу `6.0.8-12`, коммиту `04fe41ee406e6b193948c0e8eda6f39d45ec6ffa`. `PKGBUILD` проверяет SHA‑512 всех патчей.
+
+Проверка ABI Deepin принимает путь к собранному пакету. Запуск в сборочной среде Arch выглядит так: `sudo bash tools/check-kwin-abi.sh /path/to/furros-deepin-kwin.pkg.tar.zst`.
+
+## Упаковка загрузчика ISO
+
+Arch-пакет собирается из текущего checkout через `bash tools/build_downloader_pkg.sh`. Артефакты записываются в `build-dl/out`, либо в каталог из `FURROS_DOWNLOADER_OUTPUT`. При запуске от root скрипт передаёт сборку пользователю `FURROS_BUILD_USER` (по умолчанию `builder`).
+
+Для AppImage задайте `FURROS_APPIMAGE_CHROOT` с путём к подготовленному Ubuntu 22.04 chroot, `APPIMAGETOOL_PATH` и независимо проверенный `APPIMAGETOOL_SHA256`. Загрузчик и его виртуальное окружение внутри chroot ожидаются в `/root/dl` и `/root/venv`.
+
+## Подписи выпуска
+
+### Создание новых ключей
+
+На выделенной сборочной машине Arch создайте отдельный ключ подписи ISO и отдельный ключ подписи пакетов. Текущий сборщик запускает GnuPG от root. Каталоги ключей принадлежат root и доступны только ему.
+
+```bash
+sudo pacman -Syu --needed gnupg pinentry
+export GPG_TTY="$(tty)"
+sudo install -d -m 0700 /var/lib/furros-signing/{iso,repo}
+sudo --preserve-env=GPG_TTY gpg --homedir /var/lib/furros-signing/iso \
+  --quick-generate-key "FurrOS ISO Signing" ed25519 sign 1y
+sudo --preserve-env=GPG_TTY gpg --homedir /var/lib/furros-signing/repo \
+  --quick-generate-key "FurrOS Package Signing" ed25519 sign 1y
+sudo gpg --homedir /var/lib/furros-signing/iso --list-keys --with-fingerprint
+sudo gpg --homedir /var/lib/furros-signing/repo --list-keys --with-fingerprint
+```
+
+Парольные фразы вводятся через pinentry. Закрытые ключи, парольные фразы и сертификаты отзыва храните за пределами checkout. Сделайте зашифрованную резервную копию ключей и сертификатов отзыва с отдельным доступом. Для проверяющих публикуйте только открытые сертификаты и их отпечатки.
+
+### Сборка с подписью
+
+Скопируйте `.env.example` в `.env` и заполните полные отпечатки из вывода GnuPG. Для подписи только ISO достаточно заполнить `FURROS_ISO_SIGNER`. Для встроенного репозитория укажите также `FURROS_REPO_SIGNER` и фактический HTTPS-адрес, где будут опубликованы его пакеты и база. Сборка пакетов требует `base-devel` и непривилегированного пользователя `FURROS_BUILD_USER`.
+
+```bash
+cp .env.example .env
+# Заполните .env своим редактором, затем загрузите настройки:
+set -a
+. ./.env
+set +a
+export GPG_TTY="$(tty)"
+sudo --preserve-env=FURROS_ISO_SIGNER,FURROS_ISO_SIGNING_HOME,FURROS_REPO_SIGNER,FURROS_REPO_SIGNING_HOME,FURROS_REPO_URL,FURROS_BUILD_USER,GPG_TTY \
+  bash tools/build.sh "$PWD" "$PWD/out-signed"
+```
+
+Экспортируйте открытый ключ из каталога подписи ISO и сверяйте его отпечаток через независимый канал. Команды запускайте в каталоге результата после загрузки `.env`.
+
+```bash
+cd out-signed
+sudo gpg --homedir "$FURROS_ISO_SIGNING_HOME" --export "$FURROS_ISO_SIGNER" \
+  > furros-iso-signing.gpg
+for image in *.iso; do
+  gpgv --keyring "$PWD/furros-iso-signing.gpg" "$image.sig" "$image"
+done
+```
+
+### Замена доверия на выпущенных системах
+
+- Добавьте публичный отпечаток каждого выведенного из обращения ключа в `profile/airootfs/usr/share/furros/revoked-signers`. При доступности прежнего сертификата отзыва опубликуйте его через доверенный канал.
+- Для подписи ISO укажите `FURROS_ISO_SIGNER` и `FURROS_ISO_SIGNING_HOME`. Для встроенного подписанного репозитория укажите `FURROS_REPO_SIGNER`, `FURROS_REPO_SIGNING_HOME`, `FURROS_REPO_URL` и при необходимости `FURROS_BUILD_USER`. Подпись ISO и подпись пакетов используют разные ключи. Каталоги GnuPG должны находиться вне checkout и каталога результатов.
+- Установщик подписанного выпуска получает открытый сертификат с установочного носителя и требует подписи для локальных пакетов FurrOS и базы удалённого репозитория. Пользователь должен проверять происхождение самого носителя.
+- Получите открытый сертификат ISO или его SHA‑256 по независимому доверенному каналу. CLI и GUI загрузчика принимают ожидаемый хеш через `--sha256` или `FURROS_ISO_SHA256`. Хеш рядом с образом в релизе служит для проверки целостности скачивания.
+- Для старых установок владельцу выпуска нужно распространить обновление доверия через независимый канал. Отключите старый `[furros]`, удалите прежний сертификат из активного keyring pacman и замените файлы доверия keyring-пакета до включения нового репозитория. При подозрении, что система уже исполняла подменённый пакет, начните восстановление с независимо проверенного носителя.
