@@ -179,16 +179,11 @@ pub fn load() -> Config {
         entries: Vec::new(), volume: None, windows: None, notes: Vec::new(), unreadable: 0,
     };
     let handles = boot::find_handles::<SimpleFileSystem>().unwrap_or_default();
-    // our own partition first
+    // Load menu configuration from the volume that supplied this EFI program.
     let own = boot::open_protocol_exclusive::<uefi::proto::loaded_image::LoadedImage>(boot::image_handle())
         .ok().and_then(|li| li.device());
-    let mut order: Vec<Handle> = Vec::new();
-    if let Some(h) = own { order.push(h); }
-    order.extend(handles.iter().copied().filter(|h| Some(*h) != own));
-
-    for &h in &order {
-        if cfg.windows.is_none() && exists(h, "\\EFI\\Microsoft\\Boot\\bootmgfw.efi") { cfg.windows = Some(h); }
-        if cfg.volume.is_some() { continue; }
+    for h in own.into_iter() {
+        if exists(h, "\\EFI\\Microsoft\\Boot\\bootmgfw.efi") { cfg.windows = Some(h); }
         let Some(mut fs) = open_fs(h) else { continue };
         let Some(text) = read_text(&mut fs, "\\loader\\furrboot.conf") else { continue };
         cfg.volume = Some(h);
@@ -226,13 +221,19 @@ pub fn load() -> Config {
     // entries on another partition: find it among the readable ones; one that can't be read is left out
     // (no file-system driver, or the partition is gone) and said so on the F12 screen
     if cfg.entries.iter().any(|e| !e.part.is_empty()) {
-        let parts: Vec<(String, Handle)> = handles.iter().filter_map(|&h| part_guid(h).map(|g| (g, h))).collect();
+        let parts: Vec<(String, Handle)> = handles.iter()
+            .copied()
+            .filter(|&h| cfg.volume.is_some_and(|volume| same_disk(volume, h)))
+            .filter_map(|h| part_guid(h).map(|g| (g, h)))
+            .collect();
         for e in cfg.entries.iter_mut().filter(|e| !e.part.is_empty()) {
-            e.volume = parts.iter().find(|(g, _)| *g == e.part).map(|(_, h)| *h);
+            let mut matching = parts.iter().filter(|(g, _)| *g == e.part);
+            let volume = matching.next().map(|(_, h)| *h);
+            e.volume = if matching.next().is_none() { volume } else { None };
         }
         let missing = cfg.entries.iter().filter(|e| !e.part.is_empty() && e.volume.is_none()).count();
         if missing > 0 {
-            cfg.notes.push(alloc::format!("{missing} entries skipped: their partition is not readable (fs driver?)"));
+            cfg.notes.push(alloc::format!("{missing} entries skipped: partition missing, unreadable or ambiguous"));
             cfg.unreadable = missing;
         }
         cfg.entries.retain(|e| e.part.is_empty() || e.volume.is_some());
@@ -261,17 +262,35 @@ impl Config {
     pub fn kernels(&self) -> Vec<&Entry> { self.entries.iter().filter(|e| matches!(e.kind, Kind::Main | Kind::Kernel)).collect() }
 }
 
-/// GPT partition GUID of a partition handle (lowercase), from the HardDrive node of its device path.
-fn part_guid(h: Handle) -> Option<String> {
+fn device_path(h: Handle) -> Option<boot::ScopedProtocol<uefi::proto::device_path::DevicePath>> {
     use uefi::boot::{OpenProtocolAttributes, OpenProtocolParams};
-    use uefi::proto::device_path::{media::{HardDrive, PartitionSignature}, DevicePath};
+    use uefi::proto::device_path::DevicePath;
     // GET_PROTOCOL: an exclusive open would disconnect the drivers using this device path
-    let dp = unsafe {
+    unsafe {
         boot::open_protocol::<DevicePath>(
             OpenProtocolParams { handle: h, agent: boot::image_handle(), controller: None },
             OpenProtocolAttributes::GetProtocol,
         )
-    }.ok()?;
+    }.ok()
+}
+
+fn same_disk(first: Handle, second: Handle) -> bool {
+    use uefi::proto::device_path::media::HardDrive;
+    if first == second {
+        return true;
+    }
+    let (Some(a), Some(b)) = (device_path(first), device_path(second)) else { return false; };
+    let prefix = |dp: &uefi::proto::device_path::DevicePath| {
+        dp.node_iter().position(|node| <&HardDrive>::try_from(node).is_ok())
+    };
+    let (Some(left), Some(right)) = (prefix(&a), prefix(&b)) else { return false; };
+    left != 0 && left == right && a.node_iter().take(left).eq(b.node_iter().take(right))
+}
+
+/// GPT partition GUID of a partition handle (lowercase), from the HardDrive node of its device path.
+fn part_guid(h: Handle) -> Option<String> {
+    use uefi::proto::device_path::media::{HardDrive, PartitionSignature};
+    let dp = device_path(h)?;
     for node in dp.node_iter() {
         if let Ok(hd) = <&HardDrive>::try_from(node) {
             if let PartitionSignature::Guid(g) = hd.partition_signature() { return Some(alloc::format!("{g}").to_ascii_lowercase()); }

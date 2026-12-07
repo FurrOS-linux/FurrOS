@@ -45,6 +45,8 @@ xdg-user-dirs
 xdg-utils
 virtualbox-guest-utils
 python
+gettext
+pacman-contrib
 pyside6
 qt6-webengine
 qt6-svg

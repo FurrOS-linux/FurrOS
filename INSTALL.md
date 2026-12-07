@@ -71,6 +71,7 @@
 
 - Тебя встретит Данёк, а потом Лапа покажет, где что, в **«Школе Лапы»**.
 - Обновлять систему: `furros-update` в терминале.
+- Для входа с другого устройства открой **«Настроить удалённый доступ (SSH)»** в приветствии или в меню приложений. Вставь публичный ключ клиента из файла `.pub`, укажи доверенный адрес или подсеть и подтверди запуск. Для мастера нужен активный UFW с запретом входящих соединений по умолчанию.
 - Если что-то сломалось после обновления — в меню загрузки FurrBoot можно загрузиться из снимка системы (на Btrfs).
 
 ## Если что-то пошло не так
@@ -152,6 +153,7 @@ The install takes 10 to 40 minutes, depending on your internet and computer. Whe
 
 - Danyok greets you, then Lapa shows you around in **Lapa's School**.
 - To update the system: `furros-update` in a terminal.
+- To connect from another device, open **Set up remote access (SSH)** from the welcome screen or the app menu. Paste the client's public key from a `.pub` file, enter a trusted address or subnet, and confirm. The wizard needs an active UFW firewall with incoming traffic denied by default.
 - If an update broke something, the FurrBoot boot menu can start the system from a snapshot (on Btrfs).
 
 ## If something goes wrong
