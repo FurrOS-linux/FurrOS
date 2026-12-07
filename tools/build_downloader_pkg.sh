@@ -1,17 +1,32 @@
 #!/usr/bin/env bash
-# FurrOS Downloader as an Arch package (window + terminal version). Runs in the builder VM (as root), sources in
-# /root/dl-src (src/downloader). makepkg runs as the "builder" user, like tools/build_repo.sh.
-#   bash build_downloader_pkg.sh [--testers]   ->  /root/dl-out/furros-downloader[-testers]-<ver>-1-any.pkg.tar.zst
-# --testers: the window looks in the private testers repository (needs the tester's GitHub token).
+# Build the FurrOS Downloader Arch package from this checkout.
+# Usage: bash tools/build_downloader_pkg.sh [--testers]
 set -euo pipefail
-SRC=/root/dl-src
+SCRIPT=$(realpath -- "$0")
+if (( EUID == 0 )); then
+    builder=${FURROS_BUILD_USER:-builder}
+    [[ $(id -u "$builder") != 0 ]] || exit 1
+    exec runuser -u "$builder" -- bash "$SCRIPT" "$@"
+fi
+REPO=$(realpath "$(dirname "$SCRIPT")/..")
+SRC=$REPO/src/downloader
+OUT=${FURROS_DOWNLOADER_OUTPUT:-"$REPO/build-dl/out"}
 NAME=furros-downloader
-[[ ${1:-} == --testers ]] && NAME=furros-downloader-testers
-B=/var/tmp/dl-pkg/$NAME  # not under /root: makepkg runs as the "builder" user
-rm -rf "$B" && mkdir -p "$B" /root/dl-out
+B=$(mktemp -d)
+trap 'rm -rf -- "$B"' EXIT
+mkdir -p "$OUT"
 cp -r "$SRC" "$B/src-files"
 rm -rf "$B/src-files/__pycache__" "$B/src-files/preview.png" "$B/src-files/furros_dl_build.py"
-[[ $NAME == *-testers ]] && echo 'REPO = "Vitlikxbox/FurrOS-testers"' > "$B/src-files/furros_dl_build.py"
+case ${1:-} in
+    --testers)
+        NAME=furros-downloader-testers
+        testers_repo=${FURROS_TESTERS_REPO:-Vitlikxbox/FurrOS-testers}
+        [[ $testers_repo =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9._-]+$ ]] || exit 1
+        printf 'REPO = "%s"\n' "$testers_repo" > "$B/src-files/furros_dl_build.py"
+        ;;
+    "") ;;
+    *) printf 'Usage: %s [--testers]\n' "$SCRIPT" >&2; exit 2 ;;
+esac
 python - "$B" <<'EOF'
 import sys
 from PIL import Image
@@ -32,12 +47,14 @@ options=(!strip !debug)
 package() {
     local lib="\$pkgdir/usr/lib/furros-downloader"
     install -d "\$lib" "\$pkgdir/usr/bin"
-    cp -r "$B/src-files/assets" "\$lib/"
-    install -m644 "$B"/src-files/*.py "\$lib/"
-    install -m755 "$B/src-files/furros-downloader" "\$pkgdir/usr/bin/furros-downloader"
+    cp -r "\$startdir/src-files/assets" "\$lib/"
+    install -m644 "\$startdir"/src-files/*.py "\$lib/"
+    install -m755 "\$startdir/src-files/furros-downloader" "\$lib/furros-downloader"
+    printf '#!/bin/sh\nexec python3 /usr/lib/furros-downloader/furros-downloader "\$@"\n' > "\$pkgdir/usr/bin/furros-downloader"
+    chmod 755 "\$pkgdir/usr/bin/furros-downloader"
     printf '#!/bin/sh\nexec python3 /usr/lib/furros-downloader/furros_downloader_gui.py "\$@"\n' > "\$pkgdir/usr/bin/furros-downloader-gui"
     chmod 755 "\$pkgdir/usr/bin/furros-downloader-gui"
-    install -Dm644 "$B/icon.png" "\$pkgdir/usr/share/icons/hicolor/256x256/apps/furros-downloader.png"
+    install -Dm644 "\$startdir/icon.png" "\$pkgdir/usr/share/icons/hicolor/256x256/apps/furros-downloader.png"
     install -Dm644 /dev/stdin "\$pkgdir/usr/share/applications/furros-downloader.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
@@ -50,7 +67,8 @@ Terminal=false
 DESKTOP
 }
 EOF
-chown -R builder "$B"
-(cd "$B" && sudo -u builder makepkg -f --nodeps --noconfirm >/var/tmp/dl-pkg.log 2>&1) || { tail -20 /var/tmp/dl-pkg.log; exit 1; }
-cp "$B"/*.pkg.tar.zst /root/dl-out/
-ls -la /root/dl-out/$NAME-*.pkg.tar.zst
+(cd "$B" && PKGDEST=$B makepkg --nodeps --noconfirm > "$B/makepkg.log" 2>&1) || { tail -20 "$B/makepkg.log"; exit 1; }
+for package in "$B"/*.pkg.tar.zst; do
+    install -m 644 -- "$package" "$OUT/${package##*/}"
+    printf '%s\n' "$OUT/${package##*/}"
+done

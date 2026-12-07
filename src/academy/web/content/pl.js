@@ -1,7 +1,8 @@
 window.CONTENT = window.CONTENT || {};
 window.CONTENT.pl = {
   ui: {
-    quickTitle: "Szybki start", q_update: "Zaktualizuj system", q_update_d: "Wszystko naraz: pakiety, AUR i Flatpak. Najpierw powstaje migawka.", q_drivers: "Sterowniki grafiki", q_drivers_d: "Lapa znajdzie kartę graficzną i podpowie, jakiego sterownika potrzebuje.", q_snapshots: "Migawki systemu", q_snapshots_d: "Btrfs Assistant: przeglądaj migawki i cofnij zmiany, gdy coś się zepsuje.", q_firewall: "Zapora", q_firewall_d: "Jest już włączona. Zobacz, co jest otwarte, a co zamknięte.", q_discord: "Serwer Discord", q_discord_d: "Pytania, pomoc i nowości. Wpadaj, jest przytulnie!", q_telegram: "Kanał na Telegramie", q_telegram_d: "Nowości i devlogi FurrOS.",
+    skipToContent: "Przejdź do treści", language: "Język",
+    quickTitle: "Szybki start", q_update: "Zaktualizuj system", q_update_d: "Najpierw pakiety systemowe, potem dostępne pakiety AUR i Flatpak. Migawka powstaje, jeśli skonfigurowano Snapper i snap-pac.", q_drivers: "Sterowniki grafiki", q_drivers_d: "Lapa znajdzie kartę graficzną i podpowie, jakiego sterownika potrzebuje.", q_snapshots: "Migawki systemu", q_snapshots_d: "Btrfs Assistant: przeglądaj migawki i cofnij zmiany, gdy coś się zepsuje.", q_firewall: "Zapora", q_firewall_d: "Jest już włączona. Zobacz, co jest otwarte, a co zamknięte.", q_discord: "Serwer Discord", q_discord_d: "Pytania, pomoc i nowości. Wpadaj, jest przytulnie!", q_telegram: "Kanał na Telegramie", q_telegram_d: "Nowości i devlogi FurrOS.",
     school: "Szkoła Łapy", sub: "Uczymy się żyć w FurrOS", home: "Start", start: "Zacznij naukę",
     continue: "Kontynuuj", next: "Dalej", prev: "Wstecz", copy: "Kopiuj", copied: "Skopiowano! 📋",
     opened: "Otworzyłam terminal 🐾", tryTerm: "Do terminala", lapaSays: "Łapa mówi",
@@ -270,7 +271,7 @@ window.CONTENT.pl = {
           { terminal: "packages" },
         ] },
         { title: "AUR i yay", blocks: [
-          { p: "<b>AUR</b> (Arch User Repository) to ogromny katalog pakietów od społeczności: jest tam prawie wszystko, czego nie ma w oficjalnych repozytoriach (Google Chrome, Spotify, VS Code od Microsoftu). Jeśli podczas instalacji wybrałeś(-aś) „Pomocnik AUR”, masz polecenie <b>yay</b>:" },
+          { p: "<b>AUR</b> (Arch User Repository) to ogromny katalog pakietów od społeczności: jest tam prawie wszystko, czego nie ma w oficjalnych repozytoriach (Google Chrome, Spotify, VS Code od Microsoftu). Po instalacji możesz skonfigurować <b>yay</b> oddzielnie:" },
           { cmd: "yay -S google-chrome", note: "yay działa jak pacman, ale zna też AUR. Zaktualizuj wszystko naraz: yay" },
           { warn: "Pakiety w AUR piszą zwykli ludzie i nikt ich nie sprawdza. Wybieraj popularne (patrz liczbę głosów na aur.archlinux.org) i nie instaluj tego, o czym nic nie wiesz." },
           { h: "Flatpak" },
