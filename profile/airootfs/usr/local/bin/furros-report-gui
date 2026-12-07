@@ -28,14 +28,10 @@ def lang():
 L = lang()
 TEXT = {
     "title": ("Отчёт об ошибке", "Bug report", "Raport o błędzie", "Informe de error"),
-    "lead": ("Здесь собрано всё, что поможет найти ошибку: видеокарта, диски, ошибки системы и журнал установщика. "
-             "Пароли, твоё имя, имя компьютера и адреса в сети заменены звёздочками.",
-             "Everything that helps find the bug is here: graphics card, disks, system errors and the installer log. "
-             "Passwords, your name, the computer name and network addresses are replaced.",
-             "Zebrano tu wszystko, co pomoże znaleźć błąd: kartę graficzną, dyski, błędy systemu i dziennik instalatora. "
-             "Hasła, twoje imię, nazwa komputera i adresy sieciowe są zastąpione.",
-             "Aquí está todo lo que ayuda a encontrar el error: tarjeta gráfica, discos, errores del sistema y el registro "
-             "del instalador. Las contraseñas, tu nombre, el del equipo y las direcciones de red están ocultos."),
+    "lead": ("Проверь содержимое отчёта перед отправкой.",
+             "Review the report before sharing it.",
+             "Przejrzyj raport przed udostępnieniem.",
+             "Revisa el informe antes de compartirlo."),
     "saved": ("Сохранено: {0}", "Saved: {0}", "Zapisano: {0}", "Guardado: {0}"),
     "link": ("Получить ссылку", "Get a link", "Uzyskaj link", "Obtener enlace"),
     "copy": ("Скопировать текст", "Copy the text", "Kopiuj tekst", "Copiar el texto"),
@@ -85,11 +81,14 @@ def usb_dirs():
 
 
 class Win(QWidget):
-    def __init__(self):
+    def __init__(self, install_log=None):
         super().__init__()
         self.setWindowTitle(t("title"))
         self.resize(820, 600)
-        self.path = subprocess.run(["furros-report"], capture_output=True, text=True).stdout.strip().splitlines()[-1]
+        command = ["furros-report"]
+        if install_log:
+            command.extend(["--install-log", install_log])
+        self.path = subprocess.run(command, capture_output=True, text=True, check=True).stdout.strip()
         v = QVBoxLayout(self)
         head = QLabel(f"<b style='font-size:18px'>🐾 {t('title')}</b><br>{t('lead')}")
         head.setWordWrap(True)
@@ -141,7 +140,7 @@ class Win(QWidget):
 
 
 if __name__ == "__main__":
-    app = QApplication(sys.argv)
-    w = Win()
+    app = QApplication(sys.argv[:1])
+    w = Win(sys.argv[1] if len(sys.argv) > 1 else None)
     w.show()
     sys.exit(app.exec())

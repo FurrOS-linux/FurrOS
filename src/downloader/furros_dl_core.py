@@ -13,8 +13,10 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 REPO = "Vitlikxbox/FurrOS"
@@ -55,6 +57,18 @@ def _ssl_context():
 SSL_CTX = _ssl_context()
 
 
+class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise urllib.error.URLError("refusing a non-HTTPS redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(HTTPSRedirect(), urllib.request.HTTPSHandler(context=SSL_CTX))
+ISO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.iso(?:\.part[1-9][0-9]*)?")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
 def _why(e):
     """A short reason for a network error, shown in the window so a report tells us what really happened."""
     r = getattr(e, "reason", e)
@@ -68,14 +82,17 @@ def _why(e):
 
 
 def _request(url, token=None, accept=None, start=0, timeout=60):
-    headers = {"User-Agent": UA}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
+    authority = urllib.parse.urlsplit(url)
+    if authority.scheme != "https":
+        raise urllib.error.URLError("refusing a non-HTTPS URL")
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    if token and authority.netloc.lower() == "api.github.com":
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
     if accept:
-        headers["Accept"] = accept
+        req.add_header("Accept", accept)
     if start:
-        headers["Range"] = f"bytes={start}-"
-    return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout, context=SSL_CTX)
+        req.add_header("Range", f"bytes={start}-")
+    return OPENER.open(req, timeout=timeout)
 
 
 class Build:
@@ -86,13 +103,15 @@ class Build:
         self.tag = rel.get("tag_name", "")
         self.title = rel.get("name") or self.tag
         self.assets = {a["name"]: a for a in rel.get("assets", [])}
-        isos = sorted(n for n in self.assets if re.fullmatch(r".+\.iso", n))
-        parts = sorted((n for n in self.assets if re.fullmatch(r".+\.iso\.part\d+", n)),
-                       key=lambda n: int(n.rsplit("part", 1)[1]))
-        if not isos and not parts:
+        media = sorted(n for n in self.assets if ISO_NAME.fullmatch(n))
+        if not media:
             raise DLError(f"В сборке {self.tag} нет ISO", f"Build {self.tag} has no ISO")
-        self.iso_name = isos[0] if isos else parts[0].rsplit(".part", 1)[0]
-        self.pieces = [self.iso_name] if isos else parts
+        isos = [n for n in media if n.endswith(".iso")]
+        self.iso_name = isos[0] if isos else media[0].rsplit(".part", 1)[0]
+        parts = [n for n in media if n.startswith(self.iso_name + ".part")]
+        self.pieces = [self.iso_name] if isos else sorted(parts, key=lambda n: int(n.rsplit(".part", 1)[1]))
+        if not isos and self.pieces != [f"{self.iso_name}.part{i}" for i in range(1, len(parts) + 1)]:
+            raise DLError("В релизе отсутствуют части ISO", "The release is missing ISO parts")
         self.size = sum(self.assets[p]["size"] for p in self.pieces)
         self._sha = None
 
@@ -103,19 +122,24 @@ class Build:
 
     def iso_sha256(self):
         if self._sha is None:
-            self._sha = ""
+            checksum = ""
             name = self.iso_name + ".sha256"
             if name in self.assets:
                 url, acc = self.url(name)
                 with _request(url, self.token, acc) as r:
-                    self._sha = (r.read().decode().split() or [""])[0].lower()
+                    checksum = (r.read(4096).decode("ascii", "replace").split() or [""])[0].lower()
+            if not SHA256.fullmatch(checksum) and self.pieces == [self.iso_name]:
+                checksum = (self.assets[self.iso_name].get("digest") or "").removeprefix("sha256:").lower()
+            if not SHA256.fullmatch(checksum):
+                raise DLError("Для ISO нет корректной контрольной суммы SHA-256", "The ISO has no valid SHA-256 checksum")
+            self._sha = checksum
         return self._sha
 
 
 def find_build(repo=REPO, tag=None, token=None):
     # not releases/latest: it skips pre-releases, and test builds are pre-releases. The list shows drafts to people
     # with push access (testers are collaborators), and a draft may still be uploading, so drafts are skipped
-    path = f"releases/tags/{tag}" if tag else "releases?per_page=20"
+    path = f"releases/tags/{urllib.parse.quote(tag, safe='')}" if tag else "releases?per_page=20"
     try:
         for attempt in range(3):  # a flaky connection (or a VPN still connecting) gets two more tries
             try:
@@ -179,10 +203,13 @@ class Job:
     """The whole download. progress(stage, done, total, speed) and note(ru, en) are called from the worker thread;
     stop() can be called from anywhere — the parts already downloaded are kept and continue next time."""
 
-    def __init__(self, build, folder, progress=lambda *a: None, note=lambda ru, en: None, keep_parts=False):
+    def __init__(self, build, folder, progress=lambda *a: None, note=lambda ru, en: None, keep_parts=False,
+                 expected_sha256=None):
         self.b, self.dir, self.progress, self.note, self.keep = build, folder, progress, note, keep_parts
         self.iso = os.path.join(folder, build.iso_name)
         self._stop = False
+        self.expected_sha256 = expected_sha256 or os.environ.get("FURROS_ISO_SHA256")
+        self.verified_sha256 = None
 
     def stop(self):
         self._stop = True
@@ -195,18 +222,23 @@ class Job:
     def run(self):
         b = self.b
         os.makedirs(self.dir, exist_ok=True)
-        want = b.iso_sha256()
+        want = self.expected_sha256.strip().lower() if self.expected_sha256 else b.iso_sha256()
+        if not SHA256.fullmatch(want):
+            raise DLError("Некорректный SHA-256 ISO", "Invalid expected ISO SHA-256")
         if os.path.exists(self.iso) and want and os.path.getsize(self.iso) == b.size:
             self.note("ISO уже скачан, проверяю…", "The ISO is already here, checking…")
             if sha256_file(self.iso, lambda d, t: self.progress("check", d, t, 0)) == want:
+                self.verified_sha256 = want
                 return self.iso
-        need = b.size * (2 if len(b.pieces) > 1 else 1) - sum(
-            os.path.getsize(p) for p in (os.path.join(self.dir, x) for x in b.pieces) if os.path.exists(p))
+        split = b.pieces != [b.iso_name]
+        transfers = {name: os.path.join(self.dir, name if split else name + ".download") for name in b.pieces}
+        need = b.size * (2 if split else 1) - sum(
+            os.path.getsize(p) for p in transfers.values() if os.path.isfile(p))
         if shutil.disk_usage(self.dir).free < need:
             raise DLError(f"Мало места: нужно ещё {human(need)}", f"Not enough space: {human(need, False)} more needed")
         done_before = 0
         for name in b.pieces:
-            dest = os.path.join(self.dir, name)
+            dest = transfers[name]
             self._download(name, dest, done_before)
             digest = (b.assets[name].get("digest") or "").removeprefix("sha256:")
             if digest:
@@ -216,14 +248,23 @@ class Job:
                     raise DLError(f"{name} скачан с ошибкой и удалён. Запусти ещё раз",
                                   f"{name} was damaged and is deleted. Start again")
             done_before += b.assets[name]["size"]
-        if len(b.pieces) > 1:
-            self._join()
-        if want:
+        candidate = transfers[b.pieces[0]]
+        if split:
+            fd, candidate = tempfile.mkstemp(prefix=b.iso_name + ".", suffix=".download", dir=self.dir)
+            os.close(fd)
+        try:
+            if split:
+                self._join(candidate)
             self.note("Проверяю готовый ISO…", "Checking the finished ISO…")
-            if sha256_file(self.iso, lambda d, t: self.progress("check", d, t, 0)) != want:
+            if sha256_file(candidate, lambda d, t: self.progress("check", d, t, 0)) != want:
                 raise DLError("Хэш ISO не совпал. Удали файлы и скачай заново",
                               "The ISO hash doesn't match. Delete the files and download again")
-        if len(b.pieces) > 1 and not self.keep:
+            os.replace(candidate, self.iso)
+        finally:
+            if os.path.exists(candidate):
+                os.remove(candidate)
+        self.verified_sha256 = want
+        if split and not self.keep:
             for name in b.pieces:
                 os.remove(os.path.join(self.dir, name))
         return self.iso
@@ -267,53 +308,79 @@ class Job:
             raise DLError(f"Не удалось скачать {name}. Запусти ещё раз — продолжу с того же места",
                           f"Could not download {name}. Start again — it resumes from the same point")
 
-    def _join(self):
+    def _join(self, output):
         self.note("Склеиваю части в один ISO…", "Joining the parts into one ISO…")
-        done, tmp = 0, self.iso + ".tmp"
-        with open(tmp, "wb") as out:
+        done = 0
+        with open(output, "wb") as out:
             for name in self.b.pieces:
                 with open(os.path.join(self.dir, name), "rb") as f:
                     while block := f.read(CHUNK * 8):
                         out.write(block)
                         done += len(block)
                         self.progress("join", done, self.b.size, 0)
-        os.replace(tmp, self.iso)
 
 
 def usb_disks():
     """USB disks only (Linux). Internal disks are never offered."""
     if not sys.platform.startswith("linux"):
         return []
-    out = subprocess.run(["lsblk", "-J", "-b", "-d", "-o", "PATH,SIZE,MODEL,TRAN,TYPE"],
+    out = subprocess.run(["lsblk", "-J", "-b", "-d", "-o", "PATH,SIZE,MODEL,TRAN,MAJ:MIN,TYPE"],
                          capture_output=True, text=True).stdout
     disks = json.loads(out or '{"blockdevices": []}')["blockdevices"]
     return [d for d in disks if d.get("type") == "disk" and d.get("tran") == "usb"]
 
 
-def write_usb(iso, disk, progress=lambda *a: None, root_cmd=("sudo",)):
-    """Unmount the stick, write the ISO, flush, read it back and compare. root_cmd: sudo (terminal) or pkexec (window)."""
+USB_WRITE = r"""
+set -euo pipefail
+disk=$1
+bytes=$2
+identity=$3
+[[ -b $disk && $(lsblk -brdno TYPE,TRAN,MAJ:MIN,SIZE -- "$disk") == "disk usb $identity" ]] || exit 1
+parts=$(lsblk -lrnpo PATH -- "$disk")
+swaps=$(swapon --noheadings --raw --output NAME)
+while IFS= read -r part; do
+    if grep -Fqx -- "$part" <<< "$swaps"; then
+        exit 1
+    fi
+    if findmnt -rn --source "$part" >/dev/null; then
+        umount --all-targets -- "$part"
+    fi
+done <<< "$parts"
+exec 3<> "$disk"
+dd bs=4M count="$bytes" iflag=fullblock,count_bytes conv=fsync status=progress >&3
+sum=$(head -c "$bytes" /proc/self/fd/3 | sha256sum)
+printf "SUM %s\n" "$sum"
+"""
+
+
+def write_usb(iso, disk, progress=lambda *a: None, root_cmd=("sudo",), *, expected_sha256):
+    """Stream the ISO with user permissions. The privileged process only opens the selected device."""
+    latest = next((drive for drive in usb_disks() if drive["path"] == disk["path"]), None)
+    if not latest or any(latest[key] != disk[key] for key in ("maj:min", "size", "model")):
+        raise DLError("Выбранный носитель изменился", "The selected USB device changed")
     size = os.path.getsize(iso)
-    if int(disk["size"]) < size:
-        raise DLError("Флешка меньше образа", "The stick is smaller than the image")
-    want = sha256_file(iso, lambda d, t: progress("check", d, t, 0))
-    path = disk["path"]
-    script = (f"for p in $(lsblk -lnpo PATH '{path}' | tail -n +2); do umount \"$p\" 2>/dev/null; done; "
-              f"dd if='{iso}' of='{path}' bs=4M conv=fsync oflag=direct status=progress 2>&1 && sync && "
-              f"echo SUM $(head -c {size} '{path}' | sha256sum)")
-    p = subprocess.Popen([*root_cmd, "sh", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         text=True, bufsize=1)
-    got = ""
-    buf = ""
-    while ch := p.stdout.read(1):
-        if ch in "\r\n":
-            m = re.match(r"\s*(\d+) bytes", buf)
-            if m:
-                progress("write", int(m.group(1)), size, 0)
-            if buf.startswith("SUM "):
-                got = buf.split()[1]
-            buf = ""
-        else:
-            buf += ch
-    if p.wait() or got != want:
-        raise DLError("Запись на флешку не удалась. Попробуй ещё раз или другую флешку",
-                      "Writing to the stick failed. Try again or another stick")
+    if not size or size > int(latest["size"]):
+        raise DLError("Размер образа не подходит для носителя", "The image does not fit the USB device")
+    identity = f"{latest['maj:min']} {latest['size']}"
+    with open(iso, "rb") as source:
+        digest, done = hashlib.sha256(), 0
+        while chunk := source.read(CHUNK * 8):
+            digest.update(chunk)
+            done += len(chunk)
+            progress("check", done, size, 0)
+        want = digest.hexdigest()
+        if done != size or want != expected_sha256:
+            raise DLError("Образ изменился после проверки", "The image changed after verification")
+        source.seek(0)
+        cmd = [*root_cmd, "/usr/bin/bash", "-c", USB_WRITE, "furros-usb", latest["path"], str(size), identity]
+        with subprocess.Popen(cmd, stdin=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, bufsize=1) as proc:
+            got = ""
+            for line in proc.stdout:
+                match = re.match(r"\s*(\d+) bytes", line)
+                if match:
+                    progress("write", int(match.group(1)), size, 0)
+                if line.startswith("SUM "):
+                    got = line.split()[1]
+            if proc.wait() or got != want:
+                raise DLError("Запись на флешку не удалась", "Writing to the USB device failed")

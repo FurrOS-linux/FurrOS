@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# Live session only: user "furry" (password "furry") with passwordless sudo and the installer on the desktop.
+# Live session only: SDDM autologin and sudo for the local installer.
 set -e
-id furry >/dev/null 2>&1 && exit 0
-useradd -m -G wheel,audio,video,input,storage -s /bin/bash -c "Furry (live)" furry
-echo "furry:furry" | chpasswd
-echo "root:furry" | chpasswd
-echo "furry ALL=(ALL:ALL) NOPASSWD: ALL" > /etc/sudoers.d/00-furros-live
-chmod 440 /etc/sudoers.d/00-furros-live
-H=/home/furry
-desk=$(sudo -u furry xdg-user-dir DESKTOP 2>/dev/null || echo "$H/Desktop")
+if (( EUID == 0 )); then
+    if ! id furry >/dev/null 2>&1; then
+        useradd -m -G wheel,audio,video,input,storage -s /bin/bash -c "Furry (live)" furry
+    fi
+    passwd -l furry
+    passwd -l root
+    echo "furry ALL=(ALL:ALL) NOPASSWD: ALL" > /etc/sudoers.d/00-furros-live
+    chmod 440 /etc/sudoers.d/00-furros-live
+    exec runuser -u furry -- /usr/local/bin/furros-liveuser
+fi
+[[ $(id -un) == furry && -d /run/archiso ]] || exit 1
+H=$HOME
+desk=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$H/Desktop")
 [[ $desk == "$H" ]] && desk="$H/Desktop"
 mkdir -p "$desk" "$H/.config/autostart" "$H/.config/furros"
 for app in furros-installer furros-academy; do
@@ -63,5 +68,3 @@ Exec=/bin/sh -c "xset s off -dpms 2>/dev/null; sleep 4; qdbus org.freedesktop.Sc
 X-KDE-autostart-phase=2
 NoDisplay=true
 EOF
-
-chown -R furry:furry "$H"

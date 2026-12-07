@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGraphicsDropShado
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from furros_academy import SHARE, ui_lang  # noqa: E402
+from furros_ssh_setup import SshSetup, setup_available, translate  # noqa: E402
 
 DISCORD, TELEGRAM = "https://discord.gg/ZA3GuBYKwG", "https://t.me/FurrOS_Linux"
 
@@ -165,8 +166,13 @@ class Welcome(QDialog):
         furrboot = Path("/sys/firmware/efi").is_dir() and Path("/usr/bin/furrboot-theme").exists()
         self.t = dict(self.t, pages=[pg for pg in self.t["pages"] if pg[0] != "slides/furrboot.png" or furrboot
                                      or "--all" in sys.argv])
-        for img, title, text in self.t["pages"]:
-            self.stack.addWidget(self.page(img, title, text))
+        for index, (img, title, text) in enumerate(self.t["pages"]):
+            page = self.page(img, title, text)
+            if index == 1 and setup_available():
+                setup = QPushButton(translate(lang, "title"), cursor=Qt.PointingHandCursor)
+                setup.clicked.connect(lambda: SshSetup(lang, self).exec())
+                page.layout().insertWidget(page.layout().count() - 1, setup, 0, Qt.AlignLeft)
+            self.stack.addWidget(page)
         lay.addWidget(self.stack, 1)
 
         self.help = QLabel(self.t["help"].format(d=DISCORD, t=TELEGRAM), objectName="help", alignment=Qt.AlignCenter)
