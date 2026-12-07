@@ -185,9 +185,16 @@ file_permissions+=(
   ["/usr/lib/furros/installer/backend.py"]="0:0:755"
   ["/usr/lib/furros/installer/furros_installer.py"]="0:0:755"
   ["/usr/lib/furros/academy/furros_academy.py"]="0:0:755"
-  ["/usr/share/furros/skel/bspwm/.config/bspwm/bspwmrc"]="0:0:755"
 )
 EOF
+# mkarchiso aborts when a file_permissions entry points to a missing file.
+# The tiling-WM skel configs are not present in every source tree, so pin
+# their permissions only when they were actually staged.
+if [[ -e "$AIR/usr/share/furros/skel/bspwm/.config/bspwm/bspwmrc" ]]; then
+  cat >> "$P" <<'EOF'
+file_permissions+=(["/usr/share/furros/skel/bspwm/.config/bspwm/bspwmrc"]="0:0:755")
+EOF
+fi
 
 log "Boot menus"
 for f in $(grep -rl "Arch Linux" "$PROFILE"/efiboot "$PROFILE"/grub "$PROFILE"/syslinux 2>/dev/null); do
