@@ -1,0 +1,31 @@
+msgid ""
+msgstr ""
+"Language: es\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "System updates are available."
+msgstr "Hay actualizaciones del sistema."
+
+msgid "Open a terminal and run furros-update."
+msgstr "Abre una terminal y ejecuta furros-update."
+
+msgid "A retired FurrOS signing key is still configured. Migrate from a separately trusted release before updating."
+msgstr "Sigue configurada una clave de firma retirada de FurrOS. Antes de actualizar, migra con una versión verificada de forma independiente."
+
+msgid "Updating system packages…"
+msgstr "Actualizando paquetes del sistema…"
+
+msgid "System update failed. Read the pacman output before retrying."
+msgstr "Falló la actualización del sistema. Revisa la salida de pacman antes de volver a intentarlo."
+
+msgid "Updating AUR packages…"
+msgstr "Actualizando paquetes de AUR…"
+
+msgid "Updating Flatpak applications…"
+msgstr "Actualizando aplicaciones de Flatpak…"
+
+msgid "Configuration files to review:"
+msgstr "Archivos de configuración para revisar:"
+
+msgid "Update finished."
+msgstr "Actualización finalizada."

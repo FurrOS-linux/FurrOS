@@ -34,12 +34,6 @@ if [[ -f /etc/bash.bashrc ]] && ! grep -q furros /etc/bash.bashrc; then
     printf '\n[[ -f /etc/furros/bashrc ]] && . /etc/furros/bashrc\n' >> /etc/bash.bashrc
 fi
 
-for rc in /etc/skel/.bashrc /home/*/.bashrc; do
-    [[ -f $rc ]] && ! grep -q furros "$rc" && printf '
-[[ -f /etc/furros/bashrc ]] && . /etc/furros/bashrc
-' >> "$rc"
-done
-
 # lsb_release: show FurrOS, but keep DISTRIB_ID=Arch so Arch-detecting software still works
 if [[ -f /etc/lsb-release ]]; then
     sed -i 's/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION="FurrOS 1.0"/' /etc/lsb-release

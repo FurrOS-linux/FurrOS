@@ -1313,7 +1313,7 @@ class Window(QWidget):
         if self.args.demo:
             factory = lambda pr, nt: DemoJob(self.build, self.folder, pr, nt)  # noqa: E731
         else:
-            factory = lambda pr, nt: core.Job(self.build, self.folder, pr, nt)  # noqa: E731
+            factory = lambda pr, nt: core.Job(self.build, self.folder, pr, nt, expected_sha256=self.args.sha256)  # noqa: E731
         self.show_page("download")
         self.worker = JobWorker(factory)
         page = self.pages["download"]
@@ -1329,9 +1329,12 @@ class Window(QWidget):
 
     def _job_done(self, iso):
         self.iso = iso
-        self.show_page("usb" if self.want_usb and LINUX else "done")
+        self.iso_sha256 = getattr(self.worker.job, "verified_sha256", None)
+        self.show_page("usb" if self.want_usb and LINUX and self.iso_sha256 else "done")
 
     def start_write(self, disk):
+        if not self.iso_sha256:
+            return
         iso = self.iso
 
         def factory(pr, nt):
@@ -1340,7 +1343,7 @@ class Window(QWidget):
                     pass
 
                 def run(self):
-                    core.write_usb(iso, disk, pr, root_cmd=("pkexec",))
+                    core.write_usb(iso, disk, pr, root_cmd=("pkexec",), expected_sha256=self.iso_sha256)
                     return iso
             return W()
         self.show_page("download")
@@ -1369,6 +1372,7 @@ def main():
     except ImportError:
         default_repo = core.REPO
     ap.add_argument("--repo", default=default_repo)
+    ap.add_argument("--sha256", help="expected ISO SHA-256 from an independently trusted source")
     ap.add_argument("--tag")
     ap.add_argument("--demo", action="store_true", help="the whole show without downloading anything")
     ap.add_argument("--no-intro", action="store_true")
