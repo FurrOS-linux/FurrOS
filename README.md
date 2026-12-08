@@ -17,10 +17,9 @@
 > Сайт: !скоро!
 > Зеркало 1 (google drive): https://drive.google.com/file/d/1NOk5a5UwALeiMsFqJBzZ5SxQFX-9RPGk/view?usp=sharing
 > Зеркало 2 (@bobrinow vlessforu): http://dl.furros.xyz:8000/furros-1.0-x86_64.iso
-   
+⠀
 Образ в формате обновления будет представлен скоро, пожалуйста потерпите.
-
-
+⠀
 Новости — [Telegram](https://t.me/FurrOS_Linux) · помощь — [Discord](https://discord.gg/ZA3GuBYKwG) · сайт — [furros.xyz](https://furros.xyz/)
-
+⠀
 DMCA: briancarter8653526@gmail.com
