@@ -2,23 +2,27 @@
 
 <img src="brand/furros-logo.png" alt="FurrOS" width="120" />
 
-# FurrOS — el proyecto está en pausa por un tiempo
+# FurrOS Legacy — Imagen antigua de FurrOS con parches de vulnerabilidades y errores, para pruebas por parte de los usuarios del proyecto.
 
-[Русский](README.md) · [English](README.en.md) · [Polski](README.pl.md) · **Español**
+**Español** · [Русский](README.md) · [English](README.en.md) · [Polski](README.pl.md)
 
 </div>
 
-Hemos retirado temporalmente la imagen de FurrOS (ISO) del acceso público. El proyecto no se cierra: estamos poniendo las cosas en orden y volveremos con la beta 5.
+## Basado en:
+> Núcleo: Arch Linux (CachyOS)
+> Entorno gráfico: KDE Plasma
+>
+> Contiene contenido de los autores: [LapaLilPup](https://x.com/Lapalilpup) (**derechos reservados**, [nitter](nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](nitter.catsarch.com/sxshely)),
 
-### Por qué
+## Descarga
+> Sitio web: !próximamente!
+>
+> Espejo 1 (google drive): https://drive.google.com/file/d/1NOk5a5UwALeiMsFqJBzZ5SxQFX-9RPGk/view?usp=sharing
+>
+> Espejo 2 (@bobrinow vlessforu): http://dl.furros.xyz:8000/furros-1.0-x86_64.iso
 
-- **El kernel.** El kernel `linux-furros` es el kernel de [CachyOS](https://github.com/CachyOS/linux-cachyos) recompilado para FurrOS. Lo llamábamos «nuestro», no mencionábamos a CachyOS y no publicábamos el código fuente.
-- **Licencias.** Revisamos todo lo que distribuimos: el kernel y otros paquetes GPL (con el código fuente completo de todas las betas publicadas), fuentes tipográficas, arte y fondos.
-- **Errores.** Terminamos correcciones ya hechas: pantalla negra en NVIDIA, la instalación atascada en el 10%, un sistema live lento, etc.
+La imagen en formato de actualización estará disponible próximamente, por favor tenga paciencia.
 
-> FurrOS ya instalado sigue funcionando como antes, las actualizaciones siguen llegando con `furros-update`.
-> La imagen no se puede descargar ahora — por favor, no compartáis las imágenes antiguas de las betas 1–4.
-
-Noticias — [Telegram](https://t.me/FurrOS_Linux) · ayuda — [Discord](https://discord.gg/ZA3GuBYKwG) · web — [furros.xyz](https://furros.xyz/)
+Noticias — [Telegram](https://t.me/FurrOS_Linux) · ayuda — [Discord](https://discord.gg/ZA3GuBYKwG) · sitio — [furros.xyz](https://furros.xyz/)
 
 DMCA: briancarter8653526@gmail.com
