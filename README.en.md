@@ -20,3 +20,6 @@ We have temporarily taken the FurrOS image (ISO) down. The project is not closin
 > The image can't be downloaded right now — please don't share the old beta 1–4 images.
 
 News — [Telegram](https://t.me/FurrOS_Linux) · help — [Discord](https://discord.gg/ZA3GuBYKwG) · site — [furros.xyz](https://furros.xyz/)
+
+DMCA: briancarter8653526@gmail.com
+
