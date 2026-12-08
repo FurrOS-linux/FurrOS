@@ -3,7 +3,6 @@
 <img src="brand/furros-logo.png" alt="FurrOS" width="120" />
 
 # FurrOS Legacy — Старый образ FurrOS с патчем уязвимостей и багов, в целях тестирования пользователями проекта.
-**..до выхода FurrOS 5**
 
 **Русский** · [English](README.en.md) · [Polski](README.pl.md) · [Español](README.es.md)
 
