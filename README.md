@@ -2,22 +2,23 @@
 
 <img src="brand/furros-logo.png" alt="FurrOS" width="120" />
 
-# FurrOS — проект ненадолго приостановлен
+# FurrOS Legacy — Старый образ FurrOS с патчем уязвимостей и багов, в целях тестирования пользователями проекта до выхода FurrOS 5.
 
 **Русский** · [English](README.en.md) · [Polski](README.pl.md) · [Español](README.es.md)
 
 </div>
 
-Мы на время убрали образ FurrOS (ISO) из общего доступа. Проект не закрывается: мы наводим порядок и вернёмся с бетой 5.
+## Базируется на:
+> Ядро: Arch Linux (CachyOS)
+> Графическая оболочка: KDE Plasma
+> Содержит контент авторов: [LapaLilPup](https://x.com/Lapalilpup) (rights reserved, [nitter](nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](nitter.catsarch.com/sxshely)), 
 
-### Почему
-
-- **Ядро.** Ядро `linux-furros` — это ядро [CachyOS](https://github.com/CachyOS/linux-cachyos), пересобранное для FurrOS. Мы называли его «своим», не указывали CachyOS и не выкладывали исходники.
-- **Лицензии.** Проверяем всё, что раздаём сами: ядро и другие пакеты под GPL (с полными исходниками для всех вышедших бет), шрифты, арт и обои.
-- **Ошибки.** Доводим готовые исправления: чёрный экран на NVIDIA, зависание установки на 10%, тормоза живой системы и т.д.
-
-> Уже установленная FurrOS работает как раньше, обновления приходят через `furros-update`.
-> Скачать образ сейчас нельзя — пожалуйста, не распространяйте старые образы бет 1–4.
+## Загрузка
+> Сайт: !скоро!
+> Зеркало 1 (google drive): https://drive.google.com/file/d/1NOk5a5UwALeiMsFqJBzZ5SxQFX-9RPGk/view?usp=sharing
+> Зеркало 2 (@bobrinow vlessforu): http://dl.furros.xyz:8000/furros-1.0-x86_64.iso
+>
+> Образ в формате обновления будет представлен скоро, пожалуйста потерпите.
 
 Новости — [Telegram](https://t.me/FurrOS_Linux) · помощь — [Discord](https://discord.gg/ZA3GuBYKwG) · сайт — [furros.xyz](https://furros.xyz/)
 
