@@ -32,16 +32,25 @@ collect() {
     echo "session: ${XDG_CURRENT_DESKTOP:-?} / ${XDG_SESSION_TYPE:-?}"
     sec "Graphics and network"
     run lspci -nnk | grep -A3 -E 'VGA|3D|Display|Network|Ethernet' || true
+    if [[ -n ${DISPLAY:-} ]] && command -v glxinfo >/dev/null; then
+        run timeout 8s glxinfo -B | grep -E 'Accelerated:|OpenGL renderer string:' || true
+    fi
     sec "Memory"
     run free -h
     sec "Disks"
     run lsblk -o SIZE,TYPE,FSTYPE,PARTTYPENAME,TRAN,RO,MODEL
     sec "Packages"
     pacman -Q linux linux-furros linux-zen linux-lts nvidia-open nvidia-open-dkms nvidia-utils mesa furrboot \
+        vulkan-nouveau vulkan-mesa-implicit-layers linux-firmware-nvidia \
         furros-branding furros-academy furros-wallpapers furros-drivers 2>/dev/null || true
     command -v dkms >/dev/null && { sec "DKMS"; run dkms status; }
     sec "Failed services"
     run systemctl --failed --no-legend --plain
+    if [[ -d /run/archiso ]]; then
+        sec "Live keyring initialization"
+        run timedatectl show -p NTPSynchronized
+        run systemctl show -p ActiveState -p SubState -p Result pacman-init.service systemd-time-wait-sync.service
+    fi
     if [[ -n $install_log && -O $install_log && -f $install_log && ! -L $install_log ]]; then
         sec "Installer log (last 400 lines)"
         tail -n 400 -- "$install_log"
