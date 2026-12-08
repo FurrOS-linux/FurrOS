@@ -19,7 +19,7 @@
 > 
 > Зеркало 1 (google drive): https://drive.google.com/file/d/1NOk5a5UwALeiMsFqJBzZ5SxQFX-9RPGk/view?usp=sharing
 > 
-> Зеркало 2 (@bobrinow vlessforu): http://dl.furros.xyz:8000/furros-1.0-x86_64.iso
+> Зеркало 2 (@bobrinow vlessforu): http://dl.furros.xyz
 
   
 Образ в формате обновления будет представлен скоро, пожалуйста потерпите.
