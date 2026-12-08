@@ -12,7 +12,7 @@
 > Núcleo: Arch Linux (CachyOS)
 > Entorno gráfico: KDE Plasma
 >
-> Contiene contenido de los autores: [LapaLilPup](https://x.com/Lapalilpup) (**derechos reservados**, [nitter](nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](nitter.catsarch.com/sxshely)),
+> Contiene contenido de los autores: [LapaLilPup](https://x.com/Lapalilpup) ([nitter](nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](nitter.catsarch.com/sxshely)),
 
 ## Descarga
 > Sitio web: !próximamente!
