@@ -1783,6 +1783,13 @@ class InstallPage(Page):
         fd, log_path = tempfile.mkstemp(prefix="furros-install-", suffix=".log")
         LOG_PATH = Path(log_path)
         self.logf = os.fdopen(fd, "w", encoding="utf-8")
+        self.current = None
+        for l, name in self.step_labels.values():
+            l.setText(f"<span style='color:#5E4650'>○</span>&nbsp; {name}")
+        self.bar.setValue(0)
+        self.bar.setFormat("%p%")
+        self.now.setText(tr("Готовлюсь…"))
+        self.log.clear()
         self.error = ""
         self.warnings = []
         self._buf = ""
@@ -1870,7 +1877,7 @@ class FinishPage(Page):
         row.addWidget(self.img, 2)
         self.body.addLayout(row)
 
-    def show_result(self, ok, err):
+    def show_result(self, ok, err, last_step):
         while self.buttons.count():
             w = self.buttons.takeAt(0).widget()
             if w:
@@ -1891,11 +1898,16 @@ class FinishPage(Page):
             self.buttons.addWidget(s)
         else:
             self.win.header_title.setText(tr("Ой… что-то пошло не так"))
-            self.msg.setText(tr("Грр. Установка остановилась с ошибкой:<br><br><b style='color:#FF8C94'>{0}</b><br><br>Полный журнал сохранён в <b>{1}</b>. Чаще всего помогает проверить интернет и попробовать снова.").format(escape(err), escape(str(LOG_PATH))))
+            message = tr("Грр. Установка остановилась с ошибкой:<br><br><b style='color:#FF8C94'>{0}</b>"
+                         "<br><br>Полный журнал сохранён в <b>{1}</b>.").format(escape(err), escape(str(LOG_PATH)))
+            if last_step == "finish":
+                message += "<br><br>" + tr("Сохрани журнал. Повторная установка начнёт разметку и форматирование заново.")
+            self.msg.setText(message)
             self.img.setPixmap(pix(SHARE / "lapa" / "lapa-grr-small.png", h=420))
-            b = button(tr("Попробовать снова"), "primary")
-            b.clicked.connect(lambda: self.win.go(self.win.pages.index(self.win.summary)))
-            self.buttons.addWidget(b)
+            if last_step != "finish":
+                b = button(tr("Начать установку заново"), "primary")
+                b.clicked.connect(lambda: self.win.go(self.win.pages.index(self.win.summary)))
+                self.buttons.addWidget(b)
             # one file with the log, the disks and the graphics card, saved to a USB stick or shared as a link
             r = button(tr("Отчёт об ошибке"))
             r.clicked.connect(lambda: subprocess.Popen(["furros-report-gui", str(LOG_PATH)], start_new_session=True) if LINUX else None)
@@ -2029,7 +2041,7 @@ class Installer(QMainWindow):
         installing = p is self.install or p is self.finish
         self.back.setVisible(not installing)
         self.next.setVisible(not installing)
-        self.back.setEnabled(i > 0)
+        self.back.setEnabled(not installing and i > 0)
         self.next.setEnabled(bool(p.valid()))
         if p is self.summary:
             self.next.setText(tr("Установить FurrOS"))
@@ -2055,7 +2067,7 @@ class Installer(QMainWindow):
 
     def on_finished(self, ok, err):
         self.go(len(self.pages) - 1)
-        self.finish.show_result(ok, err)
+        self.finish.show_result(ok, err, self.install.current)
 
     def closeEvent(self, e):
         if self.install.proc and self.install.proc.state() != QProcess.NotRunning:
