@@ -12,7 +12,7 @@
 > Kernel: Arch Linux (CachyOS)
 > Desktop environment: KDE Plasma
 >
-> Contains content by the authors: [LapaLilPup](https://x.com/Lapalilpup) (**all rights reserved**, [nitter](nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](nitter.catsarch.com/sxshely)),
+> Contains content by the authors: [LapaLilPup](https://x.com/Lapalilpup) ([nitter](nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](nitter.catsarch.com/sxshely)),
 
 ## Download
 > Website: !coming soon!
