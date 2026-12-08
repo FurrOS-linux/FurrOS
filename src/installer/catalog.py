@@ -193,7 +193,7 @@ APP_BUNDLES = [
                   "gst-libav", "ffmpeg"], "default": True},
     {"id": "graphics", "name": "Рисование и фото", "blurb": "Krita для рисования, GIMP для фото, Inkscape для векторов.",
      "packages": ["krita", "gimp", "inkscape"], "default": False},
-    {"id": "gaming", "name": "Игры", "blurb": "Steam, Lutris, Wine, GameMode, MangoHud и Gamescope, а из Flathub — Bottles (программы Windows), Heroic (Epic и GOG) и ProtonPlus (версии Proton). Включает multilib и игровые настройки.",
+    {"id": "gaming", "name": "Игры", "blurb": "Steam, Lutris, Wine, GameMode, MangoHud и Gamescope. Включает multilib и игровые настройки. Bottles, Heroic и ProtonPlus доступны во Flathub после первого входа.",
      "packages": ["steam", "lutris", "wine", "winetricks", "protontricks", "gamemode", "lib32-gamemode", "mangohud", "gamescope",
                   "lib32-mangohud", "flatpak"], "default": False, "multilib": True},
     {"id": "chat", "name": "Общение", "blurb": "Telegram и Discord.",
