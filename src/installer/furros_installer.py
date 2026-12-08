@@ -1814,7 +1814,9 @@ class InstallPage(Page):
             self.logf.write(line + "\n")
             if line.startswith("@@P "):
                 _, pct, text = line.split(" ", 2)
-                self.bar.setValue(int(float(pct) * 10))
+                percent = float(pct)
+                self.bar.setValue(round(percent * 10))
+                self.bar.setFormat(f"{percent:g}%")
                 self.now.setText(text)
             elif line.startswith("@@S "):
                 self.mark(line[4:].strip())

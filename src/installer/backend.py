@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "drivers"))
 import catalog  # noqa: E402
 import furros_hw  # noqa: E402
 from i18n import STRINGS  # noqa: E402
+from package_progress import PackageProgress  # noqa: E402
 
 MNT = Path("/mnt/furros")
 SHARE = Path("/usr/share/furros")
@@ -35,7 +36,7 @@ _out_lock = threading.Lock()
 
 
 def out(line):
-    with _out_lock:  # the slow-mirror watchdog in install_packages() prints from its own thread
+    with _out_lock:  # Package progress is also reported from the cache sampler thread.
         print(line, flush=True)
 
 
@@ -595,47 +596,23 @@ def install_packages(plan):
     step("packages")
     pkgs = packages_for(plan)
     multilib = wants_multilib(plan)
-    progress(10, "Скачиваю и ставлю пакеты ({0} шт.). Это самый долгий шаг", len(pkgs))
-    # without a tty pacman prints plain "name downloading..." / "installing name..." lines,
-    # so count them against the total from "Packages (N)"
-    count = {"total": 0, "dl": 0, "inst": 0}
-    # a stalled mirror keeps the same line on screen for minutes: say so, so the installer doesn't look hung
-    last = {"t": time.monotonic(), "pct": 10.0, "slow": False}
-
-    def seen(pct):
-        last.update(t=time.monotonic(), pct=pct, slow=False)
+    progress(10, "Готовлю установку пакетов")
+    # pacstrap puts the package cache under the new root unless the host cache was requested.
+    status = PackageProgress(MNT / "var/cache/pacman/pkg", progress)
+    done = threading.Event()
 
     def watch():
-        while not done.wait(15):
-            if count["total"] and not count["inst"] and not last["slow"] and time.monotonic() - last["t"] > 90:
-                last["slow"] = True
-                progress(last["pct"], "Зеркало отвечает медленно, жду. Установка не зависла")
+        while not done.wait(2):
+            status.sample()
 
-    def on_line(line):
-        m = re.match(r"Packages \((\d+)\)", line)
-        if m:
-            count["total"] = int(m.group(1))
-            return
-        if not count["total"]:
-            return  # still syncing databases (core/extra), not packages yet
-        n = count["total"]
-        m = re.match(r"\s*(\S+) downloading\.\.\.", line)
-        if m:
-            count["dl"] += 1
-            seen(10 + 30 * min(count["dl"] / n, 1))
-            progress(last["pct"], "Скачиваю {0} ({1}/{2})", m.group(1), count["dl"], n)
-            return
-        m = re.match(r"(?:\(\s*\d+/\d+\)\s+)?installing (\S+?)(?:\.\.\.)?\s*$", line)
-        if m:
-            count["inst"] += 1
-            progress(40 + 28 * min(count["inst"] / n, 1), "Ставлю {0} ({1}/{2})", m.group(1), count["inst"], n)
-
-    done = threading.Event()
-    threading.Thread(target=watch, daemon=True).start()
+    monitor = threading.Thread(target=watch, daemon=True)
+    monitor.start()
     try:
-        run(["pacstrap", "-K", str(MNT), *pkgs], stream=on_line, env={"LC_ALL": "C"})
+        # bufsize in run() only controls Python's side of the pipe, not pacman's stdout.
+        run(["stdbuf", "-oL", "pacstrap", "-K", str(MNT), *pkgs], stream=status.on_line, env={"LC_ALL": "C"})
     finally:
         done.set()
+        monitor.join()
     if multilib:
         run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' " + f"{MNT}/etc/pacman.conf")
     run(f"sed -i 's/^#Color/Color\\nILoveCandy/' {MNT}/etc/pacman.conf")
