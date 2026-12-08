@@ -64,7 +64,7 @@ class InstallError(Exception):
     pass
 
 
-def run(cmd, *, input=None, check=True, chroot=False, stream=None, env=None):
+def run(cmd, *, input=None, check=True, chroot=False, stream=None, env=None, detail=False):
     """Run a command, echoing its output to the log. `stream` gets each line."""
     if isinstance(cmd, str):
         cmd = ["bash", "-c", cmd]
@@ -90,7 +90,12 @@ def run(cmd, *, input=None, check=True, chroot=False, stream=None, env=None):
             stream(line)
     p.wait()
     if check and p.returncode != 0:
-        raise InstallError(T("Команда завершилась с ошибкой ({0}): {1}", p.returncode, shown))
+        message = T("Команда завершилась с ошибкой ({0}): {1}", p.returncode, shown)
+        if detail:
+            lines = [line.strip() for line in buf if line.strip()]
+            if lines:
+                message += " · " + " | ".join(lines[-3:])[-500:]
+        raise InstallError(message)
     return "\n".join(buf)
 
 
@@ -155,6 +160,24 @@ def device_info(device):
     return json.loads(result.stdout)["blockdevices"][0]
 
 
+def require_unused_device(device):
+    if DRY:
+        return
+    mounts = run(["lsblk", "--list", "--raw", "--noheadings", "--output", "MOUNTPOINTS", "--", device], detail=True)
+    if mounts.strip():
+        raise InstallError(T("Устройство {0} всё ещё смонтировано или используется для подкачки. "
+                             "Закрой программы и окна, открытые на этом устройстве.", device))
+
+
+def unmount_installation():
+    run(["gpgconf", "--homedir", str(MNT / "etc/pacman.d/gnupg"), "--kill", "all"], check=False)
+    try:
+        run(["umount", "-R", str(MNT)], detail=True)
+    except InstallError:
+        time.sleep(1)
+        run(["umount", "-R", str(MNT)], detail=True)
+
+
 # ------------------------------------------------------------------ steps
 def prepare(plan):
     step("prepare")
@@ -176,10 +199,9 @@ def prepare(plan):
     run(["pacman", "-Sy", "--needed", "--noconfirm", "archlinux-keyring"])
     if not DRY and os.path.ismount(MNT):
         source = run(["findmnt", "-nro", "SOURCE", "--mountpoint", str(MNT)]).split("[", 1)[0].strip()
-        run(["gpgconf", "--homedir", str(MNT / "etc/pacman.d/gnupg"), "--kill", "all"], check=False)
-        run(["umount", "-R", str(MNT)])
+        unmount_installation()
         if source == "/dev/mapper/cryptroot":
-            run(["cryptsetup", "close", "cryptroot"])
+            run(["cryptsetup", "close", "cryptroot"], detail=True)
 
 
 def largest_free(disk):
@@ -435,8 +457,11 @@ def prepare_manual(plan):
         raise InstallError(T("В разделе EFI меньше {0} МБ свободного места, загрузчик FurrOS туда не поместится. Диск не тронут",
                              ESP_MIN_FREE // 1024 ** 2))
     progress(4, "Готовлю раздел {0}", root)
-    run(f"swapoff {root} 2>/dev/null; umount -l {root} 2>/dev/null; udevadm settle; true", check=False)
-    run(f"wipefs -af {root}")
+    run(["swapoff", root], check=False)
+    run(["umount", "--all-targets", root], check=False)
+    run(["udevadm", "settle"], detail=True)
+    require_unused_device(root)
+    run(["wipefs", "-af", root], detail=True)
     return root, esp
 
 
@@ -454,7 +479,7 @@ def partition(plan):
         raise InstallError(T("Это флешка, с которой запущена FurrOS: на неё ставить нельзя. Выбери другой диск"))
     progress(4, "Размечаю {0}", disk)
     release_disk(disk)
-    run(f"wipefs -af {disk}")
+    run(["wipefs", "-af", disk], detail=True)
     run(f"sgdisk --zap-all {disk}", check=False)
     if uefi:
         layout = "label: gpt\nsize=1G, type=uefi, name=EFI\ntype=linux, name=FurrOS\n"
@@ -487,6 +512,9 @@ def partition(plan):
 def make_filesystems(plan, boot, root, esp):
     """boot: partition for /boot (whole disk: the new EFI partition itself; dual boot: a new ext4 /boot),
     esp: the existing EFI partition to share (dual boot only, never formatted)."""
+    require_unused_device(root)
+    if boot:
+        require_unused_device(boot)
     target = root
     if plan.get("encrypt"):
         progress(6, "Шифрую диск (LUKS2)")
@@ -497,7 +525,8 @@ def make_filesystems(plan, boot, root, esp):
     progress(7, "Создаю файловые системы")
     fs = plan.get("filesystem", "ext4")
     if fs == "btrfs":
-        run(f"mkfs.btrfs -f -L FurrOS {target} && udevadm settle")
+        run(["mkfs.btrfs", "-f", "-L", "FurrOS", target], detail=True)
+        run(["udevadm", "settle"], detail=True)
         # the swap file gets its own top-level @swap: nested inside @ it would be missing from every snapshot,
         # so booting a snapshot or rolling back would leave a failed swap unit behind (Arch wiki, Btrfs#Swap file)
         subs = ["@", "@home", "@log", "@pkg", "@snapshots"] + (["@swap"] if plan.get("swap") == "file" else [])
@@ -515,17 +544,20 @@ def make_filesystems(plan, boot, root, esp):
                 continue
             run(f"mount --mkdir -t btrfs -o {opts},subvol={sub} {target} {MNT}/{where}")
     else:
-        run(f"mkfs.ext4 -F -L FurrOS {target} && udevadm settle")
+        run(["mkfs.ext4", "-F", "-L", "FurrOS", target], detail=True)
+        run(["udevadm", "settle"], detail=True)
         run(f"mkdir -p {MNT} && mount -t ext4 {target} {MNT}")
     if esp:
         if boot:
-            run(f"mkfs.ext4 -F -L FurrOS-boot {boot} && udevadm settle")
+            run(["mkfs.ext4", "-F", "-L", "FurrOS-boot", boot], detail=True)
+            run(["udevadm", "settle"], detail=True)
             run(f"mount --mkdir -t ext4 {boot} {MNT}/boot")
         run(f"mount --mkdir -t vfat {esp} {MNT}/boot/efi")
     elif boot:
         # not "EFI": a volume label equal to the EFI directory name makes some firmware miss the directory (Arch wiki,
         # EFI system partition#Firmware does not see the EFI directory)
-        run(f"mkfs.fat -F32 -n FURROS {boot} && udevadm settle")
+        run(["mkfs.fat", "-F32", "-n", "FURROS", boot], detail=True)
+        run(["udevadm", "settle"], detail=True)
         # with /boot inside the Btrfs root the EFI partition only holds GRUB's loader
         run(f"mount --mkdir -t vfat {boot} {MNT}/{'boot/efi' if boot_in_root(plan) else 'boot'}")
     plan["_root_part"] = root
@@ -638,7 +670,8 @@ def release_disk(disk):
         run(["umount", "--all-targets", device], check=False)
         if device == "/dev/mapper/cryptroot":
             run(["cryptsetup", "close", "cryptroot"])
-    run(["udevadm", "settle"])
+    run(["udevadm", "settle"], detail=True)
+    require_unused_device(disk)
 
 
 def free_super_space():
@@ -1361,10 +1394,9 @@ def finish(plan):
     if not DRY:
         (MNT / "etc/sudoers.d/99-furros-install").unlink(missing_ok=True)
     run("sync")
-    run(["gpgconf", "--homedir", str(MNT / "etc/pacman.d/gnupg"), "--kill", "all"], check=False)
-    run(["umount", "-R", str(MNT)])
+    unmount_installation()
     if plan.get("encrypt"):
-        run("cryptsetup close cryptroot")
+        run(["cryptsetup", "close", "cryptroot"], detail=True)
     progress(100, "Готово! Гав!")
 
 
