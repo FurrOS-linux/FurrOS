@@ -24,10 +24,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "drivers"))
 import catalog  # noqa: E402
 import furros_hw  # noqa: E402
 from i18n import STRINGS  # noqa: E402
+from mirrors import prioritize_mirrorlist  # noqa: E402
 from package_progress import PackageProgress  # noqa: E402
 
 MNT = Path("/mnt/furros")
 SHARE = Path("/usr/share/furros")
+MIRRORLIST = Path("/etc/pacman.d/mirrorlist")
 DRY = False
 LANG = "ru"
 
@@ -158,6 +160,13 @@ def prepare(plan):
     step("prepare")
     progress(1, "Проверяю интернет и часы")
     run("timedatectl set-ntp true", check=False)
+    if not DRY:
+        progress(2, "Ищу самые быстрые зеркала")
+        mirrors = prioritize_mirrorlist(MIRRORLIST)
+        if mirrors:
+            progress(2, "Проверено зеркал: {0}. Быстрые поставлены первыми", mirrors)
+        else:
+            progress(2, "Использую текущий список зеркал Arch Linux")
     run("sed -i 's/^#\\?ParallelDownloads.*/ParallelDownloads = 2/' /etc/pacman.conf")
     # Keep pacman's idle timeout and its built-in mirror fallback.
     run("sed -i '/^DisableDownloadTimeout/d' /etc/pacman.conf")
@@ -616,7 +625,7 @@ def install_packages(plan):
     if multilib:
         run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' " + f"{MNT}/etc/pacman.conf")
     run(f"sed -i 's/^#Color/Color\\nILoveCandy/' {MNT}/etc/pacman.conf")
-    run(f"cp /etc/pacman.d/mirrorlist {MNT}/etc/pacman.d/mirrorlist")
+    run(["cp", str(MIRRORLIST), str(MNT / "etc/pacman.d/mirrorlist")])
 
 
 def release_disk(disk):
