@@ -190,13 +190,20 @@ def prepare(plan):
             progress(2, "Проверено зеркал: {0}. Быстрые поставлены первыми", mirrors)
         else:
             progress(2, "Использую текущий список зеркал Arch Linux")
+    progress(3, "Проверяю ключи Arch Linux")
+    # pacstrap verifies downloads with the live keyring, even with -K.
+    try:
+        run(["timeout", "90s", "systemctl", "start", "pacman-init.service"], detail=True)
+    except InstallError as error:
+        run(["systemctl", "--no-pager", "status", "pacman-init.service", "systemd-time-wait-sync.service"], check=False)
+        raise InstallError(T("Не удалось подготовить ключи Arch Linux. Проверь дату, время и подключение к интернету.")) from error
     run("sed -i 's/^#\\?ParallelDownloads.*/ParallelDownloads = 2/' /etc/pacman.conf")
     # Keep pacman's idle timeout and its built-in mirror fallback.
     run("sed -i '/^DisableDownloadTimeout/d' /etc/pacman.conf")
     if wants_multilib(plan):
         run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' /etc/pacman.conf")
-    # Test the package path the installation will actually use, before touching the target disk.
-    run(["pacman", "-Sy", "--needed", "--noconfirm", "archlinux-keyring"])
+    # Verify a signed package even when archlinux-keyring is already up to date.
+    run(["pacman", "-Sy", "--noconfirm", "archlinux-keyring"], detail=True)
     if not DRY and os.path.ismount(MNT):
         source = run(["findmnt", "-nro", "SOURCE", "--mountpoint", str(MNT)]).split("[", 1)[0].strip()
         unmount_installation()
