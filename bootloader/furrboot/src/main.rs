@@ -21,6 +21,7 @@ mod qoi;
 mod text;
 mod theme;
 mod ui;
+mod wc;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -120,8 +121,10 @@ impl Presenter {
         let t0 = clock::ms();
         self.put(gop, cv, 0, 0, w, h);
         let blt = clock::ms() - t0;
-        let fits = info.stride() >= w && gop.frame_buffer().size() >= info.stride() * h * 4;
-        if info.pixel_format() != PixelFormat::Bgr || !fits {
+        if info.pixel_format() != PixelFormat::Bgr
+            || info.stride() < w
+            || gop.frame_buffer().size() < info.stride() * h * 4
+        {
             self.how = format!("Blt {blt:.0} ms/frame (direct: format {:?})", info.pixel_format());
             return;
         }
@@ -256,6 +259,7 @@ fn main() -> Status {
     let Some(mut gop) = open_gop(gop_handle) else { return fallback_boot(&cfg) };
     pick_mode(&mut gop, cfg.resolution);
     let (w, h) = gop.current_mode_info().resolution();
+    let (wc_diag, mut cache_change) = wc::enable(&mut gop);
 
     bli::publish(&cfg, clock::per_ms());
     let cv = Canvas::new(w, h);
@@ -267,6 +271,9 @@ fn main() -> Status {
     let mut app = App::new(cv, text::Fonts::load(), th, lang, art, cfg, fw_ui, clock);
     let mut mouse = input::Pointers::open(clock::ms, true);
     app.diag = diagnostics(&gop, &app);
+    let wc_diag_index = app.diag.len();
+    app.diag.push(wc_diag);
+    app.diag.push(format!("modes: {}", gop.modes().map(|m| { let (w, h) = m.info().resolution(); format!("{w}×{h}") }).collect::<Vec<_>>().join(", ")));
     app.diag.extend(fs_diag);
     app.diag.extend(app.cfg.notes.clone());
     let (mut mx, mut my) = (w as f32 / 2.0, h as f32 / 2.0);
@@ -307,12 +314,24 @@ fn main() -> Status {
         if let Some(action) = app.tick(now, dt) {
             app.render(now);
             screen.present(&mut gop, &app.cv);
+            // A reset clears the mapping. A child boot image must get the firmware's original attributes.
+            if !matches!(&action, Action::Reboot | Action::PowerOff)
+                && let Some(change) = &cache_change
+                && let Err(status) = change.restore()
+            {
+                app.fail(format!("Could not restore frame buffer attributes: {status:?}. Reboot to retry."), now);
+                dirty = true;
+                continue;
+            }
             // whatever starts next (Windows, a kernel, another loader) needs the screen and the mouse
             drop(gop);
             drop(mouse);
             let err = perform(&mut app, action);
             let Some(g) = open_gop(gop_handle) else { return Status::DEVICE_ERROR };
             gop = g;
+            let (wc_diag, applied) = wc::enable(&mut gop);
+            app.diag[wc_diag_index] = wc_diag;
+            cache_change = applied;
             mouse = input::Pointers::open(clock::ms, false);
             screen.invalidate(); // whatever ran drew over the screen
             dirty = true;

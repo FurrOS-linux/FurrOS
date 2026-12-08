@@ -20,3 +20,5 @@
 > Скачать образ сейчас нельзя — пожалуйста, не распространяйте старые образы бет 1–4.
 
 Новости — [Telegram](https://t.me/FurrOS_Linux) · помощь — [Discord](https://discord.gg/ZA3GuBYKwG) · сайт — [furros.xyz](https://furros.xyz/)
+
+DMCA: briancarter8653526@gmail.com
