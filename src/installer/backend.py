@@ -802,6 +802,40 @@ def nvidia_legacy_driver(plan):
     gpu["early_kms"], gpu["drop_kms"] = NVIDIA_MODULES, True
 
 
+def broadcom_driver(plan):
+    if not (plan.get("_gpu") or {}).get("broadcom"):
+        return
+    kernels = ["linux"]
+    if plan.get("kernel") in ("linux-zen", "linux-lts"):
+        kernels.append(plan["kernel"])
+    if plan.get("_furros_kernel"):
+        kernels.append("linux-furros")
+
+    progress(73, "Настраиваю Wi-Fi Broadcom")
+    try:
+        # The required packages already synchronized the target database. Use the same kernel versions.
+        run(["pacman", "-S", "--needed", "--noconfirm", *furros_hw.broadcom_packages(kernels)],
+            chroot=True, env={"LC_ALL": "C"})
+        if DRY:
+            return
+        built = set()
+        for module in MNT.glob("usr/lib/modules/*/updates/dkms/wl.ko*"):
+            try:
+                built.add((module.parents[2] / "pkgbase").read_text().strip())
+            except OSError:
+                continue
+        if not built.intersection(kernels):
+            # Keep the in-kernel Wi-Fi fallback if DKMS installed only the driver's blacklist.
+            run(["pacman", "-R", "--noconfirm", "broadcom-wl-dkms"], chroot=True)
+            raise InstallError("DKMS did not build the Broadcom kernel module")
+        if missing := sorted(set(kernels) - built):
+            out(f"! Broadcom module missing for: {', '.join(missing)}")
+            warn("Драйвер Broadcom собрался только для части ядер. Если Wi-Fi недоступен, выбери другое ядро в меню загрузки.")
+    except InstallError as error:
+        out(f"! Broadcom: {error}")
+        warn("Драйвер Wi-Fi Broadcom не удалось настроить. После перезагрузки подключись по кабелю или через USB-модем телефона и запусти sudo furros-drivers --install.")
+
+
 def configure(plan):
     step("system")
     progress(74, "Настраиваю язык, время и имя компьютера")
@@ -1151,20 +1185,21 @@ def extras(plan):
     if "aur" in apps:
         warn("Помощник AUR можно установить отдельно после первого входа.")
     # COSMIC's store pulls flatpak in on its own: without Flathub it would open empty
-    if "flatpak" in apps or os.path.exists(f"{MNT}/usr/bin/flatpak"):
+    if "flatpak" in apps or "gaming" in apps or (MNT / "usr/bin/flatpak").is_file():
         progress(88, "Подключаю Flathub")
-        run(["flatpak", "remote-add", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"],
-            chroot=True, check=False)
+        try:
+            run(["timeout", "--kill-after=5s", "45s", "flatpak", "remote-add", "--if-not-exists", "flathub",
+                 "https://dl.flathub.org/repo/flathub.flatpakrepo"], chroot=True)
+        except InstallError as error:
+            out(f"! Flathub: {error}")
+            warn("Flathub не удалось подключить. Его можно добавить после первого входа.")
     if "gaming" in apps:
         progress(88, "Включаю игровой режим")
         # GameMode may raise game priority only for members of its group
         run(["usermod", "-aG", "gamemode", u], chroot=True, check=False)
         # while a game runs: higher CPU priority, best I/O priority, no screensaver
         write("/etc/gamemode.ini", "[general]\nrenice=10\nsoftrealtime=auto\nioprio=0\ninhibit_screensaver=1\n")
-        # not in the Arch repos (AUR only): Windows programs, Epic/GOG games and Proton versions from Flathub
-        progress(89, "Ставлю Bottles, Heroic и ProtonPlus из Flathub")
-        run(["flatpak", "install", "-y", "--noninteractive", "--system", "flathub", "com.usebottles.bottles",
-             "com.heroicgameslauncher.hgl", "com.vysp3r.ProtonPlus"], chroot=True, check=False)
+        warn("Bottles, Heroic и ProtonPlus можно установить из Flathub после первого входа.")
         # MangoHud overlay in FurrOS colours, right Shift+F12 shows/hides it
         write(f"/home/{u}/.config/MangoHud/MangoHud.conf",
               "legacy_layout=false\nfps\nframetime\ncpu_stats\ncpu_temp\ngpu_stats\ngpu_temp\nram\nvram\n"
@@ -1333,7 +1368,8 @@ def finish(plan):
     progress(100, "Готово! Гав!")
 
 
-STEPS = [prepare, partition, install_packages, copy_furros_files, furros_kernel, nvidia_legacy_driver, configure, users, desktop_setup, extras,
+STEPS = [prepare, partition, install_packages, copy_furros_files, furros_kernel, nvidia_legacy_driver, broadcom_driver,
+         configure, users, desktop_setup, extras,
          bootloader, finish]
 
 
