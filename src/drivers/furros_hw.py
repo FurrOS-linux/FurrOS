@@ -40,16 +40,14 @@ def gpus(lspci_text=None):
 
 
 BROADCOM = "14e4"
-# Broadcom Wi-Fi chips that only work with the proprietary "wl" driver (Arch wiki, "Broadcom wireless"):
-# BCM4311/4312/4313/4321/4322/43224/43225/43227/43228/4331/4352/4360/43142. Only installed where such a chip is
-# found: broadcom-wl blacklists brcmfmac and friends, which newer Broadcom chips need (that is also why the live ISO
-# doesn't carry it — these laptops install over a cable or USB tethering, and get Wi-Fi after the reboot).
+# Only select the proprietary wl driver for this list. Its blacklist would disable
+# the in-kernel drivers used by other Broadcom adapters.
 BROADCOM_WL = {"4311", "4312", "4727", "4328", "432b", "4353", "4357", "4358", "4359", "4331", "43b1", "43a0",
                "4365"}
 
 
 def broadcom_wl_wifi(lspci_text=None):
-    """Names of network controllers (PCI class 0280) that need broadcom-wl."""
+    """Names of Broadcom Wi-Fi controllers (PCI class 0280) selected for wl."""
     text = _lspci() if lspci_text is None else lspci_text
     res = []
     for line in text.splitlines():
@@ -111,7 +109,8 @@ def virt():
 
 def plan(cards=None, multilib=False, laptop=None, vm=None):
     """What to install for these cards. Returns a dict:
-        packages     list of repo packages
+        packages     list of standard driver packages
+        broadcom     detected Wi-Fi adapters selected for the optional wl driver
         nvidia       "open" | "legacy" | "nouveau" | None (the NVIDIA card's driver, if any)
         early_kms    kernel modules to load from the initramfs (proprietary NVIDIA)
         drop_kms     True when the initramfs `kms` hook must go (it would pull in nouveau)
@@ -186,9 +185,9 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
         pk.append("fprintd")
         res["notes"].append(("ok", "Сканер отпечатков пальцев: вход по пальцу (fprintd)", []))
 
-    for name in broadcom_wl_wifi():
-        pk.append("broadcom-wl")
-        res["notes"].append(("ok", "{0}: драйвер Wi-Fi Broadcom (broadcom-wl)", [name]))
+    res["broadcom"] = broadcom_wl_wifi()
+    for name in res["broadcom"]:
+        res["notes"].append(("ok", "{0}: драйвер Wi-Fi Broadcom (DKMS)", [name]))
 
     if vm == "oracle":
         pk.append("virtualbox-guest-utils")
@@ -211,6 +210,11 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
 
 
 KERNELS = ("linux", "linux-zen", "linux-lts", "linux-furros")
+
+
+def broadcom_packages(kernels):
+    headers = [f"{kernel}-headers" for kernel in dict.fromkeys(kernels) if kernel in KERNELS]
+    return ["broadcom-wl-dkms", *headers]
 
 
 def for_kernels(res, kernels, dkms=False):
@@ -248,12 +252,16 @@ def multilib_enabled():
 
 
 def main(argv):
-    p = for_kernels(plan(multilib=multilib_enabled()), installed_kernels())
+    kernels = installed_kernels()
+    p = for_kernels(plan(multilib=multilib_enabled()), kernels)
     print("🐾 FurrOS: видеокарты / graphics cards\n")
     for level, text, args in p["notes"]:
         print(("  ✓ " if level == "ok" else "  ! ") + text.format(*args))
-    missing = [x for x in p["packages"] if not _installed(x)]
-    print("\nНужные пакеты / packages:", " ".join(p["packages"]))
+    packages = p["packages"]
+    if p["broadcom"]:
+        packages = list(dict.fromkeys(packages + broadcom_packages(kernels)))
+    missing = [x for x in packages if not _installed(x)]
+    print("\nНужные пакеты / packages:", " ".join(packages))
     if not missing:
         print("✓ Всё уже установлено / everything is installed")
     else:
