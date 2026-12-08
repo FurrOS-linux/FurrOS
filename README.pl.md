@@ -20,3 +20,5 @@ Tymczasowo wycofaliśmy obraz FurrOS (ISO) z publicznego dostępu. Projekt nie j
 > Obrazu nie można teraz pobrać — prosimy, nie rozpowszechniajcie starych obrazów bet 1–4.
 
 Wiadomości — [Telegram](https://t.me/FurrOS_Linux) · pomoc — [Discord](https://discord.gg/ZA3GuBYKwG) · strona — [furros.xyz](https://furros.xyz/)
+
+DMCA: briancarter8653526@gmail.com
