@@ -2,23 +2,27 @@
 
 <img src="brand/furros-logo.png" alt="FurrOS" width="120" />
 
-# FurrOS — projekt jest na chwilę wstrzymany
+# FurrOS Legacy — Stary obraz FurrOS z poprawkami luk bezpieczeństwa i błędów, do testów przez użytkowników projektu.
 
-[Русский](README.md) · [English](README.en.md) · **Polski** · [Español](README.es.md)
+**Polski** · [Русский](README.md) · [English](README.en.md) · [Español](README.es.md)
 
 </div>
 
-Tymczasowo wycofaliśmy obraz FurrOS (ISO) z publicznego dostępu. Projekt nie jest zamykany: porządkujemy sprawy i wrócimy z betą 5.
+## Oparte na:
+> Jądro: Arch Linux (CachyOS)
+> Środowisko graficzne: KDE Plasma
+>
+> Zawiera treści autorów: [LapaLilPup](https://x.com/Lapalilpup) (**wszelkie prawa zastrzeżone**, [nitter](nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](nitter.catsarch.com/sxshely)),
 
-### Dlaczego
+## Pobieranie
+> Strona: !wkrótce!
+>
+> Lustro 1 (google drive): https://drive.google.com/file/d/1NOk5a5UwALeiMsFqJBzZ5SxQFX-9RPGk/view?usp=sharing
+>
+> Lustro 2 (@bobrinow vlessforu): http://dl.furros.xyz:8000/furros-1.0-x86_64.iso
 
-- **Jądro.** Jądro `linux-furros` to jądro [CachyOS](https://github.com/CachyOS/linux-cachyos) przebudowane dla FurrOS. Nazywaliśmy je „własnym”, nie podawaliśmy CachyOS i nie publikowaliśmy źródeł.
-- **Licencje.** Sprawdzamy wszystko, co sami rozpowszechniamy: jądro i inne pakiety na GPL (z pełnymi źródłami dla wszystkich wydanych bet), czcionki, grafiki i tapety.
-- **Błędy.** Kończymy gotowe poprawki: czarny ekran na NVIDIA, instalacja zawieszona na 10%, wolny system live itd.
+Obraz w formacie aktualizacji pojawi się wkrótce, prosimy o cierpliwość.
 
-> Już zainstalowany FurrOS działa jak wcześniej, aktualizacje nadal przychodzą przez `furros-update`.
-> Obrazu nie można teraz pobrać — prosimy, nie rozpowszechniajcie starych obrazów bet 1–4.
-
-Wiadomości — [Telegram](https://t.me/FurrOS_Linux) · pomoc — [Discord](https://discord.gg/ZA3GuBYKwG) · strona — [furros.xyz](https://furros.xyz/)
+Nowości — [Telegram](https://t.me/FurrOS_Linux) · pomoc — [Discord](https://discord.gg/ZA3GuBYKwG) · strona — [furros.xyz](https://furros.xyz/)
 
 DMCA: briancarter8653526@gmail.com
