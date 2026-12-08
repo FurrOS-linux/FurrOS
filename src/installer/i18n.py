@@ -568,6 +568,11 @@ _T = [
   "He leído y acepto las condiciones de uso"),
  # backend progress
  ("Проверяю интернет и часы", "Checking internet and clock", "Sprawdzam internet i zegar", "Comprobando internet y reloj"),
+ ("Проверяю ключи Arch Linux", "Checking Arch Linux keys", "Sprawdzam klucze Arch Linux", "Comprobando las claves de Arch Linux"),
+ ("Не удалось подготовить ключи Arch Linux. Проверь дату, время и подключение к интернету.",
+  "Could not prepare the Arch Linux keyring. Check the date, time and internet connection.",
+  "Nie udało się przygotować kluczy Arch Linux. Sprawdź datę, godzinę i połączenie z internetem.",
+  "No se pudo preparar el llavero de Arch Linux. Comprueba la fecha, la hora y la conexión a internet."),
  ("Проверю зеркало пакетов перед изменением диска.", "The package mirror will be checked before changing the disk.",
   "Serwer pakietów zostanie sprawdzony przed zmianami na dysku.", "Se comprobará el servidor de paquetes antes de modificar el disco."),
  ("Legacy BIOS: установлю совместимый загрузчик", "Legacy BIOS: a compatible bootloader will be installed",
