@@ -11,6 +11,7 @@
 ## Базируется на:
 > Ядро: Arch Linux (CachyOS)
 > Графическая оболочка: KDE Plasma
+>
 > Содержит контент авторов: [LapaLilPup](https://x.com/Lapalilpup) (rights reserved, [nitter](nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](nitter.catsarch.com/sxshely)), 
 
 ## Загрузка
