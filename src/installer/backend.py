@@ -792,7 +792,7 @@ def copy_furros_files(plan):
         manifest = load_video_manifest(manifest_path)
         downloaded = f"/var/lib/furros/wallpapers/{video}"
         if video in manifest["videos"]:
-            progress(71, "Скачиваю живые обои")
+            progress(71, "Скачиваю живые обои из интернета. Подожди немного…")
         if fetch_video(manifest, video, MNT / downloaded.lstrip("/")):
             video_path = downloaded
         else:
