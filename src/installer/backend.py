@@ -699,7 +699,17 @@ FURROS_PACKAGES = ["furros-mirrorlist", "furros-branding", "furros-wallpapers", 
                    "furros-drivers"]
 
 
-def install_furros_repo(repo):
+def wallpaper_player(desktop):
+    if desktop == "kde":
+        return "plasma6-wallpapers-smart-video-wallpaper-reborn"
+    if desktop in catalog.X11_VIDEO_DESKTOPS:
+        return "xwinwrap-git"
+    if desktop in catalog.VIDEO_DESKTOPS:
+        return "mpvpaper"
+    return None
+
+
+def install_furros_repo(repo, desktop):
     """Install signed packages and the trust anchor carried by the installation medium."""
     fingerprint = (repo / "furros.fingerprint").read_text().strip().upper()
     revoked = (SHARE / "revoked-signers").read_text().splitlines()
@@ -730,6 +740,16 @@ def install_furros_repo(repo):
         run(["pacman", "-U", "--config", f"{inside}/pacman.conf", "--noconfirm", "--needed",
              "--overwrite", "/etc/skel/*", "--overwrite", "/etc/xdg/*", "--overwrite", "/etc/dconf/*",
              *archives], chroot=True)
+        if player := wallpaper_player(desktop):
+            candidates = list(repo.glob(f"{player}-[0-9]*.pkg.tar.zst"))
+            if len(candidates) == 1:
+                archive = candidates[0]
+                signature = archive.with_name(archive.name + ".sig")
+                if signature.is_file():
+                    for source in (archive, signature):
+                        shutil.copyfile(source, staging / source.name)
+                    run(["pacman", "-U", "--config", f"{inside}/pacman.conf", "--noconfirm", "--needed",
+                         f"{inside}/{archive.name}"], chroot=True, check=False)
         if not re.search(r"(?m)^\s*\[furros\]\s*$", original):
             conf.write_text(original + "\n[furros]\nSigLevel = Required\nInclude = /etc/pacman.d/furros-mirrorlist\n")
 
@@ -738,8 +758,9 @@ def copy_furros_files(plan):
     step("branding")
     progress(70, "Переношу оформление FurrOS")
     repo = SHARE / "repo"
+    de = catalog.desktop(plan["desktop"])
     if not DRY and (repo / "furros.fingerprint").is_file():
-        install_furros_repo(repo)
+        install_furros_repo(repo, de["id"])
         files = []
     else:  # an ISO without the repository: copy the files like before
         files = [] if DRY else (SHARE / "files.list").read_text().splitlines()
@@ -756,7 +777,6 @@ def copy_furros_files(plan):
     bg = "/usr/share/backgrounds/furros"
     wp = plan.get("wallpaper", "furros-default.png")
     video = plan.get("wallpaper_video")
-    de = catalog.desktop(plan["desktop"])
     # animated wallpapers keep their still frame next to the video; it is used for the lock screen
     # and on desktops that can't play video. A static wallpaper (or a video that isn't there) uses the plain file,
     # so the login screen never ends up pointing at a missing picture
@@ -1195,8 +1215,7 @@ def desktop_setup(plan):
         write("/etc/furros/vm-software-gl", f"{virt}\n")
 
     if plan.get("wallpaper_video") and not DRY:
-        stem = ("plasma6-wallpapers-smart-video-wallpaper-reborn" if de["id"] == "kde"
-                else "xwinwrap-git" if de["id"] in catalog.X11_VIDEO_DESKTOPS else "mpvpaper")
+        stem = wallpaper_player(de["id"])
         if subprocess.run(["arch-chroot", str(MNT), "pacman", "-Qq", stem],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
             warn("Проигрыватель живых обоев недоступен. Будет показан статический кадр.")
