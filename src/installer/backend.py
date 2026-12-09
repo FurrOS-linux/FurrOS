@@ -164,7 +164,7 @@ def device_info(device):
 def require_unused_device(device):
     if DRY:
         return
-    mounts = run(["lsblk", "--list", "--raw", "--noheadings", "--output", "MOUNTPOINTS", "--", device], detail=True)
+    mounts = run(["lsblk", "--list", "--noheadings", "--output", "MOUNTPOINTS", "--", device], detail=True)
     if mounts.strip():
         raise InstallError(T("Устройство {0} всё ещё смонтировано или используется для подкачки. "
                              "Закрой программы и окна, открытые на этом устройстве.", device))
