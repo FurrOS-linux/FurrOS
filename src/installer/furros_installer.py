@@ -1454,7 +1454,7 @@ class LookPage(Page):
         elif de["id"] in catalog.VIDEO_DESKTOPS:
             note = tr("В {0} они будут двигаться прямо на рабочем столе. Звука нет.").format(de["name"])
             if load_video_manifest(ROOT / "usr/share/backgrounds/furros/animated/video-manifest.json")["videos"]:
-                note += " " + tr("Выбранный ролик скачается во время установки.")
+                note += " " + tr("Выбранный ролик скачается из интернета во время установки. Это может занять немного времени.")
             if VIRT:
                 note += " " + tr("В виртуальной машине без 3D-ускорения видео рисует процессор: если всё тормозит, "
                                  "выбери обычные обои (их можно сменить потом в приложении «Обои FurrOS»).")
