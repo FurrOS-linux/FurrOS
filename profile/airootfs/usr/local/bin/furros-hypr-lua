@@ -6,28 +6,33 @@
 # hyprland.conf stays untouched (the user's own changes can be carried over by hand).
 # Run by the pacman hook 61-furros-hyprland-lua.hook; safe to run again (it never overwrites hyprland.lua).
 set -u
+if (( EUID == 0 )); then
+    status=0
+    while IFS=: read -r user _ uid _ _ home _; do
+        [[ $uid =~ ^[0-9]+$ && $uid -ge 1000 && $uid -lt 60000 && $home == /home/* ]] || continue
+        runuser -u "$user" -- /usr/local/bin/furros-hypr-lua || status=1
+    done < /etc/passwd
+    exit "$status"
+fi
 SKEL=/usr/share/furros/skel/hyprland/.config/hypr/hyprland.lua
 [ -f "$SKEL" ] || exit 0
 LAYOUTS=us,ru; VARIANTS=; TOGGLE=grp:alt_shift_toggle
 [ -r /etc/furros/keyboard.conf ] && . /etc/furros/keyboard.conf
-for home in /home/*; do
-    d=$home/.config/hypr
+home=$HOME
+d=$home/.config/hypr
     # FurrOS Lua configs from before 13.11.2026: new windows opened maximized over the others (Firefox, Telegram…)
     if [ -f "$d/hyprland.lua" ] && grep -q 'FurrOS · Hyprland' "$d/hyprland.lua" && ! grep -q suppress-maximize-events "$d/hyprland.lua"; then
         { echo; sed -n '/^-- apps like Firefox/,$p' "$SKEL"; } >> "$d/hyprland.lua"
         echo "furros: $home: Hyprland — new windows no longer cover the others"
     fi
-    [ -f "$d/hyprland.conf" ] && [ ! -e "$d/hyprland.lua" ] || continue
-    owner=$(stat -c %U:%G "$home")
-    install -o "${owner%%:*}" -g "${owner##*:}" -m 644 "$SKEL" "$d/hyprland.lua"
+    [ -f "$d/hyprland.conf" ] && [ ! -e "$d/hyprland.lua" ] || exit 0
+    install -m 644 "$SKEL" "$d/hyprland.lua" || exit 1
     if [ ! -e "$home/.config/furros/keyboard-hypr.lua" ]; then
-        install -d -o "${owner%%:*}" -g "${owner##*:}" "$home/.config/furros"
+        install -d "$home/.config/furros" || exit 1
         printf 'hl.config({ input = { kb_layout = "%s", kb_options = "%s" } })\n' "$LAYOUTS" "$TOGGLE" \
-            > "$home/.config/furros/keyboard-hypr.lua"
-        chown "$owner" "$home/.config/furros/keyboard-hypr.lua"
+            > "$home/.config/furros/keyboard-hypr.lua" || exit 1
     fi
     # Super+Space switches the layout: the app menu stays on Super+D only (same as the installer does)
     [ "$TOGGLE" = grp:win_space_toggle ] && sed -i '/^hl\.bind(mod \.\. " + Space"/d' "$d/hyprland.lua"
     echo "furros: $home: Hyprland 0.57 reads only hyprland.lua — the FurrOS one is in place (hyprland.conf kept)"
-done
 exit 0

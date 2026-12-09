@@ -3,7 +3,7 @@
 BASE_PACKAGES = [
     "base", "linux", "linux-firmware", "intel-ucode", "amd-ucode", "sof-firmware",
     "grub", "efibootmgr", "os-prober", "dosfstools", "ntfs-3g", "ntfsprogs", "exfatprogs", "btrfs-progs",
-    "networkmanager", "sudo", "nano", "vim", "bash-completion", "man-db", "man-pages",
+    "networkmanager", "openssh", "sudo", "nano", "vim", "bash-completion", "man-db", "man-pages",
     "pipewire", "pipewire-pulse", "pipewire-alsa", "pipewire-jack", "wireplumber", "rtkit",
     "noto-fonts", "noto-fonts-emoji", "ttf-dejavu",
     # Japanese/Chinese/Korean text (names in games, Discord, sites) showed as boxes everywhere (tester report 22.11)
@@ -20,8 +20,8 @@ BASE_PACKAGES = [
 # id, title, blurb, ram (MB idle, approx), level, display manager, packages, session name, x11?
 # desktops the testers haven't confirmed yet (beta, 24.11: MATE, Deepin)
 EXPERIMENTAL = " Экспериментальная: тестеры её ещё не проверили, возможны ошибки."
-# Zen / LTS: the stock and FurrOS kernels go in next to them as spares (backend.FURROS_KERNEL_WITH)
-KERNEL_SPARES = " Обычное ядро и ядро FurrOS ставятся рядом запасными (нужен интернет)."
+# Zen and LTS retain the standard Arch kernel as a fallback.
+KERNEL_SPARES = " Стандартное ядро Arch устанавливается как запасное."
 
 DESKTOPS = [
     {
@@ -193,7 +193,7 @@ APP_BUNDLES = [
                   "gst-libav", "ffmpeg"], "default": True},
     {"id": "graphics", "name": "Рисование и фото", "blurb": "Krita для рисования, GIMP для фото, Inkscape для векторов.",
      "packages": ["krita", "gimp", "inkscape"], "default": False},
-    {"id": "gaming", "name": "Игры", "blurb": "Steam, Lutris, Wine, GameMode, MangoHud и Gamescope, а из Flathub — Bottles (программы Windows), Heroic (Epic и GOG) и ProtonPlus (версии Proton). Включает multilib и игровые настройки.",
+    {"id": "gaming", "name": "Игры", "blurb": "Steam, Lutris, Wine, GameMode, MangoHud и Gamescope. Включает multilib и игровые настройки. Bottles, Heroic и ProtonPlus доступны во Flathub после первого входа.",
      "packages": ["steam", "lutris", "wine", "winetricks", "protontricks", "gamemode", "lib32-gamemode", "mangohud", "gamescope",
                   "lib32-mangohud", "flatpak"], "default": False, "multilib": True},
     {"id": "chat", "name": "Общение", "blurb": "Telegram и Discord.",
@@ -202,7 +202,7 @@ APP_BUNDLES = [
      "packages": ["obs-studio"], "default": False},
     {"id": "dev", "name": "Программирование", "blurb": "VS Code (OSS), base-devel, Python, Node.js, Rust (rustup).",
      "packages": ["code", "base-devel", "python-pip", "nodejs", "npm", "rustup"], "default": False},
-    {"id": "aur", "name": "Помощник AUR (yay)", "blurb": "Доступ к тысячам пакетов из AUR одной командой.",
+    {"id": "aur", "name": "Инструменты сборки AUR", "blurb": "Инструменты для сборки пакетов AUR после первого входа.",
      "packages": ["base-devel"], "default": True},
     {"id": "flatpak", "name": "Flatpak", "blurb": "Магазин приложений Flathub в песочнице. С ним Flatseal (права приложений) и Warehouse (управление Flatpak).",
      "packages": ["flatpak", "flatseal", "warehouse"], "default": False},
@@ -273,10 +273,14 @@ ANIMATED = [
     ("anim-nasty-dog", "Nasty Dog", False),
     ("anim-mommy", "Mommy", False),
     ("anim-ch4insaww", "Ch4insaww", True),
+    ("anim-lemonade", "Lemonade", False),
+    ("anim-take-my-meds", "Take My Meds", False),
+    ("anim-trust-me", "Trust Me", False),
 ]
 # desktops where the video actually moves; everywhere else a still frame is used
 # live (video) wallpapers: KDE (Smart Video Wallpaper), Wayland tilers (mpvpaper), X11 tilers (xwinwrap + mpv)
 VIDEO_DESKTOPS = {"kde", "hyprland", "sway", "niri", "cosmic", "i3", "bspwm", "awesome", "qtile"}   # COSMIC: mpvpaper
+MIN_PASSWORD_LENGTH = 8
 X11_VIDEO_DESKTOPS = {"i3", "bspwm", "awesome", "qtile"}
 
 # the kernel; "linux-furros" comes from [furros] once it is set up, so the stock kernel stays as the spare one

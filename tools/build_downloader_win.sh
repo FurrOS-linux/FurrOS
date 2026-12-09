@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FurrOS Downloader for Windows: one FurrOS-Downloader.exe (PyInstaller, PySide6 from D:\FurrOS\venv).
+# FurrOS Downloader for Windows, using PyInstaller and PySide6 from the checkout's venv.
 #   bash tools/build_downloader_win.sh [--testers]    --testers: the window looks in the private testers repository
 # Output: build-dl/out/FurrOS-Downloader[-testers].exe
 set -euo pipefail

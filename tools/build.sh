@@ -1,53 +1,101 @@
 #!/usr/bin/env bash
-# Builds FurrOS.iso on an Arch machine (the builder VM).
-#   usage: build.sh /root/furros-src
+# Build an ISO on Arch Linux. The source-only profile needs no private inputs.
+# Usage: sudo bash tools/build.sh <source-dir> <new-output-dir>
 set -euo pipefail
-SRC=${1:-/root/furros-src}
-WORK=/var/tmp/furros
+export LC_ALL=C TZ=UTC
+SRC=$(realpath "${1:-$(dirname "$0")/..}")
+OUT=$(realpath -m "${2:-./out}")
+BUILD_VERSION=${FURROS_BUILD_VERSION:-$(tr -d '\r' < "$SRC/VERSION")}
+if [[ ! $BUILD_VERSION =~ ^[0-9]+(\.[0-9]+)+([+-][A-Za-z0-9]+([.+-][A-Za-z0-9]+)*)?$ ]]; then
+    echo 'Invalid FurrOS build version.' >&2
+    exit 1
+fi
+if [[ -n ${FURROS_REPO_PUBLIC_KEY:-} && -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
+    echo 'Choose either package preparation or a signed repository to bundle.' >&2
+    exit 1
+fi
+if [[ -n ${FURROS_REPO_PUBLIC_KEY:-}${FURROS_SIGNED_REPO_DIR:-} && -z ${FURROS_REPO_SIGNER:-} ]]; then
+    echo 'Set FURROS_REPO_SIGNER to the independently known package-signing fingerprint.' >&2
+    exit 1
+fi
+signing_homes=()
+if [[ -n ${FURROS_REPO_SIGNER:-} && -z ${FURROS_REPO_PUBLIC_KEY:-}${FURROS_SIGNED_REPO_DIR:-} ]]; then
+    signing_homes+=("${FURROS_REPO_SIGNING_HOME:-}")
+fi
+if [[ -n ${FURROS_ISO_SIGNER:-} && -z ${FURROS_REPO_PUBLIC_KEY:-} ]]; then
+    signing_homes+=("${FURROS_ISO_SIGNING_HOME:-}")
+fi
+for signing_home in "${signing_homes[@]}"; do
+    [[ -n $signing_home ]] || continue
+    signing_home=$(realpath -e -- "$signing_home")
+    case "$signing_home/" in
+        "$SRC/"* | "$OUT/"*) echo 'Keep signing key material outside the sources and output.' >&2; exit 1 ;;
+    esac
+done
+if [[ -n $(find "$SRC/profile/airootfs" \( -name private-keys-v1.d -o -name secring.gpg -o -name '*.key' \) -print -quit) ]]; then
+    echo 'Found a private-key path in the image overlay.' >&2
+    exit 1
+fi
+umask 022
+mkdir -p -- "$OUT"
+[[ -z $(find "$OUT" -mindepth 1 -maxdepth 1 -print -quit) ]] || { echo 'Choose an empty output directory.' >&2; exit 1; }
+WORK=$(mktemp -d /var/tmp/furros-build.XXXXXXXX)
+cleanup() {
+    if findmnt -rn -o TARGET | grep -q "^$WORK/"; then
+        printf 'Build mounts still active in %s\n' "$WORK" >&2
+        return
+    fi
+    rm -rf --one-file-system -- "$WORK"
+}
+trap cleanup EXIT
 PROFILE=$WORK/profile
 AIR=$PROFILE/airootfs
 
-log() { printf '\e[38;2;127;240;240m🐾 %s\e[0m\n' "$*"; }
+log() { printf '%s\n' "$*"; }
 
-# a mirror that stopped syncing quietly bakes weeks-old packages (and missing security fixes) into the ISO:
-# drop every mirror more than 3 days behind before building (backup in mirrorlist.furros-bak)
-log "Mirror freshness"
-now=$(date +%s)
-cp /etc/pacman.d/mirrorlist /etc/pacman.d/mirrorlist.furros-bak
-while read -r url; do
-    base=${url%%\$repo*}
-    # an unreachable mirror must not kill the build (set -e + pipefail): it just counts as stale;
-    # an HTML error page full of digits is not a timestamp either
-    stamp=$(curl -sf -m 15 "${base}lastupdate" | tr -dc 0-9) || stamp=
-    [[ ${#stamp} -le 12 ]] || stamp=
-    if [[ -z $stamp ]] || (( now - stamp > 3 * 86400 )); then
-        log "  dropping stale mirror ${base} (lastupdate ${stamp:-?})"
-        grep -vF "Server = $url" /etc/pacman.d/mirrorlist > /tmp/mirrorlist.new || true
-        cat /tmp/mirrorlist.new > /etc/pacman.d/mirrorlist
-    fi
-done < <(sed -n 's/^Server = //p' /etc/pacman.d/mirrorlist)
-grep -q '^Server' /etc/pacman.d/mirrorlist || { echo "no fresh mirror left" >&2; cp /etc/pacman.d/mirrorlist.furros-bak /etc/pacman.d/mirrorlist; exit 1; }
-pacman -Syy --noconfirm >/dev/null
+if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
+    SOURCE_DATE_EPOCH=$(git -c "safe.directory=$SRC" -C "$SRC" log -1 --format=%ct 2>/dev/null || date -u +%s)
+fi
+[[ $SOURCE_DATE_EPOCH =~ ^[0-9]+$ ]] || { echo 'Invalid SOURCE_DATE_EPOCH' >&2; exit 1; }
+export SOURCE_DATE_EPOCH
 
-log "Fresh releng profile"
-rm -rf "$PROFILE" "$WORK/work"
-mkdir -p "$WORK/out"
-cp -r /usr/share/archiso/configs/releng "$PROFILE"
-# slow links: never give up on a download, fewer parallel streams
-sed -i 's/^#\?ParallelDownloads.*/ParallelDownloads = 4/; /^\[options\]/a DisableDownloadTimeout' "$PROFILE/pacman.conf"
+log 'Preparing the Arch releng profile'
+cp -a /usr/share/archiso/configs/releng "$PROFILE"
+sed -i 's/^#\?ParallelDownloads.*/ParallelDownloads = 2/' "$PROFILE/pacman.conf"
+if [[ -n ${FURROS_ARCH_SNAPSHOT:-} ]]; then
+    [[ $FURROS_ARCH_SNAPSHOT =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || { echo 'Use YYYY/MM/DD for FURROS_ARCH_SNAPSHOT' >&2; exit 1; }
+    printf 'Server = https://archive.archlinux.org/repos/%s/$repo/os/$arch\n' "$FURROS_ARCH_SNAPSHOT" > "$WORK/mirrorlist"
+    sed -i "s|^[[:space:]]*Include *= */etc/pacman.d/mirrorlist$|Include = $WORK/mirrorlist|" "$PROFILE/pacman.conf"
+    expected=$(sed 's/^Server = //;s/\$repo/core/g;s/\$arch/x86_64/g' "$WORK/mirrorlist")
+    [[ $(pacman-conf --config "$PROFILE/pacman.conf" --repo core Server) == "$expected" ]] || {
+        echo 'Arch snapshot was not selected by the releng configuration.' >&2
+        exit 1
+    }
+fi
 
 log "Overlay FurrOS files"
 cp -rT "$SRC/profile/airootfs" "$AIR"
 mkdir -p "$AIR/usr/lib/furros"
+printf '%s\n' "$BUILD_VERSION" > "$AIR/usr/share/furros/build-version"
+bash "$AIR/usr/local/bin/furros-brand" --write-os-release \
+    "$AIR/usr/share/furros/build-version" "$AIR/etc/os-release"
 cp -r "$SRC/src/installer" "$AIR/usr/lib/furros/installer"
 cp -r "$SRC/src/academy" "$AIR/usr/lib/furros/academy"
 cp -r "$SRC/src/drivers" "$AIR/usr/lib/furros/drivers"
 cp -r "$SRC/src/wallpapers" "$AIR/usr/lib/furros/wallpapers"
 find "$AIR/usr/lib/furros" -name __pycache__ -prune -exec rm -rf {} +
-# Windows checkouts may carry CRLF: normalize every text file
-grep -rIl $'\r' "$AIR" "$PROFILE/packages.x86_64" 2>/dev/null | xargs -r sed -i 's/\r$//'
-cp "$SRC/profile/packages.extra" /tmp/furros-packages.extra
-sed -i 's/\r$//' /tmp/furros-packages.extra
+# Normalize CRLF from Windows checkouts.
+while IFS= read -r -d '' file; do
+    sed -i 's/\r$//' "$file"
+done < <(grep -rIlZ $'\r' "$AIR" "$PROFILE/packages.x86_64")
+sed 's/\r$//' "$SRC/profile/packages.extra" > "$WORK/packages.extra"
+
+for po in "$SRC"/src/update/locale/*.po; do
+    lang=$(basename "$po" .po)
+    dir="$AIR/usr/share/locale/$lang/LC_MESSAGES"
+    mkdir -p "$dir"
+    msgfmt --check-format -o "$dir/furros-update.mo" "$po"
+done
 
 log "Terms of use as a file"
 python3 - "$AIR/usr/lib/furros/installer" "$AIR/usr/share/furros/TERMS.md" <<'EOF'
@@ -65,24 +113,57 @@ for lang in ("ru", "en", "pl", "es"):
 open(sys.argv[2], "w").write("\n\n---\n\n".join(md) + "\n")
 EOF
 
-log "Animated wallpapers and prebuilt packages"
-mkdir -p "$AIR/usr/share/backgrounds/furros/animated" "$AIR/usr/share/furros/pkgs"
-cp /root/videos/out/anim-*.mp4 /root/videos/out/anim-*.png "$AIR/usr/share/backgrounds/furros/animated/"
-cp /root/pkgs/*.pkg.tar.zst "$AIR/usr/share/furros/pkgs/"
-
-log "FurrOS cursor theme (Breeze with FurrOS accents; rendered once, then cached)"
-# index.theme is written last, so a render cut short (power loss) is redone instead of shipped half-done
-if [[ ! -f /root/cursor-out/white/FurrOS/index.theme ]]; then
-    rm -rf /root/cursor-out/white
-    mkdir -p /root/cursor-out/white
-    python3 "$SRC/tools/make_cursor.py" --build white /root/cursor-out/white
-fi
-mkdir -p "$AIR/usr/share/icons"
-rm -rf "$AIR/usr/share/icons/FurrOS"
-cp -a /root/cursor-out/white/FurrOS "$AIR/usr/share/icons/FurrOS"
-
 log "Wallpaper link, services"
-ln -sf furros-lapa-wave.png "$AIR/usr/share/backgrounds/furros/current.png"
+backgrounds="$AIR/usr/share/backgrounds/furros"
+mkdir -p "$backgrounds/animated"
+if [[ -n ${FURROS_WALLPAPERS_DIR:-} ]]; then
+    [[ -d $FURROS_WALLPAPERS_DIR ]] || { echo 'Wallpaper directory is missing.' >&2; exit 1; }
+    for asset in "$FURROS_WALLPAPERS_DIR"/anim-*.png; do
+        [[ -f $asset ]] || continue
+        name=${asset##*/}
+        [[ $name =~ ^anim-[a-z0-9-]+\.png$ ]] || { echo "Invalid wallpaper file: $name" >&2; exit 1; }
+        install -m 0644 "$asset" "$backgrounds/animated/$name"
+    done
+    default_mirrors="https://github.com/alexmoondev/FurrOS/releases/download/v$BUILD_VERSION"
+    for domain in furros.xyz furros.online furros.ru; do
+        default_mirrors+=" https://$domain/downloads/wallpapers/v$BUILD_VERSION"
+    done
+    read -r -a wallpaper_mirrors <<< "${FURROS_WALLPAPER_MIRRORS:-$default_mirrors}"
+    PYTHONPATH="$SRC/src/wallpapers" python3 - "$FURROS_WALLPAPERS_DIR" "$backgrounds/animated/video-manifest.json" "${wallpaper_mirrors[@]}" <<'EOF'
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+from furros_wallpaper_assets import load_video_manifest
+
+source, target = map(Path, sys.argv[1:3])
+videos = {}
+for video in sorted(source.glob("anim-*.mp4")):
+    if not re.fullmatch(r"anim-[a-z0-9-]+\.mp4", video.name):
+        raise SystemExit(f"Invalid wallpaper filename: {video.name}")
+    if not video.with_suffix(".png").is_file() or video.with_suffix(".png").stat().st_size == 0:
+        raise SystemExit(f"Missing still frame for {video.name}")
+    with video.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    videos[video.name] = {"sha256": digest, "size": video.stat().st_size}
+
+if videos:
+    manifest = {"mirrors": sys.argv[3:], "videos": videos}
+    target.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if load_video_manifest(target) != manifest:
+        raise SystemExit("Invalid video wallpaper manifest or mirror URLs")
+EOF
+fi
+# Keep the bundled previews usable as still wallpapers when no full-size frame is shipped.
+for frame in "$AIR"/usr/share/furros/thumbs/anim-*.png; do
+    [[ -f $frame ]] || continue
+    target="$backgrounds/animated/${frame##*/}"
+    [[ -f $target ]] || install -m 0644 "$frame" "$target"
+done
+wallpaper=furros-lapa-wave.png
+[[ -f $backgrounds/$wallpaper ]] || wallpaper=furros-default.png
+ln -sf "$wallpaper" "$backgrounds/current.png"
 SD=$AIR/etc/systemd/system
 mkdir -p "$SD/multi-user.target.wants"
 ln -sf /usr/lib/systemd/system/sddm.service "$SD/display-manager.service"
@@ -103,13 +184,16 @@ rm -f "$SD/multi-user.target.wants/systemd-networkd.service" "$SD/multi-user.tar
       "$SD/network-online.target.wants/systemd-networkd-wait-online.service" \
       "$SD/systemd-networkd-wait-online.service.d" -r 2>/dev/null || true
 rm -f "$SD/multi-user.target.wants/systemd-networkd.service"
-# security: releng starts sshd for remote installs, but the live user furry/furry has passwordless sudo,
-# so anyone on the same network could log in as root. FurrOS installs locally: no SSH server in the live system,
-# and no LLMNR (name spoofing on public Wi-Fi)
+# Restrict live administration to the console and disable local name discovery.
 rm -f "$SD/multi-user.target.wants/sshd.service"
 rm -f "$AIR/etc/ssh/sshd_config.d/10-archiso.conf"
+for unit in sshd.service sshd.socket sshd@.service sshd-unix-local.socket sshd-vsock.socket; do
+    ln -sf /dev/null "$SD/$unit"
+done
+mkdir -p "$AIR/etc/cloud"
+touch "$AIR/etc/cloud/cloud-init.disabled"
 mkdir -p "$AIR/etc/systemd/resolved.conf.d"
-printf '[Resolve]\nLLMNR=no\nMulticastDNS=no\n' > "$AIR/etc/systemd/resolved.conf.d/80-furros-privacy.conf"
+printf '[Resolve]\nLLMNR=no\nMulticastDNS=no\n' > "$AIR/etc/systemd/resolved.conf.d/99-furros-privacy.conf"
 
 log "Identity"
 echo furros > "$AIR/etc/hostname"
@@ -133,14 +217,15 @@ grep -q plymouth "$AIR/etc/mkinitcpio.conf.d/archiso.conf" || { echo "plymouth h
 
 log "Packages"
 sed -i '/^virtualbox-guest-utils-nox$/d' "$PROFILE/packages.x86_64"
-grep -v '^#' /tmp/furros-packages.extra | sed '/^$/d' >> "$PROFILE/packages.x86_64"
+grep -v '^#' "$WORK/packages.extra" | sed '/^$/d' >> "$PROFILE/packages.x86_64"
 sort -u -o "$PROFILE/packages.x86_64" "$PROFILE/packages.x86_64"
 
 log "profiledef"
 P=$PROFILE/profiledef.sh
 sed -i 's/^iso_name=.*/iso_name="furros"/; s/^iso_publisher=.*/iso_publisher="FurrOS <https:\/\/furros.xyz>"/;
-        s/^iso_application=.*/iso_application="FurrOS Live"/; s/^iso_version=.*/iso_version="1.0"/;
+        s/^iso_application=.*/iso_application="FurrOS Live"/;
         s/^iso_label=.*/iso_label="FURROS_10"/' "$P"
+sed -i "s/^iso_version=.*/iso_version=\"$BUILD_VERSION\"/" "$P"
 cat >> "$P" <<'EOF'
 file_permissions+=(
   ["/usr/local/bin/furros-brand"]="0:0:755"
@@ -157,6 +242,8 @@ file_permissions+=(
   ["/usr/local/bin/furros-labwc-fix"]="0:0:755"
   ["/usr/local/bin/furros-academy"]="0:0:755"
   ["/usr/local/bin/furros-welcome"]="0:0:755"
+  ["/usr/local/bin/furros-ssh-setup"]="0:0:755"
+  ["/usr/lib/furros/ssh-setup"]="0:0:755"
   ["/usr/local/bin/furros-about"]="0:0:755"
   ["/usr/local/bin/furros-lapa"]="0:0:755"
   ["/usr/lib/furros/academy/furros_about.py"]="0:0:755"
@@ -176,9 +263,16 @@ file_permissions+=(
   ["/usr/lib/furros/installer/backend.py"]="0:0:755"
   ["/usr/lib/furros/installer/furros_installer.py"]="0:0:755"
   ["/usr/lib/furros/academy/furros_academy.py"]="0:0:755"
-  ["/usr/share/furros/skel/bspwm/.config/bspwm/bspwmrc"]="0:0:755"
 )
 EOF
+# mkarchiso aborts when a file_permissions entry points to a missing file.
+# The tiling-WM skel configs are not present in every source tree, so pin
+# their permissions only when they were actually staged.
+if [[ -e "$AIR/usr/share/furros/skel/bspwm/.config/bspwm/bspwmrc" ]]; then
+  cat >> "$P" <<'EOF'
+file_permissions+=(["/usr/share/furros/skel/bspwm/.config/bspwm/bspwmrc"]="0:0:755")
+EOF
+fi
 
 log "Boot menus"
 for f in $(grep -rl "Arch Linux" "$PROFILE"/efiboot "$PROFILE"/grub "$PROFILE"/syslinux 2>/dev/null); do
@@ -194,48 +288,11 @@ cp "$SRC/profile/airootfs/usr/share/furros/splash.png" "$PROFILE/syslinux/splash
 # no Cyrillic. The installed system writes its own kernel command line (FurrBoot keeps its own safe entry).
 python3 "$SRC/tools/live_safe_entries.py" "$PROFILE" || { log "FAILED: live safe-graphics entries"; exit 1; }
 
-# FurrBoot instead of systemd-boot for UEFI (bootloader/furros/furrboot.efi, or FURRBOOT_EFI=/path). It reads the
-# same Boot Loader Specification entries; the extra furrboot-* keys only give them names and pictures.
-# BIOS (syslinux) and Ventoy (grub/loopback.cfg) stay as they are. FURRBOOT_TEST=1: the ISO gets its own name.
-# FURRBOOT_EFI=none: systemd-boot as before.
-[[ -z ${FURRBOOT_EFI:-} && -f $SRC/bootloader/furros/furrboot.efi ]] && FURRBOOT_EFI=$SRC/bootloader/furros/furrboot.efi
-[[ ${FURRBOOT_EFI:-} == none ]] && FURRBOOT_EFI=""
-if [[ -n ${FURRBOOT_EFI:-} ]]; then
-    log "FurrBoot: UEFI menu of the live ISO = $FURRBOOT_EFI"
-    E=$PROFILE/efiboot/loader/entries
-    sed -i -E 's/^title .*/title    FurrOS Live/' "$E/01-archiso-linux.conf"
-    printf '%s\n' "furrboot-kind main" "furrboot-subtitle попробовать и установить" \
-        "furrboot-when обычный запуск" >> "$E/01-archiso-linux.conf"
-    if [[ -f $E/03-archiso-linux-safe.conf ]]; then
-        sed -i -E 's/^title .*/title    FurrOS Live — безопасная графика/' "$E/03-archiso-linux-safe.conf"
-        printf '%s\n' "furrboot-kind safe" "furrboot-when чёрный экран? запуск без драйвера видеокарты (nomodeset)" \
-            >> "$E/03-archiso-linux-safe.conf"
-    fi
-    if [[ -f $E/02-archiso-speech-linux.conf ]]; then
-        sed -i -E 's/^title .*/title    FurrOS Live с озвучкой/' "$E/02-archiso-speech-linux.conf"
-        printf '%s\n' "furrboot-kind kernel" "furrboot-when озвучка экрана для незрячих" >> "$E/02-archiso-speech-linux.conf"
-    fi
-    printf '%s\n' "# FurrBoot on the live medium" "timeout 10" "default 01-archiso-linux" "lang ru" "theme comic" \
-        "tz-offset 0" > "$PROFILE/efiboot/loader/furrboot.conf"
-    [[ ${FURRBOOT_TEST:-} == 1 ]] && sed -i 's/^iso_version=.*/iso_version="1.0-furrboot-test"/' "$PROFILE/profiledef.sh"
-    # mkarchiso copies systemd-boot from the image and only loader.conf from loader/: a patched copy of it
-    # also takes furrboot.conf and puts FurrBoot at \EFI\BOOT\BOOTX64.EFI (IA32 mixed mode keeps systemd-boot)
-    # (mkarchiso names it BOOT${target_arch}.EFI with target_arch "x64", lowercase: the El Torito/USB EFI image
-    # gets its EFI/ copied from there, so this one file is what every UEFI PC starts from the stick)
-    MKARCHISO=/root/mkarchiso-furrboot
-    sed -e '/"${isofs_dir}\/EFI\/BOOT\/BOOT${target_arch}.EFI"$/a\    if [[ "${target_arch,,}" == x64 ]]; then install -m 0644 -- "'"$FURRBOOT_EFI"'" "${isofs_dir}/EFI/BOOT/BOOT${target_arch}.EFI"; fi' \
-        -e '/install -m 0644 -- "${profile}\/efiboot\/loader\/loader.conf" "${work_dir}\/loader"$/a\    if [[ -e "${profile}/efiboot/loader/furrboot.conf" ]]; then install -m 0644 -- "${profile}/efiboot/loader/furrboot.conf" "${work_dir}/loader"; fi' \
-        /usr/bin/mkarchiso > "$MKARCHISO"
-    [[ $(grep -c 'furrboot' "$MKARCHISO") -eq 2 ]] || { echo "patching mkarchiso failed" >&2; exit 1; }
-    chmod +x "$MKARCHISO"
-else
-    MKARCHISO=mkarchiso
-fi
-
 log "List of FurrOS files the installer copies to the new system"
 (
   cd "$AIR"
   for p in usr/lib/furros/academy usr/lib/furros/drivers usr/local/bin/furros-drivers usr/local/bin/furros-update usr/local/bin/furros-report usr/local/bin/furros-report-gui usr/share/applications/furros-report.desktop usr/local/bin/furros-brand usr/local/bin/furros-firstrun usr/local/bin/furros-wallpaper usr/local/bin/furros-set-wallpaper usr/local/bin/furros-wallpapers-app usr/local/bin/furros-pacman-hint usr/lib/furros/wallpapers usr/local/bin/furros-academy usr/local/bin/furros-welcome usr/local/bin/furros-labwc-fix \
+           usr/local/bin/furros-ssh-setup usr/lib/furros/ssh-setup usr/share/applications/furros-ssh-setup.desktop usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy \
            usr/local/bin/furros-about usr/local/bin/furros-lapa usr/share/applications/furros-about.desktop etc/xdg/autostart/furros-lapa.desktop usr/share/furros-staya \
            usr/share/furros usr/share/backgrounds/furros usr/share/plymouth/themes/furros usr/share/grub/themes/furros \
            usr/share/sddm/themes/furros usr/share/color-schemes/FurrOS.colors usr/share/konsole/FurrOS.profile \
@@ -243,40 +300,76 @@ log "List of FurrOS files the installer copies to the new system"
            usr/share/applications/furros-academy.desktop usr/share/applications/furros-welcome.desktop usr/share/applications/furros-wallpapers.desktop \
            usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/furros-defaults.js \
            etc/xdg/autostart/furros-firstrun.desktop etc/xdg/autostart/furros-polkit-agent.desktop etc/grub.d/11_furros_safe_graphics etc/grub.d/45_furros_power etc/xdg/fastfetch etc/xdg/konsolerc etc/xdg/ksplashrc etc/xdg/kcminputrc \
-           usr/share/icons/FurrOS usr/share/sounds/furros etc/profile.d/furros-cursor.sh etc/profile.d/furros-terminal.sh etc/profile.d/furros-vm-graphics.sh etc/profile.d/furros-desktop.sh usr/local/bin/furros-desktop usr/lib/systemd/user-environment-generators/60-furros-vm-graphics usr/local/bin/furros-gpu-soft usr/local/bin/furros-picom etc/skel/.icons usr/share/plasma/look-and-feel/org.furros.desktop etc/furros/bashrc \
+           usr/share/sounds/furros etc/profile.d/furros-cursor.sh etc/profile.d/furros-terminal.sh etc/profile.d/furros-vm-graphics.sh etc/profile.d/furros-desktop.sh usr/local/bin/furros-desktop usr/lib/systemd/user-environment-generators/60-furros-vm-graphics usr/local/bin/furros-gpu-soft usr/local/bin/furros-picom etc/skel/.icons usr/share/plasma/look-and-feel/org.furros.desktop etc/furros/bashrc \
            etc/pacman.d/hooks/60-furros-branding.hook etc/pacman.d/hooks/61-furros-hyprland-lua.hook usr/local/bin/furros-hypr-lua etc/skel/.config usr/share/wallpapers/FurrOS* usr/share/plasma/avatars/furros-* usr/share/pixmaps/faces/furros-* \
            etc/dconf/db/gdm.d/01-furros etc/dconf/profile/gdm \
            etc/systemd/user/furros-firstrun-dde.service etc/systemd/user/dde-session-core.target.wants \
            etc/systemd/user/furros-dde-wm-guard.service etc/systemd/user/dde-session@x11.service.d usr/local/bin/furros-dde-wm-guard \
-           etc/systemd/user/furros-update-check.service etc/systemd/user/furros-update-check.timer etc/systemd/user/timers.target.wants; do
+           etc/systemd/user/furros-update-check.service etc/systemd/user/furros-update-check.timer etc/systemd/user/timers.target.wants \
+           etc/firefox/policies/policies.json; do
       [[ -e $p ]] && echo "/$p"
   done
-  for i in usr/share/icons/hicolor/*/apps/furros.png; do echo "/$i"; done
+  for i in usr/share/icons/hicolor/*/apps/furros.png usr/share/locale/*/LC_MESSAGES/furros-update.mo; do
+      [[ ! -f $i ]] || echo "/$i"
+  done
 ) > "$AIR/usr/share/furros/files.list"
 wc -l "$AIR/usr/share/furros/files.list"
 
-log "Signed [furros] repository"
-bash "$SRC/tools/build_repo.sh" "$AIR" /root/furros-repo-out
-# REPO_ONLY=1: fixes that live only in FurrOS packages (scripts, configs) go out without an ISO build
-if [[ ${REPO_ONLY:-} == 1 ]]; then log "REPO_ONLY: repository built, no ISO"; exit 0; fi
-mkdir -p "$AIR/usr/share/furros/repo"
-for f in /root/furros-repo-out/*; do
-    n=$(basename "$f"); n=${n%.sig}
-    [[ -e /root/repo-extra/$n ]] || cp "$f" "$AIR/usr/share/furros/repo/"
-done
-# the videos now ship in furros-wallpapers: the live session itself only needs their still frames
-rm -f "$AIR"/usr/share/backgrounds/furros/animated/*.mp4
+if [[ -n ${FURROS_REPO_PUBLIC_KEY:-} ]]; then
+    log 'Preparing unsigned FurrOS packages'
+    chmod 0711 "$WORK"
+    bash "$SRC/tools/build_repo.sh" "$AIR" "$OUT/repo" "$FURROS_REPO_PUBLIC_KEY"
+    exit 0
+elif [[ -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
+    log 'Verifying and staging the signed FurrOS package repository'
+    bash "$SRC/tools/repository.sh" stage "$FURROS_SIGNED_REPO_DIR" "$FURROS_REPO_SIGNER" \
+        "$AIR/usr/share/furros/revoked-signers" "$AIR/usr/share/furros/repo"
+    wallpaper_package=("$AIR"/usr/share/furros/repo/furros-wallpapers-[0-9]*.pkg.tar.zst)
+    if [[ ${#wallpaper_package[@]} -ne 1 || ! -f ${wallpaper_package[0]} ]]; then
+        echo 'Expected one signed furros-wallpapers package.' >&2
+        exit 1
+    fi
+    live_manifest="$backgrounds/animated/video-manifest.json"
+    package_manifest="$WORK/package-video-manifest.json"
+    bsdtar -xOf "${wallpaper_package[0]}" usr/share/backgrounds/furros/animated/video-manifest.json \
+        > "$package_manifest" 2>/dev/null || true
+    if [[ -s $live_manifest || -s $package_manifest ]]; then
+        cmp -s -- "$live_manifest" "$package_manifest" || { echo 'Wallpaper manifests differ.' >&2; exit 1; }
+    fi
+elif [[ -n ${FURROS_REPO_SIGNER:-} ]]; then
+    log 'Building a signed FurrOS package repository'
+    chmod 0711 "$WORK"
+    bash "$SRC/tools/build_repo.sh" "$AIR" "$WORK/repo"
+    cp -a -- "$WORK/repo" "$AIR/usr/share/furros/repo"
+fi
 
-log "mkarchiso (this takes a while)"
-rm -f "$WORK"/out/*.iso "$WORK"/out/*.iso.sig "$WORK"/out/*.iso.sha256
-"$MKARCHISO" -v -r -w "$WORK/work" -o "$WORK/out" "$PROFILE"
+log 'Building the ISO'
+mkarchiso -v -w "$WORK/work" -o "$OUT" "$PROFILE"
 
-log "Checksum and signature"
-cd "$WORK/out"
+{
+    printf 'SOURCE_DATE_EPOCH=%s\nFURROS_ARCH_SNAPSHOT=%s\n' "$SOURCE_DATE_EPOCH" "${FURROS_ARCH_SNAPSHOT:-rolling}"
+    printf 'FURROS_BUILD_VERSION=%s\n' "$BUILD_VERSION"
+    git -c "safe.directory=$SRC" -C "$SRC" rev-parse HEAD 2>/dev/null || true
+    pacman -Q archiso archlinux-keyring pacman
+} > "$OUT/build-environment.txt"
+(
+    cd "$SRC"
+    find VERSION bootloader brand kernel packages profile src tools -type f ! -path '*/__pycache__/*' ! -path '*/target/*' -print0 |
+        sort -z | xargs -0 sha256sum
+) > "$OUT/source-files.sha256"
+(
+    cd "$backgrounds/animated"
+    find . -maxdepth 1 -type f -print0 | sort -z | xargs -0r sha256sum
+) > "$OUT/wallpapers.sha256"
+cd "$OUT"
 for iso in *.iso; do
     sha256sum "$iso" > "$iso.sha256"
-    GNUPGHOME=/root/furros-gpg gpg --batch --yes --detach-sign -u 6D7CF8FE1B59637ACAA90BF66FA5E284DD02E46E "$iso"
-    GNUPGHOME=/root/furros-gpg gpg --verify "$iso.sig" "$iso"
+    if [[ -n ${FURROS_ISO_SIGNER:-} ]]; then
+        : "${FURROS_ISO_SIGNING_HOME:?Set the ISO signing GnuPG home}"
+        grep -Fxiq -- "$FURROS_ISO_SIGNER" "$SRC/profile/airootfs/usr/share/furros/revoked-signers" && exit 1
+        repo_signer=${FURROS_REPO_SIGNER:-}
+        [[ $FURROS_ISO_SIGNER =~ ^[A-Fa-f0-9]{40}$ && ${FURROS_ISO_SIGNER^^} != "${repo_signer^^}" ]] || exit 1
+        gpg --homedir "$FURROS_ISO_SIGNING_HOME" --batch --detach-sign --local-user "$FURROS_ISO_SIGNER" -- "$iso"
+    fi
 done
-ls -lh "$WORK/out"
-log "Done"
+log "Done: $OUT"

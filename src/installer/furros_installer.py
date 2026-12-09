@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
 """FurrOS graphical installer ("Лапа-установщик")."""
 import json
+from html import escape
 import os
 import platform
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
 import threading
-import urllib.request
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QProcess, QPropertyAnimation, Qt, QTimer, Signal, QObject
+from PySide6.QtCore import QEasingCurve, QProcess, QPropertyAnimation, QSize, Qt, QTimer, Signal, QObject
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect,
@@ -25,13 +24,15 @@ from PySide6.QtWidgets import (
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "drivers"))
+sys.path.insert(0, str(HERE.parent / "wallpapers"))
 import catalog  # noqa: E402
+from furros_wallpaper_assets import load_video_manifest  # noqa: E402
 from i18n import STRINGS  # noqa: E402
 from terms import TERMS  # noqa: E402
 import furros_hw  # noqa: E402
 
 LINUX = platform.system() == "Linux"
-ROOT = Path(os.environ.get("FURROS_ROOT", "/" if LINUX else r"D:\FurrOS\profile\airootfs"))
+ROOT = Path(os.environ.get("FURROS_ROOT", "/" if LINUX else HERE.parents[1] / "profile/airootfs"))
 SHARE = ROOT / "usr/share/furros"
 DRY = not LINUX or "--dry-run" in sys.argv or os.environ.get("FURROS_DRY") == "1"
 LANG = os.environ.get("FURROS_LANG", "ru")
@@ -49,6 +50,17 @@ def tr(s):
     if LANG == "ru" or not s:
         return s
     return STRINGS.get(s, {}).get(LANG, s)
+
+
+def build_version():
+    for path in (SHARE / "build-version", HERE.parents[1] / "VERSION"):
+        try:
+            version = path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            continue
+        if version:
+            return version
+    return ""
 
 
 LOG_PATH = Path("/tmp/furros-install.log") if LINUX else Path(tempfile.gettempdir()) / "furros-install.log"
@@ -401,17 +413,13 @@ class Async(QObject):
         threading.Thread(target=target, daemon=True).start()
 
 
-def check_internet():
+def local_timezone():
+    if not LINUX or DRY:
+        return None
     try:
-        socket.create_connection(("archlinux.org", 443), timeout=5).close()
-        return True
-    except OSError:
-        return False
-
-
-def geo_timezone():
-    with urllib.request.urlopen("https://ipapi.co/timezone", timeout=4) as r:
-        return r.read().decode().strip()
+        return Path("/etc/localtime").resolve(strict=True).relative_to("/usr/share/zoneinfo").as_posix()
+    except (OSError, ValueError):
+        return None
 
 
 # ------------------------------------------------------------------ pages
@@ -588,12 +596,11 @@ class ChecksPage(Page):
         self.changed.emit()
 
     def enter(self):
-        self.set("net", "wait", tr("Стучусь на archlinux.org…"))
-        self.async_.run("net", lambda: True if DRY else check_internet())
+        self.set("net", "warn", tr("Проверю зеркало пакетов перед изменением диска."))
         uefi = Path("/sys/firmware/efi").exists() or (DRY and os.environ.get("FURROS_DRY_BIOS") != "1")
         self.plan["_uefi"] = uefi
         self.set("boot", "ok", tr("UEFI: современный режим, всё отлично") if uefi
-                 else tr("Legacy BIOS: тоже подойдёт, поставлю загрузчик Limine"))
+                 else tr("Legacy BIOS: установлю совместимый загрузчик"))
         ram = 8 * 1024 ** 3
         if LINUX:
             try:
@@ -644,9 +651,6 @@ class ChecksPage(Page):
                 self.set("disk", "ok", tr('Нашла {0} шт.: ').format(len(big)) + ", ".join(f"{d['model']} ({human(d['size'])})" for d in big))
             else:
                 self.set("disk", "bad", tr("Нет диска на 20 ГБ и больше"))
-        if key == "net":
-            self.set("net", "ok" if res is True else "bad",
-                     tr("Есть соединение") if res is True else tr("Нет интернета. Подключись к сети и нажми «Проверить снова»"))
 
     def valid(self):
         return all(self.state.get(k) in ("ok", "warn") for k in ("net", "ram", "disk"))
@@ -657,7 +661,7 @@ class RegionPage(Page):
     subtitle = "Часовой пояс и раскладки клавиатуры"
     step_name = "Регион"
     mood = "hoodie"
-    tip = "Часовой пояс я попробовала угадать по интернету. Раскладки переключаются выбранным сочетанием клавиш, а первая в списке будет основной."
+    tip = "Проверь часовой пояс. Первая раскладка в списке станет основной."
 
     def __init__(self, win):
         super().__init__(win)
@@ -716,20 +720,16 @@ class RegionPage(Page):
         self.body.addLayout(grid)
         self.body.addStretch()
         self.select_tz(catalog.LANGUAGES[LANG][3])
-        self.async_ = Async()
-        self.async_.done.connect(self.on_geo)
-        self.async_.run("geo", geo_timezone)
+        timezone = local_timezone()
+        if timezone in self.all_tz:
+            self.select_tz(timezone)
+            self.tz_hint.setText(tr('Определила автоматически: <b>{0}</b>').format(timezone))
 
     def select_tz(self, z):
         items = self.tz.findItems(z, Qt.MatchExactly)
         if items:
             self.tz.setCurrentItem(items[0])
             self.tz.scrollToItem(items[0])
-
-    def on_geo(self, _key, res):
-        if isinstance(res, str) and res in self.all_tz:
-            self.select_tz(res)
-            self.tz_hint.setText(tr('Определила автоматически: <b>{0}</b>').format(res))
 
     def filter(self, text):
         t = text.lower().replace(" ", "_")
@@ -1190,6 +1190,19 @@ class DiskPage(Page):
         return bool(self.plan.get("disk")) and d is not None and not self.why_not(d) and not self.enc_err.text()
 
 
+def available_anim_wallpapers():
+    backgrounds = ROOT / "usr/share/backgrounds/furros/animated"
+    videos = {path.stem: path.name for path in backgrounds.glob("*.mp4") if path.is_file()}
+    manifest = load_video_manifest(backgrounds / "video-manifest.json")
+    for name in manifest["videos"]:
+        videos[Path(name).stem] = name
+    return [
+        (f"{stem}.png", name, videos.get(stem), flash and stem in videos)
+        for stem, name, flash in catalog.ANIMATED
+        if (backgrounds / f"{stem}.png").is_file()
+    ]
+
+
 class DesktopPage(Page):
     title = "Выбери рабочий стол"
     subtitle = "Это то, как будет выглядеть и ощущаться система. Все варианты оформлены в стиле FurrOS"
@@ -1200,6 +1213,10 @@ class DesktopPage(Page):
     def __init__(self, win):
         super().__init__(win)
         self.cards = []
+        self.details = label("", "dim")
+        self.body.addWidget(self.details)
+        if not any(video for _, _, video, _ in available_anim_wallpapers()):
+            self.body.addWidget(label(tr("В этом образе нет файлов живых обоев."), "dim"))
         groups = [
             (tr("Рабочие столы"), tr("Привычная работа мышкой: панели, меню, значки"),
              [d for d in catalog.DESKTOPS if d["id"] not in catalog.TILING and d["dm"]]),
@@ -1237,18 +1254,35 @@ class DesktopPage(Page):
             v.addLayout(top)
             v.addWidget(label(tr(de["blurb"]), "dim"))
             v.addStretch()
-            v.addWidget(label(tr("<span style='color:#FF8CBE'>●</span> {0} &nbsp;&nbsp; <span style='color:#7FF0F0'>●</span> ~{1} МБ памяти").format(tr(de['level']), de['ram'])))
-            card.setAccessibleName(de["name"])
-            card.setToolTip(tr(de["blurb"]))
+            v.addWidget(label(tr("{0} · Около {1} МБ ОЗУ").format(tr(de["level"]), de["ram"]), "dim"))
+            wallpapers = self.wallpaper_label(de)
+            v.addWidget(label(wallpapers, "dim"))
+            card.setAccessibleName(f"{tr(de['name'])}. {wallpapers}")
+            card.setToolTip(f"{tr(de['blurb'])}\n{wallpapers}")
             card.clicked.connect(lambda de=de: self.pick(de["id"]))
             self.cards.append((card, de))
             grid.addWidget(card, i // 3, i % 3)
+
+    @staticmethod
+    def wallpaper_label(de):
+        if not de["dm"]:
+            return tr("Без обоев")
+        if de["id"] in catalog.VIDEO_DESKTOPS:
+            return tr("Поддерживает живые обои")
+        return tr("Только статичные обои")
 
     def pick(self, did):
         self.plan["desktop"] = did
         for c, de in self.cards:
             c.setSelected(de["id"] == did)
         de = catalog.desktop(did)
+        if did in catalog.TILING:
+            detail = tr("Окна раскладываются автоматически. Горячие клавиши можно изучить в «Школе Лапы» (Super+F1).")
+        elif not de["dm"]:
+            detail = tr("Только терминал. Графический рабочий стол можно установить позже.")
+        else:
+            detail = tr("Рабочий стол с окнами и панелями, управляется мышью.")
+        self.details.setText(f"<b>{tr(de['name'])}</b> · {self.wallpaper_label(de)}<br>{detail}")
         ram = self.plan.get("_ram", 8 * 1024 ** 3)
         msgs = []
         if de["ram"] * 1024 ** 2 * 3 > ram:
@@ -1369,8 +1403,8 @@ class LookPage(Page):
         self.body.addWidget(label(tr("Анимированные обои") + " ▶", "h2"))
         self.anim_note = label("", "dim")
         self.body.addWidget(self.anim_note)
-        self.body.addLayout(self._grid([(f"{stem}.png", n, f"{stem}.mp4", flash)
-                                        for stem, n, flash in catalog.ANIMATED]))
+        self.anim_items = available_anim_wallpapers()
+        self.body.addLayout(self._grid(self.anim_items))
         self.body.addWidget(label(tr("Дополнительно"), "h2"))
         self.academy = QCheckBox(tr("Открыть «Школу Лапы» при первом входе"))
         self.academy.setChecked(True)
@@ -1390,7 +1424,10 @@ class LookPage(Page):
             v = QVBoxLayout(card)
             v.setContentsMargins(8, 8, 8, 8)
             img = QLabel()
-            img.setPixmap(pix(SHARE / "thumbs" / fname, w=170))
+            thumbnail = SHARE / "thumbs" / fname
+            if not thumbnail.is_file():
+                thumbnail = ROOT / "usr/share/backgrounds/furros/animated" / fname
+            img.setPixmap(pix(thumbnail, w=170))
             img.setAlignment(Qt.AlignCenter)
             v.addWidget(img)
             title = f"<b>{tr(name)}</b>"
@@ -1407,15 +1444,23 @@ class LookPage(Page):
 
     def enter(self):
         de = catalog.desktop(self.plan.get("desktop", "kde"))
-        if de["id"] in catalog.VIDEO_DESKTOPS:
+        if not de["dm"]:
+            self.anim_note.setText(tr("Без обоев"))
+        elif not self.anim_items:
+            self.anim_note.setText(tr("В этом образе нет файлов живых обоев."))
+        elif not any(video for _, _, video, _ in self.anim_items):
+            self.anim_note.setText(tr("В этом образе нет файлов живых обоев.") + " "
+                                   + tr("В {0} вместо видео используется статичный кадр.").format(tr(de["name"])))
+        elif de["id"] in catalog.VIDEO_DESKTOPS:
             note = tr("В {0} они будут двигаться прямо на рабочем столе. Звука нет.").format(de["name"])
+            if load_video_manifest(ROOT / "usr/share/backgrounds/furros/animated/video-manifest.json")["videos"]:
+                note += " " + tr("Выбранный ролик скачается из интернета во время установки. Это может занять немного времени.")
             if VIRT:
                 note += " " + tr("В виртуальной машине без 3D-ускорения видео рисует процессор: если всё тормозит, "
                                  "выбери обычные обои (их можно сменить потом в приложении «Обои FurrOS»).")
             self.anim_note.setText(note)
         else:
-            self.anim_note.setText(tr("В {0} видео-обои не поддерживаются, поэтому будет красивый кадр из ролика. "
-                                      "Двигаться они умеют в KDE Plasma, Hyprland, Sway, Niri, i3, bspwm, Awesome и Qtile.").format(tr(de["name"])))
+            self.anim_note.setText(tr("В {0} вместо видео используется статичный кадр.").format(tr(de["name"])))
 
     def pick(self, fname, video):
         self.plan["wallpaper"] = fname
@@ -1460,8 +1505,8 @@ class UserPage(Page):
             self.fields[key] = (e, err, helptext)
             return e
 
-        field(0, 0, "fullname", tr("Как тебя зовут?"), tr("Например: Виталик"))
-        field(0, 1, "username", tr("Имя пользователя"), tr("латиницей, например vitalik"),
+        field(0, 0, "fullname", tr("Как тебя зовут?"), tr("Например: Санёк"))
+        field(0, 1, "username", tr("Имя пользователя"), tr("латиницей, например memrix"),
               helptext=tr("Маленькие латинские буквы, цифры, - и _"))
         field(3, 0, "password", tr("Пароль"), tr("Придумай пароль"), echo=True)
         field(3, 1, "password2", tr("Пароль ещё раз"), tr("Повтори пароль"), echo=True)
@@ -1481,7 +1526,6 @@ class UserPage(Page):
         self.autologin.toggled.connect(self.sync)
         self.body.addWidget(self.autologin)
         self.same_root = QCheckBox(tr("Дать администратору (root) тот же пароль. Если выключить, root будет заблокирован, а всё делается через sudo"))
-        self.same_root.setChecked(True)
         self.same_root.toggled.connect(self.sync)
         self.body.addWidget(self.same_root)
         self.body.addStretch()
@@ -1508,8 +1552,8 @@ class UserPage(Page):
         errs = {}
         if f["username"] and (not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", f["username"]) or f["username"] in RESERVED):
             errs["username"] = tr("Так нельзя: только a-z, 0-9, - и _, начинаться с буквы, не системное имя")
-        if f["password"] and len(f["password"]) < 4:
-            errs["password"] = tr("Слишком короткий: минимум 4 символа")
+        if f["password"] and len(f["password"]) < catalog.MIN_PASSWORD_LENGTH:
+            errs["password"] = tr("Слишком короткий: минимум {0} символов").format(catalog.MIN_PASSWORD_LENGTH)
         if f["password2"] and f["password"] != f["password2"]:
             errs["password2"] = tr("Пароли не совпадают")
         if f["hostname"] and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,62}", f["hostname"]):
@@ -1685,6 +1729,38 @@ SLIDES = [
 ]
 
 
+class SlideImage(QLabel):
+    def __init__(self):
+        super().__init__()
+        self.source = QPixmap()
+        policy = QSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self.setMaximumHeight(270)
+        self.setAlignment(Qt.AlignCenter)
+
+    def sizeHint(self):
+        return QSize(480, 270)
+
+    def heightForWidth(self, width):
+        return min(270, width * 9 // 16)
+
+    def set_source(self, image):
+        self.source = image
+        self.scale_to_contents()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.scale_to_contents()
+
+    def scale_to_contents(self):
+        if self.source.isNull():
+            self.clear()
+        else:
+            bounds = self.contentsRect().size().boundedTo(self.source.size())
+            self.setPixmap(self.source.scaled(bounds, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+
 class InstallPage(Page):
     title = "Устанавливаю FurrOS"
     subtitle = "Можно расслабиться: я всё сделаю сама"
@@ -1708,6 +1784,7 @@ class InstallPage(Page):
         self.now = label(tr("Готовлюсь…"), "sub")
         self.body.addWidget(self.now)
         row = QHBoxLayout()
+        row.setSpacing(14)
         steps = QFrame()
         steps.setObjectName("card")
         sl = QVBoxLayout(steps)
@@ -1721,26 +1798,25 @@ class InstallPage(Page):
         # the slideshow card: a screenshot, a title, two lines and dots; it fades from one slide to the next
         self.slide = QFrame()
         self.slide.setObjectName("card")
-        hard_shadow(self.slide)
         outer = QVBoxLayout(self.slide)
         outer.setContentsMargins(16, 16, 16, 12)
+        outer.setSpacing(10)
         inner = QWidget()
         sv = QVBoxLayout(inner)
         sv.setContentsMargins(0, 0, 0, 0)
         sv.setSpacing(8)
-        self.slide_img = QLabel()
-        self.slide_img.setFixedSize(480, 270)
-        self.slide_img.setAlignment(Qt.AlignCenter)
+        self.slide_img = SlideImage()
         self.slide_title = label("", wrap=True)
         self.slide_title.setStyleSheet(f"font-size: 19px; font-weight: 900; color: {C['text']};")
         self.slide_text = label("", "sub")
         self.slide_text.setMinimumHeight(48)
-        sv.addWidget(self.slide_img, 0, Qt.AlignHCenter)
+        sv.addWidget(self.slide_img)
         sv.addWidget(self.slide_title)
         sv.addWidget(self.slide_text)
         outer.addWidget(inner)
         self.slide_dots = label("", wrap=False)
         self.slide_dots.setAlignment(Qt.AlignCenter)
+        self.slide_dots.setMinimumHeight(22)
         outer.addWidget(self.slide_dots)
         self.fade = QGraphicsOpacityEffect(inner)
         inner.setGraphicsEffect(self.fade)
@@ -1777,7 +1853,7 @@ class InstallPage(Page):
         if img.isNull():  # an ISO without the pictures: Lapa with a tip, like before
             mood, tip = TIPS[self.tip_i % len(TIPS)]
             img, title, text = pix(SHARE / "lapa" / f"lapa-{mood}-small.png", w=160, h=200), "", tip
-        self.slide_img.setPixmap(img)
+        self.slide_img.set_source(img)
         self.slide_title.setText(tr(title))
         self.slide_text.setText(tr(text))
         self.slide_dots.setText(" ".join(
@@ -1789,26 +1865,43 @@ class InstallPage(Page):
         self.tip_i += 1
 
     def start(self):
+        global LOG_PATH
         self.next_tip()
         self.timer.start(9000)
         plan = {k: v for k, v in self.plan.items() if not k.startswith("_")}
-        if self.plan.get("encrypt"):
-            plan["_root_part"] = None
-        fd, path = tempfile.mkstemp(prefix="furros-plan-", suffix=".json")
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(plan, fh, ensure_ascii=False)
-        os.chmod(path, 0o600)
-        self.logf = open(LOG_PATH, "w", encoding="utf-8")
+        fd, log_path = tempfile.mkstemp(prefix="furros-install-", suffix=".log")
+        LOG_PATH = Path(log_path)
+        self.logf = os.fdopen(fd, "w", encoding="utf-8")
+        self.current = None
+        for l, name in self.step_labels.values():
+            l.setText(f"<span style='color:#5E4650'>○</span>&nbsp; {name}")
+        self.bar.setValue(0)
+        self.bar.setFormat("%p%")
+        self.now.setText(tr("Готовлюсь…"))
+        self.log.clear()
+        self.error = ""
+        self.warnings = []
+        self._buf = ""
         self.proc = QProcess(self)
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self.read)
         self.proc.finished.connect(self.done)
+        self.proc.errorOccurred.connect(self.process_error)
+        self.proc.started.connect(lambda: self.send_plan(plan))
         backend = str(HERE / "backend.py")
         if DRY:
-            self.proc.start(sys.executable, ["-u", backend, "--dry-run", path])
+            self.proc.start(sys.executable, ["-u", backend, "--dry-run"])
         else:
-            self.proc.start("sudo", ["-n", "python3", "-u", backend, path])
-        self._buf = ""
+            self.proc.start("sudo", ["-n", "python3", "-u", backend])
+
+    def send_plan(self, plan):
+        self.proc.write(json.dumps(plan, ensure_ascii=False).encode("utf-8"))
+        self.proc.closeWriteChannel()
+
+    def process_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.error = self.proc.errorString()
+            self.done(1, QProcess.ExitStatus.CrashExit)
 
     def read(self):
         self._buf += bytes(self.proc.readAllStandardOutput()).decode("utf-8", "replace")
@@ -1817,13 +1910,18 @@ class InstallPage(Page):
             self.logf.write(line + "\n")
             if line.startswith("@@P "):
                 _, pct, text = line.split(" ", 2)
-                self.bar.setValue(int(float(pct) * 10))
+                percent = float(pct)
+                self.bar.setValue(round(percent * 10))
+                self.bar.setFormat(f"{percent:g}%")
                 self.now.setText(text)
             elif line.startswith("@@S "):
                 self.mark(line[4:].strip())
             elif line.startswith("@@E "):
                 self.error = line[4:]
                 self.log.appendPlainText(tr("ОШИБКА: ") + self.error)
+            elif line.startswith("@@W "):
+                self.warnings.append(line[4:])
+                self.log.appendPlainText(line[4:])
             else:
                 self.log.appendPlainText(line)
         self.logf.flush()
@@ -1837,14 +1935,15 @@ class InstallPage(Page):
             l, name = self.step_labels[sid]
             l.setText(f"<span style='color:{C['primary']}'>●</span>&nbsp; <b>{name}</b>")
 
-    def done(self, code, _status):
+    def done(self, code, status):
         self.read()
         self.timer.stop()
         self.logf.close()
-        ok = code == 0 and not self.error
+        ok = code == 0 and status == QProcess.ExitStatus.NormalExit and not self.error
         if ok and self.current:
             self.mark("__end__")
-        self.finished.emit(ok, self.error or tr('Процесс завершился с кодом {0}').format(code))
+        message = "\n".join(self.warnings) if ok else self.error or tr('Процесс завершился с кодом {0}').format(code)
+        self.finished.emit(ok, message)
 
 
 class FinishPage(Page):
@@ -1867,7 +1966,7 @@ class FinishPage(Page):
         row.addWidget(self.img, 2)
         self.body.addLayout(row)
 
-    def show_result(self, ok, err):
+    def show_result(self, ok, err, last_step):
         while self.buttons.count():
             w = self.buttons.takeAt(0).widget()
             if w:
@@ -1876,7 +1975,8 @@ class FinishPage(Page):
             self.win.header_title.setText(tr("FurrOS установлена! 🎉"))
             self.msg.setText(tr("Ура! Система готова. Вытащи установочную флешку (или диск из виртуальной машины) "
                              "и перезагрузись.<br><br>После входа тебя встретит Данёк, а потом я покажу, "
-                             "где тут что, в «Школе Лапы». <b>Гав!</b>"))
+                             "где тут что, в «Школе Лапы». <b>Гав!</b>") +
+                             ("<br><br>" + escape(err).replace("\n", "<br>") if err else ""))
             mascot = SHARE / "mascot" / "mascot-small.png"
             self.img.setPixmap(pix(mascot if mascot.exists() else SHARE / "lapa" / "lapa-wave-small.png", h=420))
             b = button(tr("Перезагрузить сейчас"), "primary")
@@ -1887,14 +1987,19 @@ class FinishPage(Page):
             self.buttons.addWidget(s)
         else:
             self.win.header_title.setText(tr("Ой… что-то пошло не так"))
-            self.msg.setText(tr("Грр. Установка остановилась с ошибкой:<br><br><b style='color:#FF8C94'>{0}</b><br><br>Полный журнал сохранён в <b>{1}</b>. Чаще всего помогает проверить интернет и попробовать снова.").format(err, LOG_PATH))
+            message = tr("Грр. Установка остановилась с ошибкой:<br><br><b style='color:#FF8C94'>{0}</b>"
+                         "<br><br>Полный журнал сохранён в <b>{1}</b>.").format(escape(err), escape(str(LOG_PATH)))
+            if last_step == "finish":
+                message += "<br><br>" + tr("Сохрани журнал. Повторная установка начнёт разметку и форматирование заново.")
+            self.msg.setText(message)
             self.img.setPixmap(pix(SHARE / "lapa" / "lapa-grr-small.png", h=420))
-            b = button(tr("Попробовать снова"), "primary")
-            b.clicked.connect(lambda: self.win.go(self.win.pages.index(self.win.summary)))
-            self.buttons.addWidget(b)
+            if last_step != "finish":
+                b = button(tr("Начать установку заново"), "primary")
+                b.clicked.connect(lambda: self.win.go(self.win.pages.index(self.win.summary)))
+                self.buttons.addWidget(b)
             # one file with the log, the disks and the graphics card, saved to a USB stick or shared as a link
             r = button(tr("Отчёт об ошибке"))
-            r.clicked.connect(lambda: subprocess.Popen(["furros-report-gui"], start_new_session=True) if LINUX else None)
+            r.clicked.connect(lambda: subprocess.Popen(["furros-report-gui", str(LOG_PATH)], start_new_session=True) if LINUX else None)
             self.buttons.addWidget(r)
             s = button(tr("Закрыть"))
             s.clicked.connect(QApplication.quit)
@@ -1946,7 +2051,9 @@ class Installer(QMainWindow):
             sv.addWidget(b)
             self.step_btns.append(b)
         sv.addStretch()
-        sv.addWidget(label(tr("FurrOS 1.0<br>на основе Arch Linux"), "dim"))
+        version = build_version()
+        product = f"FurrOS {escape(version)}" if version else "FurrOS"
+        sv.addWidget(label(f"{product}<br>{tr('на основе Arch Linux')}", "dim"))
         h.addWidget(side)
 
         main = QVBoxLayout()
@@ -2025,7 +2132,7 @@ class Installer(QMainWindow):
         installing = p is self.install or p is self.finish
         self.back.setVisible(not installing)
         self.next.setVisible(not installing)
-        self.back.setEnabled(i > 0)
+        self.back.setEnabled(not installing and i > 0)
         self.next.setEnabled(bool(p.valid()))
         if p is self.summary:
             self.next.setText(tr("Установить FurrOS"))
@@ -2051,7 +2158,7 @@ class Installer(QMainWindow):
 
     def on_finished(self, ok, err):
         self.go(len(self.pages) - 1)
-        self.finish.show_result(ok, err)
+        self.finish.show_result(ok, err, self.install.current)
 
     def closeEvent(self, e):
         if self.install.proc and self.install.proc.state() != QProcess.NotRunning:
@@ -2080,7 +2187,7 @@ def main():
         i = sys.argv.index("--screenshot")
         page, outp = int(sys.argv[i + 1]), sys.argv[i + 2]
         w.disks = list_disks()  # the checks page scans in the background: the disk page must not start empty
-        w.plan.setdefault("timezone", "Europe/Moscow")  # the region page fills these from a network lookup, too slow here
+        w.plan.setdefault("timezone", catalog.LANGUAGES[LANG][3])
         w.plan.setdefault("layouts", ["us"])
         w.show()
         for k in range(page + 1):
