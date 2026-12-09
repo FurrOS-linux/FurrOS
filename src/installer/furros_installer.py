@@ -1188,6 +1188,15 @@ class DiskPage(Page):
         return bool(self.plan.get("disk")) and d is not None and not self.why_not(d) and not self.enc_err.text()
 
 
+def available_anim_wallpapers():
+    backgrounds = ROOT / "usr/share/backgrounds/furros/animated"
+    return [
+        (f"{stem}.png", name, f"{stem}.mp4", flash)
+        for stem, name, flash in catalog.ANIMATED
+        if (backgrounds / f"{stem}.mp4").is_file() and (backgrounds / f"{stem}.png").is_file()
+    ]
+
+
 class DesktopPage(Page):
     title = "Выбери рабочий стол"
     subtitle = "Это то, как будет выглядеть и ощущаться система. Все варианты оформлены в стиле FurrOS"
@@ -1198,6 +1207,10 @@ class DesktopPage(Page):
     def __init__(self, win):
         super().__init__(win)
         self.cards = []
+        self.details = label("", "dim")
+        self.body.addWidget(self.details)
+        if not available_anim_wallpapers():
+            self.body.addWidget(label(tr("В этом образе нет файлов живых обоев."), "dim"))
         groups = [
             (tr("Рабочие столы"), tr("Привычная работа мышкой: панели, меню, значки"),
              [d for d in catalog.DESKTOPS if d["id"] not in catalog.TILING and d["dm"]]),
@@ -1235,18 +1248,35 @@ class DesktopPage(Page):
             v.addLayout(top)
             v.addWidget(label(tr(de["blurb"]), "dim"))
             v.addStretch()
-            v.addWidget(label(tr("<span style='color:#FF8CBE'>●</span> {0} &nbsp;&nbsp; <span style='color:#7FF0F0'>●</span> ~{1} МБ памяти").format(tr(de['level']), de['ram'])))
-            card.setAccessibleName(de["name"])
-            card.setToolTip(tr(de["blurb"]))
+            v.addWidget(label(tr("{0} · Около {1} МБ ОЗУ").format(tr(de["level"]), de["ram"]), "dim"))
+            wallpapers = self.wallpaper_label(de)
+            v.addWidget(label(wallpapers, "dim"))
+            card.setAccessibleName(f"{tr(de['name'])}. {wallpapers}")
+            card.setToolTip(f"{tr(de['blurb'])}\n{wallpapers}")
             card.clicked.connect(lambda de=de: self.pick(de["id"]))
             self.cards.append((card, de))
             grid.addWidget(card, i // 3, i % 3)
+
+    @staticmethod
+    def wallpaper_label(de):
+        if not de["dm"]:
+            return tr("Без обоев")
+        if de["id"] in catalog.VIDEO_DESKTOPS:
+            return tr("Поддерживает живые обои")
+        return tr("Только статичные обои")
 
     def pick(self, did):
         self.plan["desktop"] = did
         for c, de in self.cards:
             c.setSelected(de["id"] == did)
         de = catalog.desktop(did)
+        if did in catalog.TILING:
+            detail = tr("Окна раскладываются автоматически. Горячие клавиши можно изучить в «Школе Лапы» (Super+F1).")
+        elif not de["dm"]:
+            detail = tr("Только терминал. Графический рабочий стол можно установить позже.")
+        else:
+            detail = tr("Рабочий стол с окнами и панелями, управляется мышью.")
+        self.details.setText(f"<b>{tr(de['name'])}</b> · {self.wallpaper_label(de)}<br>{detail}")
         ram = self.plan.get("_ram", 8 * 1024 ** 3)
         msgs = []
         if de["ram"] * 1024 ** 2 * 3 > ram:
@@ -1367,8 +1397,8 @@ class LookPage(Page):
         self.body.addWidget(label(tr("Анимированные обои") + " ▶", "h2"))
         self.anim_note = label("", "dim")
         self.body.addWidget(self.anim_note)
-        self.body.addLayout(self._grid([(f"{stem}.png", n, f"{stem}.mp4", flash)
-                                        for stem, n, flash in catalog.ANIMATED]))
+        self.anim_items = available_anim_wallpapers()
+        self.body.addLayout(self._grid(self.anim_items))
         self.body.addWidget(label(tr("Дополнительно"), "h2"))
         self.academy = QCheckBox(tr("Открыть «Школу Лапы» при первом входе"))
         self.academy.setChecked(True)
@@ -1405,15 +1435,18 @@ class LookPage(Page):
 
     def enter(self):
         de = catalog.desktop(self.plan.get("desktop", "kde"))
-        if de["id"] in catalog.VIDEO_DESKTOPS:
+        if not de["dm"]:
+            self.anim_note.setText(tr("Без обоев"))
+        elif not self.anim_items:
+            self.anim_note.setText(tr("В этом образе нет файлов живых обоев."))
+        elif de["id"] in catalog.VIDEO_DESKTOPS:
             note = tr("В {0} они будут двигаться прямо на рабочем столе. Звука нет.").format(de["name"])
             if VIRT:
                 note += " " + tr("В виртуальной машине без 3D-ускорения видео рисует процессор: если всё тормозит, "
                                  "выбери обычные обои (их можно сменить потом в приложении «Обои FurrOS»).")
             self.anim_note.setText(note)
         else:
-            self.anim_note.setText(tr("В {0} видео-обои не поддерживаются, поэтому будет красивый кадр из ролика. "
-                                      "Двигаться они умеют в KDE Plasma, Hyprland, Sway, Niri, i3, bspwm, Awesome и Qtile.").format(tr(de["name"])))
+            self.anim_note.setText(tr("В {0} вместо видео используется статичный кадр.").format(tr(de["name"])))
 
     def pick(self, fname, video):
         self.plan["wallpaper"] = fname
@@ -1458,8 +1491,8 @@ class UserPage(Page):
             self.fields[key] = (e, err, helptext)
             return e
 
-        field(0, 0, "fullname", tr("Как тебя зовут?"), tr("Например: Виталик"))
-        field(0, 1, "username", tr("Имя пользователя"), tr("латиницей, например vitalik"),
+        field(0, 0, "fullname", tr("Как тебя зовут?"), tr("Например: Санёк"))
+        field(0, 1, "username", tr("Имя пользователя"), tr("латиницей, например memrix"),
               helptext=tr("Маленькие латинские буквы, цифры, - и _"))
         field(3, 0, "password", tr("Пароль"), tr("Придумай пароль"), echo=True)
         field(3, 1, "password2", tr("Пароль ещё раз"), tr("Повтори пароль"), echo=True)
@@ -1479,7 +1512,6 @@ class UserPage(Page):
         self.autologin.toggled.connect(self.sync)
         self.body.addWidget(self.autologin)
         self.same_root = QCheckBox(tr("Дать администратору (root) тот же пароль. Если выключить, root будет заблокирован, а всё делается через sudo"))
-        self.same_root.setChecked(True)
         self.same_root.toggled.connect(self.sync)
         self.body.addWidget(self.same_root)
         self.body.addStretch()
@@ -1506,8 +1538,8 @@ class UserPage(Page):
         errs = {}
         if f["username"] and (not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", f["username"]) or f["username"] in RESERVED):
             errs["username"] = tr("Так нельзя: только a-z, 0-9, - и _, начинаться с буквы, не системное имя")
-        if f["password"] and len(f["password"]) < 4:
-            errs["password"] = tr("Слишком короткий: минимум 4 символа")
+        if f["password"] and len(f["password"]) < catalog.MIN_PASSWORD_LENGTH:
+            errs["password"] = tr("Слишком короткий: минимум {0} символов").format(catalog.MIN_PASSWORD_LENGTH)
         if f["password2"] and f["password"] != f["password2"]:
             errs["password2"] = tr("Пароли не совпадают")
         if f["hostname"] and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,62}", f["hostname"]):
