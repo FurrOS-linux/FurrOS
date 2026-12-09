@@ -1,7 +1,8 @@
 window.CONTENT = window.CONTENT || {};
 window.CONTENT.ru = {
   ui: {
-    quickTitle: "Быстрый старт", q_update: "Обновить систему", q_update_d: "Всё сразу: пакеты, AUR и Flatpak. Перед обновлением делается снимок.", q_drivers: "Драйверы видеокарты", q_drivers_d: "Лапа найдёт видеокарту и подскажет, какой драйвер нужен.", q_snapshots: "Снимки системы", q_snapshots_d: "Btrfs Assistant: посмотреть снимки и откатиться, если что-то сломалось.", q_firewall: "Фаервол", q_firewall_d: "Он уже включён. Посмотри, что открыто, а что закрыто.", q_discord: "Сервер в Discord", q_discord_d: "Вопросы, помощь и новости. Заходи, у нас уютно!", q_telegram: "Канал в Telegram", q_telegram_d: "Новости и девлоги FurrOS.",
+    skipToContent: "Перейти к содержимому", language: "Язык",
+    quickTitle: "Быстрый старт", q_update: "Обновить систему", q_update_d: "Системные пакеты, затем AUR и Flatpak при наличии. Снимок создаётся, если настроен Snapper с snap-pac.", q_drivers: "Драйверы видеокарты", q_drivers_d: "Лапа найдёт видеокарту и подскажет, какой драйвер нужен.", q_snapshots: "Снимки системы", q_snapshots_d: "Btrfs Assistant: посмотреть снимки и откатиться, если что-то сломалось.", q_firewall: "Фаервол", q_firewall_d: "Он уже включён. Посмотри, что открыто, а что закрыто.", q_discord: "Сервер в Discord", q_discord_d: "Вопросы, помощь и новости. Заходи, у нас уютно!", q_telegram: "Канал в Telegram", q_telegram_d: "Новости и девлоги FurrOS.",
     school: "Школа Лапы", sub: "Учимся жить в FurrOS", home: "Главная", start: "Начать обучение",
     continue: "Продолжить", next: "Дальше", prev: "Назад", copy: "Копировать", copied: "Скопировано! 📋",
     opened: "Открыла терминал 🐾", tryTerm: "В терминал", lapaSays: "Лапа говорит",
@@ -270,7 +271,7 @@ window.CONTENT.ru = {
           { terminal: "packages" },
         ] },
         { title: "AUR и yay", blocks: [
-          { p: "<b>AUR</b> (Arch User Repository) — огромный каталог пакетов от сообщества: там есть почти всё, чего нет в официальных репозиториях (например, Google Chrome, Spotify, VS Code от Microsoft). Если при установке ты выбрал(а) «Помощник AUR», у тебя есть команда <b>yay</b>:" },
+          { p: "<b>AUR</b> (Arch User Repository) — огромный каталог пакетов от сообщества: там есть почти всё, чего нет в официальных репозиториях (например, Google Chrome, Spotify, VS Code от Microsoft). После установки можешь отдельно настроить <b>yay</b>:" },
           { cmd: "yay -S google-chrome", note: "yay работает как pacman, но ещё умеет AUR. Обновить всё сразу: yay" },
           { warn: "Пакеты в AUR пишут обычные люди, их никто не проверяет. Ставь популярные (смотри число голосов на aur.archlinux.org) и не ставь то, о чём ничего не знаешь." },
           { h: "Flatpak" },

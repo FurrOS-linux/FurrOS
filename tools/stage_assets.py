@@ -9,8 +9,9 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_art as g  # noqa: E402
 
-BRAND = Path(r"D:\FurrOS\brand")
-ROOT = Path(r"D:\FurrOS\profile\airootfs")
+REPO = Path(__file__).resolve().parents[1]
+BRAND = REPO / "brand"
+ROOT = REPO / "profile/airootfs"
 SHARE = ROOT / "usr/share/furros"
 BG = ROOT / "usr/share/backgrounds/furros"
 WALLS = ROOT / "usr/share/wallpapers"
@@ -67,7 +68,7 @@ for s in (16, 22, 24, 32, 48, 64, 128, 256):
     d = ROOT / f"usr/share/icons/hicolor/{s}x{s}/apps"
     d.mkdir(parents=True, exist_ok=True)
     shutil.copy2(BRAND / f"furros-logo-{s}.png", d / "furros.png")
-for f in Path(r"D:\FurrOS\fonts").glob("*"):
+for f in (REPO / "fonts").glob("*"):
     shutil.copy2(f, ROOT / "usr/share/fonts/furros" / f.name)
 
 # plymouth theme images
@@ -217,7 +218,7 @@ def preview(did):
     im.save(SHARE / "previews" / f"{did}.png")
 
 
-sys.path.insert(0, r"D:\FurrOS\src\installer")
+sys.path.insert(0, str(REPO / "src/installer"))
 import catalog  # noqa: E402
 
 for de in catalog.DESKTOPS:

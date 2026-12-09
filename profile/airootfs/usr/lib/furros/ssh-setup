@@ -1,0 +1,213 @@
+#!/usr/bin/python3 -I
+"""Configure SSH for the local administrator who invoked the FurrOS wizard."""
+import base64
+import fcntl
+import ipaddress
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import subprocess
+import sys
+
+
+SSH = Path("/etc/ssh")
+FACTORY = Path("/usr/share/factory/etc/ssh")
+KEY = SSH / "furros-authorized-key.pub"
+CONFIG = SSH / "sshd_config.d/10-furros-wizard.conf"
+VENDOR_FRAGMENT = "99-archlinux.conf"
+SERVICE = "sshd.service"
+MAX_INPUT = 32768
+KEY_TYPES = {
+    "ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
+    "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com",
+}
+LOCAL_NETWORKS = tuple(ipaddress.ip_network(cidr) for cidr in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7",
+))
+
+
+class SetupError(Exception):
+    pass
+
+
+def command(*args, check=True):
+    return subprocess.run(
+        [f"/usr/bin/{args[0]}", *args[1:]], check=check, stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, errors="replace", timeout=60,
+        env={"PATH": "/usr/bin", "LANG": "C", "LC_ALL": "C"},
+    )
+
+
+def caller():
+    if os.geteuid() != 0 or Path("/run/archiso").exists():
+        raise SetupError("local")
+    try:
+        uid = int(os.environ.get("PKEXEC_UID", ""))
+        user = pwd.getpwuid(uid)
+    except (ValueError, KeyError) as error:
+        raise SetupError("local") from error
+    if not 1000 <= uid < 60000 or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user.pw_name):
+        raise SetupError("local")
+    return user.pw_name
+
+
+def public_key(value):
+    if not isinstance(value, str) or len(value) > 16000:
+        raise SetupError("key")
+    lines = value.strip().splitlines()
+    parts = lines[0].split(maxsplit=2) if len(lines) == 1 else []
+    if len(parts) < 2 or parts[0] not in KEY_TYPES:
+        raise SetupError("key")
+    kind, encoded = parts[:2]
+    try:
+        blob = base64.b64decode(encoded, validate=True)
+    except ValueError as error:
+        raise SetupError("key") from error
+    tag = kind.encode("ascii")
+    if not blob.startswith(len(tag).to_bytes(4, "big") + tag):
+        raise SetupError("key")
+    return f"{kind} {encoded}\n"
+
+
+def permitted_network(value):
+    if not isinstance(value, str) or len(value) > 64 or "%" in value:
+        raise SetupError("network")
+    try:
+        network = ipaddress.ip_network(value.strip(), strict=True)
+    except ValueError as error:
+        raise SetupError("network") from error
+    address = network.network_address
+    if network.prefixlen == network.max_prefixlen:
+        if not (address.is_multicast or address.is_loopback or address.is_unspecified
+                or address.is_link_local or address.is_reserved):
+            return network
+    elif any(network.version == local.version and network.subnet_of(local) for local in LOCAL_NETWORKS):
+        return network
+    raise SetupError("network")
+
+
+def preflight():
+    if not all(Path(f"/usr/bin/{tool}").is_file() for tool in ("sshd", "ssh-keygen", "ufw")):
+        raise SetupError("packages")
+    state = command("systemctl", "show", "--all", "-p", "UnitFileState", "-p", "ActiveState",
+                    "-p", "DropInPaths", "-p", "FragmentPath", SERVICE).stdout.splitlines()
+    if not {
+        "UnitFileState=disabled", "DropInPaths=",
+        "FragmentPath=/usr/lib/systemd/system/sshd.service",
+    }.issubset(state) or not {"ActiveState=inactive", "ActiveState=failed"}.intersection(state):
+        raise SetupError("configured")
+    if command("ss", "-Hltn", "sport = :22").stdout.strip():
+        raise SetupError("configured")
+    if KEY.exists() or KEY.is_symlink() or CONFIG.exists() or CONFIG.is_symlink():
+        raise SetupError("configured")
+
+    fragments = SSH / "sshd_config.d"
+    if SSH.is_symlink() or fragments.is_symlink() or not fragments.is_dir():
+        raise SetupError("configured")
+    for path in [SSH / "sshd_config", *fragments.glob("*.conf")]:
+        relative = path.relative_to(SSH)
+        if path.is_symlink() or not path.is_file() or relative.as_posix() not in {
+            "sshd_config", f"sshd_config.d/{VENDOR_FRAGMENT}",
+        }:
+            raise SetupError("configured")
+        factory_copy = FACTORY / relative
+        if not factory_copy.is_file() or path.read_bytes() != factory_copy.read_bytes():
+            raise SetupError("configured")
+
+    firewall = command("ufw", "status", "verbose").stdout
+    if not re.search(r"^Status: active$", firewall, re.M) or not re.search(
+        r"^Default: (?:deny|reject) \(incoming\)", firewall, re.M
+    ):
+        raise SetupError("firewall")
+
+
+def write_new(path, data, created):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    created.append(path)
+    with os.fdopen(fd, "w", encoding="ascii") as output:
+        output.write(data)
+
+
+def configure(user, key, network):
+    preflight()
+    options = {
+        "Port": "22",
+        "AddressFamily": "inet" if network.version == 4 else "inet6",
+        "PermitRootLogin": "no",
+        "PasswordAuthentication": "no",
+        "KbdInteractiveAuthentication": "no",
+        "PubkeyAuthentication": "yes",
+        "AuthenticationMethods": "publickey",
+        "AllowUsers": f"{user}@{network}",
+        "AuthorizedKeysFile": str(KEY),
+        "AuthorizedKeysCommand": "none",
+        "StrictModes": "yes",
+    }
+    created = []
+    started = False
+    try:
+        write_new(KEY, key, created)
+        if command("ssh-keygen", "-l", "-f", str(KEY), check=False).returncode:
+            raise SetupError("key")
+        write_new(CONFIG, "".join(f"{name} {value}\n" for name, value in options.items()), created)
+        command("ssh-keygen", "-A")
+        command("sshd", "-t")
+        effective = command("sshd", "-T").stdout.splitlines()
+        for name, value in options.items():
+            values = [line for line in effective if line.startswith(name.lower() + " ")]
+            if values != [f"{name.lower()} {value}"]:
+                raise SetupError("configured")
+
+        started = True
+        command("systemctl", "enable", "--now", SERVICE)
+        command("systemctl", "is-active", "--quiet", SERVICE)
+        # Add the scoped firewall rule last. A failed startup leaves existing UFW rules alone.
+        command("ufw", "allow", "in", "from", str(network), "to", "any", "port", "22", "proto", "tcp")
+    except (SetupError, OSError, subprocess.SubprocessError):
+        try:
+            if started:
+                command("systemctl", "disable", "--now", SERVICE)
+            for path in reversed(created):
+                path.unlink(missing_ok=True)
+        except (OSError, subprocess.SubprocessError) as rollback_error:
+            raise SetupError("rollback") from rollback_error
+        raise
+
+
+def main():
+    try:
+        os.umask(0o022)
+        user = caller()
+        raw = sys.stdin.buffer.read(MAX_INPUT + 1)
+        if len(raw) > MAX_INPUT:
+            raise SetupError("key")
+        try:
+            request = json.loads(raw)
+        except (ValueError, RecursionError) as error:
+            raise SetupError("request") from error
+        if not isinstance(request, dict):
+            raise SetupError("request")
+        key = public_key(request.get("key"))
+        network = permitted_network(request.get("network"))
+        fd = os.open("/run/furros-ssh-setup.lock", os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise SetupError("busy") from error
+            configure(user, key, network)
+        finally:
+            os.close(fd)
+    except SetupError as error:
+        print(str(error))
+        return 1
+    except (OSError, subprocess.SubprocessError):
+        print("system")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

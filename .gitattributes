@@ -1,0 +1,9 @@
+*.sh text eol=lf
+*.py text eol=lf
+*.po text eol=lf
+*.patch text eol=lf
+.env.example text eol=lf
+PKGBUILD text eol=lf
+profile/airootfs/usr/local/bin/* text eol=lf
+profile/airootfs/usr/lib/furros/ssh-setup text eol=lf
+src/downloader/furros-downloader text eol=lf

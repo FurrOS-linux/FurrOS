@@ -18,7 +18,7 @@ gnome_like() {  # $1 = schema prefix for background, $2 = schema for interface
     q gsettings set "$2" gtk-theme adw-gtk3-dark
     q gsettings set "$2" icon-theme Papirus-Dark
     q gsettings set "$2" font-name "Nunito 11"
-    q gsettings set "$2" cursor-theme FurrOS
+    q gsettings set "$2" cursor-theme Breeze_Snow
     # GNOME/Budgie only: Cinnamon's schemas have no picture-uri-dark, color-scheme or accent-color
     # (checked against cinnamon-desktop's schemas, tools/check-gsettings.sh)
     if [[ $1 == org.gnome.* ]]; then
@@ -71,7 +71,7 @@ if [[ ! -e $state/look-done ]]; then
         q gsettings set org.mate.interface gtk-theme adw-gtk3-dark
         q gsettings set org.mate.interface icon-theme Papirus-Dark
         q gsettings set org.mate.Marco.general theme BlackMATE
-        q gsettings set org.mate.peripherals-mouse cursor-theme FurrOS
+        q gsettings set org.mate.peripherals-mouse cursor-theme Breeze_Snow
         q gsettings set org.mate.sound theme-name furros
         ;;
     *xfce*)

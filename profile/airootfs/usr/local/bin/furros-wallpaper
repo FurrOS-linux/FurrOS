@@ -5,9 +5,19 @@
 #   X11 (i3 / bspwm / Awesome / Qtile): the still image via feh, a looping video via xwinwrap + mpv
 #     (xwinwrap makes a window below every other window on each monitor and mpv plays into it; picom shows it).
 # Per-user override: ~/.config/furros/wallpaper.conf with WALLPAPER=... and/or WALLPAPER_VIDEO=...
-[[ -f /etc/furros/settings.conf ]] && . /etc/furros/settings.conf
+read_wallpaper_settings() {
+    local key value
+    [[ -r $1 ]] || return 0
+    while IFS='=' read -r key value; do
+        case $key in
+            WALLPAPER) WALLPAPER=$value ;;
+            WALLPAPER_VIDEO) WALLPAPER_VIDEO=$value ;;
+        esac
+    done < "$1"
+}
+read_wallpaper_settings /etc/furros/settings.conf
 user_conf="${XDG_CONFIG_HOME:-$HOME/.config}/furros/wallpaper.conf"
-[[ -f $user_conf ]] && . "$user_conf"
+read_wallpaper_settings "$user_conf"
 WALLPAPER=${WALLPAPER:-/usr/share/backgrounds/furros/current.png}
 video_ok() { [[ -n ${WALLPAPER_VIDEO:-} && -f $WALLPAPER_VIDEO ]]; }
 
@@ -47,14 +57,13 @@ command -v feh >/dev/null && feh --no-fehbg --bg-fill "$WALLPAPER"
 video_ok || exit 0
 if ! command -v xwinwrap >/dev/null || ! command -v mpv >/dev/null; then
     # a live wallpaper is chosen but the player is missing: say so instead of quietly showing the still frame
-    # (tester report 19.11). furros-update installs what's missing
     miss=$(for t in xwinwrap mpv; do command -v $t >/dev/null || echo -n "$t "; done)
     echo "furros-wallpaper: live wallpaper set, but not installed: $miss" >&2
     case ${LANG:0:2} in
-        ru) t="Живые обои не запустились" b="Не установлено: ${miss}. Выполни в терминале furros-update и перелогинься." ;;
-        pl) t="Żywa tapeta się nie uruchomiła" b="Brak: ${miss}. Wpisz w terminalu furros-update i zaloguj się ponownie." ;;
-        es) t="El fondo animado no se inició" b="Falta: ${miss}. Ejecuta furros-update en una terminal y vuelve a entrar." ;;
-        *)  t="The live wallpaper didn't start" b="Not installed: ${miss}. Run furros-update in a terminal and log in again." ;;
+        ru) t="Живые обои не запустились" b="Не установлено: ${miss}" ;;
+        pl) t="Żywa tapeta się nie uruchomiła" b="Brak: ${miss}" ;;
+        es) t="El fondo animado no se inició" b="Falta: ${miss}" ;;
+        *)  t="The live wallpaper didn't start" b="Not installed: ${miss}" ;;
     esac
     sleep 5   # the notification daemon starts together with us
     command -v notify-send >/dev/null && notify-send -a FurrOS -i furros "$t" "$b"

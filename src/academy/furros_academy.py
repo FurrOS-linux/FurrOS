@@ -5,13 +5,14 @@ import platform
 import shutil
 import subprocess
 import sys
+import webbrowser
 from pathlib import Path
 from urllib.parse import urlencode
 
 HERE = Path(__file__).resolve().parent
 WEB = HERE / "web"
 LINUX = platform.system() == "Linux"
-ROOT = Path(os.environ.get("FURROS_ROOT", "/" if LINUX else r"D:\FurrOS\profile\airootfs"))
+ROOT = Path(os.environ.get("FURROS_ROOT", "/" if LINUX else HERE.parents[1] / "profile/airootfs"))
 SHARE = ROOT / "usr/share/furros"
 
 
@@ -76,7 +77,7 @@ def build_url(mode):
 
 
 def run_browser_fallback(url):
-    subprocess.Popen(["xdg-open", url] if LINUX else ["cmd", "/c", "start", "", url])
+    webbrowser.open(url)
 
 
 def main():
@@ -115,10 +116,11 @@ def main():
     class Page(QWebEnginePage):
         # web links open in the normal browser: inside the school there is no back button
         def acceptNavigationRequest(self, url, nav_type, is_main_frame):
-            if url.scheme() in ("http", "https", "mailto"):
+            if (is_main_frame and nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked
+                    and url.scheme() in ("http", "https", "mailto")):
                 QDesktopServices.openUrl(url)
-                return False
-            return super().acceptNavigationRequest(url, nav_type, is_main_frame)
+            return (is_main_frame and url.isLocalFile()
+                    and Path(url.toLocalFile()).resolve() == (WEB / "index.html").resolve())
 
         def createWindow(self, _type):
             return None
@@ -132,8 +134,8 @@ def main():
     profile.setPersistentStoragePath(str(data))
     s = profile.settings()
     s.setAttribute(QWebEngineSettings.LocalContentCanAccessFileUrls, True)
-    s.setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, True)
-    s.setAttribute(QWebEngineSettings.JavascriptCanAccessClipboard, True)
+    s.setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, False)
+    s.setAttribute(QWebEngineSettings.JavascriptCanAccessClipboard, False)
 
     win = QMainWindow()
     win.setWindowTitle("Школа Лапы · FurrOS")
