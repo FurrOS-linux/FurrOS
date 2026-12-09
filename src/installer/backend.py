@@ -128,8 +128,9 @@ def validate_plan(plan):
     username = plan.get("username", "")
     if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", username) or username == "root":
         raise InstallError("Invalid username")
-    if not plan.get("password") or any(c in plan["password"] for c in "\r\n\0"):
-        raise InstallError("Invalid password")
+    password = plan.get("password", "")
+    if not isinstance(password, str) or len(password) < catalog.MIN_PASSWORD_LENGTH or any(c in password for c in "\r\n\0"):
+        raise InstallError(f"Password must have at least {catalog.MIN_PASSWORD_LENGTH} characters and no line breaks or NUL")
     if plan.get("filesystem", "ext4") not in ("btrfs", "ext4"):
         raise InstallError("Unsupported filesystem")
     if plan.get("ui_lang", "ru") not in ("ru", "en", "es", "pl"):
@@ -1069,7 +1070,7 @@ def users(plan):
     run(["useradd", "-m", "-G", "wheel,audio,video,input,storage", "-s", "/bin/bash", "-c", plan.get("fullname", u), u],
         chroot=True)
     run(["chpasswd"], input=f"{u}:{plan['password']}\n", chroot=True)
-    if plan.get("lock_root"):
+    if plan.get("lock_root", True):
         run(["passwd", "-l", "root"], chroot=True)
     else:
         run(["chpasswd"], input=f"root:{plan['password']}\n", chroot=True)
