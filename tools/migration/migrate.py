@@ -15,7 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from urllib.parse import urlsplit
+from repo_urls import mirrorlist_text, repository_urls
 
 
 CONF = Path("/etc/pacman.conf")
@@ -125,11 +125,13 @@ def machine():
 
 def release_bundle(bundle, stage):
     manifest = json.loads((bundle / "repository.json").read_text(encoding="utf-8"))
-    url = manifest["url"].rstrip("/")
-    parsed = urlsplit(url)
-    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.query
-            or parsed.fragment or not re.fullmatch(r"https://[A-Za-z0-9.:-]+(?:/[A-Za-z0-9._/-]+)?", url)):
-        raise MigrationError("Invalid signed repository URL.")
+    mirrors = manifest.get("mirrors", [manifest.get("url")])
+    try:
+        if not isinstance(mirrors, list):
+            raise ValueError("Expected a list of repository mirrors.")
+        urls = repository_urls(mirrors)
+    except ValueError as error:
+        raise MigrationError(str(error)) from error
     fingerprint = manifest["fingerprint"].upper()
     if not re.fullmatch(r"[A-F0-9]{40}", fingerprint) or fingerprint == REVOKED:
         raise MigrationError("Invalid or revoked repository fingerprint.")
@@ -146,7 +148,7 @@ def release_bundle(bundle, stage):
     if primary[0][1] in {"r", "e", "d", "i"}:
         raise MigrationError("Repository certificate is revoked, expired or unusable.")
     run("gpg", "--no-options", "--batch", "--no-autostart", "--homedir", str(gnupg), "--import", str(key))
-    return url, fingerprint, key, gnupg
+    return urls, fingerprint, key, gnupg
 
 
 def read_database(db):
@@ -168,6 +170,28 @@ def read_database(db):
     if set(entries) != set(PACKAGES):
         raise MigrationError("The signed database does not contain every required FurrOS package.")
     return entries
+
+
+def download_repository(urls, stage, gnupg, fingerprint):
+    failures = []
+    for index, url in enumerate(urls):
+        LOG.info("Checking repository %s and signer %s", url, fingerprint)
+        repo = stage / f"repo-{index}"
+        repo.mkdir()
+        try:
+            for suffix in ("", ".sig"):
+                fetch(f"{url}/furros.db{suffix}", repo / f"furros.db{suffix}")
+            verify(gnupg, fingerprint, repo / "furros.db")
+            targets = read_database(repo / "furros.db")
+            for version, filename in targets.values():
+                for suffix in ("", ".sig"):
+                    fetch(f"{url}/{filename}{suffix}", repo / f"{filename}{suffix}")
+                verify(gnupg, fingerprint, repo / filename)
+            return url, repo, targets
+        except MigrationError as error:
+            LOG.warning("Repository %s failed: %s", url, error)
+            failures.append(f"{url}: {error}")
+    raise MigrationError("No repository mirror passed verification. " + " | ".join(failures))
 
 
 def owners():
@@ -294,8 +318,7 @@ def migrate(bundle, check):
     LOG.info("Previous [furros]: %s", "configured" if base != original else "absent")
     with tempfile.TemporaryDirectory(prefix="furros-migration-") as directory:
         stage = Path(directory)
-        url, fingerprint, key, gnupg = release_bundle(bundle, stage)
-        LOG.info("Checking repository %s and signer %s", url, fingerprint)
+        urls, fingerprint, key, gnupg = release_bundle(bundle, stage)
         config = stage / "pacman.conf"
         config.write_text(base, encoding="utf-8")
         repos = set(run("pacman-conf", "--config", str(config), "--repo-list").splitlines())
@@ -311,22 +334,13 @@ def migrate(bundle, check):
             siglevel = set(run("pacman-conf", "--config", str(config), "--repo", repository, "SigLevel").split())
             if not {"PackageRequired", "PackageTrustedOnly"} <= (siglevel or default_siglevel):
                 raise MigrationError(f"Pacman must require trusted package signatures for [{repository}].")
-        repo = stage / "repo"
-        repo.mkdir()
-        db = repo / "furros.db"
-        for suffix in ("", ".sig"):
-            fetch(f"{url}/furros.db{suffix}", repo / f"furros.db{suffix}")
-        verify(gnupg, fingerprint, db)
-        targets = read_database(db)
+        url, repo, targets = download_repository(urls, stage, gnupg, fingerprint)
         ownership, overwrites, configs = owners(), set(), set()
         for package in PACKAGES:
             version, filename = targets[package]
             old = installed.get(package)
             if old and int(run("vercmp", version, old)) < 0:
                 raise MigrationError(f"{package}: installed {old} is newer than {version}.")
-            for suffix in ("", ".sig"):
-                fetch(f"{url}/{filename}{suffix}", repo / f"{filename}{suffix}")
-            verify(gnupg, fingerprint, repo / filename)
             package_paths(repo / filename, package, ownership, overwrites, configs)
             LOG.info("Verified %s: %s -> %s", package, old or "unpackaged/absent", version)
             print(f"{package}: {old or 'unpackaged/absent'} -> {version}", flush=True)
@@ -372,7 +386,7 @@ def migrate(bundle, check):
         if any(refreshed.get(name) != targets[name][0] for name in PACKAGES):
             raise MigrationError("Pacman did not install the verified package versions.")
         preserve_preferences(configs)
-        atomic_text(MIRRORLIST, f"Server = {url}\n")
+        atomic_text(MIRRORLIST, mirrorlist_text(urls))
         atomic_text(CONF, base + "\n[furros]\nSigLevel = PackageRequired DatabaseRequired TrustedOnly\n"
                     "Include = /etc/pacman.d/furros-mirrorlist\n")
         print(f"Migration complete. Backups: {STATE}. Reboot before using furros-update.")
