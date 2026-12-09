@@ -2,27 +2,22 @@
 
 <img src="brand/furros-logo.png" alt="FurrOS" width="120" />
 
-# FurrOS Legacy — Stary obraz FurrOS z poprawkami luk bezpieczeństwa i błędów, do testów przez użytkowników projektu.
+# FurrOS
 
-**Polski** · [Русский](README.md) · [English](README.en.md) · [Español](README.es.md)
+[Русский](README.md) · [English](README.en.md) · **Polski** · [Español](README.es.md)
 
 </div>
 
-## Oparte na:
-> Jądro: Arch Linux (CachyOS)
-> Środowisko graficzne: KDE Plasma
->
-> Zawiera treści autorów: [LapaLilPup](https://x.com/Lapalilpup) ([nitter](nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](nitter.catsarch.com/sxshely)),
+Dystrybucja oparta na Arch Linux ze standardowym jądrem Arch. Obraz live uruchamia KDE Plasma, a środowisko zainstalowanego systemu wybierzesz w instalatorze.
 
-## Pobieranie
-> Strona: !wkrótce!
->
-> Lustro 1 (google drive): https://drive.google.com/file/d/1NOk5a5UwALeiMsFqJBzZ5SxQFX-9RPGk/view?usp=sharing
->
-> Lustro 2 (@bobrinow vlessforu): http://dl.furros.xyz:8000/furros-1.0-x86_64.iso
+## Pobieranie i aktualizacja
 
-Obraz w formacie aktualizacji pojawi się wkrótce, prosimy o cierpliwość.
+**FurrOS 1.0 Beta 4.2** · [Pobierz ISO](https://furros.xyz/downloads/furros-1.0-beta.4.2-x86_64.iso) · [Informacje o wydaniu i instrukcja aktualizacji](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.2)
 
-Nowości — [Telegram](https://t.me/FurrOS_Linux) · pomoc — [Discord](https://discord.gg/ZA3GuBYKwG) · strona — [furros.xyz](https://furros.xyz/)
+W starszych instalacjach zacznij od kontroli wstępnej. Systemy z FurrBoot mogą wymagać uruchomienia standardowego jądra między dwoma etapami aktualizacji.
 
-DMCA: briancarter8653526@gmail.com
+[furros.xyz](https://furros.xyz/) · [Telegram](https://t.me/FurrOS_Linux) · [Discord](https://discord.gg/ZA3GuBYKwG)
+
+Autorzy materiałów — [LapaLilPup](https://x.com/Lapalilpup) · [Typh](https://x.com/crispytyph) · [Ash](https://x.com/sxshely).
+
+DMCA — [briancarter8653526@gmail.com](mailto:briancarter8653526@gmail.com) · [dmca@furros.ru](mailto:dmca@furros.ru)

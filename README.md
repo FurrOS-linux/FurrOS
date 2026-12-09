@@ -2,28 +2,22 @@
 
 <img src="brand/furros-logo.png" alt="FurrOS" width="120" />
 
-# FurrOS Legacy — Старый образ FurrOS с патчем уязвимостей и багов, в целях тестирования пользователями проекта.
+# FurrOS
 
 **Русский** · [English](README.en.md) · [Polski](README.pl.md) · [Español](README.es.md)
 
 </div>
 
-## Базируется на:
-> Ядро: Arch Linux (CachyOS)
-> Графическая оболочка: KDE Plasma
->
-> Содержит контент авторов: [LapaLilPup](https://x.com/Lapalilpup) ([nitter](https://nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](https://nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](https://nitter.catsarch.com/sxshely)), 
+Дистрибутив на базе Arch Linux со штатным ядром Arch. Live-образ запускается с KDE Plasma, а рабочий стол установленной системы выбирается в установщике.
 
-## Загрузка
-> Сайт: !скоро!
-> 
-> Зеркало 1 (google drive): https://drive.google.com/file/d/1NOk5a5UwALeiMsFqJBzZ5SxQFX-9RPGk/view?usp=sharing
-> 
-> Зеркало 2 (@bobrinow vlessforu): http://dl.furros.xyz
+## Загрузка и обновление
 
-  
-Образ в формате обновления будет представлен скоро, пожалуйста потерпите.
-  
-Новости — [Telegram](https://t.me/FurrOS_Linux) · помощь — [Discord](https://discord.gg/ZA3GuBYKwG) · сайт — [furros.xyz](https://furros.xyz/)
-   
-DMCA: briancarter8653526@gmail.com
+**FurrOS 1.0 Beta 4.2** · [Скачать ISO](https://furros.xyz/downloads/furros-1.0-beta.4.2-x86_64.iso) · [Примечания к выпуску и инструкция по обновлению](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.2)
+
+Для старых установок начните с предварительной проверки по инструкции. На системах с FurrBoot может потребоваться перезагрузка на штатном ядре между двумя этапами.
+
+[furros.xyz](https://furros.xyz/) · [Telegram](https://t.me/FurrOS_Linux) · [Discord](https://discord.gg/ZA3GuBYKwG)
+
+Авторы материалов — [LapaLilPup](https://x.com/Lapalilpup) · [Typh](https://x.com/crispytyph) · [Ash](https://x.com/sxshely).
+
+DMCA — [briancarter8653526@gmail.com](mailto:briancarter8653526@gmail.com) · [dmca@furros.ru](mailto:dmca@furros.ru)
