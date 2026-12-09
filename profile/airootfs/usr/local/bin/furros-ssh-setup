@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python3 /usr/lib/furros/academy/furros_ssh_setup.py "$@"

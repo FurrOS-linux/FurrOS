@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Set up remote access (SSH)
+Name[ru]=Настроить удалённый доступ (SSH)
+Name[pl]=Skonfiguruj dostęp zdalny (SSH)
+Name[es]=Configurar acceso remoto (SSH)
+Exec=furros-ssh-setup
+Icon=network-server
+Terminal=false
+Categories=Settings;
+Keywords=ssh;remote;
+Keywords[ru]=ssh;удалённый доступ;

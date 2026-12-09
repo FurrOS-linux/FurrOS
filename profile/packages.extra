@@ -45,6 +45,8 @@ xdg-user-dirs
 xdg-utils
 virtualbox-guest-utils
 python
+gettext
+pacman-contrib
 pyside6
 qt6-webengine
 qt6-svg
@@ -62,3 +64,7 @@ pciutils
 orca
 espeak-ng
 speech-dispatcher
+
+# OpenGL on Turing and newer uses Zink with the NVK Vulkan driver.
+mesa
+vulkan-nouveau
