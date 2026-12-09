@@ -9,7 +9,7 @@ alias grep='grep --color=auto'
 alias bark='echo "Гав! 🐶"'
 alias woof='bark'
 alias pet='echo "*виляет хвостом* 💖"'
-alias treat='sudo pacman -Syu'
+alias treat='furros-update'
 
 # pacman and yay ask questions newcomers can't read ([Y/n], [y/N], a number, an invisible password):
 # say once per terminal what to type (furros-pacman-hint). yay's build menus (clean / diff / edit) are skipped:

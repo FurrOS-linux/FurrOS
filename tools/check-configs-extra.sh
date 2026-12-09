@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # The other configs FurrOS ships (etc/skel and the tiling skels), checked with each program's own parser.
-# Runs in the builder as root after check-configs.sh (needs /root/furros-src).
-#   bash /root/furros-src/tools/check-configs-extra.sh
+# Runs in the builder as root.
+#   bash tools/check-configs-extra.sh
 set -uo pipefail
-SRC=/root/furros-src
+SRC=$(realpath "$(dirname "$0")/..")
 SK=$SRC/profile/airootfs/etc/skel/.config
 TS=$SRC/profile/airootfs/usr/share/furros/skel
 FAILS=0
 ok()  { printf 'PASS %s\n' "$1"; }
 bad() { printf 'FAIL %s\n%s\n' "$1" "$(echo "$2" | tail -12 | sed 's/^/     /')"; FAILS=$((FAILS + 1)); }
 # warn-check: the command must succeed AND print nothing that looks like a config complaint
-try() { local name=$1; shift; local o; o=$("$@" 2>&1); local rc=$?
+try() { local name=$1; shift; local o; o=$(env "HOME=$W/home" "XDG_CONFIG_HOME=$W/home/.config" "XDG_RUNTIME_DIR=$W/run" "$@" 2>&1); local rc=$?
         if [ $rc -ne 0 ] || grep -qiE 'unknown|invalid|deprecated|error|warn|not found|unrecognized|no such' <<<"$o"; then bad "$name" "$o"; else ok "$name"; fi; }
 pacman -S --needed --noconfirm foot fuzzel alacritty kitty rofi polybar dunst mako hyprlock hypridle wofi picom >/dev/null 2>&1 \
     || echo "WARN: some programs did not install"
@@ -19,17 +19,20 @@ pacman -Q foot fuzzel alacritty kitty rofi polybar dunst mako hyprlock hypridle 
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
 # polybar and dunst need an X display to even read their config: give them a virtual one
 pacman -S --needed --noconfirm xorg-server-xvfb >/dev/null 2>&1 || echo "WARN: xorg-server-xvfb did not install"
-export HOME=/tmp/cfx; rm -rf $HOME; mkdir -p $HOME/.config; export XDG_RUNTIME_DIR=/tmp/cfx-run; mkdir -p $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
+W=$(mktemp -d) || exit 1
+trap 'rm -rf -- "$W"' EXIT
+mkdir -p "$W/home/.config" || exit 1
+install -d -m 700 "$W/run" || exit 1
 
 try "foot.ini (foot --check-config)"        foot --check-config -c "$SK/foot/foot.ini"
 try "fuzzel.ini (fuzzel --check-config)"    fuzzel --check-config --config "$SK/fuzzel/fuzzel.ini"
 try "alacritty.toml (alacritty migrate --dry-run)" alacritty migrate --dry-run -c "$SK/alacritty/alacritty.toml"
 # kitty's own config loader prints every option it doesn't know
-try "kitty.conf (kitty config loader)"      kitty +runpy "import sys; from kitty.config import load_config; load_config('$SK/kitty/kitty.conf')"
+try "kitty.conf (kitty config loader)"      env "FURROS_KITTY_CONFIG=$SK/kitty/kitty.conf" kitty +runpy 'import os; from kitty.config import load_config; load_config(os.environ["FURROS_KITTY_CONFIG"])'
 # -dump-config prints every option, commented ones too ("on-menu-error"): only the uncommented lines can complain
-try "rofi config.rasi (rofi -dump-config)"  bash -c "rofi -config '$SK/rofi/config.rasi' -dump-config 2>&1 | grep -vE '^\s*/\*'"
+try "rofi config.rasi (rofi -dump-config)"  bash -o pipefail -c 'rofi -config "$1" -dump-config 2>&1 | sed "/^[[:space:]]*\/\*/d"' rofi "$SK/rofi/config.rasi"
 for p in "$TS"/bspwm/.config/polybar/config.ini; do
-    try "polybar config.ini (--dump)"       bash -c "xvfb-run -a polybar -c '$p' --dump=height furros 2>&1 | grep -v '|notice:'"
+    try "polybar config.ini (--dump)"       bash -o pipefail -c 'xvfb-run -a polybar -c "$1" --dump=height furros 2>&1 | sed "/|notice:/d"' polybar "$p"
 done
 # picom: the libconfig file must parse (picom itself needs an X display)
 try "picom.conf (libconfig parse)"          python3 - "$SK/picom.conf" <<'EOF'
@@ -46,7 +49,12 @@ for line in t.splitlines():
     assert re.match(r'^[A-Za-z0-9_-]+\s*[=:]\s*.+;$|^[}\])]+[;,]?$|^".*"\s*,?$|^\{.*\}\s*,?$', line), f"odd line: {line}"
 EOF
 # dunst / mako: start them headless against the file and read their complaints
-try "dunstrc (dunst -print against the file)" timeout 10 xvfb-run -a bash -c "timeout 3 dunst -conf '$SK/dunst/dunstrc' -print 2>&1 | grep -iE 'warn|error|invalid|unknown' ; true"
+try "dunstrc (dunst -print against the file)" timeout 10 xvfb-run -a bash -c '
+    status=0
+    output=$(timeout 3 dunst -conf "$1" -print 2>&1) || status=$?
+    if (( status != 0 && status != 124 )); then printf "%s\n" "$output"; exit "$status"; fi
+    grep -iE "warn|error|invalid|unknown" <<< "$output" || true
+' dunst "$SK/dunst/dunstrc"
 try "mako config (option names)"           python3 - "$SK/mako/config" <<'EOF'
 import sys
 known = {"font","background-color","text-color","width","height","outer-margin","margin","padding","border-size",
@@ -61,5 +69,5 @@ for n, line in enumerate(open(sys.argv[1]), 1):
     key = line.split("=", 1)[0].strip()
     assert key in known, f"line {n}: unknown option {key}"
 EOF
-try "hyprlock.conf (keywords)"  bash -c "grep -vE '^\s*(#|$)' '$TS/hyprland/.config/hypr/hyprlock.conf' | head -0"
 echo "EXTRA CONFIG CHECK DONE: $FAILS failed"
+(( FAILS == 0 ))

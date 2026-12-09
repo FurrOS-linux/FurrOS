@@ -1,16 +1,16 @@
 /* FurrOS · Lapa's School — renderer, progress, quizzes, bridge to the real system. */
 (() => {
   const params = new URLSearchParams(location.search);
-  const ASSETS = params.get("assets") || "file:///usr/share/furros";
+  const ASSETS = assetRoot(params.get("assets"));
   const DE = (params.get("de") || "kde").toLowerCase();
-  const MODE = params.get("mode") || "";
+  const MODE = params.get("mode");
   const STORE = "furros-academy-v1";
-  const LANGS = ["ru", "en", "pl", "es"];
+  const LEVELS = ["lapa", "pixie", "danyok"];
+  const content = window.CONTENT;
+  const isLanguage = (code) => Object.hasOwn(content, code);
 
-  let state = load();
-  if (!["lapa", "pixie", "danyok"].includes(state.level)) state.level = "lapa";
-  let lang = params.get("lang") || state.lang || (navigator.language || "ru").slice(0, 2);
-  if (!LANGS.includes(lang)) lang = "en";
+  const state = load();
+  let lang = [params.get("lang"), state.lang, navigator.language?.split("-")[0], "en"].find(isLanguage);
   let bridge = null;
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -24,7 +24,7 @@
     if (html !== undefined) e.innerHTML = html;
     return e;
   };
-  const C = () => window.CONTENT[lang];
+  const C = () => content[lang];
   const QUICK = [
     ["⟳", "update", { cmd: "furros-update" }],
     ["🎮", "drivers", { cmd: "furros-drivers" }],
@@ -35,19 +35,47 @@
   ];
   const U = (k, ...a) => (C().ui[k] || k).replace(/\{(\d)\}/g, (_, i) => a[i]);
   const lapaImg = (mood) => `${ASSETS}/lapa/lapa-${mood || "hoodie"}-small.png`;
-  // three teachers, harder each time: Lapa (the basics), Pixie (a confident user), Danyok (the system inside out)
-  const LEVELS = ["lapa", "pixie", "danyok"];
   // Pixie and Danyok have two arts each: calm moods (hoodie, timer, lying) show the second one
   const CALM = ["hoodie", "timer", "lying"];
   const teacherImg = (lv, mood) => (lv === "pixie" ? (CALM.includes(mood) ? "img/pixie-lying.png" : "img/pixie.png")
     : lv === "danyok" ? (CALM.includes(mood) ? "img/danyok-sketch.png" : "img/danyok.png") : lapaImg(mood));
-  const chaptersOf = (lv) => (lv === "lapa" ? C().chapters : ((C().levels || {})[lv] || { chapters: [] }).chapters);
-  const levelOf = (id) => LEVELS.find((lv) => chaptersOf(lv).some((c) => c.id === id)) || "lapa";
+  const chaptersOf = (lv) => lv === "lapa" ? C().chapters : C().levels?.[lv]?.chapters ?? [];
+  const levelOf = (id) => LEVELS.find((lv) => chaptersOf(lv).some((ch) => ch.id === id));
   const levelDone = (lv) => chaptersOf(lv).filter((c) => state.done[c.id]).length;
 
+  function assetRoot(value) {
+    const root = new URL("../../../profile/airootfs/usr/share/furros", location.href);
+    if (value) {
+      try {
+        const selected = new URL(value, document.baseURI);
+        if (selected.protocol === location.protocol && selected.host === location.host
+            && !selected.username && !selected.password) {
+          selected.search = "";
+          selected.hash = "";
+          return selected.href.replace(/\/$/, "");
+        }
+      } catch {
+        // The launcher normally supplies a local asset URL.
+      }
+    }
+    return root.href;
+  }
+
+  function record(value) {
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  }
+
   function load() {
-    try { return JSON.parse(localStorage.getItem(STORE)) || { done: {}, quiz: {} }; }
-    catch (e) { return { done: {}, quiz: {} }; }
+    let stored;
+    try { stored = JSON.parse(localStorage.getItem(STORE)); } catch { /* Start with empty progress. */ }
+    const { level, lang, last, done, quiz } = record(stored);
+    return {
+      level: LEVELS.includes(level) ? level : LEVELS[0],
+      lang,
+      last: typeof last === "string" ? last : "home",
+      done: record(done),
+      quiz: record(quiz),
+    };
   }
   function save() {
     try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* private mode */ }
@@ -101,7 +129,9 @@
     if (b.cmd) {
       const frag = document.createDocumentFragment();
       const box = el("div", { class: "cmd" });
-      box.append(el("pre", {}, escapeHtml(b.cmd)));
+      const pre = el("pre");
+      pre.textContent = b.cmd;
+      box.append(pre);
       const act = el("div", { class: "actions" });
       act.append(el("button", { onclick: () => copy(b.cmd), "aria-label": U("copy") + ": " + b.cmd }, U("copy")));
       if (!b.noRun) act.append(el("button", { onclick: () => runInTerminal(b.cmd) }, U("tryTerm")));
@@ -133,12 +163,9 @@
     return el("div");
   }
 
-  function escapeHtml(s) {
-    return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  }
-
   function keysTable(de) {
-    const k = window.FURROS_KEYS[de] || window.FURROS_KEYS.kde;
+    const keys = window.FURROS_KEYS;
+    const k = Object.hasOwn(keys, de) ? keys[de] : keys.kde;
     const t = el("table");
     const tr = el("tr");
     tr.append(el("th", {}, U("keyCombo")), el("th", {}, U("keyAction")));
@@ -158,8 +185,11 @@
     $("#t-sub").textContent = U("sub");
     $("#brand-logo").src = `${ASSETS}/furros-logo.png`;
     $("#lang").value = lang;
+    $("#lang").setAttribute("aria-label", U("language"));
+    $("#side").setAttribute("aria-label", U("chaptersTitle"));
+    $(".skip").textContent = U("skipToContent");
     const nav = $("#chapters");
-    nav.innerHTML = "";
+    nav.replaceChildren();
     const home = el("button", { class: "ch" + (activeId === "home" ? " active" : ""), onclick: () => go("home") });
     home.append(el("span", { class: "num" }, "🏠"), el("span", {}, U("home")));
     nav.append(home);
@@ -188,7 +218,7 @@
     nav.append(keys);
     const total = chaptersOf(state.level).length;
     const done = levelDone(state.level);
-    $("#overall-fill").style.width = `${(done / total) * 100}%`;
+    $("#overall-fill").style.width = `${total ? (done / total) * 100 : 0}%`;
     $("#overall-text").textContent = U("progress", done, total);
   }
 
@@ -307,7 +337,7 @@
   }
 
   function viewChapter(id) {
-    const lv = levelOf(id);
+    const lv = state.level;
     const chs = chaptersOf(lv);
     const i = chs.findIndex((c) => c.id === id);
     const ch = chs[i];
@@ -352,7 +382,7 @@
     const box = el("div", { class: "card quiz" });
     box.append(el("h2", { style: "margin-top:0" }, "🦴 " + U("quiz")));
     box.append(el("p", { class: "dim" }, U("quizIntro")));
-    const answered = state.quiz[ch.id] || {};
+    const answered = record(state.quiz[ch.id]);
     const check = () => {
       if (ch.quiz.every((_, qi) => answered[qi] === true)) markDone(ch);
     };
@@ -406,7 +436,7 @@
     left.append(el("p", {}, U("keysIntro")));
     hero.append(left, el("img", { src: lapaImg("timer"), alt: "" }));
     w.append(hero);
-    const mine = window.FURROS_KEYS[DE];
+    const mine = Object.hasOwn(window.FURROS_KEYS, DE) ? window.FURROS_KEYS[DE] : null;
     if (mine) {
       w.append(el("h2", {}, `${U("yourDesktop")}: ${mine.name}`));
       w.append(keysTable(DE));
@@ -422,7 +452,7 @@
     });
     const holder = el("div");
     holder.append(keysTable(sel.value));
-    sel.addEventListener("change", () => { holder.innerHTML = ""; holder.append(keysTable(sel.value)); });
+    sel.addEventListener("change", () => holder.replaceChildren(keysTable(sel.value)));
     w.append(sel, holder);
     return w;
   }
@@ -457,20 +487,29 @@
 
   function go(id) {
     const main = $("#main");
-    main.innerHTML = "";
     let v;
-    if (id.startsWith("level-") && LEVELS.includes(id.slice(6))) state.level = id.slice(6);
-    else if (id !== "home" && id !== "keys" && id !== "diploma") {
-      if (!LEVELS.some((lv) => chaptersOf(lv).some((c) => c.id === id))) id = "home";  // a chapter that no longer exists
-      else state.level = levelOf(id);
-    }
     if (id === "home") v = viewHome();
     else if (id === "keys") v = viewKeys();
     else if (id === "diploma") v = viewDiploma();
-    else if (id.startsWith("level-")) v = viewLevel(state.level);
-    else v = viewChapter(id);
-    main.append(v);
-    main.scrollTop = 0;
+    else {
+      const level = id.startsWith("level-") ? id.slice("level-".length) : null;
+      if (LEVELS.includes(level)) {
+        state.level = level;
+        v = viewLevel(level);
+      } else {
+        const chapterLevel = levelOf(id);
+        if (chapterLevel) {
+          state.level = chapterLevel;
+          v = viewChapter(id);
+        } else {
+          id = "home";
+          v = viewHome();
+        }
+      }
+    }
+    if (main.firstElementChild && id !== state.last) v.classList.add("page-enter");
+    main.replaceChildren(v);
+    main.scrollTo({ top: 0, behavior: "instant" });
     main.focus({ preventScroll: true });
     sidebar(id);
     state.last = id;
@@ -480,10 +519,9 @@
   }
 
   $("#lang").addEventListener("change", (e) => {
-    lang = e.target.value;
-    state.lang = lang;
-    save();
-    go(state.last || "home");
+    if (!isLanguage(e.target.value)) return;
+    state.lang = lang = e.target.value;
+    go(state.last);
   });
 
   function start() {

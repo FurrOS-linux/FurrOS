@@ -6,8 +6,9 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-ART = Path(r"D:\FurrOS\art")
-OUT = Path(r"D:\FurrOS\brand")
+REPO = Path(__file__).resolve().parents[1]
+ART = REPO / "art"
+OUT = REPO / "brand"
 OUT.mkdir(parents=True, exist_ok=True)
 
 # Palette taken from the character: striped sweater, eyes, collar, hearts

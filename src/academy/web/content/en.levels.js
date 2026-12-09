@@ -631,14 +631,14 @@ window.CONTENT.en.levels = {
         { title: "A PKGBUILD from scratch", blocks: [
           { p: "Your own script or program is best installed as a package: pacman knows its files, updates it and removes it cleanly." },
           { cmd: "pkgname=lemon-timer\npkgver=1.0\npkgrel=1\npkgdesc=\"A timer with a lemon\"\narch=(any)\nlicense=(MIT)\ndepends=(bash libnotify)\nsource=(lemon-timer)\nsha256sums=(SKIP)\n\npackage() {\n  install -Dm755 lemon-timer \"$pkgdir/usr/bin/lemon-timer\"\n}", noRun: true, note: "A PKGBUILD next to the lemon-timer script." },
-          { cmd: "makepkg -si", noRun: true },
+          { cmd: "updpkgsums && makepkg --sign", noRun: true },
           { cmd: "namcap PKGBUILD *.pkg.tar.zst", noRun: true, note: "Checks for common mistakes: dependencies, permissions, paths." },
           { tip: "Instead of SKIP, put real checksums: <code>updpkgsums</code> (pacman-contrib package) calculates them for you." },
         ] },
         { title: "Your own repository", blocks: [
           { p: "Several of your own packages for several computers are easiest to keep in a repository, just like FurrOS does with its [furros]:" },
-          { cmd: "repo-add ~/repo/lemon.db.tar.zst ~/repo/*.pkg.tar.zst", noRun: true },
-          { cmd: "[lemon]\nSigLevel = Optional TrustAll\nServer = file:///home/furry/repo", noRun: true, note: "A section in /etc/pacman.conf. For other people, packages get signed (gpg + makepkg --sign) and SigLevel = Required." },
+          { cmd: "repo-add --sign --include-sigs /srv/lemon/lemon.db.tar.zst /srv/lemon/*.pkg.tar.zst", noRun: true },
+          { cmd: "[lemon]\nSigLevel = Required TrustedOnly\nServer = file:///srv/lemon", noRun: true, note: "A section in /etc/pacman.conf. Verify the signing key fingerprint on each computer before trusting it in pacman. Only the publisher should be able to write to /srv/lemon." },
           { say: "That's exactly how FurrOS delivers your wallpapers, Lapa's School and drivers: signed packages in the [furros] repository, updated by a plain <code>pacman -Syu</code> 🍋" },
         ] },
       ],
