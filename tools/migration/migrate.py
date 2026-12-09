@@ -2,14 +2,18 @@
 """Verify and migrate a supported FurrOS installation from a signed release bundle."""
 
 import argparse
+import codecs
 import fcntl
 import json
+import logging
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from urllib.parse import urlsplit
 
@@ -18,6 +22,8 @@ CONF = Path("/etc/pacman.conf")
 KEYRINGS = Path("/usr/share/pacman/keyrings")
 MIRRORLIST = Path("/etc/pacman.d/furros-mirrorlist")
 STATE = Path("/var/lib/furros-migration/4.2")
+LOG_DIR = Path("/var/log/furros-migration")
+LOG = logging.getLogger("furros.migration")
 REVOKED = "6D7CF8FE1B59637ACAA90BF66FA5E284DD02E46E"
 PACKAGES = (
     "furros-keyring", "furros-mirrorlist", "furros-branding", "furros-wallpapers",
@@ -34,8 +40,34 @@ class MigrationError(Exception):
 
 
 def run(*args, capture=True):
+    LOG.info("Run: %s", shlex.join(args))
+    if not capture and LOG.handlers:
+        # Keep prompts visible even when the child has not printed a newline.
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+            decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+            handler = LOG.handlers[0]
+            while chunk := process.stdout.read1(65536):
+                output = decoder.decode(chunk)
+                sys.stdout.write(output)
+                sys.stdout.flush()
+                handler.stream.write(output)
+                handler.flush()
+            tail = decoder.decode(b"", final=True)
+            if tail:
+                sys.stdout.write(tail)
+                handler.stream.write(tail)
+            code = process.wait()
+        LOG.info("Exit %d: %s", code, args[0])
+        if code:
+            raise MigrationError(f"{args[0]} failed ({code}). See the migration log.")
+        return ""
     result = subprocess.run(args, text=True, stdout=subprocess.PIPE if capture else None,
                             stderr=subprocess.PIPE if capture else None, check=False)
+    if result.stdout:
+        LOG.debug("stdout:\n%s", result.stdout.rstrip())
+    if result.stderr:
+        LOG.debug("stderr:\n%s", result.stderr.rstrip())
+    LOG.info("Exit %d: %s", result.returncode, args[0])
     if result.returncode:
         raise MigrationError(f"{args[0]} failed ({result.returncode}): {(result.stderr or '').strip()}")
     return result.stdout or ""
@@ -71,7 +103,11 @@ def clean_config(original):
 
 
 def machine():
-    if os.uname().machine != "x86_64" or not re.search(r'(?m)^ID=(?:"furros"|furros)$', Path("/etc/os-release").read_text()):
+    release = Path("/etc/os-release").read_text(encoding="utf-8")
+    for line in release.splitlines():
+        if line.partition("=")[0] in {"ID", "VERSION", "VERSION_ID", "BUILD_ID", "IMAGE_VERSION"}:
+            LOG.info("Installed release: %s", line)
+    if os.uname().machine != "x86_64" or not re.search(r'(?m)^ID=(?:"furros"|furros)$', release):
         raise MigrationError("Only installed FurrOS on x86_64 is supported.")
     if Path("/run/archiso").exists() or Path("/var/lib/pacman/db.lck").exists():
         raise MigrationError("Use the installed system and close other Pacman processes first.")
@@ -249,14 +285,17 @@ def preserve_preferences(configs):
 
 
 def migrate(bundle, check):
+    LOG.info("Checking the installed system")
     installed = machine()
     if CONF.is_symlink() or MIRRORLIST.is_symlink():
         raise MigrationError("Pacman config and the FurrOS mirrorlist must not be symbolic links.")
     original = CONF.read_text(encoding="utf-8")
     base = clean_config(original)
+    LOG.info("Previous [furros]: %s", "configured" if base != original else "absent")
     with tempfile.TemporaryDirectory(prefix="furros-migration-") as directory:
         stage = Path(directory)
         url, fingerprint, key, gnupg = release_bundle(bundle, stage)
+        LOG.info("Checking repository %s and signer %s", url, fingerprint)
         config = stage / "pacman.conf"
         config.write_text(base, encoding="utf-8")
         repos = set(run("pacman-conf", "--config", str(config), "--repo-list").splitlines())
@@ -289,13 +328,16 @@ def migrate(bundle, check):
                 fetch(f"{url}/{filename}{suffix}", repo / f"{filename}{suffix}")
             verify(gnupg, fingerprint, repo / filename)
             package_paths(repo / filename, package, ownership, overwrites, configs)
+            LOG.info("Verified %s: %s -> %s", package, old or "unpackaged/absent", version)
             print(f"{package}: {old or 'unpackaged/absent'} -> {version}", flush=True)
         print("Previous [furros]:", "configured" if base != original else "absent")
         print(f"Verified {url} ({fingerprint}). Explicit unowned conflicts: {len(overwrites)}.")
         print("Pacman will perform one full upgrade. Existing configuration will be backed up.")
         if check:
+            LOG.info("Preflight passed. No package or configuration changes were made.")
             return
 
+        LOG.info("Backing up %d configuration files and %d unowned conflicts", len(configs), len(overwrites))
         STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
         if STATE.is_symlink() or STATE.stat().st_uid != 0 or STATE.stat().st_mode & 0o077:
             raise MigrationError(f"Expected a private root-owned backup directory: {STATE}.")
@@ -336,22 +378,61 @@ def migrate(bundle, check):
         print(f"Migration complete. Backups: {STATE}. Reboot before using furros-update.")
 
 
+def create_log():
+    LOG_DIR.mkdir(mode=0o700, exist_ok=True)
+    directory = LOG_DIR.lstat()
+    if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != 0 or directory.st_mode & 0o077:
+        raise MigrationError(f"Expected a private root-owned log directory: {LOG_DIR}.")
+    stream = tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", prefix="migration-", suffix=".log", dir=LOG_DIR, delete=False,
+    )
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    LOG.setLevel(logging.DEBUG)
+    LOG.addHandler(handler)
+    return stream, handler
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="verify the release packages and print the plan")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="verify the release packages and print the plan")
+    mode.add_argument("--inspect", action="store_true", help="identify the installed system and check basic compatibility without a repository")
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.exit(1, "Run this utility through sudo.\n")
     try:
-        if args.check:
+        stream, handler = create_log()
+    except (MigrationError, OSError) as error:
+        parser.exit(1, f"Could not open a migration log: {error}\n")
+    print(f"Migration log: {stream.name}", flush=True)
+    operation = "inspection" if args.inspect else "preflight" if args.check else "migration"
+    LOG.info("Started %s on %s (%s)", operation, os.uname().release, os.uname().machine)
+    try:
+        if args.inspect:
+            machine()
+            print("Basic compatibility check passed. Run --check with a verified release bundle next.")
+        elif args.check:
             migrate(Path(__file__).resolve().parent, True)
         else:
             with open("/run/lock/furros-migration.lock", "w", encoding="utf-8") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 migrate(Path(__file__).resolve().parent, False)
+        LOG.info("Finished successfully")
+        return 0
     except (MigrationError, OSError, ValueError, KeyError) as error:
-        parser.exit(1, f"FurrOS migration stopped: {error}\n")
+        LOG.exception("Migration stopped")
+        print(f"FurrOS migration stopped: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        LOG.warning("Interrupted by the operator")
+        print("FurrOS migration interrupted.", file=sys.stderr)
+        return 130
+    finally:
+        LOG.removeHandler(handler)
+        handler.close()
+        stream.close()
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
