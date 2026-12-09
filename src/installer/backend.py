@@ -741,7 +741,7 @@ def install_furros_repo(repo, desktop):
              "--overwrite", "/etc/skel/*", "--overwrite", "/etc/xdg/*", "--overwrite", "/etc/dconf/*",
              *archives], chroot=True)
         if player := wallpaper_player(desktop):
-            candidates = list(repo.glob(f"{player}-[0-9]*.pkg.tar.zst"))
+            candidates = list(repo.glob(f"{player}-[0-9r]*.pkg.tar.zst"))
             if len(candidates) == 1:
                 archive = candidates[0]
                 signature = archive.with_name(archive.name + ".sig")
