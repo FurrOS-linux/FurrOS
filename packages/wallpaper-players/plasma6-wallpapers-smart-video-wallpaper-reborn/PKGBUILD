@@ -1,0 +1,24 @@
+pkgname=plasma6-wallpapers-smart-video-wallpaper-reborn
+pkgver=2.16.0
+pkgrel=2
+pkgdesc='Smart Video Wallpaper Reborn plugin for KDE Plasma 6'
+arch=('x86_64')
+url='https://github.com/luisbocanegra/plasma-smart-video-wallpaper-reborn'
+license=('GPL-2.0-or-later')
+depends=('glibc' 'kcmutils' 'ki18n' 'knighttime' 'libplasma' 'libstdc++'
+         'plasma-workspace' 'qt6-declarative' 'qt6-multimedia' 'qt6-multimedia-ffmpeg')
+makedepends=('cmake' 'extra-cmake-modules' 'gettext' 'ninja')
+options=('!debug')
+_project=plasma-smart-video-wallpaper-reborn
+_commit=616c6ee8b3c950a9ab3d4ecde0ec0e61b0114fd3
+source=("$_project-$pkgver.tar.gz::https://codeload.github.com/luisbocanegra/$_project/tar.gz/$_commit")
+sha256sums=('6824225dcb3f3b04937273382ce893e0dac3fd91f5d24845825c9986e55efd05')
+
+build() {
+    cmake -S "$_project-$_commit" -B build -G Ninja +        -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build build
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}

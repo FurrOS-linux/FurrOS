@@ -1,21 +1,29 @@
 #!/usr/bin/env bash
-# Builds the signed [furros] pacman repository from the staged airootfs (called by build.sh).
-#   usage: build_repo.sh <airootfs> <out-dir>
-# Packages: furros-keyring, furros-mirrorlist, furros-branding, furros-wallpapers, furros-academy,
-# furros-drivers, plus the prebuilt AUR packages FurrOS ships (usr/share/furros/pkgs) and the online-only
-# extras in /root/repo-extra.
-# The repository is put on the ISO (usr/share/furros/repo, the installer installs from it) and into
-# <out-dir> for the GitHub release (tools/publish_repo.sh).
+# Build FurrOS packages from the staged image using an explicitly provisioned signing key.
+# Usage: build_repo.sh <airootfs> <new-output-dir> [public-certificate-for-unsigned-build]
 set -euo pipefail
-AIR=$1
-OUT=$2
-KEY=6D7CF8FE1B59637ACAA90BF66FA5E284DD02E46E
-export GNUPGHOME=/root/furros-gpg
-VER=1.0.r$(date -u +%Y%m%d%H%M)
-B=/var/tmp/furros/pkgbuild
-REPO_URL='https://github.com/Vitlikxbox/furros-repo/releases/download/$arch'
-rm -rf "$B" "$OUT"
-mkdir -p "$B" "$OUT"
+AIR=$(realpath "$1")
+OUT=$(realpath -m "$2")
+KEY=${FURROS_REPO_SIGNER^^}
+public_certificate=${3:-}
+keyring_revoked=$AIR/usr/share/furros/revoked-signers
+[[ $KEY =~ ^[A-F0-9]{40}$ && -s $keyring_revoked ]] || { echo 'Missing or invalid signing fingerprint' >&2; exit 1; }
+if grep -Fxiq -- "$KEY" "$keyring_revoked"; then
+    echo 'The selected repository signing key is retired' >&2
+    exit 1
+fi
+if [[ -z $public_certificate ]]; then
+    : "${FURROS_REPO_SIGNING_HOME:?Set the repository signing GnuPG home}"
+    export GNUPGHOME="$FURROS_REPO_SIGNING_HOME"
+    gpg --batch --list-secret-keys "$KEY" >/dev/null
+fi
+VER=1.0.r$(date -u -d "@${SOURCE_DATE_EPOCH:?Set the build epoch}" +%Y%m%d%H%M)
+B=$(mktemp -d /var/tmp/furros-packages.XXXXXXXX)
+trap 'rm -rf -- "$B"' EXIT
+chmod 0711 "$B"
+mkdir -- "$OUT"
+builder=${FURROS_BUILD_USER:-builder}
+[[ $(id -u "$builder") != 0 ]] || exit 1
 
 # ---------------------------------------------------------------- what goes where
 # every path the installer used to copy (build.sh writes usr/share/furros/files.list)
@@ -25,6 +33,8 @@ DRIVERS=(usr/lib/furros/drivers usr/local/bin/furros-drivers)
 STAYA=(usr/share/furros-staya)
 ACADEMY=(usr/lib/furros/academy usr/local/bin/furros-academy usr/share/applications/furros-academy.desktop
          usr/local/bin/furros-welcome usr/share/applications/furros-welcome.desktop
+         usr/local/bin/furros-ssh-setup usr/lib/furros/ssh-setup usr/share/applications/furros-ssh-setup.desktop
+         usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy
          usr/local/bin/furros-about usr/local/bin/furros-lapa usr/share/applications/furros-about.desktop
          etc/xdg/autostart/furros-lapa.desktop)
 # the «FurrOS Wallpapers» picker ships with the wallpapers it shows
@@ -35,6 +45,7 @@ for p in "${ALL[@]}"; do
     case "$p" in
         usr/lib/furros/drivers*|usr/local/bin/furros-drivers|usr/lib/furros/academy*|usr/local/bin/furros-academy|\
         usr/local/bin/furros-welcome|usr/share/applications/furros-academy.desktop|usr/share/applications/furros-welcome.desktop|usr/share/backgrounds/furros*|\
+        usr/local/bin/furros-ssh-setup|usr/lib/furros/ssh-setup|usr/share/applications/furros-ssh-setup.desktop|usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy|\
         usr/local/bin/furros-about|usr/local/bin/furros-lapa|usr/share/applications/furros-about.desktop|etc/xdg/autostart/furros-lapa.desktop|usr/share/furros-staya*|\
         usr/lib/furros/wallpapers*|usr/local/bin/furros-set-wallpaper|usr/local/bin/furros-wallpapers-app|usr/share/applications/furros-wallpapers.desktop) ;;
         usr/share/wallpapers/FurrOS*) WALLS+=("$p") ;;
@@ -45,10 +56,27 @@ done
 # ---------------------------------------------------------------- keyring + mirrorlist files
 KR=$B/keyring-files
 mkdir -p "$KR"
-gpg --export "$KEY" > "$KR/furros.gpg"
+if [[ -n $public_certificate ]]; then
+    bash "$(dirname "$0")/repository.sh" export "$public_certificate" "$KEY" "$keyring_revoked" > "$KR/furros.gpg"
+else
+    gpg --batch --export "$KEY" > "$KR/furros.gpg"
+fi
+[[ -s $KR/furros.gpg ]]
+printf '%s\n' "$KEY" > "$OUT/furros.fingerprint"
+cp "$KR/furros.gpg" "$OUT/furros.gpg"
 echo "$KEY:4:" > "$KR/furros-trusted"
-: > "$KR/furros-revoked"
-echo "Server = $REPO_URL" > "$B/mirrorlist.txt"
+cp "$keyring_revoked" "$KR/furros-revoked"
+case ${FURROS_REPO_OFFLINE:-0} in
+    1) printf '# Packages were installed from the signed ISO repository.\n' > "$B/mirrorlist.txt" ;;
+    0)
+        : "${FURROS_REPO_URL:?Set the primary HTTPS repository URL or FURROS_REPO_OFFLINE=1}"
+        read -r -a mirrors <<< "${FURROS_REPO_MIRRORS:-}"
+        PYTHONPATH="$(dirname "$0")/../src/installer" python3 -c \
+            'import sys; from repo_urls import mirrorlist_text; sys.stdout.write(mirrorlist_text(sys.argv[1:]))' \
+            "$FURROS_REPO_URL" "${mirrors[@]}" > "$B/mirrorlist.txt"
+        ;;
+    *) echo 'FURROS_REPO_OFFLINE must be 0 or 1.' >&2; exit 1 ;;
+esac
 
 # ---------------------------------------------------------------- PKGBUILDs
 # copy <paths...> from the airootfs into $pkgdir, keeping directories, links and modes
@@ -78,7 +106,7 @@ package() {
         cp -a "$AIR/\$p" "\$pkgdir/\$p"
     done < "$d/paths"
     # executables (Windows checkouts lose the x bit)
-    find "\$pkgdir" -path '*/usr/local/bin/*' -type f -exec chmod 755 {} +
+    find "\$pkgdir" \( -path '*/usr/local/bin/*' -o -path '*/usr/lib/furros/ssh-setup' \) -type f -exec chmod 755 {} +
     find "\$pkgdir" -name '*.py' -type f -exec sh -c 'head -c2 "\$1" | grep -q "#!" && chmod 755 "\$1"' _ {} \;
     find "\$pkgdir" -name __pycache__ -prune -exec rm -rf {} +
     rm -f "\$pkgdir/usr/share/backgrounds/furros/current.png"   # the installer points it at the chosen wallpaper
@@ -128,40 +156,45 @@ package() {
 EOF
 mkpkg furros-drivers "FurrOS: detect and install graphics drivers (furros-drivers)" python pciutils -- "${DRIVERS[@]}"
 mkpkg furros-staya "The FurrOS Pack: names of the supporters shown in About FurrOS" --  "${STAYA[@]}"
-mkpkg furros-academy "Lapa's School: the FurrOS built-in Linux textbook" python pyside6 qt6-webengine furros-staya -- "${ACADEMY[@]}"
+mkpkg furros-academy "Lapa's School: the FurrOS built-in Linux textbook" python pyside6 qt6-webengine furros-staya openssh polkit ufw -- "${ACADEMY[@]}"
 mkpkg furros-wallpapers "FurrOS wallpapers, static and animated, and the FurrOS Wallpapers picker" python pyside6 polkit -- "${WALLS[@]}"
 # noto-fonts-cjk: existing installs get Japanese/Chinese/Korean fonts with the next update (tester report 22.11)
-mkpkg furros-branding "FurrOS look: themes, boot splash, login screen, fonts, settings" bash noto-fonts-cjk -- "${BRANDING[@]}"
+mkpkg furros-branding "FurrOS look: themes, boot splash, login screen, fonts, settings" bash gettext noto-fonts-cjk -- "${BRANDING[@]}"
 
 # ---------------------------------------------------------------- build, sign, index
-chown -R builder: "$B"
 for d in "$B"/furros-*/; do
     [[ -f $d/PKGBUILD ]] || continue
-    (cd "$d" && sudo -u builder makepkg -f --nodeps --noconfirm >/dev/null)
+    chown -R "$builder": "$d"
+    (cd "$d" && runuser -u "$builder" -- env -u GNUPGHOME makepkg --nodeps --noconfirm >/dev/null)
     cp "$d"/*.pkg.tar.zst "$OUT/"
 done
-# FurrBoot (bootloader/furros: PKGBUILD + the prebuilt furrboot.efi, Rust's UEFI target isn't in Arch)
-FB_SRC=$(dirname "$0")/../bootloader/furros
-if [[ -f $FB_SRC/PKGBUILD && -f $FB_SRC/furrboot.efi ]]; then
-    rm -rf "$B/furrboot" && cp -r "$FB_SRC" "$B/furrboot" && sed -i 's/\r$//' "$B/furrboot"/furrboot-* "$B/furrboot"/*.hook "$B/furrboot"/PKGBUILD
-    chown -R builder: "$B/furrboot"
-    (cd "$B/furrboot" && sudo -u builder makepkg -f --nodeps --noconfirm >/dev/null)
-    cp "$B"/furrboot/furrboot-*.pkg.tar.zst "$OUT/"
-else
-    echo "build_repo: no bootloader/furros (FurrBoot): the ISO installs GRUB only" >&2
+if [[ -n ${FURROS_WALLPAPER_PLAYERS_DIR:-} ]]; then
+    for player in plasma6-wallpapers-smart-video-wallpaper-reborn mpvpaper xwinwrap-git; do
+        archives=("$FURROS_WALLPAPER_PLAYERS_DIR"/"$player"-[0-9r]*.pkg.tar.zst)
+        if [[ ${#archives[@]} -ne 1 || ! -f ${archives[0]} ]]; then
+            echo "Expected one rebuilt package for $player" >&2
+            exit 1
+        fi
+        [[ $(pacman -Qqp -- "${archives[0]}") == "$player" ]] || exit 1
+        install -m 0644 "${archives[0]}" "$OUT/"
+    done
 fi
-cp "$AIR"/usr/share/furros/pkgs/*.pkg.tar.zst "$OUT/" 2>/dev/null || true
-# big prebuilt extras (legacy NVIDIA driver): online repository only, build.sh keeps them off the ISO
-cp /root/repo-extra/*.pkg.tar.zst "$OUT/" 2>/dev/null || true
+if [[ -n $public_certificate ]]; then
+    printf 'Unsigned packages ready at %s\n' "$OUT"
+    exit 0
+fi
 cd "$OUT"
 for f in *.pkg.tar.zst; do
     gpg --batch --yes --detach-sign --no-armor -u "$KEY" "$f"
+    gpg --batch --assert-signer "$KEY" --verify "$f.sig" "$f"
 done
-repo-add -q --sign --key "$KEY" furros.db.tar.zst *.pkg.tar.zst
-# GitHub release assets can't be symlinks: real copies under the names pacman asks for
+repo-add -q --include-sigs furros.db.tar.zst *.pkg.tar.zst
 for n in furros.db furros.files; do
-    for ext in "" .sig; do
-        [[ -L $n$ext ]] && cp --remove-destination "$(readlink -f "$n$ext")" "$n$ext"
-    done
+    archive="$n.tar.zst"
+    gpg --batch --yes --detach-sign --no-armor -u "$KEY" "$archive"
+    # Publish regular files under the names pacman requests.
+    cp --remove-destination -- "$archive" "$n"
+    cp --remove-destination -- "$archive.sig" "$n.sig"
+    gpg --batch --assert-signer "$KEY" --verify "$n.sig" "$n"
 done
 ls -la "$OUT"

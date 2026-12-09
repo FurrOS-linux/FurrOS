@@ -1,7 +1,8 @@
 window.CONTENT = window.CONTENT || {};
 window.CONTENT.en = {
   ui: {
-    quickTitle: "Quick start", q_update: "Update the system", q_update_d: "Everything at once: packages, AUR and Flatpak. A snapshot is taken first.", q_drivers: "Graphics drivers", q_drivers_d: "Lapa finds your graphics card and tells you which driver it needs.", q_snapshots: "System snapshots", q_snapshots_d: "Btrfs Assistant: browse snapshots and roll back if something breaks.", q_firewall: "Firewall", q_firewall_d: "It's already on. See what's open and what's closed.", q_discord: "Discord server", q_discord_d: "Questions, help and news. Come in, it's cozy!", q_telegram: "Telegram channel", q_telegram_d: "FurrOS news and devlogs.",
+    skipToContent: "Skip to content", language: "Language",
+    quickTitle: "Quick start", q_update: "Update the system", q_update_d: "System packages first, followed by AUR and Flatpak if available. Snapper takes a snapshot when configured with snap-pac.", q_drivers: "Graphics drivers", q_drivers_d: "Lapa finds your graphics card and tells you which driver it needs.", q_snapshots: "System snapshots", q_snapshots_d: "Btrfs Assistant: browse snapshots and roll back if something breaks.", q_firewall: "Firewall", q_firewall_d: "It's already on. See what's open and what's closed.", q_discord: "Discord server", q_discord_d: "Questions, help and news. Come in, it's cozy!", q_telegram: "Telegram channel", q_telegram_d: "FurrOS news and devlogs.",
     school: "Lapa's School", sub: "Learning to live in FurrOS", home: "Home", start: "Start learning",
     continue: "Continue", next: "Next", prev: "Back", copy: "Copy", copied: "Copied! 📋",
     opened: "Opened a terminal 🐾", tryTerm: "To terminal", lapaSays: "Lapa says",

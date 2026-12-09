@@ -40,16 +40,14 @@ def gpus(lspci_text=None):
 
 
 BROADCOM = "14e4"
-# Broadcom Wi-Fi chips that only work with the proprietary "wl" driver (Arch wiki, "Broadcom wireless"):
-# BCM4311/4312/4313/4321/4322/43224/43225/43227/43228/4331/4352/4360/43142. Only installed where such a chip is
-# found: broadcom-wl blacklists brcmfmac and friends, which newer Broadcom chips need (that is also why the live ISO
-# doesn't carry it — these laptops install over a cable or USB tethering, and get Wi-Fi after the reboot).
+# Only select the proprietary wl driver for this list. Its blacklist would disable
+# the in-kernel drivers used by other Broadcom adapters.
 BROADCOM_WL = {"4311", "4312", "4727", "4328", "432b", "4353", "4357", "4358", "4359", "4331", "43b1", "43a0",
                "4365"}
 
 
 def broadcom_wl_wifi(lspci_text=None):
-    """Names of network controllers (PCI class 0280) that need broadcom-wl."""
+    """Names of Broadcom Wi-Fi controllers (PCI class 0280) selected for wl."""
     text = _lspci() if lspci_text is None else lspci_text
     res = []
     for line in text.splitlines():
@@ -111,7 +109,8 @@ def virt():
 
 def plan(cards=None, multilib=False, laptop=None, vm=None):
     """What to install for these cards. Returns a dict:
-        packages     list of repo packages
+        packages     list of standard driver packages
+        broadcom     detected Wi-Fi adapters selected for the optional wl driver
         nvidia       "open" | "legacy" | "nouveau" | None (the NVIDIA card's driver, if any)
         early_kms    kernel modules to load from the initramfs (proprietary NVIDIA)
         drop_kms     True when the initramfs `kms` hook must go (it would pull in nouveau)
@@ -186,9 +185,9 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
         pk.append("fprintd")
         res["notes"].append(("ok", "Сканер отпечатков пальцев: вход по пальцу (fprintd)", []))
 
-    for name in broadcom_wl_wifi():
-        pk.append("broadcom-wl")
-        res["notes"].append(("ok", "{0}: драйвер Wi-Fi Broadcom (broadcom-wl)", [name]))
+    res["broadcom"] = broadcom_wl_wifi()
+    for name in res["broadcom"]:
+        res["notes"].append(("ok", "{0}: драйвер Wi-Fi Broadcom (DKMS)", [name]))
 
     if vm == "oracle":
         pk.append("virtualbox-guest-utils")
@@ -211,6 +210,11 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
 
 
 KERNELS = ("linux", "linux-zen", "linux-lts", "linux-furros")
+
+
+def broadcom_packages(kernels):
+    headers = [f"{kernel}-headers" for kernel in dict.fromkeys(kernels) if kernel in KERNELS]
+    return ["broadcom-wl-dkms", *headers]
 
 
 def for_kernels(res, kernels, dkms=False):
@@ -243,17 +247,21 @@ def installed_kernels():
 
 
 def multilib_enabled():
-    conf = Path("/etc/pacman.conf").read_text()
-    return "[multilib]" in conf and "#[multilib]" not in conf
+    result = subprocess.run(["pacman-conf", "--repo-list"], capture_output=True, text=True, check=True)
+    return "multilib" in result.stdout.splitlines()
 
 
 def main(argv):
-    p = for_kernels(plan(multilib=multilib_enabled()), installed_kernels())
+    kernels = installed_kernels()
+    p = for_kernels(plan(multilib=multilib_enabled()), kernels)
     print("🐾 FurrOS: видеокарты / graphics cards\n")
     for level, text, args in p["notes"]:
         print(("  ✓ " if level == "ok" else "  ! ") + text.format(*args))
-    missing = [x for x in p["packages"] if not _installed(x)]
-    print("\nНужные пакеты / packages:", " ".join(p["packages"]))
+    packages = p["packages"]
+    if p["broadcom"]:
+        packages = list(dict.fromkeys(packages + broadcom_packages(kernels)))
+    missing = [x for x in packages if not _installed(x)]
+    print("\nНужные пакеты / packages:", " ".join(packages))
     if not missing:
         print("✓ Всё уже установлено / everything is installed")
     else:
@@ -271,15 +279,15 @@ def main(argv):
                   "  sudo pacman -S --needed vulkan-nouveau lib32-vulkan-nouveau && sudo pacman -R nvidia-utils lib32-nvidia-utils")
         return 0
     if missing:
-        r = subprocess.run(["pacman", "-S", "--needed", "--noconfirm", *missing])
+        r = subprocess.run(["pacman", "-Syu", "--needed", *missing])
         if r.returncode:
             return r.returncode
+    rebuild = bool(p["early_kms"])
     for name, text in (p.get("modprobe") or {}).items():
         f = Path("/etc/modprobe.d") / name
         if not f.exists() or f.read_text() != text:
             f.write_text(text)
-            if not p["early_kms"]:
-                subprocess.run(["mkinitcpio", "-P"])
+            rebuild = True
     if p["early_kms"]:
         Path("/etc/mkinitcpio.conf.d").mkdir(parents=True, exist_ok=True)
         Path("/etc/mkinitcpio.conf.d/furros-nvidia.conf").write_text(
@@ -288,7 +296,10 @@ def main(argv):
         if conf.exists():
             conf.write_text(re.sub(r"\bkms ", "", conf.read_text()))
         subprocess.run(["sh", "-c", NVIDIA_SLEEP_FIX])
-        subprocess.run(["mkinitcpio", "-P"])
+    if rebuild:
+        result = subprocess.run(["mkinitcpio", "-P"])
+        if result.returncode:
+            return result.returncode
     print("✓ Готово. Перезагрузи компьютер / Done, please reboot")
     return 0
 
@@ -302,11 +313,6 @@ NVIDIA_SLEEP_FIX = ("printf 'options nvidia NVreg_PreserveVideoMemoryAllocations
 def legacy_nvidia(argv):
     """Proprietary driver for Maxwell/Pascal cards: prebuilt in [furros] when available, otherwise from the AUR."""
     pkgs = [k + "-headers" for k in installed_kernels()] + ["nvidia-580xx-dkms", "nvidia-580xx-utils"]
-    # a fresh install may have no local copy of the [furros] database yet: without it -Si fails and we'd build
-    # from the AUR for nothing. Sync first; the install below is a full -Syu, so linux-headers matches the kernel
-    print("Обновляю списки пакетов…")
-    if subprocess.run(["sudo", "pacman", "-Sy"]).returncode:
-        return 1
     in_repo = subprocess.run(["pacman", "-Si", "furros/nvidia-580xx-dkms"], capture_output=True).returncode == 0
     if in_repo:
         if multilib_enabled():
@@ -328,9 +334,11 @@ def legacy_nvidia(argv):
         return r
     # same as the open driver: load it from the initramfs and keep nouveau out of it
     conf = "/etc/mkinitcpio.conf.d/furros.conf"
-    subprocess.run(["sudo", "sh", "-c",
+    result = subprocess.run(["sudo", "sh", "-c",
                     "printf 'MODULES=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)\\n' > /etc/mkinitcpio.conf.d/furros-nvidia.conf"
                     f" && {{ [ ! -f {conf} ] || sed -i 's/\\bkms //' {conf}; }} && {{ {NVIDIA_SLEEP_FIX}; }} && mkinitcpio -P"])
+    if result.returncode:
+        return result.returncode
     print("✓ Готово. Перезагрузи компьютер / Done, please reboot")
     return 0
 

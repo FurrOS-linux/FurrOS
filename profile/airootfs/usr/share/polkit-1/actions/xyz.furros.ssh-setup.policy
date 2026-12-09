@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <action id="xyz.furros.ssh-setup">
+    <description>Set up incoming SSH access</description>
+    <description xml:lang="ru">Настроить входящий доступ по SSH</description>
+    <description xml:lang="pl">Skonfiguruj dostęp przychodzący przez SSH</description>
+    <description xml:lang="es">Configurar acceso SSH entrante</description>
+    <message>Administrator authentication is required to enable SSH access</message>
+    <message xml:lang="ru">Для включения SSH нужна авторизация администратора</message>
+    <message xml:lang="pl">Włączenie SSH wymaga uwierzytelnienia administratora</message>
+    <message xml:lang="es">Se requiere autorización de administrador para activar SSH</message>
+    <icon_name>network-server</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/furros/ssh-setup</annotate>
+  </action>
+</policyconfig>

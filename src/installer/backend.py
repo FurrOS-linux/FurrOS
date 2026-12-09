@@ -16,16 +16,23 @@ import subprocess
 import sys
 import threading
 import time
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "drivers"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "wallpapers"))
 import catalog  # noqa: E402
 import furros_hw  # noqa: E402
+from furros_wallpaper_assets import fetch_video, load_video_manifest  # noqa: E402
+from repo_urls import repository_urls  # noqa: E402
 from i18n import STRINGS  # noqa: E402
+from mirrors import prioritize_mirrorlist  # noqa: E402
+from package_progress import PackageProgress  # noqa: E402
 
 MNT = Path("/mnt/furros")
 SHARE = Path("/usr/share/furros")
+MIRRORLIST = Path("/etc/pacman.d/mirrorlist")
 DRY = False
 LANG = "ru"
 
@@ -34,7 +41,7 @@ _out_lock = threading.Lock()
 
 
 def out(line):
-    with _out_lock:  # the slow-mirror watchdog in install_packages() prints from its own thread
+    with _out_lock:  # Package progress is also reported from the cache sampler thread.
         print(line, flush=True)
 
 
@@ -52,11 +59,15 @@ def step(sid):
     out(f"@@S {sid}")
 
 
+def warn(message):
+    out(f"@@W {T(message)}")
+
+
 class InstallError(Exception):
     pass
 
 
-def run(cmd, *, input=None, check=True, chroot=False, stream=None, env=None):
+def run(cmd, *, input=None, check=True, chroot=False, stream=None, env=None, detail=False):
     """Run a command, echoing its output to the log. `stream` gets each line."""
     if isinstance(cmd, str):
         cmd = ["bash", "-c", cmd]
@@ -77,12 +88,17 @@ def run(cmd, *, input=None, check=True, chroot=False, stream=None, env=None):
     for line in p.stdout:
         line = line.rstrip("\n")
         buf.append(line)
-        out(line)
+        out("  " + line if line.startswith("@@") else line)
         if stream:
             stream(line)
     p.wait()
     if check and p.returncode != 0:
-        raise InstallError(T("Команда завершилась с ошибкой ({0}): {1}", p.returncode, shown))
+        message = T("Команда завершилась с ошибкой ({0}): {1}", p.returncode, shown)
+        if detail:
+            lines = [line.strip() for line in buf if line.strip()]
+            if lines:
+                message += " · " + " | ".join(lines[-3:])[-500:]
+        raise InstallError(message)
     return "\n".join(buf)
 
 
@@ -105,22 +121,98 @@ def is_uefi():
     return Path("/sys/firmware/efi").exists()
 
 
+def validate_plan(plan):
+    mode = plan.get("mode")
+    if mode not in ("whole", "alongside", "manual"):
+        raise InstallError("Invalid installation mode")
+    fields = ("root_part", "esp") if mode == "manual" else ("disk", "esp") if mode == "alongside" else ("disk",)
+    if any(not re.fullmatch(r"/dev/[a-zA-Z0-9._-]+", plan.get(key, "")) for key in fields):
+        raise InstallError("Invalid device path")
+    username = plan.get("username", "")
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", username) or username == "root":
+        raise InstallError("Invalid username")
+    password = plan.get("password", "")
+    if not isinstance(password, str) or len(password) < catalog.MIN_PASSWORD_LENGTH or any(c in password for c in "\r\n\0"):
+        raise InstallError(f"Password must have at least {catalog.MIN_PASSWORD_LENGTH} characters and no line breaks or NUL")
+    if plan.get("filesystem", "ext4") not in ("btrfs", "ext4"):
+        raise InstallError("Unsupported filesystem")
+    if plan.get("ui_lang", "ru") not in ("ru", "en", "es", "pl"):
+        raise InstallError("Unsupported installer language")
+    if plan.get("layout_toggle", "grp:alt_shift_toggle") not in dict(catalog.LAYOUT_TOGGLES):
+        raise InstallError("Invalid keyboard layout shortcut")
+    for key in ("wallpaper", "wallpaper_video", "locale", "kernel", "hostname"):
+        if plan.get(key) and not re.fullmatch(r"[a-zA-Z0-9_.@-]+", plan[key]):
+            raise InstallError(f"Invalid installation option: {key}")
+    if plan.get("timezone") not in (None, ""):
+        timezone = plan["timezone"]
+        if not re.fullmatch(r"[a-zA-Z0-9_+/-]+", timezone) or (not DRY and not (
+                Path("/usr/share/zoneinfo") / timezone.lstrip("/")).is_file()):
+            raise InstallError("Invalid time zone")
+    if type(plan.get("swap_size_mb", 4096)) is not int or plan.get("swap_size_mb", 4096) < 1:
+        raise InstallError("Invalid swap size")
+    if mode == "alongside" and plan.get("shrink"):
+        if not re.fullmatch(r"/dev/[a-zA-Z0-9._-]+", plan["shrink"].get("part", "")):
+            raise InstallError("Invalid Windows partition path")
+    if mode != "manual" and not DRY:
+        if device_info(plan["disk"])["type"] != "disk" or is_live_medium(plan["disk"]):
+            raise InstallError("Installation requires a disk other than the live medium")
+
+
+def device_info(device):
+    result = subprocess.run(["lsblk", "-Jbd", "-o", "TYPE,SIZE,PARTTYPE,FSTYPE,PKNAME", device],
+                            capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)["blockdevices"][0]
+
+
+def require_unused_device(device):
+    if DRY:
+        return
+    mounts = run(["lsblk", "--list", "--noheadings", "--output", "MOUNTPOINTS", "--", device], detail=True)
+    if mounts.strip():
+        raise InstallError(T("Устройство {0} всё ещё смонтировано или используется для подкачки. "
+                             "Закрой программы и окна, открытые на этом устройстве.", device))
+
+
+def unmount_installation():
+    run(["gpgconf", "--homedir", str(MNT / "etc/pacman.d/gnupg"), "--kill", "all"], check=False)
+    try:
+        run(["umount", "-R", str(MNT)], detail=True)
+    except InstallError:
+        time.sleep(1)
+        run(["umount", "-R", str(MNT)], detail=True)
+
+
 # ------------------------------------------------------------------ steps
 def prepare(plan):
     step("prepare")
     progress(1, "Проверяю интернет и часы")
     run("timedatectl set-ntp true", check=False)
-    run("ping -c1 -W5 archlinux.org >/dev/null", check=True)
-    progress(2, "Ищу самые быстрые зеркала")
-    run("timeout 90 reflector --latest 20 --protocol https --sort rate --save /etc/pacman.d/mirrorlist", check=False)
-    add_fallback_mirrors()
-    run("sed -i 's/^#\\?ParallelDownloads.*/ParallelDownloads = 5/' /etc/pacman.conf")
-    # pacman's own timeout drops stalled mirrors (the live ISO disables it): install_packages() retries
+    if not DRY:
+        progress(2, "Ищу самые быстрые зеркала")
+        mirrors = prioritize_mirrorlist(MIRRORLIST)
+        if mirrors:
+            progress(2, "Проверено зеркал: {0}. Быстрые поставлены первыми", mirrors)
+        else:
+            progress(2, "Использую текущий список зеркал Arch Linux")
+    progress(3, "Проверяю ключи Arch Linux")
+    # pacstrap verifies downloads with the live keyring, even with -K.
+    try:
+        run(["timeout", "90s", "systemctl", "start", "pacman-init.service"], detail=True)
+    except InstallError as error:
+        run(["systemctl", "--no-pager", "status", "pacman-init.service", "systemd-time-wait-sync.service"], check=False)
+        raise InstallError(T("Не удалось подготовить ключи Arch Linux. Проверь дату, время и подключение к интернету.")) from error
+    run("sed -i 's/^#\\?ParallelDownloads.*/ParallelDownloads = 2/' /etc/pacman.conf")
+    # Keep pacman's idle timeout and its built-in mirror fallback.
     run("sed -i '/^DisableDownloadTimeout/d' /etc/pacman.conf")
-    run("pacman -Sy --noconfirm archlinux-keyring", check=False)
-    # leftovers from a previous (failed) attempt: pacstrap's gpg-agent keeps the target busy
-    run(f"fuser -km {MNT} 2>/dev/null; umount -R {MNT} 2>/dev/null || umount -Rl {MNT} 2>/dev/null; "
-        "cryptsetup close cryptroot 2>/dev/null; swapoff -a; true", check=False)
+    if wants_multilib(plan):
+        run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' /etc/pacman.conf")
+    # Verify a signed package even when archlinux-keyring is already up to date.
+    run(["pacman", "-Sy", "--noconfirm", "archlinux-keyring"], detail=True)
+    if not DRY and os.path.ismount(MNT):
+        source = run(["findmnt", "-nro", "SOURCE", "--mountpoint", str(MNT)]).split("[", 1)[0].strip()
+        unmount_installation()
+        if source == "/dev/mapper/cryptroot":
+            run(["cryptsetup", "close", "cryptroot"], detail=True)
 
 
 def largest_free(disk):
@@ -287,7 +379,7 @@ def shrink_windows(disk, shrink):
     same = all(after.get(k) == old.get(k) for k in ("start", "type", "uuid", "name", "attrs"))
     if not same or int(after["size"]) * ss != new:
         raise InstallError(T("Раздел Windows изменился не так, как ожидалось — установка остановлена. Ничего не "
-                             "удаляй и напиши нам: журнал в /tmp/furros-install.log"))
+                             "удаляй и сохрани журнал установки."))
     # read-only: fails if the filesystem doesn't fit the partition
     run(["ntfsresize", "--force", "--info", p])
 
@@ -352,12 +444,9 @@ def prepare_manual(plan):
         # /boot sits inside the root here, and GRUB can't open LUKS2 with argon2
         raise InstallError(T("Шифрование на своих разделах пока не поддерживается"))
 
-    def info(dev):
-        f = subprocess.run(["lsblk", "-bndo", "TYPE,SIZE,PARTTYPE,FSTYPE,PKNAME", dev], capture_output=True,
-                           text=True).stdout.split()
-        return (f + ["", "", "", "", ""])[:5]
-    rtype, rsize, rpt, _rfs, rdisk = info(root)
-    etype, _esize, ept, efs, _edisk = info(esp)
+    ri, ei = device_info(root), device_info(esp)
+    rtype, rsize, rpt = ri["type"], ri["size"], ri["parttype"] or ""
+    etype, ept, efs = ei["type"], ei["parttype"] or "", ei["fstype"]
     out(f"manual: root {root} {rtype} {rsize} {rpt}; esp {esp} {etype} {ept} {efs}")
     if rtype != "part" or rpt.lower() in (ESP_GUID, MSR_GUID):
         raise InstallError(T("Раздел для FurrOS не подходит: выбери обычный раздел, не EFI и не служебный раздел Windows"))
@@ -365,7 +454,7 @@ def prepare_manual(plan):
         raise InstallError(T("Раздел для FurrOS меньше 20 ГБ"))
     if etype != "part" or ept.lower() != ESP_GUID or efs != "vfat":
         raise InstallError(T("Выбранный раздел EFI не похож на раздел EFI (нужен тип «EFI System» и FAT32)"))
-    if is_live_medium(f"/dev/{rdisk}"):
+    if any(not i["pkname"] or is_live_medium(f"/dev/{i['pkname']}") for i in (ri, ei)):
         raise InstallError(T("Это флешка, с которой запущена FurrOS: на неё ставить нельзя. Выбери другой диск"))
     # the same look at the EFI partition as next to Windows: room for the loaders
     tmp = "/run/furros-esp-check"
@@ -379,8 +468,11 @@ def prepare_manual(plan):
         raise InstallError(T("В разделе EFI меньше {0} МБ свободного места, загрузчик FurrOS туда не поместится. Диск не тронут",
                              ESP_MIN_FREE // 1024 ** 2))
     progress(4, "Готовлю раздел {0}", root)
-    run(f"swapoff {root} 2>/dev/null; umount -l {root} 2>/dev/null; udevadm settle; true", check=False)
-    run(f"wipefs -af {root}")
+    run(["swapoff", root], check=False)
+    run(["umount", "--all-targets", root], check=False)
+    run(["udevadm", "settle"], detail=True)
+    require_unused_device(root)
+    run(["wipefs", "-af", root], detail=True)
     return root, esp
 
 
@@ -398,7 +490,7 @@ def partition(plan):
         raise InstallError(T("Это флешка, с которой запущена FurrOS: на неё ставить нельзя. Выбери другой диск"))
     progress(4, "Размечаю {0}", disk)
     release_disk(disk)
-    run(f"wipefs -af {disk}")
+    run(["wipefs", "-af", disk], detail=True)
     run(f"sgdisk --zap-all {disk}", check=False)
     if uefi:
         layout = "label: gpt\nsize=1G, type=uefi, name=EFI\ntype=linux, name=FurrOS\n"
@@ -431,6 +523,9 @@ def partition(plan):
 def make_filesystems(plan, boot, root, esp):
     """boot: partition for /boot (whole disk: the new EFI partition itself; dual boot: a new ext4 /boot),
     esp: the existing EFI partition to share (dual boot only, never formatted)."""
+    require_unused_device(root)
+    if boot:
+        require_unused_device(boot)
     target = root
     if plan.get("encrypt"):
         progress(6, "Шифрую диск (LUKS2)")
@@ -441,11 +536,17 @@ def make_filesystems(plan, boot, root, esp):
     progress(7, "Создаю файловые системы")
     fs = plan.get("filesystem", "ext4")
     if fs == "btrfs":
-        run(f"mkfs.btrfs -f -L FurrOS {target} && udevadm settle")
+        run(["mkfs.btrfs", "-f", "-L", "FurrOS", target], detail=True)
+        run(["udevadm", "settle"], detail=True)
         # the swap file gets its own top-level @swap: nested inside @ it would be missing from every snapshot,
         # so booting a snapshot or rolling back would leave a failed swap unit behind (Arch wiki, Btrfs#Swap file)
         subs = ["@", "@home", "@log", "@pkg", "@snapshots"] + (["@swap"] if plan.get("swap") == "file" else [])
-        run(f"mount -t btrfs {target} /mnt && for s in {' '.join(subs)}; do btrfs subvolume create /mnt/$s; done; umount /mnt")
+        run(["mount", "--mkdir", "-t", "btrfs", target, str(MNT)])
+        try:
+            for sub in subs:
+                run(["btrfs", "subvolume", "create", str(MNT / sub)])
+        finally:
+            run(["umount", str(MNT)])
         opts = "noatime,compress=zstd:1,space_cache=v2"
         run(f"mkdir -p {MNT} && mount -t btrfs -o {opts},subvol=@ {target} {MNT}")
         for sub, where in [("@home", "home"), ("@log", "var/log"), ("@pkg", "var/cache/pacman/pkg"),
@@ -454,17 +555,20 @@ def make_filesystems(plan, boot, root, esp):
                 continue
             run(f"mount --mkdir -t btrfs -o {opts},subvol={sub} {target} {MNT}/{where}")
     else:
-        run(f"mkfs.ext4 -F -L FurrOS {target} && udevadm settle")
+        run(["mkfs.ext4", "-F", "-L", "FurrOS", target], detail=True)
+        run(["udevadm", "settle"], detail=True)
         run(f"mkdir -p {MNT} && mount -t ext4 {target} {MNT}")
     if esp:
         if boot:
-            run(f"mkfs.ext4 -F -L FurrOS-boot {boot} && udevadm settle")
+            run(["mkfs.ext4", "-F", "-L", "FurrOS-boot", boot], detail=True)
+            run(["udevadm", "settle"], detail=True)
             run(f"mount --mkdir -t ext4 {boot} {MNT}/boot")
         run(f"mount --mkdir -t vfat {esp} {MNT}/boot/efi")
     elif boot:
         # not "EFI": a volume label equal to the EFI directory name makes some firmware miss the directory (Arch wiki,
         # EFI system partition#Firmware does not see the EFI directory)
-        run(f"mkfs.fat -F32 -n FURROS {boot} && udevadm settle")
+        run(["mkfs.fat", "-F32", "-n", "FURROS", boot], detail=True)
+        run(["udevadm", "settle"], detail=True)
         # with /boot inside the Btrfs root the EFI partition only holds GRUB's loader
         run(f"mount --mkdir -t vfat {boot} {MNT}/{'boot/efi' if boot_in_root(plan) else 'boot'}")
     plan["_root_part"] = root
@@ -473,7 +577,6 @@ def make_filesystems(plan, boot, root, esp):
 
 # choices that also get the FurrOS kernel (from [furros], next to the stock one): FurrOS itself, and Zen/LTS so
 # that there are always spare kernels in the boot menu
-FURROS_KERNEL_WITH = ("linux-furros", "linux-zen", "linux-lts")
 
 
 def packages_for(plan):
@@ -530,7 +633,7 @@ def gpu_packages(plan):
     if DRY:
         return ["mesa"]
     kernel = plan.get("kernel", "linux")
-    furros = kernel in FURROS_KERNEL_WITH   # the FurrOS kernel comes later: modules are built by dkms for it too
+    furros = kernel == "linux-furros" and any((SHARE / "repo").glob("linux-furros-[0-9]*.pkg.tar.zst"))
     installed = ["linux"] + ([kernel] if kernel in ("linux-zen", "linux-lts") else [])
     hw = furros_hw.for_kernels(furros_hw.plan(multilib=wants_multilib(plan)), installed, dkms=furros)
     if furros and hw.get("repo_packages"):
@@ -545,136 +648,41 @@ def install_packages(plan):
     step("packages")
     pkgs = packages_for(plan)
     multilib = wants_multilib(plan)
-    if multilib:
-        run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' /etc/pacman.conf")
-        run("pacman -Sy --noconfirm", check=False)
-    progress(10, "Скачиваю и ставлю пакеты ({0} шт.). Это самый долгий шаг", len(pkgs))
-    # without a tty pacman prints plain "name downloading..." / "installing name..." lines,
-    # so count them against the total from "Packages (N)"
-    count = {"total": 0, "dl": 0, "inst": 0}
-    # a stalled mirror keeps the same line on screen for minutes: say so, so the installer doesn't look hung
-    last = {"t": time.monotonic(), "pct": 10.0, "slow": False}
-
-    def seen(pct):
-        last.update(t=time.monotonic(), pct=pct, slow=False)
+    progress(10, "Готовлю установку пакетов")
+    # pacstrap puts the package cache under the new root unless the host cache was requested.
+    status = PackageProgress(MNT / "var/cache/pacman/pkg", progress)
+    done = threading.Event()
 
     def watch():
-        while not done.wait(15):
-            if count["total"] and not count["inst"] and not last["slow"] and time.monotonic() - last["t"] > 90:
-                last["slow"] = True
-                progress(last["pct"], "Зеркало отвечает медленно, жду. Установка не зависла")
+        while not done.wait(2):
+            status.sample()
 
-    def on_line(line):
-        m = re.match(r"Packages \((\d+)\)", line)
-        if m:
-            count["total"] = int(m.group(1))
-            return
-        if not count["total"]:
-            return  # still syncing databases (core/extra), not packages yet
-        n = count["total"]
-        m = re.match(r"\s*(\S+) downloading\.\.\.", line)
-        if m:
-            count["dl"] += 1
-            seen(10 + 30 * min(count["dl"] / n, 1))
-            progress(last["pct"], "Скачиваю {0} ({1}/{2})", m.group(1), count["dl"], n)
-            return
-        m = re.match(r"(?:\(\s*\d+/\d+\)\s+)?installing (\S+?)(?:\.\.\.)?\s*$", line)
-        if m:
-            count["inst"] += 1
-            progress(40 + 28 * min(count["inst"] / n, 1), "Ставлю {0} ({1}/{2})", m.group(1), count["inst"], n)
-
-    # English output so the progress parser understands it whatever the live session language is
-    # a slow or flaky connection can drop a mirror mid-download: try again, finished files stay cached
-    # an attempt that still got new packages into the cache doesn't count: on a slow line (or behind a VPN)
-    # every attempt can stall once yet bring the download closer to the end; 20 rounds at most in any case
-    tries, strikes = 5, 0
-    cache = MNT / "var/cache/pacman/pkg"
-
-    def cached():
-        return len(list(cache.glob("*.pkg.tar.zst"))) if cache.is_dir() else 0
-
-    done = threading.Event()
-    threading.Thread(target=watch, daemon=True).start()
+    monitor = threading.Thread(target=watch, daemon=True)
+    monitor.start()
     try:
-        for rnd in range(20):
-            count.update(total=0, dl=0, inst=0)
-            seen(10)
-            before = cached()
-            try:
-                run(["pacstrap", "-K", str(MNT)] + pkgs, stream=on_line, env={"LC_ALL": "C"})
-                break
-            except InstallError:
-                strikes += 0 if cached() > before else 1
-                if strikes >= tries or rnd == 19:
-                    raise
-                progress(10, "Связь оборвалась, пробую скачать ещё раз ({0}/{1})", strikes + 1, tries)
-                run(f"rm -rf {MNT}/etc/pacman.d/gnupg", check=False)  # pacstrap -K sets the keyring up again
-                # the mirror that stalled goes to the end of the list, and fewer parallel downloads stall less
-                rotate_mirrors()
-                run("sed -i 's/^#\\?ParallelDownloads.*/ParallelDownloads = 2/' /etc/pacman.conf", check=False)
+        # bufsize in run() only controls Python's side of the pipe, not pacman's stdout.
+        run(["stdbuf", "-oL", "pacstrap", "-K", str(MNT), *pkgs], stream=status.on_line, env={"LC_ALL": "C"})
     finally:
         done.set()
+        monitor.join()
     if multilib:
         run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' " + f"{MNT}/etc/pacman.conf")
-    run(f"sed -i 's/^#\\?ParallelDownloads.*/ParallelDownloads = 8/; s/^#Color/Color\\nILoveCandy/' {MNT}/etc/pacman.conf")
-    run(f"cp /etc/pacman.d/mirrorlist {MNT}/etc/pacman.d/mirrorlist")
-
-
-# Tried after reflector's picks: pacman moves on to the next Server when one fails. When reflector can't rate
-# anything (handshake timeouts behind slow or filtered links, tester logs 25.11) the list still has big mirrors,
-# including two in Russia where many FurrOS users are (archlinux.org/mirrors/status, checked 25.11).
-FALLBACK_MIRRORS = ["https://geo.mirror.pkgbuild.com", "https://mirror.yandex.ru/archlinux",
-                    "https://repository.su/archlinux", "https://ftp.halifax.rwth-aachen.de/archlinux"]
-
-
-def add_fallback_mirrors(path="/etc/pacman.d/mirrorlist"):
-    if DRY:
-        return
-    try:
-        text = Path(path).read_text()
-    except OSError:
-        text = ""
-    add = [f"Server = {m}/$repo/os/$arch" for m in FALLBACK_MIRRORS if m.split("://")[1].split("/")[0] not in text]
-    if add:
-        Path(path).write_text(text.rstrip("\n") + "\n# FurrOS fallbacks\n" + "\n".join(add) + "\n")
-        out(f"fallback mirrors added: {len(add)}")
+    run(f"sed -i 's/^#Color/Color\\nILoveCandy/' {MNT}/etc/pacman.conf")
+    run(["cp", str(MIRRORLIST), str(MNT / "etc/pacman.d/mirrorlist")])
 
 
 def release_disk(disk):
-    """Whatever the live session holds on the target disk goes: the desktop automounts partitions, a swap partition
-    may be on, old LVM/RAID/LUKS volumes may be open. Otherwise sfdisk can't make the kernel re-read the table."""
+    """Release live-session mounts and swap on the selected disk only."""
     if DRY:
         return
-    run(f"for p in $(lsblk -lnpo PATH {disk} | tail -n +2); do swapoff \"$p\" 2>/dev/null; "
-        f"umount -l \"$p\" 2>/dev/null; done; "
-        f"for m in $(lsblk -lnpo PATH,TYPE {disk} | awk '$2==\"crypt\"||$2==\"lvm\"{{print $1}}'); do "
-        f"dmsetup remove -f \"$m\" 2>/dev/null; done; "
-        f"vgchange -an 2>/dev/null; mdadm --stop --scan 2>/dev/null; udevadm settle; true", check=False)
-
-
-def rotate_mirrors(path="/etc/pacman.d/mirrorlist"):
-    """Move the first Server line to the end, so the next attempt starts from another mirror."""
-    if DRY:
-        return
-    try:
-        lines = Path(path).read_text().splitlines()
-    except OSError:
-        return
-    servers = [i for i, l in enumerate(lines) if l.startswith("Server")]
-    if len(servers) > 1:
-        lines.append(lines.pop(servers[0]))
-        Path(path).write_text("\n".join(lines) + "\n")
-
-
-# Super+Space as a second app-menu key in the tiling configs: the app menu stays on Super+D
-SUPER_SPACE_BINDS = {
-    "niri/config.kdl": r"/^\s*Mod+Space {/d",
-    "hypr/hyprland.lua": r'/^hl\.bind(mod \.\. " + Space"/d',
-    "sway/config": r"/^bindsym \$mod+space exec/d",
-    "i3/config": r"/^bindsym \$mod+space exec/d",
-    "qtile/config.py": r'/Key(\[mod\], "space"/d',
-    "sxhkd/sxhkdrc": r"s/^super + {d,space}$/super + d/",  # bspwm
-}
+    devices = run(["lsblk", "-lnpo", "PATH", disk]).splitlines()
+    for device in reversed(devices[1:]):
+        run(["swapoff", device], check=False)
+        run(["umount", "--all-targets", device], check=False)
+        if device == "/dev/mapper/cryptroot":
+            run(["cryptsetup", "close", "cryptroot"])
+    run(["udevadm", "settle"], detail=True)
+    require_unused_device(disk)
 
 
 def free_super_space():
@@ -692,68 +700,83 @@ def free_super_space():
 
 FURROS_PACKAGES = ["furros-mirrorlist", "furros-branding", "furros-wallpapers", "furros-staya", "furros-academy",
                    "furros-drivers"]
-# on the ISO only for now: installed from its copy of [furros], later upgrades come with -Syu once it is online too
-FURROS_BOOT_PACKAGES = ["furrboot"]
-# Arch package -> FurrOS rebuild that replaces it (packages/<name>/PKGBUILD). deepin-kwin 6.0.8-12 was built against
-# kscreenlocker/kglobalacceld < 6.8 and can't load with 6.8: Deepin ends up with no window manager (report 18.11).
-FURROS_REPLACEMENTS = {"deepin-kwin": "furros-deepin-kwin"}
 
 
-def install_furros_repo(repo):
-    """FurrOS itself comes as signed packages from the [furros] repository (a copy is on the ISO),
-    so later updates arrive with a normal `pacman -Syu`."""
-    tmp = MNT / "var/tmp/furros-repo"  # not /tmp: arch-chroot mounts an empty tmpfs there
-    run(f"mkdir -p {tmp} && cp {repo}/*.pkg.tar.zst {repo}/*.pkg.tar.zst.sig {tmp}/ && rm -f {tmp}/furros-keyring-*.sig")
-    # the keyring first, without its signature: pacman can't know our key before it is installed
-    run("pacman -U --noconfirm --needed $(ls /var/tmp/furros-repo/furros-keyring-*.pkg.tar.zst)", chroot=True)
-    pkgs = " ".join(f"$(ls /var/tmp/furros-repo/{p}-[0-9]*.pkg.tar.zst)" for p in FURROS_PACKAGES)
-    run(f"pacman -U --noconfirm --needed --overwrite '/etc/skel/*' --overwrite '/etc/xdg/*' --overwrite '/etc/dconf/*' {pkgs}", chroot=True)
-    for p in FURROS_BOOT_PACKAGES:  # the boot menu (FurrBoot on UEFI, Limine on BIOS): bootloader() sets it up
-        if DRY or list(repo.glob(f"{p}-[0-9]*.pkg.tar.zst")):
-            run(f"pacman -U --noconfirm --needed $(ls /var/tmp/furros-repo/{p}-[0-9]*.pkg.tar.zst)", chroot=True)
-    # FurrOS rebuilds of Arch packages that Arch left broken: they replace the Arch one. Online, the -Syu below does
-    # it too (`replaces=`); this also covers an install without network. --noconfirm answers "remove the conflicting
-    # package?" with no (and pacman's --ask is undocumented), so: drop the Arch one without touching its dependents
-    # (-Rdd), then install ours, which provides the same name — nothing runs in the chroot in between.
-    for arch_pkg, ours in FURROS_REPLACEMENTS.items():
-        if DRY or list(repo.glob(f"{ours}-[0-9]*.pkg.tar.zst")):
-            # exact name: `pacman -Q deepin-kwin` also matches a package that only provides it (ours)
-            run(f"if pacman -Qq {arch_pkg} 2>/dev/null | grep -qx {arch_pkg}; then pacman -Rdd --noconfirm {arch_pkg} && "
-                f"pacman -U --noconfirm $(ls /var/tmp/furros-repo/{ours}-[0-9]*.pkg.tar.zst); fi", chroot=True)
-    # only now: the [furros] section includes the mirrorlist that furros-mirrorlist has just installed
-    conf = MNT / "etc/pacman.conf"
-    if DRY or "[furros]" not in conf.read_text():
-        # the package database is signed too: require it, so a mirror can't hand out a forged package list
-        run(f"printf '\\n[furros]\\nSigLevel = Required\\nInclude = /etc/pacman.d/furros-mirrorlist\\n' >> {conf}")
-    run(f"rm -rf {tmp}")
-    update_furros_packages()
+def wallpaper_player(desktop):
+    if desktop == "kde":
+        return "plasma6-wallpapers-smart-video-wallpaper-reborn"
+    if desktop in catalog.X11_VIDEO_DESKTOPS:
+        return "xwinwrap-git"
+    if desktop in catalog.VIDEO_DESKTOPS:
+        return "mpvpaper"
+    return None
 
 
-def update_furros_packages():
-    """The ISO carries a copy of [furros] from the day it was built: pull the current FurrOS packages
-    (wallpapers, Lapa's School, branding, drivers…) from the online repository right away, so a fresh install
-    doesn't start out behind. Offline or a broken mirror: keep the copies from the ISO and go on."""
-    progress(71, "Скачиваю свежие файлы FurrOS")
-    # no package names here: pacman -S with an explicit target installs the repository's version even when it is
-    # OLDER, so an ISO built after the last repository upload lost its own newer FurrOS files (seen 13.11:
-    # «downgraded furros-branding»). A plain -Syu only ever moves forward.
-    try:
-        run(["timeout", "900", "pacman", "-Syu", "--noconfirm",
-             "--overwrite", "/etc/skel/*", "--overwrite", "/etc/xdg/*", "--overwrite", "/etc/dconf/*"],
-            chroot=True, env={"LC_ALL": "C"})
-    except InstallError:
-        out("! [furros]: could not fetch fresh packages (offline?), keeping the ones from the ISO")
+def install_furros_repo(repo, desktop):
+    """Install signed packages and the trust anchor carried by the installation medium."""
+    fingerprint = (repo / "furros.fingerprint").read_text().strip().upper()
+    revoked = (SHARE / "revoked-signers").read_text().splitlines()
+    if not re.fullmatch(r"[A-F0-9]{40}", fingerprint) or fingerprint in revoked:
+        raise InstallError("Invalid FurrOS repository signing key")
+
+    names = ["furros-keyring", *FURROS_PACKAGES]
+    with tempfile.TemporaryDirectory(prefix="furros-repo-", dir=MNT / "var/tmp") as tmp:
+        staging = Path(tmp)
+        inside = "/" + staging.relative_to(MNT).as_posix()
+        shutil.copyfile(repo / "furros.gpg", staging / "furros.gpg")
+        run(["pacman-key", "--add", f"{inside}/furros.gpg"], chroot=True)
+        run(["pacman-key", "--lsign-key", fingerprint], chroot=True)
+        archives = []
+        for name in names:
+            candidates = list(repo.glob(f"{name}-[0-9]*.pkg.tar.zst"))
+            if len(candidates) != 1:
+                raise InstallError(f"Expected one signed ISO package for {name}")
+            archive = candidates[0]
+            for source in (archive, archive.with_name(archive.name + ".sig")):
+                shutil.copyfile(source, staging / source.name)
+            archives.append(f"{inside}/{archive.name}")
+        conf = MNT / "etc/pacman.conf"
+        original = conf.read_text()
+        signature_conf = re.sub(r"(?m)^[ \t]*LocalFileSigLevel\s*=.*\n", "", original)
+        signature_conf = signature_conf.replace("[options]", "[options]\nLocalFileSigLevel = Required", 1)
+        (staging / "pacman.conf").write_text(signature_conf)
+        run(["pacman", "-U", "--config", f"{inside}/pacman.conf", "--noconfirm", "--needed",
+             "--overwrite", "/etc/skel/*", "--overwrite", "/etc/xdg/*", "--overwrite", "/etc/dconf/*",
+             *archives], chroot=True)
+        if player := wallpaper_player(desktop):
+            candidates = list(repo.glob(f"{player}-[0-9r]*.pkg.tar.zst"))
+            if len(candidates) == 1:
+                archive = candidates[0]
+                signature = archive.with_name(archive.name + ".sig")
+                if signature.is_file():
+                    for source in (archive, signature):
+                        shutil.copyfile(source, staging / source.name)
+                    run(["pacman", "-U", "--config", f"{inside}/pacman.conf", "--noconfirm", "--needed",
+                         f"{inside}/{archive.name}"], chroot=True, check=False)
+        mirrorlist = MNT / "etc/pacman.d/furros-mirrorlist"
+        try:
+            lines = (line.strip() for line in mirrorlist.read_text(encoding="utf-8").splitlines())
+            entries = [re.fullmatch(r"Server\s*=\s*(\S+)", line) for line in lines if line and not line.startswith("#")]
+            if not all(entries):
+                raise ValueError("Unexpected directive in the mirrorlist.")
+            repository_urls(entry[1] for entry in entries)
+        except (OSError, ValueError):
+            out("FurrOS packages were installed from the ISO. No online repository was enabled.")
+            return
+        if not re.search(r"(?m)^\s*\[furros\]\s*$", original):
+            conf.write_text(original + "\n[furros]\nSigLevel = Required\nInclude = /etc/pacman.d/furros-mirrorlist\n")
 
 
 def copy_furros_files(plan):
     step("branding")
     progress(70, "Переношу оформление FurrOS")
     repo = SHARE / "repo"
-    if DRY or repo.exists():
-        install_furros_repo(repo)
+    de = catalog.desktop(plan["desktop"])
+    if not DRY and (repo / "furros.fingerprint").is_file():
+        install_furros_repo(repo, de["id"])
         files = []
     else:  # an ISO without the repository: copy the files like before
-        files = (SHARE / "files.list").read_text().split()
+        files = [] if DRY else (SHARE / "files.list").read_text().splitlines()
     for f in files:
         src = Path(f)
         if not src.exists():
@@ -770,14 +793,28 @@ def copy_furros_files(plan):
     # animated wallpapers keep their still frame next to the video; it is used for the lock screen
     # and on desktops that can't play video. A static wallpaper (or a video that isn't there) uses the plain file,
     # so the login screen never ends up pointing at a missing picture
-    if video and not DRY and not (MNT / f"{bg.lstrip('/')}/animated/{video}").exists():
+    animated = video or any(wp == f"{stem}.png" for stem, _, _ in catalog.ANIMATED)
+    still = f"{bg}/animated/{wp}" if animated else f"{bg}/{wp}"
+    if de["id"] not in catalog.VIDEO_DESKTOPS:
         video = plan["wallpaper_video"] = ""
-    still = f"{bg}/animated/{wp}" if video else f"{bg}/{wp}"
+    video_path = f"{bg}/animated/{video}" if video else ""
+    if video and not DRY and not (MNT / video_path.lstrip("/")).is_file():
+        manifest_path = MNT / bg.lstrip("/") / "animated/video-manifest.json"
+        manifest = load_video_manifest(manifest_path)
+        downloaded = f"/var/lib/furros/wallpapers/{video}"
+        if video in manifest["videos"]:
+            progress(71, "Скачиваю живые обои из интернета. Подожди немного…")
+        if fetch_video(manifest, video, MNT / downloaded.lstrip("/")):
+            video_path = downloaded
+        else:
+            video_path = plan["wallpaper_video"] = ""
+            warn("Не удалось скачать живые обои. Будет показан статичный кадр.")
+    if not DRY and not (MNT / still.lstrip("/")).is_file():
+        still = f"{bg}/furros-default.png"
     run(f"ln -sf {still} {MNT}{bg}/current.png")
-    de = catalog.desktop(plan["desktop"])
     write("/etc/furros/settings.conf",
           f"DESKTOP={de['id']}\nWALLPAPER={bg}/current.png\n"
-          f"WALLPAPER_VIDEO={bg + '/animated/' + video if video else ''}\n"
+          f"WALLPAPER_VIDEO={video_path}\n"
           f"ACADEMY_ON_FIRST_LOGIN={'1' if plan.get('academy', True) else '0'}\n"
           f"FASTFETCH={'1' if plan.get('fastfetch', True) else '0'}\nUI_LANG={plan.get('ui_lang', 'ru')}\n"
           # the kernel picked in the installer: the default entry of the boot menu (furrboot-update)
@@ -816,19 +853,17 @@ def localize_skel(lang):
 def furros_kernel(plan):
     """The FurrOS kernel, from the online [furros] repository (too big for the ISO). Offline or failing: the stock
     kernel that is already installed simply stays the default."""
-    if plan.get("kernel") not in FURROS_KERNEL_WITH:
+    if plan.get("kernel") != "linux-furros":
         return
     progress(71.5, "Ставлю ядро FurrOS")
     pkgs = ["linux-furros"]
     if "nvidia-open-dkms" in ((plan.get("_gpu") or {}).get("packages") or []):
         pkgs.append("linux-furros-headers")  # the dkms hook builds the NVIDIA module for it
-    try:
-        run(["timeout", "1800", "pacman", "-S", "--needed", "--noconfirm", *pkgs], chroot=True, env={"LC_ALL": "C"})
-        plan["_furros_kernel"] = DRY or (MNT / "boot/vmlinuz-linux-furros").exists()
-    except InstallError:
-        plan["_furros_kernel"] = False
-    if not plan["_furros_kernel"]:
-        out("! linux-furros: not installed (offline?), the standard kernel stays the default")
+    if not any((SHARE / "repo").glob("linux-furros-[0-9]*.pkg.tar.zst")):
+        warn("Ядро FurrOS недоступно в этой сборке. Установлено стандартное ядро Arch.")
+        return
+    run(["pacman", "-Syu", "--needed", "--noconfirm", *pkgs], chroot=True, env={"LC_ALL": "C"})
+    plan["_furros_kernel"] = True
 
 
 NVIDIA_MODULES = ["nvidia", "nvidia_modeset", "nvidia_uvm", "nvidia_drm"]
@@ -842,21 +877,49 @@ def nvidia_legacy_driver(plan):
     pkgs = gpu.get("repo_packages")
     if not pkgs:
         return
+    if not (SHARE / "repo").is_dir():
+        warn("Проприетарный драйвер NVIDIA недоступен в этой сборке. Установлен nouveau.")
+        return
     progress(72, "Ставлю драйвер NVIDIA для {0}", gpu.get("repo_card", "NVIDIA"))
     # -Syu: linux-headers must match the kernel; the dkms pacman hook builds the module for it inside the chroot
-    try:
-        run(["pacman", "-Syu", "--noconfirm", "--needed", *pkgs], chroot=True, env={"LC_ALL": "C"})
-        built = DRY or any(MNT.glob("usr/lib/modules/*/updates/dkms/nvidia.ko*"))
-    except InstallError:
-        built = False
-    if built:
-        gpu["early_kms"], gpu["drop_kms"] = NVIDIA_MODULES, True
+    run(["pacman", "-Syu", "--noconfirm", "--needed", *pkgs], chroot=True, env={"LC_ALL": "C"})
+    if not DRY and not any(MNT.glob("usr/lib/modules/*/updates/dkms/nvidia.ko*")):
+        raise InstallError("DKMS did not build the NVIDIA kernel module")
+    gpu["early_kms"], gpu["drop_kms"] = NVIDIA_MODULES, True
+
+
+def broadcom_driver(plan):
+    if not (plan.get("_gpu") or {}).get("broadcom"):
         return
-    out("! NVIDIA 580: the driver could not be installed, keeping nouveau (later: furros-drivers --nvidia-legacy)")
-    installed = [p for p in pkgs if not p.endswith("-headers")
-                 and subprocess.run(["arch-chroot", str(MNT), "pacman", "-Q", p], capture_output=True).returncode == 0]
-    if installed:
-        run(["pacman", "-Rns", "--noconfirm", *installed], chroot=True, check=False)
+    kernels = ["linux"]
+    if plan.get("kernel") in ("linux-zen", "linux-lts"):
+        kernels.append(plan["kernel"])
+    if plan.get("_furros_kernel"):
+        kernels.append("linux-furros")
+
+    progress(73, "Настраиваю Wi-Fi Broadcom")
+    try:
+        # The required packages already synchronized the target database. Use the same kernel versions.
+        run(["pacman", "-S", "--needed", "--noconfirm", *furros_hw.broadcom_packages(kernels)],
+            chroot=True, env={"LC_ALL": "C"})
+        if DRY:
+            return
+        built = set()
+        for module in MNT.glob("usr/lib/modules/*/updates/dkms/wl.ko*"):
+            try:
+                built.add((module.parents[2] / "pkgbase").read_text().strip())
+            except OSError:
+                continue
+        if not built.intersection(kernels):
+            # Keep the in-kernel Wi-Fi fallback if DKMS installed only the driver's blacklist.
+            run(["pacman", "-R", "--noconfirm", "broadcom-wl-dkms"], chroot=True)
+            raise InstallError("DKMS did not build the Broadcom kernel module")
+        if missing := sorted(set(kernels) - built):
+            out(f"! Broadcom module missing for: {', '.join(missing)}")
+            warn("Драйвер Broadcom собрался только для части ядер. Если Wi-Fi недоступен, выбери другое ядро в меню загрузки.")
+    except InstallError as error:
+        out(f"! Broadcom: {error}")
+        warn("Драйвер Wi-Fi Broadcom не удалось настроить. После перезагрузки подключись по кабелю или через USB-модем телефона и запусти sudo furros-drivers --install.")
 
 
 def configure(plan):
@@ -1052,7 +1115,7 @@ def users(plan):
     run(["useradd", "-m", "-G", "wheel,audio,video,input,storage", "-s", "/bin/bash", "-c", plan.get("fullname", u), u],
         chroot=True)
     run(["chpasswd"], input=f"{u}:{plan['password']}\n", chroot=True)
-    if plan.get("lock_root"):
+    if plan.get("lock_root", True):
         run(["passwd", "-l", "root"], chroot=True)
     else:
         run(["chpasswd"], input=f"root:{plan['password']}\n", chroot=True)
@@ -1065,8 +1128,6 @@ def users(plan):
         # SDDM (sddm.conf(5)): FacesDir holds <user>.face.icon; ~/.face.icon is behind the 700 home directory
         run(f"install -Dm644 {MNT}{avatar} {MNT}/usr/share/sddm/faces/{u}.face.icon", check=False)
     write("/etc/sudoers.d/10-furros", "%wheel ALL=(ALL:ALL) ALL\nDefaults pwfeedback\nDefaults insults\n", 0o440)
-    # temporary passwordless sudo for AUR builds during install
-    write("/etc/sudoers.d/99-furros-install", f"{u} ALL=(ALL:ALL) NOPASSWD: ALL\n", 0o440)
     run(["sudo", "-u", u, "xdg-user-dirs-update"], chroot=True, check=False)
 
 
@@ -1126,6 +1187,7 @@ def desktop_setup(plan):
     step("desktop")
     de = catalog.desktop(plan["desktop"])
     progress(83, "Настраиваю {0}", de["name"])
+    run(["systemctl", "--root", str(MNT), "disable", "sshd.service"])
     services = ["NetworkManager", "fstrim.timer", "systemd-timesyncd", "paccache.timer", "systemd-oomd",
                 "power-profiles-daemon", "reflector.timer"]
     if de["dm"]:
@@ -1147,8 +1209,9 @@ def desktop_setup(plan):
     elif virt == "microsoft":
         services += ["hv_kvp_daemon", "hv_vss_daemon"]
     services.append("ufw")
-    for s in services:
-        run(["systemctl", "enable", s], chroot=True, check=False)
+    required = {"NetworkManager", "ufw", de["dm"]}
+    for service in services:
+        run(["systemctl", "enable", service], chroot=True, check=service in required)
     # firewall on from the first boot: incoming blocked, outgoing allowed (ufw's defaults);
     # inactive ufw only edits its rule files, so this is safe inside the chroot
     if "kdeconnect" in de["packages"]:
@@ -1157,7 +1220,8 @@ def desktop_setup(plan):
             for proto in ("tcp", "udp"):
                 run(["ufw", "allow", "from", net, "to", "any", "port", "1714:1764", "proto", proto],
                     chroot=True, check=False)
-    run(["sed", "-i", "s/^ENABLED=.*/ENABLED=yes/", "/etc/ufw/ufw.conf"], chroot=True, check=False)
+    run(["sed", "-i", "s/^ENABLED=.*/ENABLED=yes/", "/etc/ufw/ufw.conf"], chroot=True)
+    run(["grep", "-qx", "ENABLED=yes", "/etc/ufw/ufw.conf"], chroot=True)
 
     if de["id"] == "sway" and (plan.get("_gpu") or {}).get("nvidia") in ("open", "legacy"):
         # sway refuses to start on the proprietary NVIDIA driver unless told --unsupported-gpu (sway(1)); the login
@@ -1172,30 +1236,17 @@ def desktop_setup(plan):
         # QEMU / GNOME Boxes with virgl 3D keep the GPU (usr/lib/systemd/user-environment-generators/60-furros-vm-graphics)
         write("/etc/furros/vm-software-gl", f"{virt}\n")
 
-    if de["id"] in catalog.VIDEO_DESKTOPS:      # see packages(): the player goes in even without a live wallpaper
-        # AUR-only pieces, prebuilt and shipped on the ISO: the Plasma video wallpaper plugin (GPLv2)
-        # for KDE, mpvpaper (GPLv3) for Hyprland/Sway/Niri, xwinwrap for the X11 tilers (i3/bspwm/Awesome/Qtile)
-        stem = ("plasma6-wallpapers-smart-video-wallpaper-reborn" if de["id"] == "kde"
-                else "xwinwrap-git" if de["id"] in catalog.X11_VIDEO_DESKTOPS else "mpvpaper")
-        pkgs = sorted(Path("/usr/share/furros/pkgs").glob(f"{stem}-[0-9]*.pkg.tar.zst"))
-        if pkgs or DRY:
-            name = pkgs[-1].name if pkgs else "plugin.pkg.tar.zst"
-            # not /tmp: arch-chroot mounts an empty tmpfs there
-            run(f"cp /usr/share/furros/pkgs/{name} {MNT}/var/tmp/", check=False)
-            run(["pacman", "-U", "--noconfirm", "--needed", f"/var/tmp/{name}"], chroot=True, check=False)
-            run(f"rm -f {MNT}/var/tmp/{name}", check=False)
-        # the player must really be there: without it furros-wallpaper falls back to the still frame and the
-        # chosen live wallpaper never moves (tester report 19.11: i3/bspwm/Awesome/Qtile had no xwinwrap).
-        # Second chance from [furros], which carries the same packages
-        if not DRY and run(f"pacman -Qq {stem} >/dev/null 2>&1 && echo ok", chroot=True, check=False).splitlines()[-1:] != ["ok"]:
-            out(f"!! {stem} is not installed after pacman -U, trying the [furros] repository")
-            run(["pacman", "-S", "--noconfirm", "--needed", stem], chroot=True, check=False)
+    if plan.get("wallpaper_video") and not DRY:
+        stem = wallpaper_player(de["id"])
+        if subprocess.run(["arch-chroot", str(MNT), "pacman", "-Qq", stem],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+            warn("Проигрыватель живых обоев недоступен. Будет показан статический кадр.")
 
     u = plan["username"]
     if de["dm"] == "sddm":
         auto = f"[Autologin]\nUser={u}\nSession={de['session']}\n\n" if plan.get("autologin") else ""
         write("/etc/sddm.conf.d/furros.conf",
-              f"{auto}[Theme]\nCurrent=furros\nCursorTheme=FurrOS\nCursorSize=24\n\n[General]\nNumlock=on\n")
+              f"{auto}[Theme]\nCurrent=furros\nCursorTheme=Breeze_Snow\nCursorSize=24\n\n[General]\nNumlock=on\n")
         # preselect the right session on the login screen: SDDM lists Wayland sessions first, so Xfce got
         # "Xfce (Wayland)" (no compositor installed -> black screen after typing the password)
         dirs = ["xsessions", "wayland-sessions"] if de.get("x11") else ["wayland-sessions", "xsessions"]
@@ -1217,27 +1268,23 @@ def extras(plan):
     apps = plan.get("apps", [])
     u = plan["username"]
     if "aur" in apps:
-        progress(86, "Собираю помощника AUR (yay)")
-        run(["sudo", "-u", u, "bash", "-c",
-             "cd /tmp && rm -rf yay-bin && git clone --depth 1 https://aur.archlinux.org/yay-bin.git && "
-             "cd yay-bin && makepkg -si --noconfirm"], chroot=True, check=False)
+        warn("Помощник AUR можно установить отдельно после первого входа.")
     # COSMIC's store pulls flatpak in on its own: without Flathub it would open empty
-    if "flatpak" in apps or os.path.exists(f"{MNT}/usr/bin/flatpak"):
+    if "flatpak" in apps or "gaming" in apps or (MNT / "usr/bin/flatpak").is_file():
         progress(88, "Подключаю Flathub")
-        run(["flatpak", "remote-add", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"],
-            chroot=True, check=False)
+        try:
+            run(["timeout", "--kill-after=5s", "45s", "flatpak", "remote-add", "--if-not-exists", "flathub",
+                 "https://dl.flathub.org/repo/flathub.flatpakrepo"], chroot=True)
+        except InstallError as error:
+            out(f"! Flathub: {error}")
+            warn("Flathub не удалось подключить. Его можно добавить после первого входа.")
     if "gaming" in apps:
         progress(88, "Включаю игровой режим")
         # GameMode may raise game priority only for members of its group
         run(["usermod", "-aG", "gamemode", u], chroot=True, check=False)
         # while a game runs: higher CPU priority, best I/O priority, no screensaver
         write("/etc/gamemode.ini", "[general]\nrenice=10\nsoftrealtime=auto\nioprio=0\ninhibit_screensaver=1\n")
-        # split-lock "mitigation" makes some games stutter badly; it protects nothing on a home PC
-        write("/etc/sysctl.d/80-furros-gaming.conf", "kernel.split_lock_mitigate = 0\n")
-        # not in the Arch repos (AUR only): Windows programs, Epic/GOG games and Proton versions from Flathub
-        progress(89, "Ставлю Bottles, Heroic и ProtonPlus из Flathub")
-        run(["flatpak", "install", "-y", "--noninteractive", "--system", "flathub", "com.usebottles.bottles",
-             "com.heroicgameslauncher.hgl", "com.vysp3r.ProtonPlus"], chroot=True, check=False)
+        warn("Bottles, Heroic и ProtonPlus можно установить из Flathub после первого входа.")
         # MangoHud overlay in FurrOS colours, right Shift+F12 shows/hides it
         write(f"/home/{u}/.config/MangoHud/MangoHud.conf",
               "legacy_layout=false\nfps\nframetime\ncpu_stats\ncpu_temp\ngpu_stats\ngpu_temp\nram\nvram\n"
@@ -1248,26 +1295,24 @@ def extras(plan):
         # ntsync: Wine/Proton use the kernel's NT sync primitives when the device exists (fewer stutters)
         write("/etc/modules-load.d/furros-ntsync.conf", "ntsync\n")
         write("/etc/udev/rules.d/80-furros-ntsync.rules", 'KERNEL=="ntsync", MODE="0666"\n')
-        # bigger shader caches: shaders compiled once stay compiled, so less stutter on the next launch
-        write("/etc/environment.d/80-furros-gaming.conf",
-              "MESA_SHADER_CACHE_MAX_SIZE=12G\n__GL_SHADER_DISK_CACHE_SIZE=12000000000\n"
-              "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1\n")
     if "snapshots" in apps and plan.get("filesystem") == "btrfs":
         progress(89, "Настраиваю снимки Snapper")
-        run(f"umount {MNT}/.snapshots && rmdir {MNT}/.snapshots", check=False)
-        run(["snapper", "--no-dbus", "-c", "root", "create-config", "/"], chroot=True, check=False)
-        run(["btrfs", "subvolume", "delete", "/.snapshots"], chroot=True, check=False)
-        run(f"mkdir -p {MNT}/.snapshots && mount -a --target-prefix {MNT} --fstab {MNT}/etc/fstab", check=False)
+        snapshot_dir = MNT / ".snapshots"
+        run(["umount", str(snapshot_dir)])
+        run(["rmdir", str(snapshot_dir)])
+        run(["snapper", "--no-dbus", "-c", "root", "create-config", "/"], chroot=True)
+        run(["btrfs", "subvolume", "delete", "/.snapshots"], chroot=True)
+        run(["mount", "--mkdir", "-t", "btrfs", "-o", "noatime,compress=zstd:1,subvol=@snapshots",
+             plan["_target"], str(snapshot_dir)])
         # keep a sane number of snapshots so they never fill the disk; let wheel users list them
         run(["snapper", "--no-dbus", "-c", "root", "set-config", "TIMELINE_LIMIT_HOURLY=5", "TIMELINE_LIMIT_DAILY=7",
              "TIMELINE_LIMIT_WEEKLY=2", "TIMELINE_LIMIT_MONTHLY=0", "TIMELINE_LIMIT_YEARLY=0", "NUMBER_LIMIT=10",
-             "NUMBER_LIMIT_IMPORTANT=5", "ALLOW_GROUPS=wheel", "SYNC_ACL=yes"], chroot=True, check=False)
-        # grub-btrfsd keeps GRUB's snapshot menu current; BIOS PCs boot Limine, whose menu furrboot-update writes
-        units = ["snapper-timeline.timer", "snapper-cleanup.timer"] + (["grub-btrfsd.service"] if is_uefi() or DRY else [])
-        run(["systemctl", "enable", *units], chroot=True, check=False)
+             "NUMBER_LIMIT_IMPORTANT=5", "ALLOW_GROUPS=wheel", "SYNC_ACL=yes"], chroot=True)
+        units = ["snapper-timeline.timer", "snapper-cleanup.timer", "grub-btrfsd.service"]
+        run(["systemctl", "enable", *units], chroot=True)
         # snapshots show up in the boot menu under a FurrOS submenu
         run(["sed", "-i", 's/^#\\?GRUB_BTRFS_SUBMENUNAME=.*/GRUB_BTRFS_SUBMENUNAME="FurrOS: снимки системы"/',
-             "/etc/default/grub-btrfs/config"], chroot=True, check=False)
+             "/etc/default/grub-btrfs/config"], chroot=True)
         # a snapshot booted from the menu gets a writable overlay (sd-volatile hook); the list shows only what
         # people need — when and what (the snapshot path and padding cut the description off in the theme).
         # remount-fs can't remount the overlay root and would mark every snapshot boot "degraded"
@@ -1276,7 +1321,6 @@ def extras(plan):
                 f.write('\n# FurrOS\nGRUB_BTRFS_SNAPSHOT_KERNEL_PARAMETERS='
                         '"systemd.volatile=overlay systemd.mask=systemd-remount-fs.service"\n'
                         'GRUB_BTRFS_TITLE_FORMAT=("date" "type" "description")\n')
-    run(f"rm -f {MNT}/etc/sudoers.d/99-furros-install")
 
 
 def bootloader(plan):
@@ -1286,7 +1330,7 @@ def bootloader(plan):
     linux = ""
     if plan.get("encrypt"):
         uuid = "DRYRUN" if DRY else subprocess.run(["blkid", "-s", "UUID", "-o", "value", plan["_root_part"]],
-                                                    capture_output=True, text=True).stdout.strip()
+                                                    capture_output=True, text=True, check=True).stdout.strip()
         linux = f"rd.luks.name={uuid}=cryptroot root=/dev/mapper/cryptroot"
     defaults = (
         'GRUB_DEFAULT=0\nGRUB_TIMEOUT=5\nGRUB_DISTRIBUTOR="FurrOS"\n'
@@ -1329,16 +1373,19 @@ def bootloader(plan):
         kcmd = f"{linux} rw {cmd}"
     else:
         fsuuid = "DRYRUN" if DRY else subprocess.run(["blkid", "-s", "UUID", "-o", "value", plan["_target"]],
-                                                      capture_output=True, text=True).stdout.strip()
+                                                      capture_output=True, text=True, check=True).stdout.strip()
         kcmd = f"root=UUID={fsuuid} rw {cmd}"
     write("/etc/kernel/cmdline", kcmd + "\n")
     bios = not is_uefi() and not DRY
-    if bios:
+    limine = bios and (MNT / "usr/bin/furrboot-install").is_file()
+    if limine:
         # PCs without UEFI: Limine in FurrOS colours (FurrBoot is a UEFI program). GRUB isn't installed there.
         progress(92, "Ставлю загрузчик Limine с темой FurrOS")
         esp = "/boot/efi" if boot_in_root(plan) else "/boot"
         run(["furrboot-install", "--bios", plan["disk"], "--esp", esp], chroot=True)
     else:
+        if bios:
+            run(["grub-install", "--target=i386-pc", plan["disk"]], chroot=True)
         run(f"chmod 755 {MNT}/etc/grub.d/11_furros_safe_graphics {MNT}/etc/grub.d/45_furros_power 2>/dev/null; true", check=False)
         run(["grub-mkconfig", "-o", "/boot/grub/grub.cfg"], chroot=True)
     if snapshots_on(plan):
@@ -1346,12 +1393,12 @@ def bootloader(plan):
         # config (a restore of it has to boot), and the temporary passwordless sudo must be gone from it.
         # ASCII on purpose: snapper stores other letters as XML entities and GRUB shows them as "&#x434;..."
         run(["snapper", "--no-dbus", "-c", "root", "create", "-c", "number", "--userdata", "important=yes",
-             "-d", "FurrOS: fresh install"], chroot=True, check=False)
-        if not bios:
+             "-d", "FurrOS: fresh install"], chroot=True)
+        if not limine:
             run(["grub-mkconfig", "-o", "/boot/grub/grub.cfg"], chroot=True)  # list the new snapshot in the menu
-    if bios:
+    if limine:
         run(["furrboot-update"], chroot=True, check=False)  # the new snapshot into Limine's menu
-    else:
+    elif not bios:
         furrboot(plan)
 
 
@@ -1371,6 +1418,10 @@ def furrboot(plan):
         # FurrBoot reads kernels from Btrfs or FAT only; on an ext4 root GRUB stays the boot menu
         out("furrboot: own partitions with an ext4 root, GRUB stays the boot menu")
         return
+    if plan.get("mode") == "manual" and not DRY:
+        if device_info(plan["root_part"])["pkname"] != device_info(plan["esp"])["pkname"]:
+            out("furrboot: root and EFI are on different disks, GRUB stays the boot menu")
+            return
     progress(96, "Ставлю загрузчик FurrBoot")
     esp = "/boot/efi" if (shared_esp(plan) or boot_in_root(plan)) else "/boot"
     # first the files and the menu, without a firmware entry: only a FurrBoot that has a menu becomes the default
@@ -1387,17 +1438,22 @@ def furrboot(plan):
 def finish(plan):
     step("finish")
     progress(98, "Убираю за собой")
-    run(f"cp /tmp/furros-install.log {MNT}/var/log/furros-install.log", check=False)
+    for kernel in {"linux", plan.get("kernel", "linux")}:
+        if kernel == "linux-furros" and not plan.get("_furros_kernel"):
+            continue
+        run(["test", "-s", f"/boot/vmlinuz-{kernel}"], chroot=True)
+        run(["test", "-s", f"/boot/initramfs-{kernel}.img"], chroot=True)
+    if not DRY:
+        (MNT / "etc/sudoers.d/99-furros-install").unlink(missing_ok=True)
     run("sync")
-    run(f"gpgconf --homedir {MNT}/etc/pacman.d/gnupg --kill all 2>/dev/null; fuser -km {MNT} 2>/dev/null; true",
-        check=False)
-    run(f"umount -R {MNT} || umount -Rl {MNT}", check=False)
+    unmount_installation()
     if plan.get("encrypt"):
-        run("cryptsetup close cryptroot", check=False)
+        run(["cryptsetup", "close", "cryptroot"], detail=True)
     progress(100, "Готово! Гав!")
 
 
-STEPS = [prepare, partition, install_packages, copy_furros_files, furros_kernel, nvidia_legacy_driver, configure, users, desktop_setup, extras,
+STEPS = [prepare, partition, install_packages, copy_furros_files, furros_kernel, nvidia_legacy_driver, broadcom_driver,
+         configure, users, desktop_setup, extras,
          bootloader, finish]
 
 
@@ -1412,17 +1468,13 @@ def main():
         plan = json.loads(Path(args[0]).read_text())
         print(" ".join(packages_for(plan)))
         return 0
-    plan_path = Path(args[0])
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    LANG = plan.get("ui_lang", "ru")
-    # what was chosen in the installer goes to the install log (no passwords), so a report can be checked later
-    out("plan: " + json.dumps({k: v for k, v in plan.items() if "password" not in k}, ensure_ascii=False))
-    if not DRY:
-        plan_path.unlink(missing_ok=True)  # contains passwords
-        if os.geteuid() != 0:
-            out("@@E " + T("Установщику нужны права root"))
-            return 1
+    if not DRY and os.geteuid() != 0:
+        out("@@E " + T("Установщику нужны права root"))
+        return 1
     try:
+        plan = json.loads(Path(args[0]).read_text(encoding="utf-8")) if DRY and args else json.load(sys.stdin)
+        validate_plan(plan)
+        LANG = plan.get("ui_lang", "ru")
         for fn in STEPS:
             fn(plan)
     except InstallError as e:
@@ -1431,10 +1483,6 @@ def main():
     except Exception as e:  # noqa: BLE001
         out("@@E " + T("Неожиданная ошибка: {0}", repr(e)))
         return 3
-    finally:
-        # a failed install must not leave the temporary passwordless sudo behind on the disk
-        if not DRY:
-            Path(f"{MNT}/etc/sudoers.d/99-furros-install").unlink(missing_ok=True)
     return 0
 
 
