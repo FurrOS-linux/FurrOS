@@ -2,15 +2,15 @@
 
 <img src="brand/furros-logo.png" alt="FurrOS" width="120" />
 
-# FurrOS Legacy — Старый образ FurrOS с патчем уязвимостей и багов, в целях тестирования пользователями проекта.
+# FurrOS
 
 **Русский** · [English](README.en.md) · [Polski](README.pl.md) · [Español](README.es.md)
 
 </div>
 
-## Базируется на:
-> Ядро: Arch Linux (CachyOS)
-> Графическая оболочка: KDE Plasma
+## Основа системы
+> FurrOS базируется на Arch Linux. По умолчанию используется штатное ядро Arch (`linux`).
+> Live-образ запускается с KDE Plasma. Рабочий стол для установленной системы можно выбрать в установщике.
 >
 > Содержит контент авторов: [LapaLilPup](https://x.com/Lapalilpup) ([nitter](https://nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](https://nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](https://nitter.catsarch.com/sxshely)), 
 

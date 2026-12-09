@@ -2,15 +2,15 @@
 
 <img src="brand/furros-logo.png" alt="FurrOS" width="120" />
 
-# FurrOS Legacy — Imagen antigua de FurrOS con parches de vulnerabilidades y errores, para pruebas por parte de los usuarios del proyecto.
+# FurrOS
 
 **Español** · [Русский](README.md) · [English](README.en.md) · [Polski](README.pl.md)
 
 </div>
 
-## Basado en:
-> Núcleo: Arch Linux (CachyOS)
-> Entorno gráfico: KDE Plasma
+## Base del sistema
+> FurrOS se basa en Arch Linux y usa por defecto el núcleo estándar de Arch (`linux`).
+> La imagen live usa KDE Plasma. El entorno de escritorio del sistema instalado se puede elegir en el instalador.
 >
 > Contiene contenido de los autores: [LapaLilPup](https://x.com/Lapalilpup) ([nitter](nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](nitter.catsarch.com/sxshely)),
 
