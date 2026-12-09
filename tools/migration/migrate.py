@@ -8,6 +8,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 from urllib.parse import urlsplit
@@ -23,6 +24,8 @@ PACKAGES = (
     "furros-staya", "furros-academy", "furros-drivers",
 )
 ARCH_REPOS = {"core", "extra", "multilib"}
+DESKTOP_PREFERENCES = {"etc/xdg/kcminputrc", "etc/xdg/konsolerc", "etc/xdg/ksplashrc"}
+FIREFOX_POLICIES = "etc/firefox/policies/policies.json"
 SECTION = re.compile(r"(?m)^[ \t]*\[([^\]\n]+)\][ \t]*(?:\#.*)?$")
 
 
@@ -43,8 +46,12 @@ def fetch(url, target):
         "--proto-redir", "=https", "--connect-timeout", "15", "--retry", "2", "--output", str(target), url)
 
 
-def verify(key, target):
-    run("gpgv", "--keyring", str(key), str(target) + ".sig", str(target))
+def verify(gnupg, fingerprint, target):
+    status = run("gpg", "--no-options", "--batch", "--homedir", str(gnupg), "--no-auto-key-retrieve",
+                 "--assert-signer", fingerprint, "--status-fd", "1", "--verify", str(target) + ".sig", str(target))
+    records = {line.split()[1] for line in status.splitlines() if line.startswith("[GNUPG:] ")}
+    if "VALIDSIG" not in records or {"EXPSIG", "EXPKEYSIG", "REVKEYSIG"} & records:
+        raise MigrationError(f"Expired, revoked or invalid signature for {target.name}.")
 
 
 def repo_block(server):
@@ -97,9 +104,13 @@ def release_bundle(bundle, stage):
     records = run("gpg", "--no-options", "--homedir", str(gnupg), "--with-colons", "--show-keys", str(key))
     rows = [line.split(":") for line in records.splitlines()]
     fingerprints = [row[9] for row in rows if row[0] == "fpr"]
-    if sum(row[0] == "pub" for row in rows) != 1 or not fingerprints or fingerprints[0] != fingerprint:
+    primary = [row for row in rows if row[0] == "pub"]
+    if len(primary) != 1 or not fingerprints or fingerprints[0] != fingerprint:
         raise MigrationError("Repository key does not match the fingerprint in the release bundle.")
-    return url, fingerprint, key
+    if primary[0][1] in {"r", "e", "d", "i"}:
+        raise MigrationError("Repository certificate is revoked, expired or unusable.")
+    run("gpg", "--no-options", "--batch", "--no-autostart", "--homedir", str(gnupg), "--import", str(key))
+    return url, fingerprint, key, gnupg
 
 
 def read_database(db):
@@ -162,25 +173,79 @@ def package_paths(package, owner, ownership, overwrites, configs):
         if parts[0] == "etc" and local != MIRRORLIST:
             if local.is_symlink() or not local.is_file():
                 raise MigrationError(f"Unexpected configuration file type: {local}")
-            configs.add(local)
+            configs.add(path)
 
 
 def copy_once(path, relative):
     backup = STATE / relative
-    if not backup.exists() and path.is_file():
-        backup.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, backup)
-    return backup
+    if backup.exists() or backup.is_symlink() or not (path.is_file() or path.is_symlink()):
+        return
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        backup.symlink_to(os.readlink(path))
+        return
+    with tempfile.NamedTemporaryFile(dir=backup.parent, delete=False) as out:
+        temporary = Path(out.name)
+    try:
+        with path.open("rb") as source, temporary.open("wb") as target:
+            shutil.copyfileobj(source, target)
+            target.flush()
+            os.fsync(target.fileno())
+        shutil.copystat(path, temporary)
+        temporary.replace(backup)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def atomic_text(path, text):
+    permissions = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as out:
         temporary = Path(out.name)
-        out.write(text)
-        out.flush()
-        os.fsync(out.fileno())
-    temporary.chmod(0o644)
-    temporary.replace(path)
+        try:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        except OSError:
+            out.close()
+            temporary.unlink(missing_ok=True)
+            raise
+    try:
+        temporary.chmod(permissions)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def preserve_preferences(configs):
+    # Keep release versions of hooks, services and scripts active. Their old versions
+    # stay in the private backup for manual review.
+    for relative in sorted(configs & DESKTOP_PREFERENCES):
+        path, backup = Path("/") / relative, STATE / relative
+        if not (backup.is_file() and path.is_file()) or path.is_symlink():
+            continue
+        if path.read_bytes() != backup.read_bytes():
+            candidate = path.with_name(path.name + ".furros-4.2")
+            if not candidate.exists() and not candidate.is_symlink():
+                shutil.copy2(path, candidate)
+            shutil.copy2(backup, path)
+    if FIREFOX_POLICIES not in configs:
+        return
+    path, backup = Path("/") / FIREFOX_POLICIES, STATE / FIREFOX_POLICIES
+    if not (backup.is_file() and path.is_file()) or path.is_symlink():
+        return
+    try:
+        previous = json.loads(backup.read_text(encoding="utf-8"))
+    except ValueError:
+        print(f"Existing Firefox policies could not be merged. Backup: {backup}.")
+        return
+    if not isinstance(previous, dict) or not isinstance(previous.get("policies"), dict):
+        print(f"Existing Firefox policies could not be merged. Backup: {backup}.")
+        return
+    shipped = json.loads(path.read_text(encoding="utf-8"))
+    merged = previous | shipped
+    merged["policies"] = previous["policies"] | shipped["policies"]
+    if merged != shipped:
+        atomic_text(path, json.dumps(merged, ensure_ascii=False, indent=2) + "\n")
 
 
 def migrate(bundle, check):
@@ -191,7 +256,7 @@ def migrate(bundle, check):
     base = clean_config(original)
     with tempfile.TemporaryDirectory(prefix="furros-migration-") as directory:
         stage = Path(directory)
-        url, fingerprint, key = release_bundle(bundle, stage)
+        url, fingerprint, key, gnupg = release_bundle(bundle, stage)
         config = stage / "pacman.conf"
         config.write_text(base, encoding="utf-8")
         repos = set(run("pacman-conf", "--config", str(config), "--repo-list").splitlines())
@@ -202,12 +267,17 @@ def migrate(bundle, check):
             path = run("pacman-conf", "--config", str(config), option).strip()
             if not path or Path(path) != Path(expected):
                 raise MigrationError(f"Unexpected Pacman {option}: {path}")
+        default_siglevel = set(run("pacman-conf", "--config", str(config), "SigLevel").split())
+        for repository in sorted(repos):
+            siglevel = set(run("pacman-conf", "--config", str(config), "--repo", repository, "SigLevel").split())
+            if not {"PackageRequired", "PackageTrustedOnly"} <= (siglevel or default_siglevel):
+                raise MigrationError(f"Pacman must require trusted package signatures for [{repository}].")
         repo = stage / "repo"
         repo.mkdir()
         db = repo / "furros.db"
         for suffix in ("", ".sig"):
             fetch(f"{url}/furros.db{suffix}", repo / f"furros.db{suffix}")
-        verify(key, db)
+        verify(gnupg, fingerprint, db)
         targets = read_database(db)
         ownership, overwrites, configs = owners(), set(), set()
         for package in PACKAGES:
@@ -217,29 +287,24 @@ def migrate(bundle, check):
                 raise MigrationError(f"{package}: installed {old} is newer than {version}.")
             for suffix in ("", ".sig"):
                 fetch(f"{url}/{filename}{suffix}", repo / f"{filename}{suffix}")
-            verify(key, repo / filename)
+            verify(gnupg, fingerprint, repo / filename)
             package_paths(repo / filename, package, ownership, overwrites, configs)
             print(f"{package}: {old or 'unpackaged/absent'} -> {version}", flush=True)
         print("Previous [furros]:", "configured" if base != original else "absent")
         print(f"Verified {url} ({fingerprint}). Explicit unowned conflicts: {len(overwrites)}.")
-        print("Pacman will perform one full upgrade. Existing configuration is backed up.")
+        print("Pacman will perform one full upgrade. Existing configuration will be backed up.")
         if check:
             return
 
         STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
+        if STATE.is_symlink() or STATE.stat().st_uid != 0 or STATE.stat().st_mode & 0o077:
+            raise MigrationError(f"Expected a private root-owned backup directory: {STATE}.")
         copy_once(CONF, "pacman.conf.before")
         copy_once(MIRRORLIST, "furros-mirrorlist.before")
         for path in configs:
-            copy_once(path, path.relative_to("/"))
+            copy_once(Path("/") / path, path)
         for path in overwrites:
-            local = Path("/") / path
-            if local.is_symlink():
-                backup = STATE / "unowned" / path
-                backup.parent.mkdir(parents=True, exist_ok=True)
-                if not backup.is_symlink():
-                    backup.symlink_to(os.readlink(local))
-            else:
-                copy_once(local, "unowned" / Path(path))
+            copy_once(Path("/") / path, Path("unowned") / path)
 
         key_list = run("pacman-key", "--finger")
         if REVOKED in re.sub(r"[ \t]", "", key_list).upper():
@@ -264,15 +329,7 @@ def migrate(bundle, check):
         refreshed = dict(line.split(maxsplit=1) for line in run("pacman", "-Q", *PACKAGES).splitlines())
         if any(refreshed.get(name) != targets[name][0] for name in PACKAGES):
             raise MigrationError("Pacman did not install the verified package versions.")
-        for path in configs:
-            backup = STATE / path.relative_to("/")
-            # Keep tuned configs. The release's Firefox privacy policy takes priority.
-            if backup.exists() and path != Path("/etc/firefox/policies/policies.json"):
-                if path.is_file() and path.read_bytes() != backup.read_bytes():
-                    candidate = path.with_name(path.name + ".furros-4.2")
-                    if not candidate.exists():
-                        shutil.copy2(path, candidate)
-                shutil.copy2(backup, path)
+        preserve_preferences(configs)
         atomic_text(MIRRORLIST, f"Server = {url}\n")
         atomic_text(CONF, base + "\n[furros]\nSigLevel = PackageRequired DatabaseRequired TrustedOnly\n"
                     "Include = /etc/pacman.d/furros-mirrorlist\n")
