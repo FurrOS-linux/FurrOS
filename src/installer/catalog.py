@@ -277,6 +277,7 @@ ANIMATED = [
 # desktops where the video actually moves; everywhere else a still frame is used
 # live (video) wallpapers: KDE (Smart Video Wallpaper), Wayland tilers (mpvpaper), X11 tilers (xwinwrap + mpv)
 VIDEO_DESKTOPS = {"kde", "hyprland", "sway", "niri", "cosmic", "i3", "bspwm", "awesome", "qtile"}   # COSMIC: mpvpaper
+MIN_PASSWORD_LENGTH = 8
 X11_VIDEO_DESKTOPS = {"i3", "bspwm", "awesome", "qtile"}
 
 # the kernel; "linux-furros" comes from [furros] once it is set up, so the stock kernel stays as the spare one

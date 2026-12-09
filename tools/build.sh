@@ -121,8 +121,13 @@ rm -f "$SD/multi-user.target.wants/systemd-networkd.service"
 # Restrict live administration to the console and disable local name discovery.
 rm -f "$SD/multi-user.target.wants/sshd.service"
 rm -f "$AIR/etc/ssh/sshd_config.d/10-archiso.conf"
+for unit in sshd.service sshd.socket sshd@.service sshd-unix-local.socket sshd-vsock.socket; do
+    ln -sf /dev/null "$SD/$unit"
+done
+mkdir -p "$AIR/etc/cloud"
+touch "$AIR/etc/cloud/cloud-init.disabled"
 mkdir -p "$AIR/etc/systemd/resolved.conf.d"
-printf '[Resolve]\nLLMNR=no\nMulticastDNS=no\n' > "$AIR/etc/systemd/resolved.conf.d/80-furros-privacy.conf"
+printf '[Resolve]\nLLMNR=no\nMulticastDNS=no\n' > "$AIR/etc/systemd/resolved.conf.d/99-furros-privacy.conf"
 
 log "Identity"
 echo furros > "$AIR/etc/hostname"
@@ -152,8 +157,9 @@ sort -u -o "$PROFILE/packages.x86_64" "$PROFILE/packages.x86_64"
 log "profiledef"
 P=$PROFILE/profiledef.sh
 sed -i 's/^iso_name=.*/iso_name="furros"/; s/^iso_publisher=.*/iso_publisher="FurrOS <https:\/\/furros.xyz>"/;
-        s/^iso_application=.*/iso_application="FurrOS Live"/; s/^iso_version=.*/iso_version="1.0"/;
+        s/^iso_application=.*/iso_application="FurrOS Live"/;
         s/^iso_label=.*/iso_label="FURROS_10"/' "$P"
+sed -i "s/^iso_version=.*/iso_version=\"$BUILD_VERSION\"/" "$P"
 cat >> "$P" <<'EOF'
 file_permissions+=(
   ["/usr/local/bin/furros-brand"]="0:0:755"
@@ -233,7 +239,8 @@ log "List of FurrOS files the installer copies to the new system"
            etc/dconf/db/gdm.d/01-furros etc/dconf/profile/gdm \
            etc/systemd/user/furros-firstrun-dde.service etc/systemd/user/dde-session-core.target.wants \
            etc/systemd/user/furros-dde-wm-guard.service etc/systemd/user/dde-session@x11.service.d usr/local/bin/furros-dde-wm-guard \
-           etc/systemd/user/furros-update-check.service etc/systemd/user/furros-update-check.timer etc/systemd/user/timers.target.wants; do
+           etc/systemd/user/furros-update-check.service etc/systemd/user/furros-update-check.timer etc/systemd/user/timers.target.wants \
+           etc/firefox/policies/policies.json; do
       [[ -e $p ]] && echo "/$p"
   done
   for i in usr/share/icons/hicolor/*/apps/furros.png usr/share/locale/*/LC_MESSAGES/furros-update.mo; do
