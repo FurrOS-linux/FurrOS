@@ -12,7 +12,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QProcess, QPropertyAnimation, Qt, QTimer, Signal, QObject
+from PySide6.QtCore import QEasingCurve, QProcess, QPropertyAnimation, QSize, Qt, QTimer, Signal, QObject
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect,
@@ -1722,6 +1722,38 @@ SLIDES = [
 ]
 
 
+class SlideImage(QLabel):
+    def __init__(self):
+        super().__init__()
+        self.source = QPixmap()
+        policy = QSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self.setMaximumHeight(270)
+        self.setAlignment(Qt.AlignCenter)
+
+    def sizeHint(self):
+        return QSize(480, 270)
+
+    def heightForWidth(self, width):
+        return min(270, width * 9 // 16)
+
+    def set_source(self, image):
+        self.source = image
+        self.scale_to_contents()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.scale_to_contents()
+
+    def scale_to_contents(self):
+        if self.source.isNull():
+            self.clear()
+        else:
+            bounds = self.contentsRect().size().boundedTo(self.source.size())
+            self.setPixmap(self.source.scaled(bounds, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+
 class InstallPage(Page):
     title = "Устанавливаю FurrOS"
     subtitle = "Можно расслабиться: я всё сделаю сама"
@@ -1745,6 +1777,7 @@ class InstallPage(Page):
         self.now = label(tr("Готовлюсь…"), "sub")
         self.body.addWidget(self.now)
         row = QHBoxLayout()
+        row.setSpacing(14)
         steps = QFrame()
         steps.setObjectName("card")
         sl = QVBoxLayout(steps)
@@ -1758,26 +1791,25 @@ class InstallPage(Page):
         # the slideshow card: a screenshot, a title, two lines and dots; it fades from one slide to the next
         self.slide = QFrame()
         self.slide.setObjectName("card")
-        hard_shadow(self.slide)
         outer = QVBoxLayout(self.slide)
         outer.setContentsMargins(16, 16, 16, 12)
+        outer.setSpacing(10)
         inner = QWidget()
         sv = QVBoxLayout(inner)
         sv.setContentsMargins(0, 0, 0, 0)
         sv.setSpacing(8)
-        self.slide_img = QLabel()
-        self.slide_img.setFixedSize(480, 270)
-        self.slide_img.setAlignment(Qt.AlignCenter)
+        self.slide_img = SlideImage()
         self.slide_title = label("", wrap=True)
         self.slide_title.setStyleSheet(f"font-size: 19px; font-weight: 900; color: {C['text']};")
         self.slide_text = label("", "sub")
         self.slide_text.setMinimumHeight(48)
-        sv.addWidget(self.slide_img, 0, Qt.AlignHCenter)
+        sv.addWidget(self.slide_img)
         sv.addWidget(self.slide_title)
         sv.addWidget(self.slide_text)
         outer.addWidget(inner)
         self.slide_dots = label("", wrap=False)
         self.slide_dots.setAlignment(Qt.AlignCenter)
+        self.slide_dots.setMinimumHeight(22)
         outer.addWidget(self.slide_dots)
         self.fade = QGraphicsOpacityEffect(inner)
         inner.setGraphicsEffect(self.fade)
@@ -1814,7 +1846,7 @@ class InstallPage(Page):
         if img.isNull():  # an ISO without the pictures: Lapa with a tip, like before
             mood, tip = TIPS[self.tip_i % len(TIPS)]
             img, title, text = pix(SHARE / "lapa" / f"lapa-{mood}-small.png", w=160, h=200), "", tip
-        self.slide_img.setPixmap(img)
+        self.slide_img.set_source(img)
         self.slide_title.setText(tr(title))
         self.slide_text.setText(tr(text))
         self.slide_dots.setText(" ".join(
