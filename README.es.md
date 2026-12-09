@@ -2,27 +2,22 @@
 
 <img src="brand/furros-logo.png" alt="FurrOS" width="120" />
 
-# FurrOS Legacy — Imagen antigua de FurrOS con parches de vulnerabilidades y errores, para pruebas por parte de los usuarios del proyecto.
+# FurrOS
 
-**Español** · [Русский](README.md) · [English](README.en.md) · [Polski](README.pl.md)
+[Русский](README.md) · [English](README.en.md) · [Polski](README.pl.md) · **Español**
 
 </div>
 
-## Basado en:
-> Núcleo: Arch Linux (CachyOS)
-> Entorno gráfico: KDE Plasma
->
-> Contiene contenido de los autores: [LapaLilPup](https://x.com/Lapalilpup) ([nitter](nitter.catsarch.com/Lapalilpup)), [Typh](https://x.com/crispytyph) ([nitter](nitter.catsarch.com/crispytyph)), [Ash](https://x.com/sxshely) ([nitter](nitter.catsarch.com/sxshely)),
+Una distribución basada en Arch Linux que utiliza el kernel estándar de Arch. La imagen en vivo inicia KDE Plasma y el instalador permite elegir el escritorio del sistema.
 
-## Descarga
-> Sitio web: !próximamente!
->
-> Espejo 1 (google drive): https://drive.google.com/file/d/1NOk5a5UwALeiMsFqJBzZ5SxQFX-9RPGk/view?usp=sharing
->
-> Espejo 2 (@bobrinow vlessforu): http://dl.furros.xyz:8000/furros-1.0-x86_64.iso
+## Descarga y actualización
 
-La imagen en formato de actualización estará disponible próximamente, por favor tenga paciencia.
+**FurrOS 1.0 Beta 4.2** · [Descargar la ISO](https://furros.xyz/downloads/furros-1.0-beta.4.2-x86_64.iso) · [Notas de la versión e instrucciones de actualización](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.2)
 
-Noticias — [Telegram](https://t.me/FurrOS_Linux) · ayuda — [Discord](https://discord.gg/ZA3GuBYKwG) · sitio — [furros.xyz](https://furros.xyz/)
+Para instalaciones antiguas, empieza con la comprobación previa. Puede ser necesario iniciar el kernel estándar desde FurrBoot entre las dos etapas.
 
-DMCA: briancarter8653526@gmail.com
+[furros.xyz](https://furros.xyz/) · [Telegram](https://t.me/FurrOS_Linux) · [Discord](https://discord.gg/ZA3GuBYKwG)
+
+Créditos — [LapaLilPup](https://x.com/Lapalilpup) · [Typh](https://x.com/crispytyph) · [Ash](https://x.com/sxshely).
+
+DMCA — [briancarter8653526@gmail.com](mailto:briancarter8653526@gmail.com) · [dmca@furros.ru](mailto:dmca@furros.ru)
