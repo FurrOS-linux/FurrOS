@@ -40,7 +40,7 @@ Arch собирает пакеты, индексы и ISO. Windows подпис�
      bash tools/build.sh "$PWD" "$PWD/out-repo"
    ```
 
-2. На Windows подпишите ключом пакетов каждый `*.pkg.tar.zst` из `out-repo/repo`. Если локально настроен скрипт `Sign-FurrOSArtifacts.ps1`, передайте ему полный список архивов.
+2. На Windows подпишите ключом пакетов каждый `*.pkg.tar.zst` из `out-repo/repo`. Если локально настроен скрипт `Sign-FurrOSArtifacts.ps1`, запустите команды из PowerShell 7 (`pwsh`). Запишите полный путь к скрипту в `$signer`, а путь к перенесённому каталогу пакетов в `$repoDir`.
 
    ```powershell
    & $signer -Role repo -Path (Get-ChildItem -File "$repoDir/*.pkg.tar.zst").FullName

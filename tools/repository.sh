@@ -34,15 +34,18 @@ trap cleanup EXIT
 gpg=(gpg --no-options --homedir "$scratch" --batch --no-auto-key-retrieve)
 
 import_public() {
-    local certificate=$1 packets fingerprints
+    local certificate=$1 packets records fingerprints
     [[ -s $certificate && ! -L $certificate ]] || fail 'Public certificate is missing or is a symlink.'
     packets=$("${gpg[@]}" --list-packets -- "$certificate")
     if grep -Eq '^:secret (sub )?key packet:' <<< "$packets"; then
         fail 'Input contains private key material.'
     fi
-    fingerprints=$("${gpg[@]}" --with-colons --show-keys -- "$certificate" |
-        awk -F: '$1=="pub" {primary=1} $1=="fpr" && primary {print $10; primary=0}')
+    records=$("${gpg[@]}" --with-colons --show-keys -- "$certificate")
+    fingerprints=$(awk -F: '$1=="pub" {primary=1} $1=="fpr" && primary {print $10; primary=0}' <<< "$records")
     [[ $fingerprints == "$key" ]] || fail 'Public certificate does not match the pinned fingerprint.'
+    if awk -F: '$1=="pub" && ($2 ~ /^[redi]/ || $12 ~ /D/) {unusable=1} END {exit !unusable}' <<< "$records"; then
+        fail 'Repository certificate is revoked, expired or unusable.'
+    fi
     "${gpg[@]}" --import -- "$certificate"
 }
 
@@ -58,10 +61,19 @@ packages() {
     done
 }
 
+verify_signature() {
+    local artifact=$1 status
+    status=$("${gpg[@]}" --assert-signer "$key" --status-fd 1 --verify "$artifact.sig" "$artifact")
+    if ! grep -q '^\[GNUPG:\] VALIDSIG ' <<< "$status" ||
+        grep -Eq '^\[GNUPG:\] (EXPSIG|EXPKEYSIG|REVKEYSIG) ' <<< "$status"; then
+        fail "Expired, revoked or invalid signature: $artifact"
+    fi
+}
+
 verify_packages() {
     local package
     for package in "${archives[@]}"; do
-        "${gpg[@]}" --assert-signer "$key" --verify "$package.sig" "$package"
+        verify_signature "$package"
     done
 }
 
@@ -106,7 +118,7 @@ case $mode in
         cd -- "$destination"
         verify_packages
         for index in furros.db furros.files; do
-            "${gpg[@]}" --assert-signer "$key" --verify "$index.sig" "$index"
+            verify_signature "$index"
         done
         python3 "$tool_dir/verify_repository_index.py" "${archives[@]}"
         printf '%s\n' "$key" > furros.fingerprint
