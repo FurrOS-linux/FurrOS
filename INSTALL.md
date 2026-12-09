@@ -16,27 +16,17 @@
 
 ## 1. Скачай образ
 
-**Проще всего — FurrOS Downloader**: на странице релиза файл `FurrOS-Downloader.exe` для Windows или `FurrOS-Downloader-x86_64.AppImage` для Linux (сделай его исполняемым: `chmod +x FurrOS-Downloader-x86_64.AppImage`). Он сам скачает и проверит образ. На Linux он ещё и запишет флешку — тогда сразу переходи к шагу 3; на Windows флешку запиши по шагу 2.
+Скачай [ISO-образ FurrOS 1.0 Beta 4.2](https://furros.online/downloads/furros-1.0-beta.4.2-x86_64.iso) и [файл SHA-256](https://furros.online/downloads/furros-1.0-beta.4.2-x86_64.iso.sha256). Сохрани их в одну папку.
 
-**Вручную:** на странице релиза скачай **все 6 частей** (`FurrOS-1.0-x86_64.iso.part1` … `part6`) и файл `FurrOS-1.0-x86_64.iso.sha256` в одну папку и склей их:
+Проверь, что образ скачался целым. Хеш должен совпасть с указанным в файле `.sha256`.
 
-- Windows (командная строка, `cmd`, в этой папке):
-  ```
-  copy /b FurrOS-1.0-x86_64.iso.part1 + FurrOS-1.0-x86_64.iso.part2 + FurrOS-1.0-x86_64.iso.part3 + FurrOS-1.0-x86_64.iso.part4 + FurrOS-1.0-x86_64.iso.part5 + FurrOS-1.0-x86_64.iso.part6 FurrOS-1.0-x86_64.iso
-  ```
-- Linux / macOS:
-  ```
-  cat FurrOS-1.0-x86_64.iso.part{1..6} > FurrOS-1.0-x86_64.iso
-  ```
-
-Проверь, что образ скачался целым: число должно совпасть с тем, что в файле `.sha256`.
-
-- Windows: `certutil -hashfile FurrOS-1.0-x86_64.iso SHA256`
-- Linux: `sha256sum FurrOS-1.0-x86_64.iso`
+- Windows: `certutil -hashfile furros-1.0-beta.4.2-x86_64.iso SHA256`
+- Linux: `sha256sum -c furros-1.0-beta.4.2-x86_64.iso.sha256`
+- macOS: `shasum -a 256 -c furros-1.0-beta.4.2-x86_64.iso.sha256`
 
 ## 2. Запиши флешку
 
-Подойдёт любая из программ: **FurrOS Downloader** (только на Linux), **Rufus** (когда спросит — выбери режим **DD**), **Ventoy** или **balenaEtcher**. Всё, что было на флешке, сотрётся.
+Подойдёт любая из программ: **Rufus** (когда спросит — выбери режим **DD**), **Ventoy** или **balenaEtcher**. Всё, что было на флешке, сотрётся.
 
 ## 3. Подготовь компьютер
 
@@ -98,27 +88,17 @@
 
 ## 1. Download the image
 
-**Easiest: FurrOS Downloader**: on the release page, `FurrOS-Downloader.exe` for Windows or `FurrOS-Downloader-x86_64.AppImage` for Linux (make it executable: `chmod +x FurrOS-Downloader-x86_64.AppImage`). It downloads and verifies the image. On Linux it also writes the USB stick — then skip to step 3; on Windows write the stick as in step 2.
+Download the [FurrOS 1.0 Beta 4.2 ISO](https://furros.online/downloads/furros-1.0-beta.4.2-x86_64.iso) and its [SHA-256 checksum file](https://furros.online/downloads/furros-1.0-beta.4.2-x86_64.iso.sha256). Save both files in the same folder.
 
-**By hand:** on the release page download **all 6 parts** (`FurrOS-1.0-x86_64.iso.part1` … `part6`) and `FurrOS-1.0-x86_64.iso.sha256` into one folder and join them:
+Verify that the image downloaded correctly. The checksum must match the value in the `.sha256` file.
 
-- Windows (Command Prompt, `cmd`, in that folder):
-  ```
-  copy /b FurrOS-1.0-x86_64.iso.part1 + FurrOS-1.0-x86_64.iso.part2 + FurrOS-1.0-x86_64.iso.part3 + FurrOS-1.0-x86_64.iso.part4 + FurrOS-1.0-x86_64.iso.part5 + FurrOS-1.0-x86_64.iso.part6 FurrOS-1.0-x86_64.iso
-  ```
-- Linux / macOS:
-  ```
-  cat FurrOS-1.0-x86_64.iso.part{1..6} > FurrOS-1.0-x86_64.iso
-  ```
-
-Check that the image is intact: the number must match the one in the `.sha256` file.
-
-- Windows: `certutil -hashfile FurrOS-1.0-x86_64.iso SHA256`
-- Linux: `sha256sum FurrOS-1.0-x86_64.iso`
+- Windows: `certutil -hashfile furros-1.0-beta.4.2-x86_64.iso SHA256`
+- Linux: `sha256sum -c furros-1.0-beta.4.2-x86_64.iso.sha256`
+- macOS: `shasum -a 256 -c furros-1.0-beta.4.2-x86_64.iso.sha256`
 
 ## 2. Write the USB stick
 
-Any of these works: **FurrOS Downloader** (Linux only), **Rufus** (pick **DD** mode when asked), **Ventoy** or **balenaEtcher**. Everything on the stick is erased.
+Any of these works: **Rufus** (pick **DD** mode when asked), **Ventoy** or **balenaEtcher**. Everything on the stick is erased.
 
 ## 3. Prepare the computer
 
