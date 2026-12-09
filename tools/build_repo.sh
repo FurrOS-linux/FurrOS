@@ -156,12 +156,15 @@ done
 cd "$OUT"
 for f in *.pkg.tar.zst; do
     gpg --batch --yes --detach-sign --no-armor -u "$KEY" "$f"
+    gpg --batch --assert-signer "$KEY" --verify "$f.sig" "$f"
 done
-repo-add -q --sign --key "$KEY" furros.db.tar.zst *.pkg.tar.zst
-# GitHub release assets can't be symlinks: real copies under the names pacman asks for
+repo-add -q --include-sigs furros.db.tar.zst *.pkg.tar.zst
 for n in furros.db furros.files; do
-    for ext in "" .sig; do
-        [[ -L $n$ext ]] && cp --remove-destination "$(readlink -f "$n$ext")" "$n$ext"
-    done
+    archive="$n.tar.zst"
+    gpg --batch --yes --detach-sign --no-armor -u "$KEY" "$archive"
+    # Publish regular files under the names pacman requests.
+    cp --remove-destination -- "$archive" "$n"
+    cp --remove-destination -- "$archive.sig" "$n.sig"
+    gpg --batch --assert-signer "$KEY" --verify "$n.sig" "$n"
 done
 ls -la "$OUT"

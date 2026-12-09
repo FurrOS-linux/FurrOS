@@ -9,7 +9,8 @@ if (( EUID == 0 )); then
     passwd -l root
     echo "furry ALL=(ALL:ALL) NOPASSWD: ALL" > /etc/sudoers.d/00-furros-live
     chmod 440 /etc/sudoers.d/00-furros-live
-    exec runuser -u furry -- /usr/local/bin/furros-liveuser
+    # This service must finish before logins. Do not start a PAM session here.
+    exec setpriv --reuid=furry --regid=furry --init-groups --reset-env -- /usr/local/bin/furros-liveuser
 fi
 [[ $(id -un) == furry && -d /run/archiso ]] || exit 1
 H=$HOME
