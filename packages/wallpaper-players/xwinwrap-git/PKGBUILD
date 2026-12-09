@@ -1,0 +1,24 @@
+pkgname=xwinwrap-git
+pkgver=r20.539fc47
+pkgrel=2
+pkgdesc='Run a wallpaper player inside a background window on X11'
+arch=('x86_64')
+url='https://github.com/takase1121/xwinwrap'
+license=('HPND-sell-variant')
+depends=('glibc' 'libx11' 'libxext' 'libxrender')
+provides=('xwinwrap')
+conflicts=('xwinwrap')
+_commit=539fc47e1dcb001bac7b2697924bb75e98bbb77c
+source=("xwinwrap-$pkgver.tar.gz::https://codeload.github.com/takase1121/xwinwrap/tar.gz/$_commit")
+sha256sums=('304848a0751b16caa0f6316c75cbd194ace12d76465b7d5a57ccb60bac0642d1')
+
+build() {
+    make -C "xwinwrap-$_commit" CFLAGS="$CPPFLAGS $CFLAGS $LDFLAGS" INCLUDE=
+}
+
+package() {
+    cd "xwinwrap-$_commit"
+    install -Dm755 xwinwrap "$pkgdir/usr/bin/xwinwrap"
+    install -d "$pkgdir/usr/share/licenses/$pkgname"
+    sed -n '2,/^ \*\//{ /^ \*\//q; s/^ \* \{0,1\}//; p; }' xwinwrap.c > "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
