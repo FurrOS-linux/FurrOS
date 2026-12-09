@@ -18,7 +18,7 @@ stage=$(mktemp -d -- "$out/.migration.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 mkdir -- "$stage/bundle"
 install -m 0755 "$src/furros-migrate-4.2.sh" "$stage/bundle/"
-install -m 0644 "$src/migrate.py" "$stage/bundle/"
+install -m 0644 "$src/migrate.py" "$src/../../src/installer/repo_urls.py" "$stage/bundle/"
 if [[ $mode == --prepare ]]; then
     : "${FURROS_REPO_PUBLIC_KEY:?}"
     bash "$src/../repository.sh" export "$FURROS_REPO_PUBLIC_KEY" "$repo" "$revoked" > "$stage/bundle/furros-repo-signing.gpg"
@@ -35,20 +35,25 @@ else
     test -s "$stage/furros-iso-signing.gpg"
 fi
 test -s "$stage/bundle/furros-repo-signing.gpg"
-python3 - "$stage/bundle/repository.json" "$FURROS_REPO_URL" "$repo" <<'PY'
+read -r -a mirrors <<< "${FURROS_REPO_MIRRORS:-}"
+python3 - "$stage/bundle/repository.json" "$repo" "$FURROS_REPO_URL" "${mirrors[@]}" <<'PY'
 import json
 from pathlib import Path
-import re
 import sys
 
-path, url, fingerprint = sys.argv[1:]
-if not re.fullmatch(r"https://[A-Za-z0-9.:-]+(?:/[A-Za-z0-9._/-]+)?", url):
-    raise SystemExit("Expected a plain HTTPS repository URL")
-Path(path).write_text(json.dumps({"url": url.rstrip("/"), "fingerprint": fingerprint}, indent=2) + "\n")
+path, fingerprint, *urls = sys.argv[1:]
+sys.path.insert(0, str(Path(path).parent))
+from repo_urls import repository_urls
+
+try:
+    mirrors = repository_urls(urls)
+except ValueError as error:
+    raise SystemExit(str(error))
+Path(path).write_text(json.dumps({"mirrors": mirrors, "fingerprint": fingerprint}, indent=2) + "\n")
 PY
 name=furros-4.2-migration.tar.gz
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
-    -C "$stage/bundle" -cf - furros-migrate-4.2.sh migrate.py repository.json furros-repo-signing.gpg |
+    -C "$stage/bundle" -cf - furros-migrate-4.2.sh migrate.py repo_urls.py repository.json furros-repo-signing.gpg |
     gzip -n > "$stage/$name"
 artifacts=("$stage/$name")
 if [[ $mode != --prepare ]]; then

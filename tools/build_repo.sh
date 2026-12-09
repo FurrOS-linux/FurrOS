@@ -6,14 +6,12 @@ AIR=$(realpath "$1")
 OUT=$(realpath -m "$2")
 KEY=${FURROS_REPO_SIGNER^^}
 public_certificate=${3:-}
-: "${FURROS_REPO_URL:?Set the HTTPS repository base URL}"
 keyring_revoked=$AIR/usr/share/furros/revoked-signers
 [[ $KEY =~ ^[A-F0-9]{40}$ && -s $keyring_revoked ]] || { echo 'Missing or invalid signing fingerprint' >&2; exit 1; }
 if grep -Fxiq -- "$KEY" "$keyring_revoked"; then
     echo 'The selected repository signing key is retired' >&2
     exit 1
 fi
-[[ $FURROS_REPO_URL =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/[^[:space:]\#?@]*$ ]] || exit 1
 if [[ -z $public_certificate ]]; then
     : "${FURROS_REPO_SIGNING_HOME:?Set the repository signing GnuPG home}"
     export GNUPGHOME="$FURROS_REPO_SIGNING_HOME"
@@ -68,7 +66,17 @@ printf '%s\n' "$KEY" > "$OUT/furros.fingerprint"
 cp "$KR/furros.gpg" "$OUT/furros.gpg"
 echo "$KEY:4:" > "$KR/furros-trusted"
 cp "$keyring_revoked" "$KR/furros-revoked"
-printf 'Server = %s\n' "$FURROS_REPO_URL" > "$B/mirrorlist.txt"
+case ${FURROS_REPO_OFFLINE:-0} in
+    1) printf '# Packages were installed from the signed ISO repository.\n' > "$B/mirrorlist.txt" ;;
+    0)
+        : "${FURROS_REPO_URL:?Set the primary HTTPS repository URL or FURROS_REPO_OFFLINE=1}"
+        read -r -a mirrors <<< "${FURROS_REPO_MIRRORS:-}"
+        PYTHONPATH="$(dirname "$0")/../src/installer" python3 -c \
+            'import sys; from repo_urls import mirrorlist_text; sys.stdout.write(mirrorlist_text(sys.argv[1:]))' \
+            "$FURROS_REPO_URL" "${mirrors[@]}" > "$B/mirrorlist.txt"
+        ;;
+    *) echo 'FURROS_REPO_OFFLINE must be 0 or 1.' >&2; exit 1 ;;
+esac
 
 # ---------------------------------------------------------------- PKGBUILDs
 # copy <paths...> from the airootfs into $pkgdir, keeping directories, links and modes

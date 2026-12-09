@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "wallpapers"))
 import catalog  # noqa: E402
 import furros_hw  # noqa: E402
 from furros_wallpaper_assets import fetch_video, load_video_manifest  # noqa: E402
+from repo_urls import repository_urls  # noqa: E402
 from i18n import STRINGS  # noqa: E402
 from mirrors import prioritize_mirrorlist  # noqa: E402
 from package_progress import PackageProgress  # noqa: E402
@@ -752,6 +753,16 @@ def install_furros_repo(repo, desktop):
                         shutil.copyfile(source, staging / source.name)
                     run(["pacman", "-U", "--config", f"{inside}/pacman.conf", "--noconfirm", "--needed",
                          f"{inside}/{archive.name}"], chroot=True, check=False)
+        mirrorlist = MNT / "etc/pacman.d/furros-mirrorlist"
+        try:
+            lines = (line.strip() for line in mirrorlist.read_text(encoding="utf-8").splitlines())
+            entries = [re.fullmatch(r"Server\s*=\s*(\S+)", line) for line in lines if line and not line.startswith("#")]
+            if not all(entries):
+                raise ValueError("Unexpected directive in the mirrorlist.")
+            repository_urls(entry[1] for entry in entries)
+        except (OSError, ValueError):
+            out("FurrOS packages were installed from the ISO. No online repository was enabled.")
+            return
         if not re.search(r"(?m)^\s*\[furros\]\s*$", original):
             conf.write_text(original + "\n[furros]\nSigLevel = Required\nInclude = /etc/pacman.d/furros-mirrorlist\n")
 
