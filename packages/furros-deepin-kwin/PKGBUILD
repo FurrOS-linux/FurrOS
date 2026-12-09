@@ -50,8 +50,8 @@ sha512sums=('295451187c76e690af0bf3ae87ad1a03cc323efbf9971ba76c9fbaf9ec5590a0bbc
             'a561fed7fe5922128cc85f0014034555ffd12a56b6edf55ed8e2f10d6bc64cc93fdd2b36d95d3dbb726fba3bbdfdd3addb72a141e8488be26a0cc1d79aa55bd9'
             '18f4ef2cce61fe8e6b6a0ec35fd942ad631e37cfbf2688ef9dbc7767d93a27d27603fcd5b2df4383b2a3a7449402a933751f7b2ebe90edb3ae7110c849e766fa'
             '84da5bdb4f84540e68fd4fc042f5e0c458abdebdfeb545d03febd744e7155bfc381577ba50f2833ab43b7d0187778fd065e5de7820ca05325ce227f6a0f8499f'
-            'SKIP'
-            'SKIP')
+            '5613e8e745569541d6413d01fd1754b3f00268f0d1382548bb982bc0f06315d9d9c8bc994f664249b81bc3bcd5e21471f25895eea8634a24bee030d39ee62c64'
+            'b93abbced64cf3c521038007cd0e01373298500cd67fcda84e2c86241b681621ba0be22fc031f470f22719cd999c53a899398747c450299b4ed553f516859bee')
 
 prepare() {
   cd $_pkgname
@@ -86,10 +86,14 @@ build() {
 check() {
   # the reason this package exists: every symbol libkwin / kwin_x11 import must resolve against the installed libs
   cd $_pkgname
-  local bad
-  bad=$(LD_LIBRARY_PATH="$PWD/bin:$PWD/lib:$PWD" ldd -r bin/kwin_x11 2>&1 | grep -E 'undefined symbol' || true)
-  if [[ -n $bad ]]; then
-    echo "$bad" | c++filt >&2
+  local resolved
+  [[ -x bin/kwin_x11 ]] || return 1
+  resolved=$(LD_LIBRARY_PATH="$PWD/bin:$PWD/lib:$PWD" ldd -r bin/kwin_x11 2>&1) || {
+    printf '%s\n' "$resolved" >&2
+    return 1
+  }
+  if grep -Eq 'undefined symbol|=> not found' <<< "$resolved"; then
+    printf '%s\n' "$resolved" | c++filt >&2
     return 1
   fi
 }
