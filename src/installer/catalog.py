@@ -273,6 +273,9 @@ ANIMATED = [
     ("anim-nasty-dog", "Nasty Dog", False),
     ("anim-mommy", "Mommy", False),
     ("anim-ch4insaww", "Ch4insaww", True),
+    ("anim-lemonade", "Lemonade", False),
+    ("anim-take-my-meds", "Take My Meds", False),
+    ("anim-trust-me", "Trust Me", False),
 ]
 # desktops where the video actually moves; everywhere else a still frame is used
 # live (video) wallpapers: KDE (Smart Video Wallpaper), Wayland tilers (mpvpaper), X11 tilers (xwinwrap + mpv)

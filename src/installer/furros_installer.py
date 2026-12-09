@@ -1419,7 +1419,10 @@ class LookPage(Page):
             v = QVBoxLayout(card)
             v.setContentsMargins(8, 8, 8, 8)
             img = QLabel()
-            img.setPixmap(pix(SHARE / "thumbs" / fname, w=170))
+            thumbnail = SHARE / "thumbs" / fname
+            if not thumbnail.is_file():
+                thumbnail = ROOT / "usr/share/backgrounds/furros/animated" / fname
+            img.setPixmap(pix(thumbnail, w=170))
             img.setAlignment(Qt.AlignCenter)
             v.addWidget(img)
             title = f"<b>{tr(name)}</b>"
