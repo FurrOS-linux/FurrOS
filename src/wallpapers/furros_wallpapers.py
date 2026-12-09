@@ -16,10 +16,13 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QIcon, QImage, QImageRe
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QMainWindow, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
+from furros_wallpaper_assets import load_video_manifest
+
 ROOT = Path(os.environ.get("FURROS_ROOT", "/"))
 BG = ROOT / "usr/share/backgrounds/furros"
 THUMBS = ROOT / "usr/share/furros/thumbs"
 CURRENT = BG / "current.png"
+INSTALLED_VIDEOS = ROOT / "var/lib/furros/wallpapers"
 DRY = "--dry-run" in sys.argv
 VIDEO_DESKTOPS = ("kde", "plasma", "hyprland", "sway", "niri", "cosmic")
 X11_VIDEO_DESKTOPS = ("i3", "bspwm", "awesome", "qtile")   # via xwinwrap + mpv
@@ -31,13 +34,14 @@ C = {"bg": "#1E1218", "card": "#2A1A22", "ink": "#0E080B", "text": "#FFECEC", "d
 
 def settings():
     out = {}
-    for p in (Path("/etc/furros/settings.conf"),
+    for p in (ROOT / "etc/furros/settings.conf",
               Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "furros/wallpaper.conf"):
         try:
-            for line in p.read_text().splitlines():
+            for line in p.read_text(encoding="utf-8").splitlines():
                 if "=" in line and not line.lstrip().startswith("#"):
                     k, v = line.split("=", 1)
-                    out[k.strip()] = shlex.split(v)[0] if v.strip() else ""
+                    k = k.strip()
+                    out[k] = v if k in {"WALLPAPER", "WALLPAPER_VIDEO"} else (shlex.split(v)[0] if v.strip() else "")
         except (OSError, ValueError):
             pass
     return out
@@ -59,6 +63,12 @@ TXT = {
     "own": {"ru": "Свои обои…", "en": "Your own…", "pl": "Własna…", "es": "Propio…"},
     "pick": {"ru": "Выбери картинку", "en": "Choose a picture", "pl": "Wybierz obrazek", "es": "Elige una imagen"},
     "busy": {"ru": "Ставлю обои…", "en": "Setting the wallpaper…", "pl": "Ustawiam tapetę…", "es": "Poniendo el fondo…"},
+    "downloading": {"ru": "Скачиваю живые обои…", "en": "Downloading the live wallpaper…",
+                    "pl": "Pobieram ruchomą tapetę…", "es": "Descargando el fondo animado…"},
+    "download_failed": {"ru": "Не удалось скачать ролик. Показан статичный кадр.",
+                        "en": "The video couldn't be downloaded. The still frame is shown.",
+                        "pl": "Nie udało się pobrać filmu. Wyświetlono statyczną klatkę.",
+                        "es": "No se pudo descargar el vídeo. Se muestra la imagen estática."},
     "done": {"ru": "Готово 🐾", "en": "Done 🐾", "pl": "Gotowe 🐾", "es": "Listo 🐾"},
     "fail": {"ru": "Не получилось: {0}", "en": "Didn't work: {0}", "pl": "Nie udało się: {0}", "es": "No funcionó: {0}"},
     "now": {"ru": "сейчас", "en": "now", "pl": "teraz", "es": "ahora"},
@@ -166,6 +176,13 @@ def wallpaper_player_installed(desk):
     if any(name in desk for name in X11_VIDEO_DESKTOPS):
         return bool(shutil.which("xwinwrap") and shutil.which("mpv"))
     return bool(shutil.which("mpvpaper"))
+
+
+def video_cache(filename):
+    cache = Path(os.environ.get("XDG_CACHE_HOME", ""))
+    if not cache.is_absolute():
+        cache = Path.home() / ".cache"
+    return cache / "furros/wallpapers" / filename
 
 
 def thumb(path, size=QSize(320, 180), radius=12):
@@ -432,21 +449,33 @@ class Window(QMainWindow):
         stills.sort(key=lambda p: order.index(p.name) if p.name in order else len(order))
         self.stack.addWidget(self.packs(stills))
         animated = BG / "animated"
+        self.manifest_path = animated / "video-manifest.json"
+        manifest = load_video_manifest(self.manifest_path)
+        self.remote_videos = {name for name in manifest["videos"]
+                              if manifest["mirrors"] or video_cache(name).is_file()}
         videos = {p.stem: p for p in animated.glob("*.mp4") if p.is_file()}
+        for path in INSTALLED_VIDEOS.glob("*.mp4"):
+            if path.is_file():
+                videos.setdefault(path.stem, path)
         covers = {p.stem: p for p in animated.glob("*.png") if p.is_file()}
         live = []
         for stem in sorted(videos.keys() | covers.keys()):
-            video = videos.get(stem)
             cover = covers.get(stem, CURRENT)
+            video = videos.get(stem)
+            if not video and stem + ".mp4" in self.remote_videos:
+                video = animated / (stem + ".mp4")
             live.append((cover, str(video) if video else None, name_of(video or cover),
                          tr("flash") if video and stem in FLASHING else ""))
         notes = []
-        if videos:
+        self.desktop = ""
+        self.supports_video = False
+        if any(video for _, video, _, _ in live):
             notes.append(tr("flashwarn"))
-            desk = current_desktop()
-            if not any(k in desk for k in VIDEO_DESKTOPS + X11_VIDEO_DESKTOPS):
+            self.desktop = current_desktop()
+            self.supports_video = any(k in self.desktop for k in VIDEO_DESKTOPS + X11_VIDEO_DESKTOPS)
+            if not self.supports_video:
                 notes.append(tr("novideo"))
-            elif not wallpaper_player_installed(desk):
+            elif not wallpaper_player_installed(self.desktop):
                 notes.append(tr("noplayer"))
         elif covers:
             notes.append(tr("covers_only"))
@@ -570,13 +599,17 @@ class Window(QMainWindow):
 
     def mark_current(self):
         s = settings()
-        cur_pic = str(CURRENT.resolve()) if CURRENT.exists() else ""
-        cur_vid = s.get("WALLPAPER_VIDEO", "")
+        cur_pic = os.path.realpath(s.get("WALLPAPER") or CURRENT)
+        cur_vid = s.get("WALLPAPER_VIDEO")
+        active_video = (os.path.realpath(cur_vid) if cur_vid and self.supports_video and Path(cur_vid).is_file()
+                        and wallpaper_player_installed(self.desktop) else "")
         for c in self.cards:
-            if cur_vid:
-                on = bool(c.video) and os.path.realpath(c.video) == os.path.realpath(cur_vid)
+            if active_video and c.video:
+                name = Path(c.video).name
+                on = active_video in {os.path.realpath(c.video), os.path.realpath(video_cache(name)),
+                                      os.path.realpath(INSTALLED_VIDEOS / name)}
             else:
-                on = not c.video and str(c.picture.resolve()) == cur_pic
+                on = not active_video and (not c.video or c.picture != CURRENT) and os.path.realpath(c.picture) == cur_pic
             c.set_current(on)
 
     def mark_boot_theme(self, name=None):
@@ -607,21 +640,68 @@ class Window(QMainWindow):
     def apply(self, picture, video):
         if self.proc and self.proc.state() != QProcess.NotRunning:
             return
-        self.status.setText(tr("busy"))
         if DRY:
+            self.status.setText(tr("busy"))
             QTimer.singleShot(400, lambda: self.status.setText(tr("done") + f"  (dry run: {picture.name})"))
             return
-        self.proc = QProcess(self)
-        self.proc.finished.connect(self.finished)
-        self.proc.start("furros-set-wallpaper", [str(picture)] + ([video] if video else []))
+        if video and self.supports_video:
+            if not wallpaper_player_installed(self.desktop):
+                self.set_wallpaper(picture, None, "noplayer")
+                return
+            if Path(video).is_file():
+                self.set_wallpaper(picture, video)
+                return
+            name = Path(video).name
+            if name in self.remote_videos:
+                self.download_video(picture, name)
+                return
+        self.set_wallpaper(picture, None)
 
-    def finished(self, code, _status):
-        if code == 0:
-            self.status.setText(tr("done"))
-            self.mark_current()
-        else:
-            err = bytes(self.proc.readAllStandardError()).decode(errors="replace").strip() or f"code {code}"
-            self.status.setText(tr("fail", err))
+    def download_video(self, picture, name):
+        destination = video_cache(name)
+        self.status.setText(tr("downloading"))
+
+        def finish(success, _error):
+            if success and destination.is_file():
+                self.set_wallpaper(picture, str(destination))
+            else:
+                self.set_wallpaper(picture, None, "download_failed")
+
+        helper = Path(__file__).with_name("furros_wallpaper_assets.py")
+        self.start_wallpaper_process(sys.executable, [str(helper), str(self.manifest_path), name, str(destination)], finish)
+
+    def set_wallpaper(self, picture, video, message="done"):
+        self.status.setText(tr("busy"))
+
+        def finish(success, error):
+            self.status.setText(tr(message) if success else tr("fail", error))
+            if success:
+                self.mark_current()
+
+        self.start_wallpaper_process("furros-set-wallpaper", [str(picture)] + ([video] if video else []), finish)
+
+    def start_wallpaper_process(self, program, args, finish):
+        process = QProcess(self)
+        self.proc = process
+
+        def complete(success, error):
+            if self.proc is not process:
+                return
+            self.proc = None
+            process.deleteLater()
+            finish(success, error)
+
+        def exited(code, status):
+            error = bytes(process.readAllStandardError()).decode(errors="replace").strip()
+            complete(code == 0 and status == QProcess.NormalExit, error or f"code {code}")
+
+        def failed(error):
+            if error == QProcess.FailedToStart:
+                complete(False, process.errorString())
+
+        process.finished.connect(exited)
+        process.errorOccurred.connect(failed)
+        process.start(program, args)
 
 
 QSS = f"""
