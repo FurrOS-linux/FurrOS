@@ -10,7 +10,22 @@ if [[ ! $BUILD_VERSION =~ ^[0-9]+(\.[0-9]+)+([+-][A-Za-z0-9]+([.+-][A-Za-z0-9]+)
     echo 'Invalid FurrOS build version.' >&2
     exit 1
 fi
-for signing_home in "${FURROS_REPO_SIGNING_HOME:-}" "${FURROS_ISO_SIGNING_HOME:-}"; do
+if [[ -n ${FURROS_REPO_PUBLIC_KEY:-} && -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
+    echo 'Choose either package preparation or a signed repository to bundle.' >&2
+    exit 1
+fi
+if [[ -n ${FURROS_REPO_PUBLIC_KEY:-}${FURROS_SIGNED_REPO_DIR:-} && -z ${FURROS_REPO_SIGNER:-} ]]; then
+    echo 'Set FURROS_REPO_SIGNER to the independently known package-signing fingerprint.' >&2
+    exit 1
+fi
+signing_homes=()
+if [[ -n ${FURROS_REPO_SIGNER:-} && -z ${FURROS_REPO_PUBLIC_KEY:-}${FURROS_SIGNED_REPO_DIR:-} ]]; then
+    signing_homes+=("${FURROS_REPO_SIGNING_HOME:-}")
+fi
+if [[ -n ${FURROS_ISO_SIGNER:-} && -z ${FURROS_REPO_PUBLIC_KEY:-} ]]; then
+    signing_homes+=("${FURROS_ISO_SIGNING_HOME:-}")
+fi
+for signing_home in "${signing_homes[@]}"; do
     [[ -n $signing_home ]] || continue
     signing_home=$(realpath -e -- "$signing_home")
     case "$signing_home/" in
@@ -272,7 +287,16 @@ log "List of FurrOS files the installer copies to the new system"
 ) > "$AIR/usr/share/furros/files.list"
 wc -l "$AIR/usr/share/furros/files.list"
 
-if [[ -n ${FURROS_REPO_SIGNER:-} ]]; then
+if [[ -n ${FURROS_REPO_PUBLIC_KEY:-} ]]; then
+    log 'Preparing unsigned FurrOS packages'
+    chmod 0711 "$WORK"
+    bash "$SRC/tools/build_repo.sh" "$AIR" "$OUT/repo" "$FURROS_REPO_PUBLIC_KEY"
+    exit 0
+elif [[ -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
+    log 'Verifying and staging the signed FurrOS package repository'
+    bash "$SRC/tools/repository.sh" stage "$FURROS_SIGNED_REPO_DIR" "$FURROS_REPO_SIGNER" \
+        "$AIR/usr/share/furros/revoked-signers" "$AIR/usr/share/furros/repo"
+elif [[ -n ${FURROS_REPO_SIGNER:-} ]]; then
     log 'Building a signed FurrOS package repository'
     chmod 0711 "$WORK"
     bash "$SRC/tools/build_repo.sh" "$AIR" "$WORK/repo"

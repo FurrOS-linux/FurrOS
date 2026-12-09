@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Build FurrOS packages from the staged image using an explicitly provisioned signing key.
-# Usage: build_repo.sh <airootfs> <new-output-dir>
+# Usage: build_repo.sh <airootfs> <new-output-dir> [public-certificate-for-unsigned-build]
 set -euo pipefail
 AIR=$(realpath "$1")
 OUT=$(realpath -m "$2")
 KEY=${FURROS_REPO_SIGNER^^}
-: "${FURROS_REPO_SIGNING_HOME:?Set the repository signing GnuPG home}"
+public_certificate=${3:-}
 : "${FURROS_REPO_URL:?Set the HTTPS repository base URL}"
 keyring_revoked=$AIR/usr/share/furros/revoked-signers
 [[ $KEY =~ ^[A-F0-9]{40}$ && -s $keyring_revoked ]] || { echo 'Missing or invalid signing fingerprint' >&2; exit 1; }
@@ -14,8 +14,11 @@ if grep -Fxiq -- "$KEY" "$keyring_revoked"; then
     exit 1
 fi
 [[ $FURROS_REPO_URL =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/[^[:space:]\#?@]*$ ]] || exit 1
-export GNUPGHOME="$FURROS_REPO_SIGNING_HOME"
-gpg --batch --list-secret-keys "$KEY" >/dev/null
+if [[ -z $public_certificate ]]; then
+    : "${FURROS_REPO_SIGNING_HOME:?Set the repository signing GnuPG home}"
+    export GNUPGHOME="$FURROS_REPO_SIGNING_HOME"
+    gpg --batch --list-secret-keys "$KEY" >/dev/null
+fi
 VER=1.0.r$(date -u -d "@${SOURCE_DATE_EPOCH:?Set the build epoch}" +%Y%m%d%H%M)
 B=$(mktemp -d /var/tmp/furros-packages.XXXXXXXX)
 trap 'rm -rf -- "$B"' EXIT
@@ -55,7 +58,11 @@ done
 # ---------------------------------------------------------------- keyring + mirrorlist files
 KR=$B/keyring-files
 mkdir -p "$KR"
-gpg --batch --export "$KEY" > "$KR/furros.gpg"
+if [[ -n $public_certificate ]]; then
+    bash "$(dirname "$0")/repository.sh" export "$public_certificate" "$KEY" "$keyring_revoked" > "$KR/furros.gpg"
+else
+    gpg --batch --export "$KEY" > "$KR/furros.gpg"
+fi
 [[ -s $KR/furros.gpg ]]
 printf '%s\n' "$KEY" > "$OUT/furros.fingerprint"
 cp "$KR/furros.gpg" "$OUT/furros.gpg"
@@ -155,7 +162,7 @@ for d in "$B"/furros-*/; do
 done
 if [[ -n ${FURROS_WALLPAPER_PLAYERS_DIR:-} ]]; then
     for player in plasma6-wallpapers-smart-video-wallpaper-reborn mpvpaper xwinwrap-git; do
-        archives=("$FURROS_WALLPAPER_PLAYERS_DIR"/"$player"-[0-9]*.pkg.tar.zst)
+        archives=("$FURROS_WALLPAPER_PLAYERS_DIR"/"$player"-[0-9r]*.pkg.tar.zst)
         if [[ ${#archives[@]} -ne 1 || ! -f ${archives[0]} ]]; then
             echo "Expected one rebuilt package for $player" >&2
             exit 1
@@ -163,6 +170,10 @@ if [[ -n ${FURROS_WALLPAPER_PLAYERS_DIR:-} ]]; then
         [[ $(pacman -Qqp -- "${archives[0]}") == "$player" ]] || exit 1
         install -m 0644 "${archives[0]}" "$OUT/"
     done
+fi
+if [[ -n $public_certificate ]]; then
+    printf 'Unsigned packages ready at %s\n' "$OUT"
+    exit 0
 fi
 cd "$OUT"
 for f in *.pkg.tar.zst; do
