@@ -5,6 +5,11 @@ set -euo pipefail
 export LC_ALL=C TZ=UTC
 SRC=$(realpath "${1:-$(dirname "$0")/..}")
 OUT=$(realpath -m "${2:-./out}")
+BUILD_VERSION=${FURROS_BUILD_VERSION:-$(tr -d '\r' < "$SRC/VERSION")}
+if [[ ! $BUILD_VERSION =~ ^[0-9]+(\.[0-9]+)+([+-][A-Za-z0-9]+([.+-][A-Za-z0-9]+)*)?$ ]]; then
+    echo 'Invalid FurrOS build version.' >&2
+    exit 1
+fi
 for signing_home in "${FURROS_REPO_SIGNING_HOME:-}" "${FURROS_ISO_SIGNING_HOME:-}"; do
     [[ -n $signing_home ]] || continue
     signing_home=$(realpath -e -- "$signing_home")
@@ -56,6 +61,7 @@ fi
 log "Overlay FurrOS files"
 cp -rT "$SRC/profile/airootfs" "$AIR"
 mkdir -p "$AIR/usr/lib/furros"
+printf '%s\n' "$BUILD_VERSION" > "$AIR/usr/share/furros/build-version"
 cp -r "$SRC/src/installer" "$AIR/usr/lib/furros/installer"
 cp -r "$SRC/src/academy" "$AIR/usr/lib/furros/academy"
 cp -r "$SRC/src/drivers" "$AIR/usr/lib/furros/drivers"
@@ -248,12 +254,13 @@ mkarchiso -v -w "$WORK/work" -o "$OUT" "$PROFILE"
 
 {
     printf 'SOURCE_DATE_EPOCH=%s\nFURROS_ARCH_SNAPSHOT=%s\n' "$SOURCE_DATE_EPOCH" "${FURROS_ARCH_SNAPSHOT:-rolling}"
+    printf 'FURROS_BUILD_VERSION=%s\n' "$BUILD_VERSION"
     git -c "safe.directory=$SRC" -C "$SRC" rev-parse HEAD 2>/dev/null || true
     pacman -Q archiso archlinux-keyring pacman
 } > "$OUT/build-environment.txt"
 (
     cd "$SRC"
-    find bootloader brand kernel packages profile src tools -type f ! -path '*/__pycache__/*' ! -path '*/target/*' -print0 |
+    find VERSION bootloader brand kernel packages profile src tools -type f ! -path '*/__pycache__/*' ! -path '*/target/*' -print0 |
         sort -z | xargs -0 sha256sum
 ) > "$OUT/source-files.sha256"
 cd "$OUT"
