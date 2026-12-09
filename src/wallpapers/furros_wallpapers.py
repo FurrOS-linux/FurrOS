@@ -67,6 +67,14 @@ TXT = {
                 "en": "This desktop can't play video: live wallpapers become a still picture. They move in KDE, COSMIC, Hyprland, Sway, Niri, i3, bspwm, Awesome and Qtile.",
                 "pl": "Ten pulpit nie odtwarza wideo: ruchome tapety będą obrazkiem. Ruszają się w KDE, COSMIC, Hyprland, Sway, Niri, i3, bspwm, Awesome i Qtile.",
                 "es": "Este escritorio no reproduce vídeo: los fondos animados serán una imagen. Se mueven en KDE, COSMIC, Hyprland, Sway, Niri, i3, bspwm, Awesome y Qtile."},
+    "noplayer": {"ru": "Проигрыватель живых обоев отсутствует. Будет показан статичный кадр.",
+                 "en": "The live wallpaper player is missing. A still frame will be shown.",
+                 "pl": "Brakuje odtwarzacza żywych tapet. Zostanie wyświetlona statyczna klatka.",
+                 "es": "Falta el reproductor de fondos animados. Se mostrará una imagen estática."},
+    "covers_only": {"ru": "В этой сборке доступны статичные кадры.",
+                    "en": "This build includes still frames.",
+                    "pl": "W tej kompilacji są dostępne statyczne klatki.",
+                    "es": "Esta compilación incluye imágenes estáticas."},
     "boot": {"ru": "Меню загрузки", "en": "Boot menu", "pl": "Menu startowe", "es": "Menú de arranque"},
     "bootnote": {"ru": "Цвета меню FurrBoot, которое встречает при включении. В самом меню тему меняет клавиша T.",
                  "en": "Colours of the FurrBoot menu you see when the PC starts. In the menu itself, T changes the theme.",
@@ -152,11 +160,12 @@ def current_desktop():
     return os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
 
 
-def can_play_video():
-    desk = current_desktop()
-    # a missing player (the KDE plugin, mpvpaper, xwinwrap) is installed by furros-set-wallpaper when a live
-    # wallpaper is picked, so only the desktop decides (tester report 22.11: KDE without the plugin)
-    return any(k in desk for k in VIDEO_DESKTOPS + X11_VIDEO_DESKTOPS)
+def wallpaper_player_installed(desk):
+    if "kde" in desk or "plasma" in desk:
+        return KDE_VIDEO_PLUGIN.is_dir()
+    if any(name in desk for name in X11_VIDEO_DESKTOPS):
+        return bool(shutil.which("xwinwrap") and shutil.which("mpv"))
+    return bool(shutil.which("mpvpaper"))
 
 
 def thumb(path, size=QSize(320, 180), radius=12):
@@ -422,12 +431,25 @@ class Window(QMainWindow):
         order = list(NAMES)
         stills.sort(key=lambda p: order.index(p.name) if p.name in order else len(order))
         self.stack.addWidget(self.packs(stills))
-        videos = sorted((BG / "animated").glob("*.mp4"))
+        animated = BG / "animated"
+        videos = {p.stem: p for p in animated.glob("*.mp4") if p.is_file()}
+        covers = {p.stem: p for p in animated.glob("*.png") if p.is_file()}
         live = []
-        for v in videos:
-            still = v.with_suffix(".png")
-            live.append((still if still.exists() else CURRENT, str(v), name_of(v), tr("flash") if v.stem in FLASHING else ""))
-        notes = [tr("flashwarn")] + ([] if can_play_video() else [tr("novideo")])
+        for stem in sorted(videos.keys() | covers.keys()):
+            video = videos.get(stem)
+            cover = covers.get(stem, CURRENT)
+            live.append((cover, str(video) if video else None, name_of(video or cover),
+                         tr("flash") if video and stem in FLASHING else ""))
+        notes = []
+        if videos:
+            notes.append(tr("flashwarn"))
+            desk = current_desktop()
+            if not any(k in desk for k in VIDEO_DESKTOPS + X11_VIDEO_DESKTOPS):
+                notes.append(tr("novideo"))
+            elif not wallpaper_player_installed(desk):
+                notes.append(tr("noplayer"))
+        elif covers:
+            notes.append(tr("covers_only"))
         self.stack.addWidget(self.grid(live, notes))
         self.boot_cards = []
         if boot_menu_here():
