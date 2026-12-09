@@ -8,6 +8,7 @@ license=('GPL-2.0-or-later')
 depends=('glibc' 'kcmutils' 'ki18n' 'knighttime' 'libplasma' 'libstdc++'
          'plasma-workspace' 'qt6-declarative' 'qt6-multimedia' 'qt6-multimedia-ffmpeg')
 makedepends=('cmake' 'extra-cmake-modules' 'gettext' 'ninja')
+options=('!debug')
 _project=plasma-smart-video-wallpaper-reborn
 _commit=616c6ee8b3c950a9ab3d4ecde0ec0e61b0114fd3
 source=("$_project-$pkgver.tar.gz::https://codeload.github.com/luisbocanegra/$_project/tar.gz/$_commit")
