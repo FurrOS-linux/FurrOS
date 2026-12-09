@@ -50,6 +50,17 @@ def tr(s):
     return STRINGS.get(s, {}).get(LANG, s)
 
 
+def build_version():
+    for path in (SHARE / "build-version", HERE.parents[1] / "VERSION"):
+        try:
+            version = path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            continue
+        if version:
+            return version
+    return ""
+
+
 LOG_PATH = Path("/tmp/furros-install.log") if LINUX else Path(tempfile.gettempdir()) / "furros-install.log"
 
 C = dict(bg="#1E1218", surface="#2A1A22", surface2="#3A2430", ink="#0E080B", text="#FFECEC",
@@ -1962,7 +1973,9 @@ class Installer(QMainWindow):
             sv.addWidget(b)
             self.step_btns.append(b)
         sv.addStretch()
-        sv.addWidget(label(tr("FurrOS 1.0<br>на основе Arch Linux"), "dim"))
+        version = build_version()
+        product = f"FurrOS {escape(version)}" if version else "FurrOS"
+        sv.addWidget(label(f"{product}<br>{tr('на основе Arch Linux')}", "dim"))
         h.addWidget(side)
 
         main = QVBoxLayout()
