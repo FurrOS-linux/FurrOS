@@ -631,14 +631,14 @@ window.CONTENT.ru.levels = {
         { title: "PKGBUILD с нуля", blocks: [
           { p: "Свой скрипт или программу лучше ставить пакетом: pacman будет знать о файлах, обновит и чисто удалит." },
           { cmd: "pkgname=lemon-timer\npkgver=1.0\npkgrel=1\npkgdesc=\"Таймер с лимоном\"\narch=(any)\nlicense=(MIT)\ndepends=(bash libnotify)\nsource=(lemon-timer)\nsha256sums=(SKIP)\n\npackage() {\n  install -Dm755 lemon-timer \"$pkgdir/usr/bin/lemon-timer\"\n}", noRun: true, note: "PKGBUILD рядом со скриптом lemon-timer." },
-          { cmd: "makepkg -si", noRun: true },
+          { cmd: "updpkgsums && makepkg --sign", noRun: true },
           { cmd: "namcap PKGBUILD *.pkg.tar.zst", noRun: true, note: "Проверка на типичные ошибки: зависимости, права, пути." },
           { tip: "Вместо SKIP положи настоящие суммы: <code>updpkgsums</code> (пакет pacman-contrib) посчитает их сам." },
         ] },
         { title: "Свой репозиторий", blocks: [
           { p: "Несколько своих пакетов для нескольких компьютеров удобно держать в репозитории, как это делает FurrOS со своим [furros]:" },
-          { cmd: "repo-add ~/repo/lemon.db.tar.zst ~/repo/*.pkg.tar.zst", noRun: true },
-          { cmd: "[lemon]\nSigLevel = Optional TrustAll\nServer = file:///home/furry/repo", noRun: true, note: "Секция в /etc/pacman.conf. Для чужих глаз пакеты подписывают (gpg + makepkg --sign) и ставят SigLevel = Required." },
+          { cmd: "repo-add --sign --include-sigs /srv/lemon/lemon.db.tar.zst /srv/lemon/*.pkg.tar.zst", noRun: true },
+          { cmd: "[lemon]\nSigLevel = Required TrustedOnly\nServer = file:///srv/lemon", noRun: true, note: "Секция в /etc/pacman.conf. На каждом компьютере проверь отпечаток ключа и добавь его в доверенное кольцо pacman. Каталог /srv/lemon должен быть доступен для записи только издателю." },
           { say: "Именно так FurrOS доставляет тебе обои, Школу Лапы и драйверы: подписанные пакеты в репозитории [furros], и обычный <code>pacman -Syu</code> их обновляет 🍋" },
         ] },
       ],

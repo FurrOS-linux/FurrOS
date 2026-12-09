@@ -1,4 +1,14 @@
-# nothing to ignore — repo holds only README, docs images and brand
+/out/
+/out-signed/
+/build-dl/
+.env
+.env.*
+!.env.example
+.gnupg/
+.ssh/
+private-keys-v1.d/
+openpgp-revocs.d/
+secring.gpg
 __pycache__/
 *.pyc
 bootloader/furrboot/target/
