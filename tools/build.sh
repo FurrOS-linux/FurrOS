@@ -97,7 +97,17 @@ open(sys.argv[2], "w").write("\n\n---\n\n".join(md) + "\n")
 EOF
 
 log "Wallpaper link, services"
-ln -sf furros-lapa-wave.png "$AIR/usr/share/backgrounds/furros/current.png"
+backgrounds="$AIR/usr/share/backgrounds/furros"
+mkdir -p "$backgrounds/animated"
+# Keep the bundled previews usable as still wallpapers when no full-size frame is shipped.
+for frame in "$AIR"/usr/share/furros/thumbs/anim-*.png; do
+    [[ -f $frame ]] || continue
+    target="$backgrounds/animated/${frame##*/}"
+    [[ -f $target ]] || install -m 0644 "$frame" "$target"
+done
+wallpaper=furros-lapa-wave.png
+[[ -f $backgrounds/$wallpaper ]] || wallpaper=furros-default.png
+ln -sf "$wallpaper" "$backgrounds/current.png"
 SD=$AIR/etc/systemd/system
 mkdir -p "$SD/multi-user.target.wants"
 ln -sf /usr/lib/systemd/system/sddm.service "$SD/display-manager.service"

@@ -1190,10 +1190,11 @@ class DiskPage(Page):
 
 def available_anim_wallpapers():
     backgrounds = ROOT / "usr/share/backgrounds/furros/animated"
+    videos = {path.stem: path.name for path in backgrounds.glob("*.mp4") if path.is_file()}
     return [
-        (f"{stem}.png", name, f"{stem}.mp4", flash)
+        (f"{stem}.png", name, videos.get(stem), flash and stem in videos)
         for stem, name, flash in catalog.ANIMATED
-        if (backgrounds / f"{stem}.mp4").is_file() and (backgrounds / f"{stem}.png").is_file()
+        if (backgrounds / f"{stem}.png").is_file()
     ]
 
 
@@ -1209,7 +1210,7 @@ class DesktopPage(Page):
         self.cards = []
         self.details = label("", "dim")
         self.body.addWidget(self.details)
-        if not available_anim_wallpapers():
+        if not any(video for _, _, video, _ in available_anim_wallpapers()):
             self.body.addWidget(label(tr("В этом образе нет файлов живых обоев."), "dim"))
         groups = [
             (tr("Рабочие столы"), tr("Привычная работа мышкой: панели, меню, значки"),
@@ -1439,6 +1440,9 @@ class LookPage(Page):
             self.anim_note.setText(tr("Без обоев"))
         elif not self.anim_items:
             self.anim_note.setText(tr("В этом образе нет файлов живых обоев."))
+        elif not any(video for _, _, video, _ in self.anim_items):
+            self.anim_note.setText(tr("В этом образе нет файлов живых обоев.") + " "
+                                   + tr("В {0} вместо видео используется статичный кадр.").format(tr(de["name"])))
         elif de["id"] in catalog.VIDEO_DESKTOPS:
             note = tr("В {0} они будут двигаться прямо на рабочем столе. Звука нет.").format(de["name"])
             if VIRT:

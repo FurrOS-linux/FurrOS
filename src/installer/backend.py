@@ -756,17 +756,20 @@ def copy_furros_files(plan):
     bg = "/usr/share/backgrounds/furros"
     wp = plan.get("wallpaper", "furros-default.png")
     video = plan.get("wallpaper_video")
+    de = catalog.desktop(plan["desktop"])
     # animated wallpapers keep their still frame next to the video; it is used for the lock screen
     # and on desktops that can't play video. A static wallpaper (or a video that isn't there) uses the plain file,
     # so the login screen never ends up pointing at a missing picture
-    still = f"{bg}/animated/{wp}" if video else f"{bg}/{wp}"
+    animated = video or any(wp == f"{stem}.png" for stem, _, _ in catalog.ANIMATED)
+    still = f"{bg}/animated/{wp}" if animated else f"{bg}/{wp}"
+    if de["id"] not in catalog.VIDEO_DESKTOPS:
+        video = plan["wallpaper_video"] = ""
     if video and not DRY and not (MNT / f"{bg.lstrip('/')}/animated/{video}").is_file():
         video = plan["wallpaper_video"] = ""
         warn("Видеообои недоступны в этой сборке. Будет показано статическое изображение.")
     if not DRY and not (MNT / still.lstrip("/")).is_file():
         still = f"{bg}/furros-default.png"
     run(f"ln -sf {still} {MNT}{bg}/current.png")
-    de = catalog.desktop(plan["desktop"])
     write("/etc/furros/settings.conf",
           f"DESKTOP={de['id']}\nWALLPAPER={bg}/current.png\n"
           f"WALLPAPER_VIDEO={bg + '/animated/' + video if video else ''}\n"

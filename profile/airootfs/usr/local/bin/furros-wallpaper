@@ -19,6 +19,7 @@ read_wallpaper_settings /etc/furros/settings.conf
 user_conf="${XDG_CONFIG_HOME:-$HOME/.config}/furros/wallpaper.conf"
 read_wallpaper_settings "$user_conf"
 WALLPAPER=${WALLPAPER:-/usr/share/backgrounds/furros/current.png}
+[[ -f $WALLPAPER ]] || WALLPAPER=/usr/share/backgrounds/furros/furros-default.png
 video_ok() { [[ -n ${WALLPAPER_VIDEO:-} && -f $WALLPAPER_VIDEO ]]; }
 
 desk=$(furros-desktop 2>/dev/null || printf '%s' "${XDG_CURRENT_DESKTOP:-}")
