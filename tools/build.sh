@@ -77,6 +77,8 @@ log "Overlay FurrOS files"
 cp -rT "$SRC/profile/airootfs" "$AIR"
 mkdir -p "$AIR/usr/lib/furros"
 printf '%s\n' "$BUILD_VERSION" > "$AIR/usr/share/furros/build-version"
+bash "$AIR/usr/local/bin/furros-brand" --write-os-release \
+    "$AIR/usr/share/furros/build-version" "$AIR/etc/os-release"
 cp -r "$SRC/src/installer" "$AIR/usr/lib/furros/installer"
 cp -r "$SRC/src/academy" "$AIR/usr/lib/furros/academy"
 cp -r "$SRC/src/drivers" "$AIR/usr/lib/furros/drivers"
