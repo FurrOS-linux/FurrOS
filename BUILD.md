@@ -29,9 +29,48 @@ Arch-пакет собирается из текущего checkout через `
 
 ## Подписи выпуска
 
+### Сборка с ключами на Windows
+
+Arch собирает пакеты, индексы и ISO. Windows подписывает готовые файлы GnuPG. Для варианта ниже на Arch нужен только открытый сертификат подписи пакетов. Оба отпечатка изначально сверяются по доверенному каналу.
+
+1. Подготовьте пакеты на Arch из проверенного checkout. Укажите полный отпечаток ключа пакетов в `FURROS_REPO_SIGNER`, путь к его открытому сертификату в `FURROS_REPO_PUBLIC_KEY` и опубликованный HTTPS-адрес будущего репозитория в `FURROS_REPO_URL`. Сохраните параметры снимка Arch и ресурсы, чтобы использовать их при сборке ISO.
+
+   ```bash
+   sudo --preserve-env=FURROS_REPO_SIGNER,FURROS_REPO_PUBLIC_KEY,FURROS_REPO_URL,FURROS_BUILD_USER,FURROS_ARCH_SNAPSHOT,SOURCE_DATE_EPOCH,FURROS_WALLPAPERS_DIR,FURROS_WALLPAPER_PLAYERS_DIR \
+     bash tools/build.sh "$PWD" "$PWD/out-repo"
+   ```
+
+2. На Windows подпишите ключом пакетов каждый `*.pkg.tar.zst` из `out-repo/repo`. Если локально настроен скрипт `Sign-FurrOSArtifacts.ps1`, передайте ему полный список архивов.
+
+   ```powershell
+   & $signer -Role repo -Path (Get-ChildItem -File "$repoDir/*.pkg.tar.zst").FullName
+   ```
+
+3. Перенесите пакеты и их `.sig` обратно вместе с `furros.gpg` и `furros.fingerprint`. Проверьте и создайте индексы на Arch.
+
+   ```bash
+   bash tools/repository.sh index "$PWD/out-repo/repo" "$FURROS_REPO_SIGNER" \
+     "$PWD/profile/airootfs/usr/share/furros/revoked-signers"
+   ```
+
+4. Подпишите оба созданных индекса ключом пакетов на Windows. Отдельные `.sig` должны лежать рядом с `furros.db` и `furros.files`.
+
+   ```powershell
+   & $signer -Role repo -Path @("$repoDir/furros.db", "$repoDir/furros.files")
+   ```
+
+5. Верните подписанные индексы на Arch. Задайте `FURROS_SIGNED_REPO_DIR` абсолютным путём к каталогу репозитория и уберите из окружения `FURROS_REPO_PUBLIC_KEY` и `FURROS_ISO_SIGNER`. Используйте те же исходники и ресурсы, что на первом шаге. Сборщик проверит пакеты и оба индекса и встроит их в ISO.
+
+   ```bash
+   sudo --preserve-env=FURROS_SIGNED_REPO_DIR,FURROS_REPO_SIGNER,FURROS_ARCH_SNAPSHOT,SOURCE_DATE_EPOCH,FURROS_WALLPAPERS_DIR \
+     bash tools/build.sh "$PWD" "$PWD/out"
+   ```
+
+6. Подпишите полученный ISO ключом ISO на Windows. Для проверки итоговых файлов используйте опубликованные открытые сертификаты.
+
 ### Создание новых ключей
 
-На выделенной сборочной машине Arch создайте отдельный ключ подписи ISO и отдельный ключ подписи пакетов. Текущий сборщик запускает GnuPG от root. Каталоги ключей принадлежат root и доступны только ему.
+Создайте отдельный ключ подписи ISO и отдельный ключ подписи пакетов. Ниже приведены команды для варианта, когда и сборка, и подпись выполняются на Arch. В этом варианте сборщик запускает GnuPG от root, и каталоги ключей доступны только ему.
 
 ```bash
 sudo pacman -Syu --needed gnupg pinentry
