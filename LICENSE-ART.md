@@ -11,7 +11,7 @@
 - переделывать и использовать в своих работах.
 
 При трёх условиях:
-- **с указанием авторства**: подпишите «FurrOS» и дайте ссылку на https://github.com/Vitlikxbox/FurrOS и на лицензию;
+- **с указанием авторства**: подпишите «FurrOS» и дайте ссылку на https://github.com/FurrOS-linux/FurrOS и на лицензию;
 - **некоммерческая**: нельзя продавать и использовать для заработка;
 - **с сохранением условий**: переделки распространяются под этой же лицензией.
 
@@ -47,7 +47,7 @@ You may:
 - remix it and use it in your own work.
 
 On three conditions:
-- **attribution**: credit "FurrOS" and link to https://github.com/Vitlikxbox/FurrOS and to the license;
+- **attribution**: credit "FurrOS" and link to https://github.com/FurrOS-linux/FurrOS and to the license;
 - **non-commercial**: you may not sell it or use it to make money;
 - **share-alike**: remixes must be shared under this same license.
 
