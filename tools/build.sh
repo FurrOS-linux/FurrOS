@@ -116,16 +116,42 @@ backgrounds="$AIR/usr/share/backgrounds/furros"
 mkdir -p "$backgrounds/animated"
 if [[ -n ${FURROS_WALLPAPERS_DIR:-} ]]; then
     [[ -d $FURROS_WALLPAPERS_DIR ]] || { echo 'Wallpaper directory is missing.' >&2; exit 1; }
-    for asset in "$FURROS_WALLPAPERS_DIR"/anim-*.png "$FURROS_WALLPAPERS_DIR"/anim-*.mp4; do
+    for asset in "$FURROS_WALLPAPERS_DIR"/anim-*.png; do
         [[ -f $asset ]] || continue
         name=${asset##*/}
-        [[ $name =~ ^anim-[a-z0-9-]+\.(png|mp4)$ ]] || { echo "Invalid wallpaper file: $name" >&2; exit 1; }
-        if [[ $asset == *.mp4 && ! -s ${asset%.mp4}.png ]]; then
-            echo "Missing still frame for $name" >&2
-            exit 1
-        fi
+        [[ $name =~ ^anim-[a-z0-9-]+\.png$ ]] || { echo "Invalid wallpaper file: $name" >&2; exit 1; }
         install -m 0644 "$asset" "$backgrounds/animated/$name"
     done
+    default_mirrors="https://github.com/alexmoondev/FurrOS/releases/download/v$BUILD_VERSION"
+    for domain in furros.xyz furros.online furros.ru; do
+        default_mirrors+=" https://$domain/downloads/wallpapers/v$BUILD_VERSION"
+    done
+    read -r -a wallpaper_mirrors <<< "${FURROS_WALLPAPER_MIRRORS:-$default_mirrors}"
+    PYTHONPATH="$SRC/src/wallpapers" python3 - "$FURROS_WALLPAPERS_DIR" "$backgrounds/animated/video-manifest.json" "${wallpaper_mirrors[@]}" <<'EOF'
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+from furros_wallpaper_assets import load_video_manifest
+
+source, target = map(Path, sys.argv[1:3])
+videos = {}
+for video in sorted(source.glob("anim-*.mp4")):
+    if not re.fullmatch(r"anim-[a-z0-9-]+\.mp4", video.name):
+        raise SystemExit(f"Invalid wallpaper filename: {video.name}")
+    if not video.with_suffix(".png").is_file() or video.with_suffix(".png").stat().st_size == 0:
+        raise SystemExit(f"Missing still frame for {video.name}")
+    with video.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    videos[video.name] = {"sha256": digest, "size": video.stat().st_size}
+
+if videos:
+    manifest = {"mirrors": sys.argv[3:], "videos": videos}
+    target.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if load_video_manifest(target) != manifest:
+        raise SystemExit("Invalid video wallpaper manifest or mirror URLs")
+EOF
 fi
 # Keep the bundled previews usable as still wallpapers when no full-size frame is shipped.
 for frame in "$AIR"/usr/share/furros/thumbs/anim-*.png; do
@@ -296,6 +322,18 @@ elif [[ -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
     log 'Verifying and staging the signed FurrOS package repository'
     bash "$SRC/tools/repository.sh" stage "$FURROS_SIGNED_REPO_DIR" "$FURROS_REPO_SIGNER" \
         "$AIR/usr/share/furros/revoked-signers" "$AIR/usr/share/furros/repo"
+    wallpaper_package=("$AIR"/usr/share/furros/repo/furros-wallpapers-[0-9]*.pkg.tar.zst)
+    if [[ ${#wallpaper_package[@]} -ne 1 || ! -f ${wallpaper_package[0]} ]]; then
+        echo 'Expected one signed furros-wallpapers package.' >&2
+        exit 1
+    fi
+    live_manifest="$backgrounds/animated/video-manifest.json"
+    package_manifest="$WORK/package-video-manifest.json"
+    bsdtar -xOf "${wallpaper_package[0]}" usr/share/backgrounds/furros/animated/video-manifest.json \
+        > "$package_manifest" 2>/dev/null || true
+    if [[ -s $live_manifest || -s $package_manifest ]]; then
+        cmp -s -- "$live_manifest" "$package_manifest" || { echo 'Wallpaper manifests differ.' >&2; exit 1; }
+    fi
 elif [[ -n ${FURROS_REPO_SIGNER:-} ]]; then
     log 'Building a signed FurrOS package repository'
     chmod 0711 "$WORK"

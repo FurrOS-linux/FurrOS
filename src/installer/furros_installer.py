@@ -24,7 +24,9 @@ from PySide6.QtWidgets import (
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "drivers"))
+sys.path.insert(0, str(HERE.parent / "wallpapers"))
 import catalog  # noqa: E402
+from furros_wallpaper_assets import load_video_manifest  # noqa: E402
 from i18n import STRINGS  # noqa: E402
 from terms import TERMS  # noqa: E402
 import furros_hw  # noqa: E402
@@ -1191,6 +1193,9 @@ class DiskPage(Page):
 def available_anim_wallpapers():
     backgrounds = ROOT / "usr/share/backgrounds/furros/animated"
     videos = {path.stem: path.name for path in backgrounds.glob("*.mp4") if path.is_file()}
+    manifest = load_video_manifest(backgrounds / "video-manifest.json")
+    for name in manifest["videos"]:
+        videos[Path(name).stem] = name
     return [
         (f"{stem}.png", name, videos.get(stem), flash and stem in videos)
         for stem, name, flash in catalog.ANIMATED
@@ -1448,6 +1453,8 @@ class LookPage(Page):
                                    + tr("В {0} вместо видео используется статичный кадр.").format(tr(de["name"])))
         elif de["id"] in catalog.VIDEO_DESKTOPS:
             note = tr("В {0} они будут двигаться прямо на рабочем столе. Звука нет.").format(de["name"])
+            if load_video_manifest(ROOT / "usr/share/backgrounds/furros/animated/video-manifest.json")["videos"]:
+                note += " " + tr("Выбранный ролик скачается во время установки.")
             if VIRT:
                 note += " " + tr("В виртуальной машине без 3D-ускорения видео рисует процессор: если всё тормозит, "
                                  "выбери обычные обои (их можно сменить потом в приложении «Обои FurrOS»).")

@@ -21,8 +21,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "drivers"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "wallpapers"))
 import catalog  # noqa: E402
 import furros_hw  # noqa: E402
+from furros_wallpaper_assets import fetch_video, load_video_manifest  # noqa: E402
 from i18n import STRINGS  # noqa: E402
 from mirrors import prioritize_mirrorlist  # noqa: E402
 from package_progress import PackageProgress  # noqa: E402
@@ -784,15 +786,24 @@ def copy_furros_files(plan):
     still = f"{bg}/animated/{wp}" if animated else f"{bg}/{wp}"
     if de["id"] not in catalog.VIDEO_DESKTOPS:
         video = plan["wallpaper_video"] = ""
-    if video and not DRY and not (MNT / f"{bg.lstrip('/')}/animated/{video}").is_file():
-        video = plan["wallpaper_video"] = ""
-        warn("Видеообои недоступны в этой сборке. Будет показано статическое изображение.")
+    video_path = f"{bg}/animated/{video}" if video else ""
+    if video and not DRY and not (MNT / video_path.lstrip("/")).is_file():
+        manifest_path = MNT / bg.lstrip("/") / "animated/video-manifest.json"
+        manifest = load_video_manifest(manifest_path)
+        downloaded = f"/var/lib/furros/wallpapers/{video}"
+        if video in manifest["videos"]:
+            progress(71, "Скачиваю живые обои")
+        if fetch_video(manifest, video, MNT / downloaded.lstrip("/")):
+            video_path = downloaded
+        else:
+            video_path = plan["wallpaper_video"] = ""
+            warn("Не удалось скачать живые обои. Будет показан статичный кадр.")
     if not DRY and not (MNT / still.lstrip("/")).is_file():
         still = f"{bg}/furros-default.png"
     run(f"ln -sf {still} {MNT}{bg}/current.png")
     write("/etc/furros/settings.conf",
           f"DESKTOP={de['id']}\nWALLPAPER={bg}/current.png\n"
-          f"WALLPAPER_VIDEO={bg + '/animated/' + video if video else ''}\n"
+          f"WALLPAPER_VIDEO={video_path}\n"
           f"ACADEMY_ON_FIRST_LOGIN={'1' if plan.get('academy', True) else '0'}\n"
           f"FASTFETCH={'1' if plan.get('fastfetch', True) else '0'}\nUI_LANG={plan.get('ui_lang', 'ru')}\n"
           # the kernel picked in the installer: the default entry of the boot menu (furrboot-update)
