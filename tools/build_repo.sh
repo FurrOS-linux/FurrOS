@@ -153,6 +153,17 @@ for d in "$B"/furros-*/; do
     (cd "$d" && runuser -u "$builder" -- env -u GNUPGHOME makepkg --nodeps --noconfirm >/dev/null)
     cp "$d"/*.pkg.tar.zst "$OUT/"
 done
+if [[ -n ${FURROS_WALLPAPER_PLAYERS_DIR:-} ]]; then
+    for player in plasma6-wallpapers-smart-video-wallpaper-reborn mpvpaper xwinwrap-git; do
+        archives=("$FURROS_WALLPAPER_PLAYERS_DIR"/"$player"-[0-9]*.pkg.tar.zst)
+        if [[ ${#archives[@]} -ne 1 || ! -f ${archives[0]} ]]; then
+            echo "Expected one rebuilt package for $player" >&2
+            exit 1
+        fi
+        [[ $(pacman -Qqp -- "${archives[0]}") == "$player" ]] || exit 1
+        install -m 0644 "${archives[0]}" "$OUT/"
+    done
+fi
 cd "$OUT"
 for f in *.pkg.tar.zst; do
     gpg --batch --yes --detach-sign --no-armor -u "$KEY" "$f"

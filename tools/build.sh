@@ -99,6 +99,19 @@ EOF
 log "Wallpaper link, services"
 backgrounds="$AIR/usr/share/backgrounds/furros"
 mkdir -p "$backgrounds/animated"
+if [[ -n ${FURROS_WALLPAPERS_DIR:-} ]]; then
+    [[ -d $FURROS_WALLPAPERS_DIR ]] || { echo 'Wallpaper directory is missing.' >&2; exit 1; }
+    for asset in "$FURROS_WALLPAPERS_DIR"/anim-*.png "$FURROS_WALLPAPERS_DIR"/anim-*.mp4; do
+        [[ -f $asset ]] || continue
+        name=${asset##*/}
+        [[ $name =~ ^anim-[a-z0-9-]+\.(png|mp4)$ ]] || { echo "Invalid wallpaper file: $name" >&2; exit 1; }
+        if [[ $asset == *.mp4 && ! -s ${asset%.mp4}.png ]]; then
+            echo "Missing still frame for $name" >&2
+            exit 1
+        fi
+        install -m 0644 "$asset" "$backgrounds/animated/$name"
+    done
+fi
 # Keep the bundled previews usable as still wallpapers when no full-size frame is shipped.
 for frame in "$AIR"/usr/share/furros/thumbs/anim-*.png; do
     [[ -f $frame ]] || continue
@@ -280,6 +293,10 @@ mkarchiso -v -w "$WORK/work" -o "$OUT" "$PROFILE"
     find VERSION bootloader brand kernel packages profile src tools -type f ! -path '*/__pycache__/*' ! -path '*/target/*' -print0 |
         sort -z | xargs -0 sha256sum
 ) > "$OUT/source-files.sha256"
+(
+    cd "$backgrounds/animated"
+    find . -maxdepth 1 -type f -print0 | sort -z | xargs -0r sha256sum
+) > "$OUT/wallpapers.sha256"
 cd "$OUT"
 for iso in *.iso; do
     sha256sum "$iso" > "$iso.sha256"
