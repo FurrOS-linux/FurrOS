@@ -631,14 +631,14 @@ window.CONTENT.es.levels = {
         { title: "Un PKGBUILD desde cero", blocks: [
           { p: "Tu propio script o programa se instala mejor como paquete: pacman conoce sus archivos, lo actualiza y lo quita limpiamente." },
           { cmd: "pkgname=lemon-timer\npkgver=1.0\npkgrel=1\npkgdesc=\"Un temporizador con limón\"\narch=(any)\nlicense=(MIT)\ndepends=(bash libnotify)\nsource=(lemon-timer)\nsha256sums=(SKIP)\n\npackage() {\n  install -Dm755 lemon-timer \"$pkgdir/usr/bin/lemon-timer\"\n}", noRun: true, note: "Un PKGBUILD junto al script lemon-timer." },
-          { cmd: "makepkg -si", noRun: true },
+          { cmd: "updpkgsums && makepkg --sign", noRun: true },
           { cmd: "namcap PKGBUILD *.pkg.tar.zst", noRun: true, note: "Busca errores típicos: dependencias, permisos, rutas." },
           { tip: "En vez de SKIP, pon sumas reales: <code>updpkgsums</code> (paquete pacman-contrib) las calcula por ti." },
         ] },
         { title: "Tu propio repositorio", blocks: [
           { p: "Varios paquetes propios para varios ordenadores se gestionan mejor en un repositorio, igual que FurrOS con su [furros]:" },
-          { cmd: "repo-add ~/repo/lemon.db.tar.zst ~/repo/*.pkg.tar.zst", noRun: true },
-          { cmd: "[lemon]\nSigLevel = Optional TrustAll\nServer = file:///home/furry/repo", noRun: true, note: "Una sección en /etc/pacman.conf. Para otras personas, los paquetes se firman (gpg + makepkg --sign) y se pone SigLevel = Required." },
+          { cmd: "repo-add --sign --include-sigs /srv/lemon/lemon.db.tar.zst /srv/lemon/*.pkg.tar.zst", noRun: true },
+          { cmd: "[lemon]\nSigLevel = Required TrustedOnly\nServer = file:///srv/lemon", noRun: true, note: "Sección de /etc/pacman.conf. Comprueba la huella de la clave en cada equipo antes de confiar en ella en pacman. Solo quien publica el repositorio debe poder escribir en /srv/lemon." },
           { say: "Así es justo como FurrOS te entrega los fondos, la Escuela de Lapa y los controladores: paquetes firmados en el repositorio [furros], que un simple <code>pacman -Syu</code> actualiza 🍋" },
         ] },
       ],

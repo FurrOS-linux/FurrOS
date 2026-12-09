@@ -1,0 +1,102 @@
+"""Prioritize fast HTTPS package mirrors on the live system."""
+
+import os
+import platform
+import re
+import stat
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from urllib.parse import urlsplit
+
+
+SAMPLE_BYTES = 64 * 1024
+PROBE_SECONDS = 4
+PROBE_WORKERS = 4
+MAX_CANDIDATES = 8
+SERVER_LINE = re.compile(r"\s*Server\s*=\s*(\S+)(?:\s*#.*)?\s*$")
+
+
+def probe(server):
+    arch = platform.machine().lower().replace("amd64", "x86_64")
+    database = server.replace("$repo", "extra").replace("$arch", arch).rstrip("/") + "/extra.db"
+    try:
+        result = subprocess.run(
+            ["curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "2",
+             "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "2",
+             "--max-time", str(PROBE_SECONDS), "--range", f"0-{SAMPLE_BYTES - 1}",
+             "--max-filesize", str(SAMPLE_BYTES), "--output", os.devnull,
+             "--write-out", "%{http_code} %{size_download} %{time_total}", "--", database],
+            capture_output=True, text=True, timeout=PROBE_SECONDS + 1,
+        )
+        if result.returncode:
+            return None
+        code, size, seconds = result.stdout.split()
+        if code == "206" and int(size) == SAMPLE_BYTES:
+            elapsed = float(seconds)
+            return elapsed if elapsed > 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    return None
+
+
+def prioritize_mirrorlist(mirrorlist):
+    """Promote responsive mirrors, retaining the original entries as fallbacks."""
+    try:
+        path = mirrorlist.resolve(strict=True)
+        original = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return 0
+
+    lines = [(line, match[1] if (match := SERVER_LINE.fullmatch(line)) else None)
+             for line in original.splitlines()]
+    candidates = []
+    hosts = set()
+    for _, server in lines:
+        if not server:
+            continue
+        try:
+            url = urlsplit(server)
+        except ValueError:
+            continue
+        if (url.scheme != "https" or not url.hostname or url.hostname in hosts or url.username is not None
+                or url.query or url.fragment or "$repo" not in url.path):
+            continue
+        hosts.add(url.hostname)
+        candidates.append(server)
+        if len(candidates) == MAX_CANDIDATES:
+            break
+    if len(candidates) < 2:
+        return 0
+
+    with ThreadPoolExecutor(max_workers=PROBE_WORKERS) as executor:
+        results = [(elapsed, server) for server, elapsed in zip(candidates, executor.map(probe, candidates))
+                   if elapsed is not None]
+    if not results:
+        return 0
+
+    ranked = [server for _, server in sorted(results, key=lambda result: result[0])]
+    if ranked == [server for _, server in lines if server][:len(ranked)]:
+        return len(ranked)
+    promoted = set(ranked)
+    remainder = [line for line, server in lines if server not in promoted]
+    updated = "\n".join([*(f"Server = {server}" for server in ranked), "", *remainder]) + "\n"
+
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
+            temp = output.name
+            output.write(updated)
+        # A concurrent mirror refresh takes precedence over measurements of the old list.
+        if path.read_text(encoding="utf-8") != original:
+            return 0
+        os.chmod(temp, stat.S_IMODE(path.stat().st_mode))
+        os.replace(temp, path)
+    except (OSError, UnicodeError):
+        return 0
+    finally:
+        if temp is not None:
+            with suppress(OSError):
+                os.unlink(temp)
+    return len(ranked)
