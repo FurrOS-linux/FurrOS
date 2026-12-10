@@ -36,7 +36,7 @@ ARCH_MIRROR = "https://geo.mirror.pkgbuild.com/$repo/os/$arch"
 LEGACY_BOOT_PACKAGES = re.compile(r"^(furrboot|linux-furros|linux-cachyos)")
 UNTESTED_PACKAGES = re.compile(r"^(deepin|dde-)")
 NVIDIA_PACKAGES = re.compile(r"^(?:lib32-)?nvidia(?:$|-)")
-STOCK_NVIDIA_PACKAGES = {"nvidia-open", "nvidia-utils", "nvidia-settings", "nvidia-prime", "lib32-nvidia-utils"}
+NVIDIA_USERSPACE_PACKAGES = {"nvidia-utils", "nvidia-settings", "nvidia-prime", "lib32-nvidia-utils"}
 DESKTOP_PREFERENCES = {"etc/xdg/kcminputrc", "etc/xdg/konsolerc", "etc/xdg/ksplashrc"}
 FIREFOX_POLICIES = "etc/firefox/policies/policies.json"
 SECTION = re.compile(r"(?m)^[ \t]*\[([^\]\n]+)\][ \t]*(?:\#.*)?$")
@@ -198,7 +198,8 @@ def machine(from_legacy=False):
     nvidia = {name for name in installed if NVIDIA_PACKAGES.match(name)}
     cachyos_base = (any(name.startswith("cachyos") for name in repositories)
                     or any(name.startswith(("linux-cachyos", "linux-furros")) for name in installed))
-    unsupported.extend(nvidia if legacy_profile and cachyos_base else nvidia - STOCK_NVIDIA_PACKAGES)
+    nvidia_drivers = nvidia - NVIDIA_USERSPACE_PACKAGES
+    unsupported.extend(nvidia_drivers if legacy_profile and cachyos_base else nvidia_drivers - {"nvidia-open"})
     legacy = [name for name in installed if LEGACY_BOOT_PACKAGES.match(name)]
     if Path("/usr/local/bin/furrboot-update").exists() or Path("/usr/bin/furrboot-update").exists():
         legacy.append("FurrBoot")
@@ -211,6 +212,10 @@ def machine(from_legacy=False):
     if "nvidia-open" in nvidia:
         verify_stock_boot("Boot into the stock Arch linux kernel before migrating with nvidia-open.")
         LOG.info("Detected stock NVIDIA packages: %s", ", ".join(sorted(nvidia)))
+    elif Path("/sys/module/nvidia").is_dir():
+        raise MigrationError("The NVIDIA kernel module is loaded without a supported driver package.")
+    elif nvidia:
+        LOG.info("Keeping NVIDIA userspace packages with no active NVIDIA kernel driver: %s", ", ".join(sorted(nvidia)))
     if legacy_profile:
         LOG.info("Legacy boot packages preserved for recovery: %s", ", ".join(sorted(set(legacy))) or "none")
     return installed, legacy_profile
