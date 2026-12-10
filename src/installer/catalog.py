@@ -84,7 +84,7 @@ DESKTOPS = [
         "id": "budgie", "name": "Budgie", "tag": "Стильная",
         "blurb": "Аккуратная панель сверху и боковая шторка уведомлений Raven. "
                  "Простая, но современная.",
-        "ram": 600, "level": "Новичкам", "dm": "sddm", "session": "budgie-desktop", "x11": True,
+        "ram": 600, "level": "Новичкам", "dm": "sddm", "session": "budgie-desktop", "x11": False,
         "packages": ["budgie-desktop", "budgie-control-center", "budgie-desktop-view",
                      "budgie-backgrounds", "nemo", "gnome-terminal", "gnome-text-editor",
                      "network-manager-applet", "blueman", "gnome-keyring", "sddm"],
@@ -102,7 +102,7 @@ DESKTOPS = [
         "blurb": "Очень красивая оболочка с док-панелью и плавными эффектами, похожа на macOS. "
                  "Иногда капризничает после обновлений." + EXPERIMENTAL,
         "ram": 1000, "level": "Новичкам", "dm": "sddm", "session": "deepin", "x11": True,
-        "packages": ["deepin", "deepin-kwin", "deepin-terminal", "deepin-editor", "deepin-image-viewer",
+        "packages": ["deepin", "deepin-session", "deepin-kwin", "deepin-terminal", "deepin-editor", "deepin-image-viewer",
                      "deepin-calculator", "deepin-system-monitor", "sddm"],
     },
     {
