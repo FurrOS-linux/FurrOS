@@ -7,6 +7,7 @@ Protocol on stdout (one per line):
     @@E <text>               fatal error (process exits non-zero)
     anything else            log output
 """
+import configparser
 import json
 import os
 import re
@@ -1328,7 +1329,7 @@ def input_method(plan, im, layouts):
     if de["id"] == "kde":
         run(["kwriteconfig6", "--file", "/etc/xdg/kwinrc", "--group", "Wayland", "--key", "InputMethod",
              "/usr/share/applications/org.fcitx.Fcitx5.desktop"], chroot=True, check=False)
-    elif de["x11"] and de["id"] != "budgie":       # Budgie 10.10 runs on labwc (Wayland)
+    elif de["x11"]:
         env += ["GTK_IM_MODULE=fcitx", "QT_IM_MODULE=fcitx", "SDL_IM_MODULE=fcitx"]
     else:
         env += ["QT_IM_MODULE=fcitx", "QT_IM_MODULES=wayland;fcitx"]
@@ -1359,6 +1360,7 @@ def desktop_setup(plan):
     step("desktop")
     de = catalog.desktop(plan["desktop"])
     progress(83, "Настраиваю {0}", de["name"])
+    session = verify_desktop_session(de) if de["dm"] and not DRY else ""
     run(["systemctl", "--root", str(MNT), "disable", "sshd.service"])
     services = ["NetworkManager", "fstrim.timer", "systemd-timesyncd", "paccache.timer", "systemd-oomd",
                 "power-profiles-daemon", "reflector.timer"]
@@ -1416,17 +1418,17 @@ def desktop_setup(plan):
 
     u = plan["username"]
     if de["dm"] == "sddm":
-        auto = f"[Autologin]\nUser={u}\nSession={de['session']}\n\n" if plan.get("autologin") else ""
+        session_name = Path(session).name if session else de["session"]
+        auto = f"[Autologin]\nUser={u}\nSession={session_name}\n\n" if plan.get("autologin") else ""
+        display_server = "DisplayServer=x11\n" if de["id"] == "deepin" else ""
         write("/etc/sddm.conf.d/furros.conf",
-              f"{auto}[Theme]\nCurrent=furros\nCursorTheme=Breeze_Snow\nCursorSize=24\n\n[General]\nNumlock=on\n")
+              f"{auto}[Theme]\nCurrent=furros\nCursorTheme=Breeze_Snow\nCursorSize=24\n\n"
+              f"[General]\n{display_server}Numlock=on\n")
         # preselect the right session on the login screen: SDDM lists Wayland sessions first, so Xfce got
         # "Xfce (Wayland)" (no compositor installed -> black screen after typing the password)
-        dirs = ["xsessions", "wayland-sessions"] if de.get("x11") else ["wayland-sessions", "xsessions"]
-        found = [f"/usr/share/{d}/{de['session']}.desktop" for d in dirs
-                 if Path(f"{MNT}/usr/share/{d}/{de['session']}.desktop").exists()]
-        if found:
-            write("/var/lib/sddm/state.conf", f"[Last]\nUser={u}\nSession={found[0]}\n")
-            run(["chown", "-R", "sddm:sddm", "/var/lib/sddm"], chroot=True, check=False)
+        if session:
+            write("/var/lib/sddm/state.conf", f"[Last]\nUser={u}\nSession={session}\n")
+            run(["chown", "sddm:sddm", "/var/lib/sddm", "/var/lib/sddm/state.conf"], chroot=True, detail=True)
     elif de["dm"] == "gdm" and plan.get("autologin"):
         write("/etc/gdm/custom.conf", f"[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin={u}\n")
     elif de["dm"] == "cosmic-greeter" and plan.get("autologin"):
@@ -1435,6 +1437,30 @@ def desktop_setup(plan):
         run("dconf update", chroot=True, check=False)
     if de["dm"] is None:
         run(["systemctl", "set-default", "multi-user.target"], chroot=True)
+
+
+def verify_desktop_session(desktop):
+    directory = "xsessions" if desktop["x11"] else "wayland-sessions"
+    session = f"/usr/share/{directory}/{desktop['session']}.desktop"
+    try:
+        entry = configparser.ConfigParser(interpolation=None)
+        with (MNT / session.lstrip("/")).open(encoding="utf-8") as file:
+            entry.read_file(file)
+        command = shlex.split(entry.get("Desktop Entry", "Exec"))
+        if not command:
+            raise ValueError(f"{session}: missing Exec command")
+        launchers = [command[0]]
+        if try_exec := entry.get("Desktop Entry", "TryExec", fallback="").strip():
+            launchers.append(try_exec)
+        if desktop["id"] == "deepin":
+            launchers.extend(["/usr/bin/dde-session", "/usr/bin/kwin_x11"])
+        for launcher in dict.fromkeys(launchers):
+            run(["sh", "-c", 'path=$(command -v -- "$1") && test -f "$path" && test -x "$path"', "sh", launcher],
+                chroot=True, quiet=True)
+    except (OSError, configparser.Error, ValueError, InstallError) as error:
+        raise InstallError(T("Не удалось проверить графическую сессию {0}: {1}", desktop["name"], error)) from error
+    out(f"Verified desktop session: {session}")
+    return session
 
 
 def configure_cosmic_autologin(username):
