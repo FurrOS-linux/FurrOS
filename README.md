@@ -18,6 +18,6 @@
 
 [furros.xyz](https://furros.xyz/) · [Telegram](https://t.me/FurrOS_Linux) · [Discord](https://discord.gg/ZA3GuBYKwG)
 
-Авторы материалов — [LapaLilPup](https://x.com/Lapalilpup) · [Typh](https://x.com/crispytyph) · [Ash](https://x.com/sxshely).
+Авторы материалов — [LapaLilPup](https://x.com/Lapalilpup) · [Typh](https://x.com/crispytyph) · [Ash](https://x.com/sxshely)  · [Dentola](https://dentolabasment.t.me).
 
 DMCA — [briancarter8653526@gmail.com](mailto:briancarter8653526@gmail.com) · [dmca@furros.ru](mailto:dmca@furros.ru)
