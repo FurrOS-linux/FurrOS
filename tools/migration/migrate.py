@@ -8,6 +8,7 @@ import json
 import logging
 import os
 from pathlib import Path, PurePosixPath
+import pwd
 import re
 import shlex
 import shutil
@@ -33,7 +34,9 @@ PACKAGES = (
 ARCH_REPOS = {"core", "extra", "multilib"}
 ARCH_MIRROR = "https://geo.mirror.pkgbuild.com/$repo/os/$arch"
 LEGACY_BOOT_PACKAGES = re.compile(r"^(furrboot|linux-furros|linux-cachyos)")
-UNTESTED_PACKAGES = re.compile(r"^(deepin|dde-|nvidia(?:$|-))")
+UNTESTED_PACKAGES = re.compile(r"^(deepin|dde-)")
+NVIDIA_PACKAGES = re.compile(r"^(?:lib32-)?nvidia(?:$|-)")
+STOCK_NVIDIA_PACKAGES = {"nvidia-open", "nvidia-utils", "nvidia-settings", "nvidia-prime", "lib32-nvidia-utils"}
 DESKTOP_PREFERENCES = {"etc/xdg/kcminputrc", "etc/xdg/konsolerc", "etc/xdg/ksplashrc"}
 FIREFOX_POLICIES = "etc/firefox/policies/policies.json"
 SECTION = re.compile(r"(?m)^[ \t]*\[([^\]\n]+)\][ \t]*(?:\#.*)?$")
@@ -192,6 +195,8 @@ def machine(from_legacy=False):
     repositories = run("pacman-conf", "--repo-list").splitlines()
     pending = (STATE / "legacy-boot").exists()
     legacy_profile = migration_profile(installed, repositories, pending, from_legacy) == "legacy"
+    nvidia = {name for name in installed if NVIDIA_PACKAGES.match(name)}
+    unsupported.extend(nvidia if legacy_profile else nvidia - STOCK_NVIDIA_PACKAGES)
     legacy = [name for name in installed if LEGACY_BOOT_PACKAGES.match(name)]
     if Path("/usr/local/bin/furrboot-update").exists() or Path("/usr/bin/furrboot-update").exists():
         legacy.append("FurrBoot")
@@ -201,16 +206,19 @@ def machine(from_legacy=False):
         raise MigrationError("Untested bootloader, kernel, desktop or driver: " + ", ".join(sorted(set(unsupported))))
     if not legacy_profile and not {"linux", "grub"} <= set(installed):
         raise MigrationError("This migration requires the stock Arch linux kernel and GRUB.")
+    if "nvidia-open" in nvidia:
+        verify_stock_boot("Boot into the stock Arch linux kernel before migrating with nvidia-open.")
+        LOG.info("Detected stock NVIDIA packages: %s", ", ".join(sorted(nvidia)))
     if legacy_profile:
         LOG.info("Legacy boot packages preserved for recovery: %s", ", ".join(sorted(set(legacy))) or "none")
     return installed, legacy_profile
 
 
-def verify_stock_boot():
+def verify_stock_boot(boot_hint="Select Standard kernel in the FurrBoot menu and run migration again."):
     kernel = os.uname().release
     pkgbase = Path("/usr/lib/modules") / kernel / "pkgbase"
     if not pkgbase.is_file() or pkgbase.read_text(encoding="utf-8").strip() != "linux":
-        raise MigrationError("Select Standard kernel in the FurrBoot menu and run migration again.")
+        raise MigrationError(boot_hint)
     if run("pacman", "-Qqo", str(pkgbase)).strip() != "linux":
         raise MigrationError("The running kernel's files do not belong to Arch's linux package.")
     LOG.info("Verified running stock linux kernel %s", kernel)
@@ -607,9 +615,14 @@ def migrate(bundle, check, from_legacy=False):
             report(f"{package}: {old or 'unpackaged/absent'} -> {version}")
         # Clone the local database so the dependency solver sees installed packages and reasons.
         database = stage / "plan-db"
-        database.mkdir()
+        sync_database = database / "sync"
+        sync_database.mkdir(parents=True)
         shutil.copytree(Path("/var/lib/pacman/local"), database / "local", symlinks=True)
+        (database / "local").chmod(0o700)
+        # Pacman creates its own writable download directory beneath sync for DownloadUser.
         stage.chmod(0o711)
+        database.chmod(0o711)
+        sync_database.chmod(0o711)
         repo.chmod(0o755)
         for file in repo.iterdir():
             file.chmod(0o644)
@@ -637,8 +650,16 @@ def migrate(bundle, check, from_legacy=False):
                 "--print", "--print-format", "%r/%n %v", *arch_packages)
         else:
             transaction = run(*plan, "-Su", "--print", "--print-format", "%r/%n %v", *PACKAGES)
-        total = sum(bool(re.fullmatch(r"[a-z0-9_-]+/[^ ]+ [^ ]+", line))
-                    for line in transaction.splitlines())
+        planned = {match[2]: match[1] for match in re.finditer(
+            r"(?m)^([a-z0-9_-]+)/([^ \n]+) [^ \n]+$", transaction
+        )}
+        if "nvidia-open" in installed:
+            if any(repository not in ARCH_REPOS for name, repository in planned.items()
+                   if name == "linux" or NVIDIA_PACKAGES.match(name)):
+                raise MigrationError("The kernel and NVIDIA packages must come from the official Arch repositories.")
+            if "linux" in planned and "nvidia-open" not in planned:
+                raise MigrationError("Pacman plans to update linux without nvidia-open. Check held packages and mirrors.")
+        total = len(planned)
         if arch_packages:
             LOG.info("Official Arch replacements: %s", ", ".join(arch_packages))
             report(f"Phase 1 will install the Arch base and stock kernel ({len(arch_packages)} packages).")
@@ -748,6 +769,48 @@ def create_log():
     return stream, handler
 
 
+def offer_report(log_path):
+    if not GUIDED or not sys.stdin.isatty():
+        return
+    try:
+        answer = input("🐾 Подготовить журнал ошибки для разработчиков? [д/Н] ")
+    except (EOFError, KeyboardInterrupt):
+        return
+    if answer.strip().lower() not in {"д", "да", "y", "yes"}:
+        return
+
+    report_path = log_path
+    try:
+        uid = int(os.environ.get("SUDO_UID", "0"))
+        if uid > 0:
+            account = pwd.getpwuid(uid)
+            # Open the private log as root, then let the invoking user create the copy.
+            with log_path.open("rb") as source:
+                result = subprocess.run(
+                    [sys.executable, "-I", "-c", """
+import shutil
+import sys
+import tempfile
+
+with tempfile.NamedTemporaryFile(
+    mode='wb', prefix='furros-migration-report-', suffix='.txt', dir='.', delete=False
+) as report:
+    shutil.copyfileobj(sys.stdin.buffer, report)
+    print(report.name)
+"""], stdin=source, cwd=account.pw_dir, user=uid, group=account.pw_gid,
+                    extra_groups=[], capture_output=True, text=True, check=True,
+                )
+            report_path = Path(account.pw_dir) / Path(result.stdout.strip()).name
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        LOG.warning("Could not export a copy of the migration log: %s", error)
+        print("Не удалось скопировать отчёт в домашнюю папку. Ниже путь к исходному журналу.")
+
+    print(f"   Файл: {report_path}\n"
+          "   Проверьте содержимое и уберите личные данные перед публикацией.\n"
+          "   Создайте обращение и прикрепите файл к задаче на GitHub:\n"
+          "   https://github.com/FurrOS-linux/FurrOS/issues/new?title=FurrOS%20migration%20error")
+
+
 def main():
     global GUIDED
     parser = argparse.ArgumentParser(description=__doc__)
@@ -793,6 +856,7 @@ def main():
     except (MigrationError, OSError, ValueError, KeyError, EOFError) as error:
         LOG.exception("Migration stopped")
         print(f"FurrOS migration stopped: {error}", file=sys.stderr)
+        offer_report(Path(stream.name))
         return 1
     except KeyboardInterrupt:
         LOG.warning("Interrupted by the operator")

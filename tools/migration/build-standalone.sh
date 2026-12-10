@@ -30,8 +30,8 @@ set -euo pipefail
 case "${1:-}" in
     --help|-h)
         printf '%s\n' '🐾 FurrOS · переход на 4.2' \
-            'Запуск: bash FurrOS-4.2-Migrate.sh' \
-            'Проверка без установки: bash FurrOS-4.2-Migrate.sh --check' \
+            "Запуск: bash ${0##*/}" \
+            "Проверка без установки: bash ${0##*/} --check" \
             'После первого этапа старой FurrOS запустите тот же файл после перезагрузки.'
         exit 0 ;;
     ''|--check) ;;
