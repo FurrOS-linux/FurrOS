@@ -3,6 +3,7 @@
 import os
 import platform
 import shutil
+import signal
 import subprocess
 import sys
 import webbrowser
@@ -78,6 +79,26 @@ def build_url(mode):
 
 def run_browser_fallback(url):
     webbrowser.open(url)
+
+
+def run_app(app, timer):
+    interrupted = False
+
+    def quit_on_interrupt(_signum, _frame):
+        nonlocal interrupted
+        interrupted = True
+        app.quit()
+
+    previous = signal.signal(signal.SIGINT, quit_on_interrupt)
+    # Let Python handle terminal interrupts even when Qt has no pending GUI events.
+    timer.timeout.connect(lambda: None)
+    timer.start(200)
+    try:
+        result = app.exec()
+        return 130 if interrupted else result
+    finally:
+        timer.stop()
+        signal.signal(signal.SIGINT, previous)
 
 
 def main():
@@ -167,7 +188,7 @@ def main():
             QTimer.singleShot(1800, shot)
 
         page.loadFinished.connect(after_load)
-    return app.exec()
+    return run_app(app, QTimer(app))
 
 
 if __name__ == "__main__":

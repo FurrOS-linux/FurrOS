@@ -9,8 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont, QGuiApplication
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QFont, QGuiApplication
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
@@ -26,6 +26,7 @@ def lang():
 
 
 L = lang()
+ISSUE_URL = "https://github.com/FurrOS-linux/FurrOS/issues/new?title=FurrOS%20installation%20error"
 TEXT = {
     "title": ("Отчёт об ошибке", "Bug report", "Raport o błędzie", "Informe de error"),
     "lead": ("Проверь содержимое отчёта перед отправкой.",
@@ -34,6 +35,11 @@ TEXT = {
              "Revisa el informe antes de compartirlo."),
     "saved": ("Сохранено: {0}", "Saved: {0}", "Zapisano: {0}", "Guardado: {0}"),
     "link": ("Получить ссылку", "Get a link", "Uzyskaj link", "Obtener enlace"),
+    "github": ("Открыть GitHub", "Open GitHub", "Otwórz GitHub", "Abrir GitHub"),
+    "attach": ("Проверь отчёт, затем прикрепи его к обращению на GitHub.\nФайл: {0}",
+               "Review the report, then attach it to the GitHub issue.\nFile: {0}",
+               "Przejrzyj raport, a następnie dołącz go do zgłoszenia na GitHubie.\nPlik: {0}",
+               "Revisa el informe y adjúntalo a la incidencia de GitHub.\nArchivo: {0}"),
     "copy": ("Скопировать текст", "Copy the text", "Kopiuj tekst", "Copiar el texto"),
     "usb": ("На флешку", "Save to USB stick", "Na pendrive", "Al USB"),
     "folder": ("Открыть папку", "Open folder", "Otwórz folder", "Abrir carpeta"),
@@ -102,12 +108,21 @@ class Win(QWidget):
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
         v.addWidget(self.status)
         row = QHBoxLayout()
-        for key, fn in (("link", self.share), ("copy", self.copy), ("usb", self.to_usb), ("folder", self.folder),
-                        ("close", self.close)):
+        actions = [("link", self.share), ("copy", self.copy), ("usb", self.to_usb), ("folder", self.folder),
+                   ("close", self.close)]
+        if install_log:
+            actions.insert(0, ("github", self.open_issue))
+        for key, fn in actions:
             b = QPushButton(t(key))
             b.clicked.connect(fn)
             row.addWidget(b)
         v.addLayout(row)
+
+    def open_issue(self):
+        status = t("attach", self.path)
+        if not QDesktopServices.openUrl(QUrl(ISSUE_URL)):
+            status += f"\n{ISSUE_URL}"
+        self.status.setText(status)
 
     def share(self):
         if QMessageBox.question(self, t("title"), t("ask")) != QMessageBox.Yes:
