@@ -12,11 +12,11 @@ import tempfile
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QProcess, QPropertyAnimation, QSize, Qt, QTimer, Signal, QObject
+from PySide6.QtCore import QProcess, QSize, Qt, QTimer, Signal, QObject
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGraphicsDropShadowEffect, QGraphicsOpacityEffect,
-    QGridLayout,
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGraphicsDropShadowEffect,
+    QGridLayout, QMessageBox,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QPlainTextEdit, QProgressBar,
     QPushButton, QRadioButton, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
@@ -1795,7 +1795,7 @@ class InstallPage(Page):
             self.step_labels[sid] = (l, name)
             sl.addWidget(l)
         row.addWidget(steps, 3)
-        # the slideshow card: a screenshot, a title, two lines and dots; it fades from one slide to the next
+        # The slideshow switches the screenshot, text and navigation dots together.
         self.slide = QFrame()
         self.slide.setObjectName("card")
         outer = QVBoxLayout(self.slide)
@@ -1818,11 +1818,6 @@ class InstallPage(Page):
         self.slide_dots.setAlignment(Qt.AlignCenter)
         self.slide_dots.setMinimumHeight(22)
         outer.addWidget(self.slide_dots)
-        self.fade = QGraphicsOpacityEffect(inner)
-        inner.setGraphicsEffect(self.fade)
-        self.fade_anim = QPropertyAnimation(self.fade, b"opacity", self)
-        self.fade_anim.setDuration(450)
-        self.fade_anim.setEasingCurve(QEasingCurve.OutCubic)
         row.addWidget(self.slide, 5)
         self.body.addLayout(row)
         self.log_btn = button(tr("Показать журнал"), shadow=False)
@@ -1858,10 +1853,6 @@ class InstallPage(Page):
         self.slide_text.setText(tr(text))
         self.slide_dots.setText(" ".join(
             f"<span style='color:{C['primary'] if k == i else '#5E4650'}; font-size:14px'>●</span>" for k in range(len(SLIDES))))
-        self.fade_anim.stop()
-        self.fade_anim.setStartValue(0.0)
-        self.fade_anim.setEndValue(1.0)
-        self.fade_anim.start()
         self.tip_i += 1
 
     def start(self):
@@ -1881,7 +1872,8 @@ class InstallPage(Page):
         self.log.clear()
         self.error = ""
         self.warnings = []
-        self._buf = ""
+        self._buf = b""
+        self.package_choice = None
         self.proc = QProcess(self)
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self.read)
@@ -1890,13 +1882,12 @@ class InstallPage(Page):
         self.proc.started.connect(lambda: self.send_plan(plan))
         backend = str(HERE / "backend.py")
         if DRY:
-            self.proc.start(sys.executable, ["-u", backend, "--dry-run"])
+            self.proc.start(sys.executable, ["-u", backend, "--dry-run", "--interactive"])
         else:
-            self.proc.start("sudo", ["-n", "python3", "-u", backend])
+            self.proc.start("sudo", ["-n", "python3", "-u", backend, "--interactive"])
 
     def send_plan(self, plan):
-        self.proc.write(json.dumps(plan, ensure_ascii=False).encode("utf-8"))
-        self.proc.closeWriteChannel()
+        self.proc.write((json.dumps(plan, ensure_ascii=False) + "\n").encode("utf-8"))
 
     def process_error(self, error):
         if error == QProcess.ProcessError.FailedToStart:
@@ -1904,9 +1895,10 @@ class InstallPage(Page):
             self.done(1, QProcess.ExitStatus.CrashExit)
 
     def read(self):
-        self._buf += bytes(self.proc.readAllStandardOutput()).decode("utf-8", "replace")
-        *lines, self._buf = self._buf.split("\n")
-        for line in lines:
+        self._buf += bytes(self.proc.readAllStandardOutput())
+        *lines, self._buf = self._buf.split(b"\n")
+        for raw in lines:
+            line = raw.decode("utf-8", "replace").rstrip("\r")
             self.logf.write(line + "\n")
             if line.startswith("@@P "):
                 _, pct, text = line.split(" ", 2)
@@ -1922,9 +1914,42 @@ class InstallPage(Page):
             elif line.startswith("@@W "):
                 self.warnings.append(line[4:])
                 self.log.appendPlainText(line[4:])
+            elif line.startswith("@@C "):
+                self.ask_package_choice(line[4:])
             else:
                 self.log.appendPlainText(line)
         self.logf.flush()
+
+    def ask_package_choice(self, request):
+        try:
+            error = json.loads(request)
+            title, detail = error["title"], error["detail"]
+            if not isinstance(title, str) or not isinstance(detail, str):
+                raise ValueError("Invalid package error text")
+        except (ValueError, KeyError, TypeError):
+            self.proc.write(b"abort\n")
+            return
+
+        dialog = QMessageBox(self)
+        dialog.setIcon(QMessageBox.Icon.Warning)
+        dialog.setWindowTitle(tr("Установка пакетов"))
+        dialog.setTextFormat(Qt.PlainText)
+        dialog.setText(f"{title}\n\n{detail}")
+        skip = dialog.addButton(tr("Пропустить"), QMessageBox.ButtonRole.AcceptRole)
+        abort = dialog.addButton(tr("Прервать установку"), QMessageBox.ButtonRole.RejectRole)
+        dialog.setDefaultButton(abort)
+        dialog.setEscapeButton(abort)
+        proc = self.proc
+
+        def respond():
+            self.package_choice = None
+            if proc.state() == QProcess.ProcessState.Running:
+                proc.write(b"skip\n" if dialog.clickedButton() is skip else b"abort\n")
+            dialog.deleteLater()
+
+        dialog.finished.connect(respond)
+        self.package_choice = dialog
+        dialog.open()
 
     def mark(self, sid):
         if self.current:
@@ -1937,6 +1962,8 @@ class InstallPage(Page):
 
     def done(self, code, status):
         self.read()
+        if self.package_choice is not None:
+            self.package_choice.reject()
         self.timer.stop()
         self.logf.close()
         ok = code == 0 and status == QProcess.ExitStatus.NormalExit and not self.error
@@ -1997,8 +2024,7 @@ class FinishPage(Page):
                 b = button(tr("Начать установку заново"), "primary")
                 b.clicked.connect(lambda: self.win.go(self.win.pages.index(self.win.summary)))
                 self.buttons.addWidget(b)
-            # one file with the log, the disks and the graphics card, saved to a USB stick or shared as a link
-            r = button(tr("Отчёт об ошибке"))
+            r = button(tr("Отправить журнал"))
             r.clicked.connect(lambda: subprocess.Popen(["furros-report-gui", str(LOG_PATH)], start_new_session=True) if LINUX else None)
             self.buttons.addWidget(r)
             s = button(tr("Закрыть"))

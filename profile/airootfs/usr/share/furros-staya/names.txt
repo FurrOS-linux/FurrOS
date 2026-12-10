@@ -11,5 +11,7 @@ Vers_77
 IonJohanSampi
 noname9_11
 wyli
+gribvel
+Shizuko Murphy
 # Бета-тестер
 KotoSlen

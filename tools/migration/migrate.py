@@ -196,7 +196,9 @@ def machine(from_legacy=False):
     pending = (STATE / "legacy-boot").exists()
     legacy_profile = migration_profile(installed, repositories, pending, from_legacy) == "legacy"
     nvidia = {name for name in installed if NVIDIA_PACKAGES.match(name)}
-    unsupported.extend(nvidia if legacy_profile else nvidia - STOCK_NVIDIA_PACKAGES)
+    cachyos_base = (any(name.startswith("cachyos") for name in repositories)
+                    or any(name.startswith(("linux-cachyos", "linux-furros")) for name in installed))
+    unsupported.extend(nvidia if legacy_profile and cachyos_base else nvidia - STOCK_NVIDIA_PACKAGES)
     legacy = [name for name in installed if LEGACY_BOOT_PACKAGES.match(name)]
     if Path("/usr/local/bin/furrboot-update").exists() or Path("/usr/bin/furrboot-update").exists():
         legacy.append("FurrBoot")

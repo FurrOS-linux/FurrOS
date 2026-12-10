@@ -15,6 +15,9 @@ msgstr "Nadal skonfigurowany jest wycofany klucz podpisu FurrOS. Przed aktualiza
 msgid "Updating system packages…"
 msgstr "Aktualizuję pakiety systemowe…"
 
+msgid "Installing missing live wallpaper components:"
+msgstr "Instaluję brakujące składniki animowanych tapet:"
+
 msgid "System update failed. Read the pacman output before retrying."
 msgstr "Aktualizacja systemu nie powiodła się. Sprawdź komunikaty pacmana przed ponowieniem."
 

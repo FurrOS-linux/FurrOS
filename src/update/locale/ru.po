@@ -15,6 +15,9 @@ msgstr "В системе всё ещё настроен выведенный и
 msgid "Updating system packages…"
 msgstr "Обновляю системные пакеты…"
 
+msgid "Installing missing live wallpaper components:"
+msgstr "Устанавливаю недостающие компоненты живых обоев:"
+
 msgid "System update failed. Read the pacman output before retrying."
 msgstr "Системное обновление завершилось с ошибкой. Проверьте вывод pacman перед повторной попыткой."
 
