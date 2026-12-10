@@ -282,7 +282,7 @@ for f in $(grep -rl "archisobasedir=" "$PROFILE"/efiboot "$PROFILE"/grub "$PROFI
     sed -i '/archisobasedir=/ { /quiet splash/! s/$/ quiet splash/ }' "$f"
 done
 cp "$SRC/profile/airootfs/usr/share/furros/splash.png" "$PROFILE/syslinux/splash.png" 2>/dev/null || true
-# Live boot menus: the first entry boots with full graphics, a second "safe graphics" entry adds nomodeset.
+# Keep the normal entry and add safe graphics and a recovery console.
 # Until 25.11 every live entry had nomodeset, and integrated GPUs on old BIOS laptops got no picture at all
 # (tester reports). UEFI entries, BIOS syslinux and the GRUB menus; English titles: firmware fonts often have
 # no Cyrillic. The installed system writes its own kernel command line (FurrBoot keeps its own safe entry).

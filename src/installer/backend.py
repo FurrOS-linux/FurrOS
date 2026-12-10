@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 import tempfile
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -836,6 +837,28 @@ def signed_archive(repo, name):
     return candidates[0]
 
 
+def install_signed_archives(repo, names, staging, *, overwrite_skel=False):
+    inside = "/" + staging.relative_to(MNT).as_posix()
+    archives = []
+    for name in names:
+        archive = signed_archive(repo, name)
+        for source in (archive, archive.with_name(archive.name + ".sig")):
+            shutil.copyfile(source, staging / source.name)
+        archives.append(f"{inside}/{archive.name}")
+    original = (MNT / "etc/pacman.conf").read_text()
+    signature_conf = re.sub(r"(?m)^[ \t]*LocalFileSigLevel[ \t]*=.*\n?", "", original)
+    signature_conf, count = re.subn(r"(?m)^\[options\][ \t]*$", "[options]\nLocalFileSigLevel = Required",
+                                    signature_conf, count=1)
+    if not count:
+        raise InstallError("Missing [options] in pacman.conf")
+    (staging / "pacman.conf").write_text(signature_conf)
+    overwrite = ["--overwrite", "/etc/skel/*", "--overwrite", "/etc/xdg/*",
+                 "--overwrite", "/etc/dconf/*"] if overwrite_skel else []
+    run(["pacman", "-U", "--config", f"{inside}/pacman.conf", "--noconfirm", "--needed",
+         *overwrite, *archives], chroot=True, env={"LC_ALL": "C"}, detail=True)
+    verify_installed(names)
+
+
 def install_furros_repo(repo, desktop):
     """Install signed packages and the trust anchor carried by the installation medium."""
     fingerprint = (repo / "furros.fingerprint").read_text().strip().upper()
@@ -850,29 +873,12 @@ def install_furros_repo(repo, desktop):
         shutil.copyfile(repo / "furros.gpg", staging / "furros.gpg")
         run(["pacman-key", "--add", f"{inside}/furros.gpg"], chroot=True)
         run(["pacman-key", "--lsign-key", fingerprint], chroot=True)
-        archives = []
-        for name in names:
-            archive = signed_archive(repo, name)
-            for source in (archive, archive.with_name(archive.name + ".sig")):
-                shutil.copyfile(source, staging / source.name)
-            archives.append(f"{inside}/{archive.name}")
         conf = MNT / "etc/pacman.conf"
         original = conf.read_text()
-        signature_conf = re.sub(r"(?m)^[ \t]*LocalFileSigLevel\s*=.*\n", "", original)
-        signature_conf = signature_conf.replace("[options]", "[options]\nLocalFileSigLevel = Required", 1)
-        (staging / "pacman.conf").write_text(signature_conf)
-        run(["pacman", "-U", "--config", f"{inside}/pacman.conf", "--noconfirm", "--needed",
-             "--overwrite", "/etc/skel/*", "--overwrite", "/etc/xdg/*", "--overwrite", "/etc/dconf/*",
-             *archives], chroot=True, env={"LC_ALL": "C"}, detail=True)
-        verify_installed(names)
+        install_signed_archives(repo, names, staging, overwrite_skel=True)
         if player := wallpaper_player(desktop):
             try:
-                archive = signed_archive(repo, player)
-                for source in (archive, archive.with_name(archive.name + ".sig")):
-                    shutil.copyfile(source, staging / source.name)
-                run(["pacman", "-U", "--config", f"{inside}/pacman.conf", "--noconfirm", "--needed",
-                     f"{inside}/{archive.name}"], chroot=True, env={"LC_ALL": "C"}, detail=True)
-                verify_installed([player])
+                install_signed_archives(repo, [player], staging)
             except InstallError as error:
                 run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True)
                 offer_skip(player, error)
@@ -974,18 +980,23 @@ def localize_skel(lang):
 
 
 def furros_kernel(plan):
-    """The FurrOS kernel, from the online [furros] repository (too big for the ISO). Offline or failing: the stock
-    kernel that is already installed simply stays the default."""
-    if plan.get("kernel") != "linux-furros":
+    """Keep the installed Arch kernel available if the optional FurrOS kernel fails."""
+    if plan.get("kernel") != "linux-furros" or DRY:
         return
     progress(71.5, "Ставлю ядро FurrOS")
     pkgs = ["linux-furros"]
-    if "nvidia-open-dkms" in ((plan.get("_gpu") or {}).get("packages") or []):
-        pkgs.append("linux-furros-headers")  # the dkms hook builds the NVIDIA module for it
-    if not any((SHARE / "repo").glob("linux-furros-[0-9]*.pkg.tar.zst")):
+    gpu = plan.get("_gpu") or {}
+    if "nvidia-open-dkms" in gpu.get("packages", []) or gpu.get("repo_packages") or gpu.get("broadcom"):
+        pkgs.append("linux-furros-headers")
+    try:
+        with tempfile.TemporaryDirectory(prefix="furros-kernel-", dir=MNT / "var/tmp") as tmp:
+            install_signed_archives(SHARE / "repo", pkgs, Path(tmp))
+    except InstallError as error:
+        run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True)
+        verify_installed(plan.get("_base_packages", []), plan.get("_package_groups", {}))
+        offer_skip("Ядро FurrOS", error)
         warn("Ядро FurrOS недоступно в этой сборке. Установлено стандартное ядро Arch.")
         return
-    run(["pacman", "-Syu", "--needed", "--noconfirm", *pkgs], chroot=True, env={"LC_ALL": "C"})
     plan["_furros_kernel"] = True
 
 
@@ -998,21 +1009,24 @@ def nvidia_legacy_driver(plan):
     pkgs = gpu.get("repo_packages")
     if not pkgs:
         return
-    if not (SHARE / "repo").is_dir():
-        warn("Проприетарный драйвер NVIDIA недоступен в этой сборке. Установлен nouveau.")
+    if DRY:
         return
     progress(72, "Ставлю драйвер NVIDIA для {0}", gpu.get("repo_card", "NVIDIA"))
     driver_packages = {name for name in pkgs if name.startswith(("nvidia-580xx-", "lib32-nvidia-580xx-"))}
     try:
-        # A synchronized full transaction keeps linux-headers compatible with the installed kernel.
-        run(["pacman", "-Syu", "--noconfirm", "--needed", *pkgs], chroot=True, env={"LC_ALL": "C"}, detail=True)
-        verify_installed(pkgs)
-        if not DRY:
-            chosen = plan.get("kernel", "linux")
-            if chosen == "linux-furros" and not plan.get("_furros_kernel"):
-                chosen = "linux"
-            if chosen not in dkms_kernels("nvidia"):
-                raise InstallError(T("DKMS не собрал модуль {0} для ядра {1}.", "nvidia", chosen))
+        repo = SHARE / "repo"
+        for name in sorted(driver_packages):
+            signed_archive(repo, name)
+        headers = [name for name in pkgs if name not in driver_packages and name != "linux-furros-headers"]
+        run(["pacman", "-S", "--noconfirm", "--needed", *headers], chroot=True, env={"LC_ALL": "C"}, detail=True)
+        verify_installed(headers)
+        with tempfile.TemporaryDirectory(prefix="furros-nvidia-", dir=MNT / "var/tmp") as tmp:
+            install_signed_archives(repo, sorted(driver_packages), Path(tmp))
+        chosen = plan.get("kernel", "linux")
+        if chosen == "linux-furros" and not plan.get("_furros_kernel"):
+            chosen = "linux"
+        if chosen not in dkms_kernels("nvidia"):
+            raise InstallError(T("DKMS не собрал модуль {0} для ядра {1}.", "nvidia", chosen))
     except InstallError as error:
         if not DRY:
             installed = set(run(["pacman", "-Qq"], chroot=True, detail=True).splitlines())
@@ -1046,7 +1060,7 @@ def broadcom_driver(plan):
         kernels.append("linux-furros")
 
     progress(73, "Настраиваю Wi-Fi Broadcom")
-    packages = furros_hw.broadcom_packages(kernels)
+    packages = furros_hw.broadcom_packages(kernel for kernel in kernels if kernel != "linux-furros")
     try:
         # The required packages already synchronized the target database. Use the same kernel versions.
         run(["pacman", "-S", "--needed", "--noconfirm", *packages],
@@ -1054,7 +1068,17 @@ def broadcom_driver(plan):
         if DRY:
             return
         verify_installed(packages)
+        for release, built in furros_hw.module_kernel_versions(MNT, kernels, "wl").items():
+            if not built:
+                run(["dkms", "autoinstall", "-k", release], check=False, chroot=True, env={"LC_ALL": "C"})
         built = dkms_kernels("wl")
+        if set(kernels) - built:
+            run(["dkms", "status"], check=False, chroot=True, env={"LC_ALL": "C"})
+            for log in sorted((MNT / "var/lib/dkms/broadcom-wl").glob("**/make.log")):
+                try:
+                    out(f"{log.relative_to(MNT)}:\n" + "\n".join(log.read_text(errors="replace").splitlines()[-25:]))
+                except OSError as error:
+                    out(f"! {error}")
         if not built.intersection(kernels):
             raise InstallError(T("DKMS не собрал модуль {0} для ядра {1}.", "wl", ", ".join(kernels)))
         if missing := sorted(set(kernels) - built):
@@ -1405,10 +1429,34 @@ def desktop_setup(plan):
             run(["chown", "-R", "sddm:sddm", "/var/lib/sddm"], chroot=True, check=False)
     elif de["dm"] == "gdm" and plan.get("autologin"):
         write("/etc/gdm/custom.conf", f"[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin={u}\n")
+    elif de["dm"] == "cosmic-greeter" and plan.get("autologin"):
+        configure_cosmic_autologin(u)
     if de["id"] == "gnome":
         run("dconf update", chroot=True, check=False)
     if de["dm"] is None:
         run(["systemctl", "set-default", "multi-user.target"], chroot=True)
+
+
+def configure_cosmic_autologin(username):
+    config = "/etc/greetd/cosmic-greeter.toml"
+    if DRY:
+        out(f"# configure initial_session in {config}")
+        return
+    try:
+        original = (MNT / config.lstrip("/")).read_text(encoding="utf-8")
+        config_data = tomllib.loads(original)
+        if "default_session" not in config_data or not (MNT / "usr/bin/start-cosmic").is_file():
+            raise ValueError("COSMIC session or the default greeter is missing")
+        initial = f'[initial_session]\ncommand = "/usr/bin/start-cosmic"\nuser = "{username}"\n'
+        existing = re.compile(r"(?ms)^\[initial_session\][^\n]*\n.*?(?=^\[|\Z)")
+        updated, count = existing.subn(initial + "\n", original)
+        if not count:
+            updated = original.rstrip() + "\n\n" + initial
+        if tomllib.loads(updated).get("initial_session", {}).get("user") != username:
+            raise ValueError("greetd configuration does not contain the selected user")
+        write(config, updated)
+    except (OSError, ValueError) as error:
+        offer_skip("COSMIC", T("Не удалось настроить автовход: {0}", error))
 
 
 def extras(plan):

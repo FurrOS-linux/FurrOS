@@ -2,6 +2,22 @@
 # Live session only: SDDM autologin and sudo for the local installer.
 set -e
 if (( EUID == 0 )); then
+    if grep -qFw 'furros.live=safe' /proc/cmdline; then
+        cat > /etc/sddm.conf.d/99-furros-live-safe.conf <<'EOF'
+[General]
+DisplayServer=x11
+
+[Autologin]
+Session=furros-safe.desktop
+EOF
+        install -d /usr/share/xsessions
+        cat > /usr/share/xsessions/furros-safe.desktop <<'EOF'
+[Desktop Entry]
+Name=FurrOS Safe Graphics
+Type=Application
+Exec=/usr/bin/env LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software QT_QPA_PLATFORM=xcb /usr/bin/openbox --startup /usr/local/bin/furros-installer
+EOF
+    fi
     if ! id furry >/dev/null 2>&1; then
         useradd -m -G wheel,audio,video,input,storage -s /bin/bash -c "Furry (live)" furry
     fi

@@ -13,6 +13,10 @@ kinfocenter
 xdg-desktop-portal-kde
 sddm
 sddm-kcm
+# Live safe graphics uses a minimal X11 session when Plasma Wayland cannot start.
+openbox
+xorg-server
+xf86-video-fbdev
 konsole
 dolphin
 kate
