@@ -21,6 +21,8 @@
 - **Данёк:**
   - обои «Данёк», «Данёк: лимон»;
   - Данёк в Школе Лапы.
+ 
+  - By: [Dentola](https://dentolabasment.t.me)
 - **Графика системы:**
   - обои «FurrOS» и «Bubblegum»;
   - заставка загрузчика;
@@ -57,6 +59,8 @@ On three conditions:
 - **Danyok:**
   - the "Danyok" and "Danyok: lemon" wallpapers;
   - Danyok in Lapa's School.
+ 
+  - By: [Dentola](https://dentolabasment.t.me)
 - **System artwork:**
   - the "FurrOS" and "Bubblegum" wallpapers;
   - the boot loader splash;
