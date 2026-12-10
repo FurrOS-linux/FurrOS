@@ -1475,6 +1475,11 @@ class LookPage(Page):
         self.changed.emit()
 
 
+class AutoLoginCheckBox(QCheckBox):
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+
 class UserPage(Page):
     title = "Кто ты?"
     subtitle = "Создадим твой аккаунт"
@@ -1522,9 +1527,12 @@ class UserPage(Page):
         self.show_pw.toggled.connect(lambda on: [self.fields[k][0].setEchoMode(
             QLineEdit.Normal if on else QLineEdit.Password) for k in ("password", "password2")])
         self.body.addWidget(self.show_pw)
-        self.autologin = QCheckBox(tr("Входить автоматически, без пароля на экране входа"))
+        self.autologin = AutoLoginCheckBox(tr("Входить автоматически, без пароля на экране входа"))
         self.autologin.toggled.connect(self.sync)
         self.body.addWidget(self.autologin)
+        self.autologin_hint = label("", "dim", wrap=True)
+        self.autologin_hint.hide()
+        self.body.addWidget(self.autologin_hint)
         self.same_root = QCheckBox(tr("Дать администратору (root) тот же пароль. Если выключить, root будет заблокирован, а всё делается через sudo"))
         self.same_root.toggled.connect(self.sync)
         self.body.addWidget(self.same_root)
@@ -1534,13 +1542,14 @@ class UserPage(Page):
         self.sync()
 
     def enter(self):
-        # COSMIC has its own login screen (cosmic-greeter) and the installer can't set up autologin there:
-        # don't offer a checkbox that would silently do nothing
-        cosmic = self.plan.get("desktop") == "cosmic"
-        if cosmic:
+        desktop = catalog.desktop(self.plan.get("desktop", "kde"))
+        available = desktop["dm"] in {"sddm", "gdm", "cosmic-greeter"}
+        if not available:
             self.autologin.setChecked(False)
-        self.autologin.setEnabled(not cosmic)
-        self.autologin.setToolTip(tr("В COSMIC автоматический вход пока не поддерживается") if cosmic else "")
+        self.autologin.setEnabled(available)
+        if not available:
+            self.autologin_hint.setText(tr("Автоматический вход доступен только на графическом экране входа"))
+        self.autologin_hint.setVisible(not available)
 
     def sync(self, *_):
         if not hasattr(self, "autologin"):
