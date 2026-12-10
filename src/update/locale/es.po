@@ -15,6 +15,9 @@ msgstr "Sigue configurada una clave de firma retirada de FurrOS. Antes de actual
 msgid "Updating system packages…"
 msgstr "Actualizando paquetes del sistema…"
 
+msgid "Installing missing live wallpaper components:"
+msgstr "Instalando los componentes que faltan para los fondos animados:"
+
 msgid "System update failed. Read the pacman output before retrying."
 msgstr "Falló la actualización del sistema. Revisa la salida de pacman antes de volver a intentarlo."
 

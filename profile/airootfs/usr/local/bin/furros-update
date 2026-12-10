@@ -42,8 +42,33 @@ fi
 
 # Pacman owns its lock, verifies the downloads and falls back through the configured mirrors.
 # A single transaction keeps the sync database and installed packages consistent.
+missing=()
+if [[ ! -d /run/archiso ]] && pacman -Qq furros-wallpapers >/dev/null 2>&1 &&
+        pacman-conf --repo-list | grep -Fx furros >/dev/null; then
+    desk=$(furros-desktop 2>/dev/null || true)
+    players=()
+    case ${desk,,} in
+        *kde*|*plasma*) players=(furros/plasma6-wallpapers-smart-video-wallpaper-reborn) ;;
+        hyprland*|sway*|niri*|cosmic*) players=(furros/mpvpaper) ;;
+        i3*|bspwm*|awesome*|qtile*)
+            if [[ ${XDG_SESSION_TYPE:-} != wayland ]]; then
+                players=(furros/xwinwrap-git mpv)
+            fi ;;
+    esac
+    for package in "${players[@]}"; do
+        if ! pacman -Qq "${package##*/}" >/dev/null 2>&1; then
+            missing+=("$package")
+        fi
+    done
+fi
+repair=()
+if (( ${#missing[@]} )); then
+    printf '%s\n' "$(gettext "Installing missing live wallpaper components:") ${missing[*]}"
+    repair=(--asdeps "${missing[@]}")
+fi
+
 printf "%s\n" "$(gettext "Updating system packages…")"
-if ! sudo pacman -Syu; then
+if ! sudo pacman -Syu "${repair[@]}"; then
     printf "%s\n" "$(gettext "System update failed. Read the pacman output before retrying.")" >&2
     exit 1
 fi
