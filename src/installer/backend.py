@@ -34,6 +34,7 @@ MNT = Path("/mnt/furros")
 SHARE = Path("/usr/share/furros")
 MIRRORLIST = Path("/etc/pacman.d/mirrorlist")
 DRY = False
+INTERACTIVE = False
 LANG = "ru"
 
 
@@ -59,15 +60,24 @@ def step(sid):
     out(f"@@S {sid}")
 
 
-def warn(message):
-    out(f"@@W {T(message)}")
+def warn(message, *args):
+    out(f"@@W {T(message, *args)}")
 
 
 class InstallError(Exception):
     pass
 
 
-def run(cmd, *, input=None, check=True, chroot=False, stream=None, env=None, detail=False):
+def offer_skip(component, error):
+    out(f"! {component}: {error}")
+    if INTERACTIVE:
+        out("@@C " + json.dumps({"title": component, "detail": str(error)}, ensure_ascii=False))
+        if sys.stdin.readline().strip() != "skip":
+            raise InstallError(T("Установка прервана после ошибки: {0} · {1}", component, error))
+    warn("Пропущено: {0} · {1}", component, error)
+
+
+def run(cmd, *, input=None, check=True, chroot=False, stream=None, env=None, detail=False, quiet=False):
     """Run a command, echoing its output to the log. `stream` gets each line."""
     if isinstance(cmd, str):
         cmd = ["bash", "-c", cmd]
@@ -88,17 +98,22 @@ def run(cmd, *, input=None, check=True, chroot=False, stream=None, env=None, det
     for line in p.stdout:
         line = line.rstrip("\n")
         buf.append(line)
-        out("  " + line if line.startswith("@@") else line)
+        if not quiet:
+            out("  " + line if line.startswith("@@") else line)
         if stream:
             stream(line)
     p.wait()
+    if quiet and p.returncode != 0:
+        for line in buf:
+            out("  " + line if line.startswith("@@") else line)
     if check and p.returncode != 0:
-        message = T("Команда завершилась с ошибкой ({0}): {1}", p.returncode, shown)
         if detail:
             lines = [line.strip() for line in buf if line.strip()]
-            if lines:
-                message += " · " + " | ".join(lines[-3:])[-500:]
-        raise InstallError(message)
+            errors = [line for line in lines if line.lower().startswith(("error:", "==> error:"))]
+            details = list(dict.fromkeys([*errors[-6:], *lines[-6:]]))
+            if details:
+                raise InstallError(" · ".join(details))
+        raise InstallError(T("Команда завершилась с ошибкой ({0}): {1}", p.returncode, shown))
     return "\n".join(buf)
 
 
@@ -579,7 +594,27 @@ def make_filesystems(plan, boot, root, esp):
 # that there are always spare kernels in the boot menu
 
 
-def packages_for(plan):
+def selected_app_bundles(plan):
+    return [bundle for bundle in catalog.APP_BUNDLES if bundle["id"] in plan.get("apps", [])]
+
+
+def skip_app_bundle(plan, bundle, error):
+    offer_skip(T(bundle["name"]), error)
+    plan["apps"].remove(bundle["id"])
+
+
+def app_bundle_packages(plan, bundle):
+    packages = [name for name in bundle["packages"] if not name.startswith("firefox-i18n-")]
+    if "firefox" in packages:
+        ff = {"ru": "firefox-i18n-ru", "pl": "firefox-i18n-pl", "es": "firefox-i18n-es-es"}.get(plan.get("ui_lang", "ru"))
+        if ff:
+            packages.append(ff)
+    if "flatpak" in packages:
+        packages += {"kde": ["discover"], "gnome": ["gnome-software"]}.get(plan["desktop"], [])
+    return packages
+
+
+def packages_for(plan, include_apps=True):
     de = catalog.desktop(plan["desktop"])
     pk = list(catalog.BASE_PACKAGES) + list(de["packages"])
     kernel = plan.get("kernel", "linux")
@@ -589,18 +624,10 @@ def packages_for(plan):
         pk.insert(pk.index("linux") + 1, kernel)
     if de["x11"]:
         pk += catalog.X11_PACKAGES
-    for b in catalog.APP_BUNDLES:
-        if b["id"] in plan.get("apps", []):
-            pk += b["packages"]
-    # browser language pack follows the system language
-    ff = {"ru": "firefox-i18n-ru", "pl": "firefox-i18n-pl", "es": "firefox-i18n-es-es"}.get(plan.get("ui_lang", "ru"))
-    pk = [p for p in pk if not p.startswith("firefox-i18n-")]
-    if ff and "firefox" in pk:
-        pk.append(ff)
+    if include_apps:
+        for bundle in selected_app_bundles(plan):
+            pk += app_bundle_packages(plan, bundle)
     pk += gpu_packages(plan)
-    if "flatpak" in pk:  # the Flatpak choice, and the Games set (Bottles, Heroic, ProtonPlus come from Flathub)
-        # a graphical app store for Flatpak (no PackageKit, so it can never do a partial pacman upgrade)
-        pk += {"kde": ["discover"], "gnome": ["gnome-software"]}.get(de["id"], [])
     if de["id"] in catalog.VIDEO_DESKTOPS:
         # always, not only when a live wallpaper is picked in the installer: it can be picked later in the
         # wallpapers app (tester report 22.11: KDE, still wallpaper at install, live one later never moved).
@@ -644,9 +671,80 @@ def gpu_packages(plan):
     return hw["packages"]
 
 
+def missing_targets(targets, installed, groups):
+    return sorted({package for target in targets if target not in installed
+                   for package in groups.get(target, {target}) - installed})
+
+
+def verify_installed(targets, groups=None):
+    if not DRY:
+        installed = set(run(["pacman", "-Qq"], chroot=True, detail=True, quiet=True).splitlines())
+        if missing := missing_targets(targets, installed, groups or {}):
+            raise InstallError(T("Не установлены пакеты: {0}", ", ".join(missing)))
+
+
+def check_package_plan(plan):
+    if DRY:
+        return
+    progress(4, "Проверяю доступность пакетов")
+    available = set(run(["pacman", "-Slq"], detail=True, quiet=True).splitlines())
+    groups = {}
+    for line in run(["pacman", "-Sgg"], detail=True, quiet=True).splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[1] in available:
+            groups.setdefault(fields[0], set()).add(fields[1])
+    plan["_package_groups"] = groups
+    selectable = available | groups.keys()
+    for bundle in selected_app_bundles(plan):
+        if missing := sorted(set(app_bundle_packages(plan, bundle)) - selectable):
+            skip_app_bundle(plan, bundle, T("Пакеты отсутствуют в репозиториях: {0}", ", ".join(missing)))
+    required = packages_for(plan, include_apps=False)
+    multilib = wants_multilib(plan)
+    if missing := sorted(set(required) - selectable):
+        raise InstallError(T("Пакеты отсутствуют в репозиториях: {0}", ", ".join(missing)))
+    # Resolve packages as if installing on an empty system, using the current live repository databases.
+    with tempfile.TemporaryDirectory(prefix="furros-package-plan-") as directory:
+        database = Path(directory)
+        (database / "local").mkdir()
+        (database / "sync").symlink_to(Path("/var/lib/pacman/sync"), target_is_directory=True)
+        resolve = ["pacman", "--dbpath", str(database), "-Sp", "--print-format", "%n", "--noconfirm"]
+        try:
+            run([*resolve, *required], env={"LC_ALL": "C"}, detail=True, quiet=True)
+        except InstallError as error:
+            raise InstallError(T("Не удалось установить базовую систему: {0}", error)) from error
+        for bundle in selected_app_bundles(plan):
+            if packages := app_bundle_packages(plan, bundle):
+                try:
+                    run([*resolve, *dict.fromkeys(required + packages)], env={"LC_ALL": "C"}, detail=True, quiet=True)
+                except InstallError as error:
+                    skip_app_bundle(plan, bundle, error)
+    if multilib != wants_multilib(plan):
+        required = packages_for(plan, include_apps=False)
+    plan["_base_packages"] = required
+    repo = SHARE / "repo"
+    if (repo / "furros.fingerprint").is_file():
+        for package in ["furros-keyring", *FURROS_PACKAGES]:
+            signed_archive(repo, package)
+    gpu = plan.get("_gpu") or {}
+    if targets := gpu.get("repo_packages"):
+        failures = []
+        for package in targets:
+            if package.startswith(("nvidia-580xx-", "lib32-nvidia-580xx-", "linux-furros")):
+                try:
+                    signed_archive(repo, package)
+                except InstallError as error:
+                    failures.append(str(error))
+            elif package not in available:
+                failures.append(T("Пакеты отсутствуют в репозиториях: {0}", package))
+        if failures:
+            offer_skip("NVIDIA 580xx", T("{0} · При пропуске останется драйвер nouveau.", " · ".join(failures)))
+            gpu["repo_packages"] = []
+
+
 def install_packages(plan):
     step("packages")
-    pkgs = packages_for(plan)
+    pkgs = plan.get("_base_packages") or packages_for(plan, include_apps=False)
+    groups = plan.get("_package_groups", {})
     multilib = wants_multilib(plan)
     progress(10, "Готовлю установку пакетов")
     # pacstrap puts the package cache under the new root unless the host cache was requested.
@@ -661,7 +759,12 @@ def install_packages(plan):
     monitor.start()
     try:
         # bufsize in run() only controls Python's side of the pipe, not pacman's stdout.
-        run(["stdbuf", "-oL", "pacstrap", "-K", str(MNT), *pkgs], stream=status.on_line, env={"LC_ALL": "C"})
+        try:
+            run(["stdbuf", "-oL", "pacstrap", "-K", str(MNT), *pkgs], stream=status.on_line,
+                env={"LC_ALL": "C"}, detail=True)
+            verify_installed(pkgs, groups)
+        except InstallError as error:
+            raise InstallError(T("Не удалось установить базовую систему: {0}", error)) from error
     finally:
         done.set()
         monitor.join()
@@ -669,6 +772,20 @@ def install_packages(plan):
         run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' " + f"{MNT}/etc/pacman.conf")
     run(f"sed -i 's/^#Color/Color\\nILoveCandy/' {MNT}/etc/pacman.conf")
     run(["cp", str(MIRRORLIST), str(MNT / "etc/pacman.d/mirrorlist")])
+    for bundle in selected_app_bundles(plan):
+        packages = app_bundle_packages(plan, bundle)
+        if not packages:
+            continue
+        out(f"Installing optional app bundle: {bundle['id']}")
+        try:
+            run(["pacman", "-S", "--needed", "--noconfirm", *packages],
+                chroot=True, env={"LC_ALL": "C"}, detail=True)
+            verify_installed(packages, groups)
+        except InstallError as error:
+            if not DRY:
+                run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True)
+                verify_installed(pkgs, groups)
+            skip_app_bundle(plan, bundle, error)
 
 
 def release_disk(disk):
@@ -712,6 +829,13 @@ def wallpaper_player(desktop):
     return None
 
 
+def signed_archive(repo, name):
+    candidates = list(repo.glob(f"{name}-[0-9r]*.pkg.tar.zst"))
+    if len(candidates) != 1 or not candidates[0].with_name(candidates[0].name + ".sig").is_file():
+        raise InstallError(T("В ISO отсутствует пакет или его подпись: {0}", name))
+    return candidates[0]
+
+
 def install_furros_repo(repo, desktop):
     """Install signed packages and the trust anchor carried by the installation medium."""
     fingerprint = (repo / "furros.fingerprint").read_text().strip().upper()
@@ -728,10 +852,7 @@ def install_furros_repo(repo, desktop):
         run(["pacman-key", "--lsign-key", fingerprint], chroot=True)
         archives = []
         for name in names:
-            candidates = list(repo.glob(f"{name}-[0-9]*.pkg.tar.zst"))
-            if len(candidates) != 1:
-                raise InstallError(f"Expected one signed ISO package for {name}")
-            archive = candidates[0]
+            archive = signed_archive(repo, name)
             for source in (archive, archive.with_name(archive.name + ".sig")):
                 shutil.copyfile(source, staging / source.name)
             archives.append(f"{inside}/{archive.name}")
@@ -742,17 +863,19 @@ def install_furros_repo(repo, desktop):
         (staging / "pacman.conf").write_text(signature_conf)
         run(["pacman", "-U", "--config", f"{inside}/pacman.conf", "--noconfirm", "--needed",
              "--overwrite", "/etc/skel/*", "--overwrite", "/etc/xdg/*", "--overwrite", "/etc/dconf/*",
-             *archives], chroot=True)
+             *archives], chroot=True, env={"LC_ALL": "C"}, detail=True)
+        verify_installed(names)
         if player := wallpaper_player(desktop):
-            candidates = list(repo.glob(f"{player}-[0-9r]*.pkg.tar.zst"))
-            if len(candidates) == 1:
-                archive = candidates[0]
-                signature = archive.with_name(archive.name + ".sig")
-                if signature.is_file():
-                    for source in (archive, signature):
-                        shutil.copyfile(source, staging / source.name)
-                    run(["pacman", "-U", "--config", f"{inside}/pacman.conf", "--noconfirm", "--needed",
-                         f"{inside}/{archive.name}"], chroot=True, check=False)
+            try:
+                archive = signed_archive(repo, player)
+                for source in (archive, archive.with_name(archive.name + ".sig")):
+                    shutil.copyfile(source, staging / source.name)
+                run(["pacman", "-U", "--config", f"{inside}/pacman.conf", "--noconfirm", "--needed",
+                     f"{inside}/{archive.name}"], chroot=True, env={"LC_ALL": "C"}, detail=True)
+                verify_installed([player])
+            except InstallError as error:
+                run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True)
+                offer_skip(player, error)
         mirrorlist = MNT / "etc/pacman.d/furros-mirrorlist"
         try:
             lines = (line.strip() for line in mirrorlist.read_text(encoding="utf-8").splitlines())
@@ -870,9 +993,7 @@ NVIDIA_MODULES = ["nvidia", "nvidia_modeset", "nvidia_uvm", "nvidia_drm"]
 
 
 def nvidia_legacy_driver(plan):
-    """GTX 750 .. 10xx: the proprietary 580xx driver from [furros] (furros_hw.plan sets repo_packages), now that the
-    repository is configured. On these cards nouveau often shows no picture at all. If anything fails the install
-    goes on with nouveau: the driver packages are removed again, since nvidia-580xx-utils blacklists nouveau."""
+    """Offer nouveau if the optional legacy driver cannot be installed safely."""
     gpu = plan.get("_gpu") or {}
     pkgs = gpu.get("repo_packages")
     if not pkgs:
@@ -881,11 +1002,38 @@ def nvidia_legacy_driver(plan):
         warn("Проприетарный драйвер NVIDIA недоступен в этой сборке. Установлен nouveau.")
         return
     progress(72, "Ставлю драйвер NVIDIA для {0}", gpu.get("repo_card", "NVIDIA"))
-    # -Syu: linux-headers must match the kernel; the dkms pacman hook builds the module for it inside the chroot
-    run(["pacman", "-Syu", "--noconfirm", "--needed", *pkgs], chroot=True, env={"LC_ALL": "C"})
-    if not DRY and not any(MNT.glob("usr/lib/modules/*/updates/dkms/nvidia.ko*")):
-        raise InstallError("DKMS did not build the NVIDIA kernel module")
+    driver_packages = {name for name in pkgs if name.startswith(("nvidia-580xx-", "lib32-nvidia-580xx-"))}
+    try:
+        # A synchronized full transaction keeps linux-headers compatible with the installed kernel.
+        run(["pacman", "-Syu", "--noconfirm", "--needed", *pkgs], chroot=True, env={"LC_ALL": "C"}, detail=True)
+        verify_installed(pkgs)
+        if not DRY:
+            chosen = plan.get("kernel", "linux")
+            if chosen == "linux-furros" and not plan.get("_furros_kernel"):
+                chosen = "linux"
+            if chosen not in dkms_kernels("nvidia"):
+                raise InstallError(T("DKMS не собрал модуль {0} для ядра {1}.", "nvidia", chosen))
+    except InstallError as error:
+        if not DRY:
+            installed = set(run(["pacman", "-Qq"], chroot=True, detail=True).splitlines())
+            # The proprietary utilities blacklist nouveau. Remove them before offering to proceed.
+            if installed_driver := sorted(installed & driver_packages):
+                run(["pacman", "-R", "--noconfirm", *installed_driver], chroot=True, env={"LC_ALL": "C"}, detail=True)
+            run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True)
+            verify_installed(plan.get("_base_packages", []), plan.get("_package_groups", {}))
+        offer_skip("NVIDIA 580xx", T("{0} · При пропуске останется драйвер nouveau.", error))
+        return
     gpu["early_kms"], gpu["drop_kms"] = NVIDIA_MODULES, True
+
+
+def dkms_kernels(module):
+    result = set()
+    for path in MNT.glob(f"usr/lib/modules/*/updates/dkms/{module}.ko*"):
+        try:
+            result.add((path.parents[2] / "pkgbase").read_text().strip())
+        except OSError:
+            continue
+    return result
 
 
 def broadcom_driver(plan):
@@ -898,27 +1046,27 @@ def broadcom_driver(plan):
         kernels.append("linux-furros")
 
     progress(73, "Настраиваю Wi-Fi Broadcom")
+    packages = furros_hw.broadcom_packages(kernels)
     try:
         # The required packages already synchronized the target database. Use the same kernel versions.
-        run(["pacman", "-S", "--needed", "--noconfirm", *furros_hw.broadcom_packages(kernels)],
-            chroot=True, env={"LC_ALL": "C"})
+        run(["pacman", "-S", "--needed", "--noconfirm", *packages],
+            chroot=True, env={"LC_ALL": "C"}, detail=True)
         if DRY:
             return
-        built = set()
-        for module in MNT.glob("usr/lib/modules/*/updates/dkms/wl.ko*"):
-            try:
-                built.add((module.parents[2] / "pkgbase").read_text().strip())
-            except OSError:
-                continue
+        verify_installed(packages)
+        built = dkms_kernels("wl")
         if not built.intersection(kernels):
-            # Keep the in-kernel Wi-Fi fallback if DKMS installed only the driver's blacklist.
-            run(["pacman", "-R", "--noconfirm", "broadcom-wl-dkms"], chroot=True)
-            raise InstallError("DKMS did not build the Broadcom kernel module")
+            raise InstallError(T("DKMS не собрал модуль {0} для ядра {1}.", "wl", ", ".join(kernels)))
         if missing := sorted(set(kernels) - built):
             out(f"! Broadcom module missing for: {', '.join(missing)}")
             warn("Драйвер Broadcom собрался только для части ядер. Если Wi-Fi недоступен, выбери другое ядро в меню загрузки.")
     except InstallError as error:
-        out(f"! Broadcom: {error}")
+        if not DRY:
+            installed = set(run(["pacman", "-Qq"], chroot=True, detail=True).splitlines())
+            if "broadcom-wl-dkms" in installed:
+                run(["pacman", "-R", "--noconfirm", "broadcom-wl-dkms"], chroot=True, env={"LC_ALL": "C"}, detail=True)
+            run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True)
+        offer_skip("Broadcom Wi-Fi", error)
         warn("Драйвер Wi-Fi Broadcom не удалось настроить. После перезагрузки подключись по кабелю или через USB-модем телефона и запусти sudo furros-drivers --install.")
 
 
@@ -1438,6 +1586,8 @@ def furrboot(plan):
 def finish(plan):
     step("finish")
     progress(98, "Убираю за собой")
+    verify_installed(plan.get("_base_packages", []), plan.get("_package_groups", {}))
+    run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True, quiet=True)
     for kernel in {"linux", plan.get("kernel", "linux")}:
         if kernel == "linux-furros" and not plan.get("_furros_kernel"):
             continue
@@ -1452,17 +1602,20 @@ def finish(plan):
     progress(100, "Готово! Гав!")
 
 
-STEPS = [prepare, partition, install_packages, copy_furros_files, furros_kernel, nvidia_legacy_driver, broadcom_driver,
+STEPS = [prepare, check_package_plan, partition, install_packages, copy_furros_files, furros_kernel, nvidia_legacy_driver, broadcom_driver,
          configure, users, desktop_setup, extras,
          bootloader, finish]
 
 
 def main():
-    global DRY, LANG
+    global DRY, INTERACTIVE, LANG
     args = sys.argv[1:]
     if "--dry-run" in args:
         DRY = True
         args.remove("--dry-run")
+    if "--interactive" in args:
+        INTERACTIVE = True
+        args.remove("--interactive")
     if "--list-packages" in args:
         args.remove("--list-packages")
         plan = json.loads(Path(args[0]).read_text())
@@ -1472,7 +1625,10 @@ def main():
         out("@@E " + T("Установщику нужны права root"))
         return 1
     try:
-        plan = json.loads(Path(args[0]).read_text(encoding="utf-8")) if DRY and args else json.load(sys.stdin)
+        if INTERACTIVE:
+            plan = json.loads(sys.stdin.readline())
+        else:
+            plan = json.loads(Path(args[0]).read_text(encoding="utf-8")) if DRY and args else json.load(sys.stdin)
         validate_plan(plan)
         LANG = plan.get("ui_lang", "ru")
         for fn in STEPS:
