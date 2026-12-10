@@ -1,29 +1,26 @@
-# --- FurrOS live: KDE Plasma desktop ---
-plasma-desktop
-plasma-workspace
-plasma-nm
-plasma-pa
-powerdevil
-kscreen
-kde-gtk-config
-breeze
-breeze-gtk
-systemsettings
-kinfocenter
-xdg-desktop-portal-kde
+# --- FurrOS live: Xfce desktop ---
+xfce4-session
+xfwm4
+xfdesktop
+xfce4-panel
+xfce4-settings
+xfce4-appfinder
+xfce4-notifyd
+xfce4-pulseaudio-plugin
+xfce4-terminal
+thunar
+mousepad
+ristretto
+xfce4-screenshooter
+file-roller
+gparted
+gvfs
 sddm
-sddm-kcm
-# Live safe graphics uses a minimal X11 session when Plasma Wayland cannot start.
+# Live safe graphics uses a minimal X11 session with software rendering.
 openbox
 xorg-server
+xorg-xset
 xf86-video-fbdev
-konsole
-dolphin
-kate
-ark
-spectacle
-gwenview
-partitionmanager
 firefox
 firefox-i18n-ru
 firefox-i18n-pl
