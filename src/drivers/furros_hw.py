@@ -217,6 +217,17 @@ def broadcom_packages(kernels):
     return ["broadcom-wl-dkms", *headers]
 
 
+def module_kernel_versions(root, kernels, module):
+    """Map installed kernel releases to their DKMS module status."""
+    versions = {}
+    for pkgbase in (root / "usr/lib/modules").glob("*/pkgbase"):
+        if pkgbase.read_text().strip() in kernels:
+            versions[pkgbase.parent.name] = any(
+                (pkgbase.parent / "updates/dkms").glob(f"{module}.ko*")
+            )
+    return versions
+
+
 def for_kernels(res, kernels, dkms=False):
     """Fit a plan() to the installed kernels. Prebuilt nvidia-open is built for the stock `linux` only: with zen, lts
     or the FurrOS kernel (dkms=True: it is added later) the module comes from nvidia-open-dkms, built for every kernel,
@@ -282,6 +293,16 @@ def main(argv):
         r = subprocess.run(["pacman", "-Syu", "--needed", *missing])
         if r.returncode:
             return r.returncode
+    if p["broadcom"]:
+        versions = module_kernel_versions(Path("/"), kernels, "wl")
+        for release, built in versions.items():
+            if not built:
+                subprocess.run(["dkms", "autoinstall", "-k", release])
+        versions = module_kernel_versions(Path("/"), kernels, "wl")
+        if not versions or not all(versions.values()):
+            releases = ", ".join(release for release, built in versions.items() if not built)
+            print(f"! Broadcom: модуль wl не собран / module not built ({releases or ', '.join(kernels)}).")
+            return 1
     rebuild = bool(p["early_kms"])
     for name, text in (p.get("modprobe") or {}).items():
         f = Path("/etc/modprobe.d") / name
