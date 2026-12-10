@@ -828,7 +828,7 @@ class DiskPage(Page):
         self.body.addLayout(self.cards_box)
         self.cards = []
 
-        # "own partitions": the person partitions (KDE Partition Manager is on the live medium), then picks a
+        # "own partitions": the person partitions with the live partition manager, then picks a
         # partition for FurrOS (formatted) and an existing EFI partition (only added to)
         self.manual_box = QFrame()
         self.manual_box.setObjectName("card")
@@ -1007,7 +1007,14 @@ class DiskPage(Page):
         self.sync()
 
     def open_partition_manager(self):
-        subprocess.Popen(["partitionmanager"], start_new_session=True)
+        if shutil.which("gparted"):
+            command = ["gparted"]
+            if os.geteuid() != 0:
+                # GParted needs root and access to the live X11 display.
+                command = ["sudo", "-n", "--preserve-env=DISPLAY,XAUTHORITY", *command]
+        else:
+            command = ["partitionmanager"]
+        subprocess.Popen(command, start_new_session=True)
 
     def why_not(self, d):
         """Why this disk can't be used in the current mode ("" = it can)."""

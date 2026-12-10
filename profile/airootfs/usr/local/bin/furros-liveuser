@@ -40,48 +40,11 @@ done
 cp /usr/share/applications/furros-installer.desktop "$H/.config/autostart/"
 touch "$H/.config/furros/academy-shown"
 
-# Live session only: never lock the screen and never blank it, so a user without a
-# password is not stuck at a lock screen while the installer downloads packages.
-cat > "$H/.config/kscreenlockerrc" <<'EOF'
-[Daemon]
-Autolock=false
-LockOnResume=false
-Timeout=0
-EOF
-cat > "$H/.config/powermanagementprofilesrc" <<'EOF'
-[AC][DPMSControl]
-idleTime=7200
-
-[AC][DimDisplay]
-idleTime=7200
-
-[AC][SuspendSession]
-idleTime=0
-suspendType=0
-
-[Battery][DPMSControl]
-idleTime=7200
-
-[Battery][DimDisplay]
-idleTime=7200
-
-[Battery][SuspendSession]
-idleTime=0
-suspendType=0
-
-[LowBattery][DPMSControl]
-idleTime=7200
-
-[LowBattery][SuspendSession]
-idleTime=0
-suspendType=0
-EOF
-# belt and braces: kill any blanking the moment the session starts, X11 or Wayland
+# Keep the passwordless live X11 session visible during installation.
 cat > "$H/.config/autostart/furros-nolock.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=FurrOS live no-blank
-Exec=/bin/sh -c "xset s off -dpms 2>/dev/null; sleep 4; qdbus org.freedesktop.ScreenSaver /ScreenSaver SetActive false 2>/dev/null; true"
-X-KDE-autostart-phase=2
+Exec=/usr/bin/xset s off -dpms
 NoDisplay=true
 EOF
