@@ -8,6 +8,7 @@ Protocol on stdout (one per line):
     anything else            log output
 """
 import configparser
+import hashlib
 import json
 import os
 import re
@@ -19,6 +20,7 @@ import threading
 import time
 import tempfile
 import tomllib
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -29,12 +31,18 @@ import furros_hw  # noqa: E402
 from furros_wallpaper_assets import fetch_video, load_video_manifest  # noqa: E402
 from repo_urls import repository_urls  # noqa: E402
 from i18n import STRINGS  # noqa: E402
-from mirrors import prioritize_mirrorlist  # noqa: E402
+from mirrors import deprioritize_mirrors, prioritize_mirrorlist  # noqa: E402
 from package_progress import PackageProgress  # noqa: E402
 
 MNT = Path("/mnt/furros")
 SHARE = Path("/usr/share/furros")
 MIRRORLIST = Path("/etc/pacman.d/mirrorlist")
+PACMAN_SYNC = Path("/var/lib/pacman/sync")
+OFFLINE_REPO = SHARE / "offline-packages"
+PACKAGE_CACHE = Path("/tmp/furros-package-cache")
+HYPRLAND_CONFIG = Path(".config/hypr/hyprland.lua")
+DOWNLOAD_ATTEMPTS = 3
+MIRROR_DOWNLOAD_ERROR = re.compile(r"^error: failed retrieving file '.+' from (\S+?)\s*:\s+")
 DRY = False
 INTERACTIVE = False
 LANG = "ru"
@@ -67,6 +75,10 @@ def warn(message, *args):
 
 
 class InstallError(Exception):
+    pass
+
+
+class StalePackagesError(InstallError):
     pass
 
 
@@ -119,6 +131,43 @@ def run(cmd, *, input=None, check=True, chroot=False, stream=None, env=None, det
     return "\n".join(buf)
 
 
+def run_package_download(cmd, percent, *, chroot=False, stream=None):
+    """Retry an aborted download before pacman starts changing installed packages."""
+    mirrorlist = MNT / MIRRORLIST.relative_to("/") if chroot else MIRRORLIST
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        failed_hosts = set()
+        download_failed = False
+        modifying_packages = False
+        missing_archive = False
+
+        def on_line(line):
+            nonlocal download_failed, modifying_packages, missing_archive
+            if match := MIRROR_DOWNLOAD_ERROR.match(line):
+                failed_hosts.add(match[1].lower())
+                missing_archive |= ".pkg.tar." in line and "returned error: 404" in line
+            if line.startswith(("error:", "warning:")) and "failed to retrieve some files" in line:
+                download_failed = True
+            if failed_hosts and line.startswith("error: failed to synchronize all databases"):
+                download_failed = True
+            if line.startswith(":: Processing package changes"):
+                modifying_packages = True
+            if stream:
+                stream(line)
+
+        try:
+            return run(cmd, chroot=chroot, stream=on_line, env={"LC_ALL": "C"}, detail=True)
+        except InstallError as error:
+            if not download_failed or modifying_packages:
+                raise
+            if attempt == DOWNLOAD_ATTEMPTS:
+                if missing_archive:
+                    raise StalePackagesError(str(error)) from error
+                raise
+            deprioritize_mirrors(mirrorlist, failed_hosts)
+            progress(percent, "Повторяю скачивание пакетов ({0}/{1})", attempt + 1, DOWNLOAD_ATTEMPTS)
+            time.sleep(attempt * 2)
+
+
 def write(path, text, mode=None):
     path = Path(str(MNT) + str(path)) if str(path).startswith("/") else Path(path)
     out(f"# write {path}")
@@ -153,6 +202,9 @@ def validate_plan(plan):
         raise InstallError(f"Password must have at least {catalog.MIN_PASSWORD_LENGTH} characters and no line breaks or NUL")
     if plan.get("filesystem", "ext4") not in ("btrfs", "ext4"):
         raise InstallError("Unsupported filesystem")
+    if plan.get("offline") and (plan.get("desktop") != catalog.OFFLINE_DESKTOP
+                                or plan.get("kernel", "linux") != "linux" or plan.get("apps")):
+        raise InstallError("The offline profile requires Xfce, the standard kernel and no optional app bundles")
     if plan.get("ui_lang", "ru") not in ("ru", "en", "es", "pl"):
         raise InstallError("Unsupported installer language")
     if plan.get("layout_toggle", "grp:alt_shift_toggle") not in dict(catalog.LAYOUT_TOGGLES):
@@ -202,6 +254,13 @@ def unmount_installation():
 # ------------------------------------------------------------------ steps
 def prepare(plan):
     step("prepare")
+    if plan.get("offline"):
+        if not DRY and not all((OFFLINE_REPO / f"{repo}.db").is_file() for repo in ("core", "extra")):
+            raise InstallError(T("В этом образе нет пакетов для установки без интернета."))
+        progress(3, "Проверяю ключи Arch Linux")
+        for flag in ("--init", "--populate"):
+            run(["pacman-key", flag], detail=True)
+        return
     progress(1, "Проверяю интернет и часы")
     run("timedatectl set-ntp true", check=False)
     if not DRY:
@@ -211,6 +270,17 @@ def prepare(plan):
             progress(2, "Проверено зеркал: {0}. Быстрые поставлены первыми", mirrors)
         else:
             progress(2, "Использую текущий список зеркал Arch Linux")
+    prepare_keyring()
+    run("sed -i 's/^#\\?ParallelDownloads.*/ParallelDownloads = 2/' /etc/pacman.conf")
+    # Keep pacman's idle timeout and its built-in mirror fallback.
+    run("sed -i '/^DisableDownloadTimeout/d' /etc/pacman.conf")
+    if wants_multilib(plan):
+        run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' /etc/pacman.conf")
+    # Verify a signed package even when archlinux-keyring is already up to date.
+    run_package_download(["pacman", "-Sy", "--noconfirm", "archlinux-keyring"], 3)
+
+
+def prepare_keyring():
     progress(3, "Проверяю ключи Arch Linux")
     # pacstrap verifies downloads with the live keyring, even with -K.
     try:
@@ -218,13 +288,9 @@ def prepare(plan):
     except InstallError as error:
         run(["systemctl", "--no-pager", "status", "pacman-init.service", "systemd-time-wait-sync.service"], check=False)
         raise InstallError(T("Не удалось подготовить ключи Arch Linux. Проверь дату, время и подключение к интернету.")) from error
-    run("sed -i 's/^#\\?ParallelDownloads.*/ParallelDownloads = 2/' /etc/pacman.conf")
-    # Keep pacman's idle timeout and its built-in mirror fallback.
-    run("sed -i '/^DisableDownloadTimeout/d' /etc/pacman.conf")
-    if wants_multilib(plan):
-        run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' /etc/pacman.conf")
-    # Verify a signed package even when archlinux-keyring is already up to date.
-    run(["pacman", "-Sy", "--noconfirm", "archlinux-keyring"], detail=True)
+
+
+def release_previous_installation(_plan):
     if not DRY and os.path.ismount(MNT):
         source = run(["findmnt", "-nro", "SOURCE", "--mountpoint", str(MNT)]).split("[", 1)[0].strip()
         unmount_installation()
@@ -387,7 +453,7 @@ def shrink_windows(disk, shrink):
     run(["sfdisk", "-N", str(num), "--no-act", disk], input=f",{new // ss}\n")
     out("partition table before:\n" + subprocess.run(["sfdisk", "-d", disk], capture_output=True, text=True).stdout)
 
-    progress(3, "Сжимаю раздел Windows {0} (не выключай компьютер)", p)
+    progress(41, "Сжимаю раздел Windows {0} (не выключай компьютер)", p)
     run(["ntfsresize", "--force", "--size", str(new), p])
     run(["sfdisk", "-N", str(num), disk], input=f",{new // ss}\n")
     run(f"partprobe {disk}; udevadm settle", check=False)
@@ -415,7 +481,7 @@ def partition_alongside(plan):
     gib = 1024 ** 3 // ss
     if (last - first + 1) < 20 * gib:
         raise InstallError(T("На диске меньше 20 ГБ свободного места: освободи место в Windows («Сжать том»)"))
-    progress(4, "Создаю разделы FurrOS в свободном месте {0}", disk)
+    progress(42, "Создаю разделы FurrOS в свободном месте {0}", disk)
     if boot_in_root(plan):
         run(["sgdisk", "-n", f"0:{first}:{last}", "-t", "0:8304", "-c", "0:FurrOS", disk])
     else:
@@ -484,7 +550,7 @@ def prepare_manual(plan):
     if free < ESP_MIN_FREE:
         raise InstallError(T("В разделе EFI меньше {0} МБ свободного места, загрузчик FurrOS туда не поместится. Диск не тронут",
                              ESP_MIN_FREE // 1024 ** 2))
-    progress(4, "Готовлю раздел {0}", root)
+    progress(42, "Готовлю раздел {0}", root)
     run(["swapoff", root], check=False)
     run(["umount", "--all-targets", root], check=False)
     run(["udevadm", "settle"], detail=True)
@@ -505,7 +571,7 @@ def partition(plan):
         return make_filesystems(plan, None, root, esp)
     if not DRY and is_live_medium(disk):
         raise InstallError(T("Это флешка, с которой запущена FurrOS: на неё ставить нельзя. Выбери другой диск"))
-    progress(4, "Размечаю {0}", disk)
+    progress(42, "Размечаю {0}", disk)
     release_disk(disk)
     run(["wipefs", "-af", disk], detail=True)
     run(f"sgdisk --zap-all {disk}", check=False)
@@ -545,12 +611,12 @@ def make_filesystems(plan, boot, root, esp):
         require_unused_device(boot)
     target = root
     if plan.get("encrypt"):
-        progress(6, "Шифрую диск (LUKS2)")
+        progress(43, "Шифрую диск (LUKS2)")
         run(["cryptsetup", "-q", "luksFormat", "--type", "luks2", root, "-"], input=plan["encrypt_password"])
         run(["cryptsetup", "open", root, "cryptroot", "-"], input=plan["encrypt_password"])
         target = "/dev/mapper/cryptroot"
 
-    progress(7, "Создаю файловые системы")
+    progress(44, "Создаю файловые системы")
     fs = plan.get("filesystem", "ext4")
     if fs == "btrfs":
         run(["mkfs.btrfs", "-f", "-L", "FurrOS", target], detail=True)
@@ -630,6 +696,8 @@ def packages_for(plan, include_apps=True):
         for bundle in selected_app_bundles(plan):
             pk += app_bundle_packages(plan, bundle)
     pk += gpu_packages(plan)
+    if plan.get("offline"):
+        pk.append("firefox")
     if de["id"] in catalog.VIDEO_DESKTOPS:
         # always, not only when a live wallpaper is picked in the installer: it can be picked later in the
         # wallpapers app (tester report 22.11: KDE, still wallpaper at install, live one later never moved).
@@ -659,6 +727,8 @@ def wants_multilib(plan):
 
 def gpu_packages(plan):
     """Graphics drivers for the cards in this machine (see src/drivers/furros_hw.py)."""
+    if plan.get("offline"):
+        return catalog.OFFLINE_GRAPHICS
     if DRY:
         return ["mesa"]
     kernel = plan.get("kernel", "linux")
@@ -688,10 +758,25 @@ def verify_installed(targets, groups=None):
 def check_package_plan(plan):
     if DRY:
         return
+    if plan["desktop"] == "hyprland" and not (SHARE / "skel/hyprland" / HYPRLAND_CONFIG).is_file():
+        raise InstallError(T("В этом образе отсутствует конфигурация Hyprland."))
     progress(4, "Проверяю доступность пакетов")
-    available = set(run(["pacman", "-Slq"], detail=True, quiet=True).splitlines())
+    with tempfile.TemporaryDirectory(prefix="furros-package-plan-") as directory:
+        database = Path(directory)
+        if plan.get("offline"):
+            config = local_package_config(database, OFFLINE_REPO, ("core", "extra"))
+            pacman = ["pacman", "--config", str(config), "--dbpath", str(database)]
+            run([*pacman, "-Sy", "--noconfirm"], detail=True)
+        else:
+            (database / "sync").symlink_to(PACMAN_SYNC, target_is_directory=True)
+            pacman = ["pacman", "--dbpath", str(database)]
+        resolve_package_plan(plan, pacman)
+
+
+def resolve_package_plan(plan, pacman):
+    available = set(run([*pacman, "-Slq"], detail=True, quiet=True).splitlines())
     groups = {}
-    for line in run(["pacman", "-Sgg"], detail=True, quiet=True).splitlines():
+    for line in run([*pacman, "-Sgg"], detail=True, quiet=True).splitlines():
         fields = line.split()
         if len(fields) == 2 and fields[1] in available:
             groups.setdefault(fields[0], set()).add(fields[1])
@@ -704,22 +789,19 @@ def check_package_plan(plan):
     multilib = wants_multilib(plan)
     if missing := sorted(set(required) - selectable):
         raise InstallError(T("Пакеты отсутствуют в репозиториях: {0}", ", ".join(missing)))
-    # Resolve packages as if installing on an empty system, using the current live repository databases.
-    with tempfile.TemporaryDirectory(prefix="furros-package-plan-") as directory:
-        database = Path(directory)
-        (database / "local").mkdir()
-        (database / "sync").symlink_to(Path("/var/lib/pacman/sync"), target_is_directory=True)
-        resolve = ["pacman", "--dbpath", str(database), "-Sp", "--print-format", "%n", "--noconfirm"]
+    resolve = [*pacman, "-Sp", "--print-format", "%n", "--noconfirm"]
+    try:
+        run([*resolve, *required], env={"LC_ALL": "C"}, detail=True, quiet=True)
+    except InstallError as error:
+        raise InstallError(T("Не удалось установить базовую систему: {0}", error)) from error
+    for bundle in selected_app_bundles(plan):
+        packages = app_bundle_packages(plan, bundle)
+        if not packages:
+            continue
         try:
-            run([*resolve, *required], env={"LC_ALL": "C"}, detail=True, quiet=True)
+            run([*resolve, *dict.fromkeys(required + packages)], env={"LC_ALL": "C"}, detail=True, quiet=True)
         except InstallError as error:
-            raise InstallError(T("Не удалось установить базовую систему: {0}", error)) from error
-        for bundle in selected_app_bundles(plan):
-            if packages := app_bundle_packages(plan, bundle):
-                try:
-                    run([*resolve, *dict.fromkeys(required + packages)], env={"LC_ALL": "C"}, detail=True, quiet=True)
-                except InstallError as error:
-                    skip_app_bundle(plan, bundle, error)
+            skip_app_bundle(plan, bundle, error)
     if multilib != wants_multilib(plan):
         required = packages_for(plan, include_apps=False)
     plan["_base_packages"] = required
@@ -743,14 +825,86 @@ def check_package_plan(plan):
             gpu["repo_packages"] = []
 
 
-def install_packages(plan):
-    step("packages")
-    pkgs = plan.get("_base_packages") or packages_for(plan, include_apps=False)
-    groups = plan.get("_package_groups", {})
-    multilib = wants_multilib(plan)
-    progress(10, "Готовлю установку пакетов")
-    # pacstrap puts the package cache under the new root unless the host cache was requested.
-    status = PackageProgress(MNT / "var/cache/pacman/pkg", progress)
+def local_package_config(directory, repository, repos, *, cache=None):
+    conf = directory / "pacman-local.conf"
+    text = ("[options]\nArchitecture = auto\nCheckSpace\nSigLevel = Required DatabaseOptional\n"
+            f"CacheDir = {cache or repository}\n")
+    for repo in repos:
+        text += f"\n[{repo}]\nServer = {repository.as_uri()}\n"
+    conf.write_text(text, encoding="utf-8")
+    return conf
+
+
+def verify_package_cache(pacman, targets, cache):
+    prefix = "FURROS-PACKAGE "
+    manifest = run([*pacman, "-Sp", "--print-format", prefix + "%f %h", "--noconfirm", *targets],
+                   env={"LC_ALL": "C"}, detail=True, quiet=True)
+    entries = [line.removeprefix(prefix) for line in manifest.splitlines() if line.startswith(prefix)]
+    if not entries:
+        raise InstallError("Empty base package transaction")
+    for line in entries:
+        name, _, expected = line.partition(" ")
+        if (not re.fullmatch(r"[a-zA-Z0-9._+@:-]+\.pkg\.tar(?:\.[a-z0-9]+)?", name)
+                or not re.fullmatch(r"[0-9a-f]{64}", expected)):
+            raise InstallError(f"Invalid package manifest entry: {line}")
+        file = cache / name
+        try:
+            with file.open("rb") as stream:
+                actual = hashlib.file_digest(stream, "sha256").hexdigest()
+        except OSError as error:
+            raise InstallError(f"Cannot read cached package {name}: {error}") from error
+        if actual != expected:
+            raise InstallError(f"Cached package checksum mismatch: {name}")
+
+
+def prefetch_base_packages(plan):
+    if DRY:
+        return
+    step("download")
+    directory = plan["_work"]
+    database = directory / "db"
+    database.mkdir()
+    targets = plan["_base_packages"]
+    repos = ("core", "extra", "multilib") if wants_multilib(plan) else ("core", "extra")
+    offline = plan.get("offline")
+    cache = OFFLINE_REPO if offline else PACKAGE_CACHE
+    repo = OFFLINE_REPO if offline else directory / "repo"
+    conf = local_package_config(directory, repo, repos, cache=cache)
+    local_cmd = ["pacman", "--config", str(conf), "--dbpath", str(database)]
+    if offline:
+        run([*local_cmd, "-Sy", "--noconfirm"], detail=True)
+    else:
+        cache.mkdir(mode=0o755, exist_ok=True)
+        if cache.is_symlink() or cache.stat().st_uid != 0 or cache.stat().st_mode & 0o022:
+            raise InstallError("Unsafe installer package cache directory")
+        repo.mkdir()
+        # The download and subsequent install use the same repository databases.
+        shutil.copytree(PACMAN_SYNC, database / "sync")
+        download_cmd = ["pacman", "--dbpath", str(database), "--cachedir", str(cache)]
+        progress(10, "Скачиваю пакеты с зеркал Arch Linux")
+        with package_progress(cache) as status:
+            download = ["stdbuf", "-oL", *download_cmd, "-Sw", "--noconfirm"]
+            try:
+                run_package_download([*download, *targets], 10, stream=status.on_line)
+            except StalePackagesError:
+                run_package_download([*download_cmd, "-Syy", "--noconfirm"], 10)
+                resolve_package_plan(plan, download_cmd)
+                targets = plan["_base_packages"]
+                run_package_download([*download, *targets], 10, stream=status.on_line)
+        for name in repos:
+            for suffix in (".db", ".db.sig"):
+                source = database / "sync" / (name + suffix)
+                if source.is_file():
+                    shutil.copyfile(source, repo / source.name)
+    progress(40, "Проверяю подписи и целостность пакетов")
+    verify_package_cache(local_cmd, targets, cache)
+    run([*local_cmd, "-Sw", "--noconfirm", *targets], env={"LC_ALL": "C"}, detail=True)
+    plan["_package_config"] = conf
+
+
+@contextmanager
+def package_progress(cache, report=progress, **ranges):
+    status = PackageProgress(cache, report, **ranges)
     done = threading.Event()
 
     def watch():
@@ -760,28 +914,50 @@ def install_packages(plan):
     monitor = threading.Thread(target=watch, daemon=True)
     monitor.start()
     try:
-        # bufsize in run() only controls Python's side of the pipe, not pacman's stdout.
-        try:
-            run(["stdbuf", "-oL", "pacstrap", "-K", str(MNT), *pkgs], stream=status.on_line,
-                env={"LC_ALL": "C"}, detail=True)
-            verify_installed(pkgs, groups)
-        except InstallError as error:
-            raise InstallError(T("Не удалось установить базовую систему: {0}", error)) from error
+        yield status
     finally:
         done.set()
         monitor.join()
+
+
+def install_packages(plan):
+    step("packages")
+    pkgs = plan.get("_base_packages") or packages_for(plan, include_apps=False)
+    groups = plan.get("_package_groups", {})
+    multilib = wants_multilib(plan)
+    progress(44, "Готовлю установку пакетов")
+    cmd = ["stdbuf", "-oL", "pacstrap", "-K"]
+    config = plan.get("_package_config")
+    if config is not None:
+        cmd += ["-c", "-C", str(config)]
+    with package_progress(PACKAGE_CACHE) as status:
+        try:
+            run([*cmd, str(MNT), *pkgs], stream=status.on_line, env={"LC_ALL": "C"}, detail=True)
+            verify_installed(pkgs, groups)
+        except InstallError as error:
+            raise InstallError(T("Не удалось установить базовую систему: {0}", error)) from error
     if multilib:
         run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' " + f"{MNT}/etc/pacman.conf")
     run(f"sed -i 's/^#Color/Color\\nILoveCandy/' {MNT}/etc/pacman.conf")
     run(["cp", str(MIRRORLIST), str(MNT / "etc/pacman.d/mirrorlist")])
-    for bundle in selected_app_bundles(plan):
-        packages = app_bundle_packages(plan, bundle)
-        if not packages:
-            continue
-        out(f"Installing optional app bundle: {bundle['id']}")
+    bundles = [(bundle, packages) for bundle in selected_app_bundles(plan)
+               if (packages := app_bundle_packages(plan, bundle))]
+    for index, (bundle, packages) in enumerate(bundles):
+        start = 68 + 2 * index / len(bundles)
+        install = 68 + (2 * index + 1) / len(bundles)
+        end = 68 + (2 * index + 2) / len(bundles)
+        name = T(bundle["name"])
+
+        def report(percent, message, *args):
+            progress(percent, "Набор «{0}» · {1}", name, T(message, *args))
+
+        progress(start, "Готовлю набор «{0}»", name)
         try:
-            run(["pacman", "-S", "--needed", "--noconfirm", *packages],
-                chroot=True, env={"LC_ALL": "C"}, detail=True)
+            with package_progress(MNT / "var/cache/pacman/pkg", report,
+                                  download=(start, install), install=(install, end)) as status:
+                # Put stdbuf inside the chroot so non-terminal output stays current.
+                run_package_download(["stdbuf", "-oL", "pacman", "-S", "--needed", "--noconfirm", *packages],
+                                     start, chroot=True, stream=status.on_line)
             verify_installed(packages, groups)
         except InstallError as error:
             if not DRY:
@@ -928,7 +1104,9 @@ def copy_furros_files(plan):
     if de["id"] not in catalog.VIDEO_DESKTOPS:
         video = plan["wallpaper_video"] = ""
     video_path = f"{bg}/animated/{video}" if video else ""
-    if video and not DRY and not (MNT / video_path.lstrip("/")).is_file():
+    if plan.get("offline") and video:
+        video_path = plan["wallpaper_video"] = ""
+    elif video and not DRY and not (MNT / video_path.lstrip("/")).is_file():
         manifest_path = MNT / bg.lstrip("/") / "animated/video-manifest.json"
         manifest = load_video_manifest(manifest_path)
         downloaded = f"/var/lib/furros/wallpapers/{video}"
@@ -953,6 +1131,8 @@ def copy_furros_files(plan):
     skel = SHARE / "skel" / de["id"]
     if skel.exists() and not DRY:
         shutil.copytree(skel, MNT / "etc/skel", dirs_exist_ok=True)
+        if de["id"] == "hyprland":
+            shutil.copytree(skel, MNT / "usr/share/furros/skel/hyprland", dirs_exist_ok=True)
     localize_skel(plan.get("ui_lang", "ru"))
     run("/usr/local/bin/furros-brand", chroot=True)
     lang = plan.get("ui_lang", "ru")
@@ -1019,7 +1199,8 @@ def nvidia_legacy_driver(plan):
         for name in sorted(driver_packages):
             signed_archive(repo, name)
         headers = [name for name in pkgs if name not in driver_packages and name != "linux-furros-headers"]
-        run(["pacman", "-S", "--noconfirm", "--needed", *headers], chroot=True, env={"LC_ALL": "C"}, detail=True)
+        if headers:
+            run_package_download(["pacman", "-S", "--noconfirm", "--needed", *headers], 72, chroot=True)
         verify_installed(headers)
         with tempfile.TemporaryDirectory(prefix="furros-nvidia-", dir=MNT / "var/tmp") as tmp:
             install_signed_archives(repo, sorted(driver_packages), Path(tmp))
@@ -1064,8 +1245,7 @@ def broadcom_driver(plan):
     packages = furros_hw.broadcom_packages(kernel for kernel in kernels if kernel != "linux-furros")
     try:
         # The required packages already synchronized the target database. Use the same kernel versions.
-        run(["pacman", "-S", "--needed", "--noconfirm", *packages],
-            chroot=True, env={"LC_ALL": "C"}, detail=True)
+        run_package_download(["pacman", "-S", "--needed", "--noconfirm", *packages], 73, chroot=True)
         if DRY:
             return
         verify_installed(packages)
@@ -1287,6 +1467,8 @@ def users(plan):
     u = plan["username"]
     run(["useradd", "-m", "-G", "wheel,audio,video,input,storage", "-s", "/bin/bash", "-c", plan.get("fullname", u), u],
         chroot=True)
+    if not DRY and plan["desktop"] == "hyprland" and not (MNT / "home" / u / HYPRLAND_CONFIG).is_file():
+        raise InstallError(T("В домашней папке не появилась конфигурация Hyprland."))
     run(["chpasswd"], input=f"{u}:{plan['password']}\n", chroot=True)
     if plan.get("lock_root", True):
         run(["passwd", "-l", "root"], chroot=True)
@@ -1492,7 +1674,7 @@ def extras(plan):
     if "aur" in apps:
         warn("Помощник AUR можно установить отдельно после первого входа.")
     # COSMIC's store pulls flatpak in on its own: without Flathub it would open empty
-    if "flatpak" in apps or "gaming" in apps or (MNT / "usr/bin/flatpak").is_file():
+    if not plan.get("offline") and ("flatpak" in apps or "gaming" in apps or (MNT / "usr/bin/flatpak").is_file()):
         progress(88, "Подключаю Flathub")
         try:
             run(["timeout", "--kill-after=5s", "45s", "flatpak", "remote-add", "--if-not-exists", "flathub",
@@ -1676,7 +1858,8 @@ def finish(plan):
     progress(100, "Готово! Гав!")
 
 
-STEPS = [prepare, check_package_plan, partition, install_packages, copy_furros_files, furros_kernel, nvidia_legacy_driver, broadcom_driver,
+STEPS = [prepare, check_package_plan, prefetch_base_packages, release_previous_installation, partition,
+         install_packages, copy_furros_files, furros_kernel, nvidia_legacy_driver, broadcom_driver,
          configure, users, desktop_setup, extras,
          bootloader, finish]
 
@@ -1695,6 +1878,25 @@ def main():
         plan = json.loads(Path(args[0]).read_text())
         print(" ".join(packages_for(plan)))
         return 0
+    if args[:1] in (["--list-offline-packages"], ["--verify-offline-packages"]):
+        plan = {"desktop": catalog.OFFLINE_DESKTOP, "offline": True, "encrypt": True}
+        packages = set(packages_for(plan)) | {"limine"}
+        for method in catalog.INPUT_METHODS.values():
+            packages.update([*method["fonts"], *method["fcitx5"], "fcitx5", "fcitx5-configtool",
+                             "fcitx5-gtk", "fcitx5-qt"])
+        targets = sorted(packages)
+        if args[0] == "--list-offline-packages":
+            print("\n".join(targets))
+            return 0
+        repo = Path(args[1]).resolve(strict=True)
+        with tempfile.TemporaryDirectory(prefix="furros-offline-check-") as directory:
+            database = Path(directory)
+            conf = local_package_config(database, repo, ("core", "extra"))
+            pacman = ["pacman", "--config", str(conf), "--dbpath", str(database)]
+            run([*pacman, "-Sy", "--noconfirm"], detail=True)
+            verify_package_cache(pacman, targets, repo)
+            run([*pacman, "-Sw", "--noconfirm", *targets], detail=True)
+        return 0
     if not DRY and os.geteuid() != 0:
         out("@@E " + T("Установщику нужны права root"))
         return 1
@@ -1705,8 +1907,10 @@ def main():
             plan = json.loads(Path(args[0]).read_text(encoding="utf-8")) if DRY and args else json.load(sys.stdin)
         validate_plan(plan)
         LANG = plan.get("ui_lang", "ru")
-        for fn in STEPS:
-            fn(plan)
+        with tempfile.TemporaryDirectory(prefix="furros-install-") as directory:
+            plan["_work"] = Path(directory)
+            for fn in STEPS:
+                fn(plan)
     except InstallError as e:
         out(f"@@E {e}")
         return 2

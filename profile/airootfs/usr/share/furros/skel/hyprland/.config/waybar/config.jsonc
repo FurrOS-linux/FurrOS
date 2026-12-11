@@ -1,0 +1,10 @@
+{
+  "layer": "top",
+  "height": 32,
+  "modules-left": ["hyprland/workspaces"],
+  "modules-center": ["clock"],
+  "modules-right": ["pulseaudio", "network", "tray"],
+  "clock": { "format": "{:%H:%M}", "tooltip-format": "{:%A, %d %B %Y}" },
+  "pulseaudio": { "format": "{volume}%", "format-muted": "—", "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" },
+  "network": { "format-ethernet": "{ifname}", "format-wifi": "{essid}", "format-disconnected": "—" }
+}

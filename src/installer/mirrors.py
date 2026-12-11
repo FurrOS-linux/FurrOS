@@ -82,21 +82,47 @@ def prioritize_mirrorlist(mirrorlist):
     promoted = set(ranked)
     remainder = [line for line, server in lines if server not in promoted]
     updated = "\n".join([*(f"Server = {server}" for server in ranked), "", *remainder]) + "\n"
+    return len(ranked) if replace_mirrorlist(path, original, updated) else 0
 
+
+def deprioritize_mirrors(mirrorlist, failed_hosts):
+    """Move failed mirrors behind the other enabled entries for the next download."""
+    try:
+        path = mirrorlist.resolve(strict=True)
+        original = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return
+
+    failed, remaining = [], []
+    for line in original.splitlines(keepends=True):
+        match = SERVER_LINE.fullmatch(line.rstrip("\r\n"))
+        try:
+            host = urlsplit(match[1]).hostname if match else None
+        except ValueError:
+            host = None
+        (failed if host in failed_hosts else remaining).append(line)
+    if not failed or not any(SERVER_LINE.fullmatch(line.rstrip("\r\n")) for line in remaining):
+        return
+    updated = "\n".join(line.rstrip("\r\n") for line in remaining + failed) + "\n"
+    if original != updated:
+        replace_mirrorlist(path, original, updated)
+
+
+def replace_mirrorlist(path, original, updated):
     temp = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
             temp = output.name
             output.write(updated)
-        # A concurrent mirror refresh takes precedence over measurements of the old list.
+        # A concurrent mirror refresh takes precedence over changes based on the old list.
         if path.read_text(encoding="utf-8") != original:
-            return 0
+            return False
         os.chmod(temp, stat.S_IMODE(path.stat().st_mode))
         os.replace(temp, path)
     except (OSError, UnicodeError):
-        return 0
+        return False
     finally:
         if temp is not None:
             with suppress(OSError):
                 os.unlink(temp)
-    return len(ranked)
+    return True

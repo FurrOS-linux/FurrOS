@@ -75,6 +75,7 @@ fi
 
 log "Overlay FurrOS files"
 cp -rT "$SRC/profile/airootfs" "$AIR"
+test -s "$AIR/usr/share/furros/skel/hyprland/.config/hypr/hyprland.lua"
 mkdir -p "$AIR/usr/lib/furros"
 printf '%s\n' "$BUILD_VERSION" > "$AIR/usr/share/furros/build-version"
 bash "$AIR/usr/local/bin/furros-brand" --write-os-release \
@@ -342,6 +343,25 @@ elif [[ -n ${FURROS_REPO_SIGNER:-} ]]; then
     bash "$SRC/tools/build_repo.sh" "$AIR" "$WORK/repo"
     cp -a -- "$WORK/repo" "$AIR/usr/share/furros/repo"
 fi
+
+log 'Preparing the offline Xfce package repository'
+offline_repo="$AIR/usr/share/furros/offline-packages"
+offline_db="$WORK/offline-db"
+offline_conf="$WORK/offline.conf"
+mkdir -p "$offline_repo" "$offline_db"
+# The temporary build directory and its caches are private to the root build process.
+sed -E '/^[[:space:]]*(DownloadUser|SandboxUser)[[:space:]]*=/d' "$PROFILE/pacman.conf" > "$offline_conf"
+offline_targets=$(python3 "$SRC/src/installer/backend.py" --list-offline-packages)
+mapfile -t offline_packages <<< "$offline_targets"
+pacman --config "$offline_conf" --dbpath "$offline_db" --cachedir "$offline_repo" \
+    -Syw --noconfirm "${offline_packages[@]}"
+for repository in core extra; do
+    cp -L "$offline_db/sync/$repository.db" "$offline_repo/$repository.db"
+    if [[ -f $offline_db/sync/$repository.db.sig ]]; then
+        cp -L "$offline_db/sync/$repository.db.sig" "$offline_repo/$repository.db.sig"
+    fi
+done
+unshare --net python3 "$SRC/src/installer/backend.py" --verify-offline-packages "$offline_repo"
 
 log 'Building the ISO'
 mkarchiso -v -w "$WORK/work" -o "$OUT" "$PROFILE"

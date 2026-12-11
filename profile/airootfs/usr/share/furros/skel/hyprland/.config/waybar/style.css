@@ -1,0 +1,17 @@
+window#waybar {
+    background: #211820;
+    color: #f6eaf2;
+}
+
+#workspaces button,
+#clock,
+#network,
+#pulseaudio,
+#tray {
+    padding: 0 10px;
+}
+
+#workspaces button.active {
+    background: #73e4e7;
+    color: #211820;
+}

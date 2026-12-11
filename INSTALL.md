@@ -55,7 +55,9 @@
 9. **Аккаунт** — имя, имя пользователя латиницей и пароль. Пароль нужен для входа и для `sudo`, не забудь его.
 10. **Итог** — проверь всё, особенно диск, и нажми **«Установить»**. После этого назад дороги нет.
 
-Установка занимает от 10 до 40 минут — зависит от интернета и компьютера. Когда Лапа скажет «Готово!», вытащи флешку и перезагрузись.
+Если интернет недоступен, на шаге «Рабочий стол» выбери **«Установить без интернета (Xfce)»**. Образ содержит Xfce, Firefox и обычное ядро Arch. Дополнительные программы и фирменные драйверы можно поставить после первого входа.
+
+При онлайн-установке сначала скачиваются и проверяются базовые пакеты, затем начинается разметка диска. Когда Лапа скажет «Готово!», вытащи флешку и перезагрузись.
 
 ## 6. После установки
 
@@ -127,7 +129,9 @@ On the live desktop open **«Install FurrOS»**. Lapa guides you through each st
 9. **Account** — your name, a Latin-letters user name and a password. You need the password to log in and for `sudo`, don't forget it.
 10. **Summary** — check everything, especially the disk, and press **«Install»**. There's no way back after that.
 
-The install takes 10 to 40 minutes, depending on your internet and computer. When Lapa says «Done!», remove the stick and reboot.
+If you have no internet connection, select **«Install without internet (Xfce)»** on the Desktop page. The image includes Xfce, Firefox and the standard Arch kernel. You can add optional apps and vendor drivers after first boot.
+
+Online installation downloads and verifies the base packages before partitioning. When Lapa says «Done!», remove the stick and reboot.
 
 ## 6. After installing
 
