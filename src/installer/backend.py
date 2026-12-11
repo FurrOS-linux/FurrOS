@@ -618,7 +618,7 @@ def prepare_manual(plan):
             raise InstallError(T("Уже открыт зашифрованный том cryptroot. Закрой его перед установкой."))
         for device in (root, boot, esp):
             require_unused_device(device)
-            types = run(["lsblk", "-lnro", "TYPE", "--", device], detail=True).split()
+            types = run(["lsblk", "--list", "--noheadings", "--output", "TYPE", "--", device], detail=True).split()
             if types != ["part"]:
                 raise InstallError(T("Раздел {0} используется другим устройством.", device))
     # the same look at the EFI partition as next to Windows: room for the loaders
