@@ -275,7 +275,9 @@ def scan_disks():
                  "parttype": ESP_GUID},
                 {"name": "sdb2", "path": "/dev/sdb2", "size": 300 * 1024 ** 3, "fstype": "ext4", "label": "arch",
                  "parttype": "0fc63daf-8483-4772-8e79-3d69d8477de4"},
-                {"name": "sdb3", "path": "/dev/sdb3", "size": 175 * 1024 ** 3, "fstype": "", "label": "",
+                {"name": "sdb3", "path": "/dev/sdb3", "size": 174 * 1024 ** 3, "fstype": "", "label": "",
+                 "parttype": "0fc63daf-8483-4772-8e79-3d69d8477de4"},
+                {"name": "sdb4", "path": "/dev/sdb4", "size": 1024 ** 3, "fstype": "ext4", "label": "",
                  "parttype": "0fc63daf-8483-4772-8e79-3d69d8477de4"}]},
         ])
     live = subprocess.run(["findmnt", "-no", "SOURCE", "/run/archiso/bootmnt"], capture_output=True,
@@ -315,7 +317,7 @@ def scan_disks():
                            "parts": [
                                {"name": c["name"], "path": c["path"], "size": int(c["size"]),
                                 "fstype": c.get("fstype") or "", "label": c.get("label") or "",
-                                "parttype": (c.get("parttype") or "").lower()}
+                                "parttype": (c.get("parttype") or "").lower(), "ro": c.get("ro")}
                                for c in children]})
     return scan
 
@@ -874,6 +876,7 @@ class DiskPage(Page):
         self.cards = []
         self.shown_disks = None
         self.refreshing_disks = False
+        self.manual_parts_encrypted = False
         win.disk_probe.done.connect(self.on_disk_refresh)
 
         # "own partitions": the person partitions with the live partition manager, then picks a
@@ -892,15 +895,23 @@ class DiskPage(Page):
         mb.addWidget(label(tr("Раздел EFI"), wrap=False), 2, 0)
         self.esp_combo = QComboBox()
         mb.addWidget(self.esp_combo, 2, 1, 1, 2)
+        self.boot_label = label(tr("Раздел /boot"), wrap=False)
+        mb.addWidget(self.boot_label, 3, 0)
+        self.boot_combo = QComboBox()
+        self.boot_combo.setPlaceholderText(tr("Выбери раздел /boot"))
+        mb.addWidget(self.boot_combo, 3, 1, 1, 2)
+        self.boot_tip = label(tr("Для LUKS нужен отдельный раздел Linux от 1 ГиБ. Установщик отформатирует его в ext4."), "dim")
+        mb.addWidget(self.boot_tip, 4, 0, 1, 3)
         pm = button(tr("Открыть менеджер разделов"), "link", shadow=False)
         pm.clicked.connect(self.open_partition_manager)
-        mb.addWidget(pm, 3, 1)
+        mb.addWidget(pm, 5, 1)
         self.refresh_button = button(tr("Обновить список"), "link", shadow=False)
         self.refresh_button.clicked.connect(self.refresh_parts)
-        mb.addWidget(self.refresh_button, 3, 2)
+        mb.addWidget(self.refresh_button, 5, 2)
         mb.setColumnStretch(1, 1)
         self.root_combo.currentIndexChanged.connect(self.root_changed)
-        self.esp_combo.currentIndexChanged.connect(self.sync)
+        self.esp_combo.currentIndexChanged.connect(self.boot_candidates_changed)
+        self.boot_combo.currentIndexChanged.connect(self.sync)
         self.manual_box.setVisible(False)
         self.body.addWidget(self.manual_box)
 
@@ -960,7 +971,7 @@ class DiskPage(Page):
 
         self.body.addWidget(label(tr("Шифрование"), "h2"))
         self.enc = QCheckBox(tr("Зашифровать диск (LUKS2): без пароля никто не прочитает твои файлы"))
-        self.enc.toggled.connect(self.sync)
+        self.enc.toggled.connect(self.encryption_changed)
         self.body.addWidget(self.enc)
         self.enc_box = QWidget()
         eb = QGridLayout(self.enc_box)
@@ -988,7 +999,7 @@ class DiskPage(Page):
 
     def enter(self):
         bios = not self.plan.get("_uefi", True)
-        self.enc.setEnabled(not bios and self.mode() != "manual")
+        self.enc.setEnabled(not bios)
         if bios:
             self.enc.setChecked(False)
             self.enc.setToolTip(tr("Шифрование доступно только при загрузке в режиме UEFI"))
@@ -1029,29 +1040,66 @@ class DiskPage(Page):
             card.setSelected(d is selected)
             self.cards.append((card, d, free))
             self.cards_box.addWidget(card)
-        self.fill_parts()
         self.mode_changed()
 
     def fill_parts(self):
-        """Partitions for "own partitions": any partition of 20 GB+ that isn't an EFI or Windows' reserved one,
-        and the existing EFI partitions, with file system and label so the right one is easy to spot."""
+        encrypted = self.enc.isChecked()
         keep_root, keep_esp = self.root_combo.currentData(), self.esp_combo.currentData()
+        if encrypted and not self.manual_parts_encrypted:
+            keep_root = None  # The unencrypted mode may have preselected an existing partition.
+        self.manual_parts_encrypted = encrypted
+        self.root_combo.setPlaceholderText(tr("Выбери раздел для FurrOS") if encrypted else "")
         for c in (self.root_combo, self.esp_combo):
             c.blockSignals(True)
             c.clear()
         for d in self.win.disks:
             for p in d["parts"]:
-                text = f"{p['path']} · {human(p['size'])} · {p['fstype'] or '?'}" + (f" · {p['label']}" if p['label'] else "")
                 if p.get("parttype") == ESP_GUID:
-                    self.esp_combo.addItem(f"{text} · {d['model']}", (p["path"], d["path"]))
-                elif p.get("parttype") != MSR_GUID and p["size"] >= FURROS_MIN:
-                    self.root_combo.addItem(f"{text} · {d['model']}", (p["path"], d["path"]))
+                    if not encrypted or (p["fstype"] == "vfat" and p.get("ro") not in (True, "1")):
+                        self.add_part(self.esp_combo, p, d)
+                elif encrypted and catalog.manual_luks_candidate(p):
+                    self.add_part(self.root_combo, p, d)
+                elif not encrypted and p.get("parttype") != MSR_GUID and p["size"] >= FURROS_MIN:
+                    self.add_part(self.root_combo, p, d)
         for c, keep in ((self.root_combo, keep_root), (self.esp_combo, keep_esp)):
-            i = c.findData(keep) if keep else -1
-            c.setCurrentIndex(i if i >= 0 else (0 if c.count() else -1))
+            i = self.find_part(c, keep)
+            c.setCurrentIndex(i if i >= 0 or (encrypted and c is self.root_combo) else 0)
             c.blockSignals(False)
         if not keep_esp:
             self.root_changed()
+        else:
+            self.boot_candidates_changed()
+
+    @staticmethod
+    def add_part(combo, p, d):
+        display = f"{p['path']} · {human(p['size'])} · {p['fstype'] or '?'}"
+        if p["label"]:
+            display += f" · {p['label']}"
+        combo.addItem(f"{display} · {d['model']}", (p["path"], d["path"]))
+
+    @staticmethod
+    def find_part(combo, selection):
+        return next((i for i in range(combo.count()) if combo.itemData(i) == selection), -1)
+
+    def boot_candidates_changed(self, *_):
+        keep = self.boot_combo.currentData()
+        self.boot_combo.blockSignals(True)
+        self.boot_combo.clear()
+        if self.mode() == "manual" and self.enc.isChecked():
+            selected = {v[0] for v in (self.root_combo.currentData(), self.esp_combo.currentData()) if v}
+            for d in self.win.disks:
+                for p in d["parts"]:
+                    if p["path"] not in selected and catalog.manual_luks_candidate(p, boot=True):
+                        self.add_part(self.boot_combo, p, d)
+            self.boot_combo.setCurrentIndex(self.find_part(self.boot_combo, keep))
+        self.boot_combo.blockSignals(False)
+        self.sync()
+
+    def encryption_changed(self, *_):
+        if self.mode() == "manual":
+            self.fill_parts()
+        else:
+            self.sync()
 
     def root_changed(self, *_):
         """The EFI partition of the same disk is the natural pick (another Linux there boots from it)."""
@@ -1059,9 +1107,11 @@ class DiskPage(Page):
         if r:
             for i in range(self.esp_combo.count()):
                 if self.esp_combo.itemData(i)[1] == r[1]:
+                    self.esp_combo.blockSignals(True)
                     self.esp_combo.setCurrentIndex(i)
+                    self.esp_combo.blockSignals(False)
                     break
-        self.sync()
+        self.boot_candidates_changed()
 
     def refresh_parts(self):
         if self.refreshing_disks:
@@ -1132,13 +1182,11 @@ class DiskPage(Page):
         self.plan["mode"] = self.mode()
         self.alongside_help.setVisible(alongside)
         self.manual_box.setVisible(manual)
-        if manual:
-            self.enc.setChecked(False)
-        self.enc.setEnabled(self.plan.get("_uefi", True) and not manual)
+        self.enc.setEnabled(self.plan.get("_uefi", True))
         for card, _d, _f in self.cards:
             card.setVisible(not manual)
         if manual:
-            self.sync()
+            self.fill_parts()
             return
         for card, d, free in self.cards:
             why = self.why_not(d)
@@ -1173,6 +1221,11 @@ class DiskPage(Page):
         b = self.swap_group.checkedButton()
         self.plan["swap"] = b.property("code") if b else "zram"
         enc = self.enc.isChecked()
+        manual_encrypted = enc and self.mode() == "manual"
+        for widget in (self.boot_label, self.boot_combo, self.boot_tip):
+            widget.setVisible(manual_encrypted)
+        self.plan.pop("manual_luks_format", None)
+        self.plan.pop("boot_part", None)
         self.enc_box.setVisible(enc)
         self.plan["encrypt"] = enc
         self.plan["encrypt_password"] = self.enc_pw.text() if enc else ""
@@ -1193,10 +1246,18 @@ class DiskPage(Page):
             r, e = self.root_combo.currentData(), self.esp_combo.currentData()
             self.plan["root_part"] = r[0] if r else ""
             self.plan["esp"] = e[0] if e else ""
+            boot = self.boot_combo.currentData() if manual_encrypted else None
+            if boot:
+                self.plan["boot_part"] = boot[0]
             self.plan["disk"] = r[1] if r else ""
             self.plan["_disk_info"] = next((x for x in self.win.disks if r and x["path"] == r[1]), None)
             why = self.manual_why_not()
-            if r and e and not why:
+            if r and e and boot and not why:
+                self.layout_preview.setText(tr(
+                    "<b>Будут отформатированы:</b> &nbsp;{0} (LUKS2, {1}) и {2} (/boot, ext4). "
+                    "В раздел EFI {3} только добавится загрузчик FurrOS.").format(
+                    r[0], self.plan["filesystem"], boot[0], e[0]))
+            elif r and e and not why:
                 self.layout_preview.setText(tr("<b>Будет отформатирован:</b> &nbsp;{0} ({1}). Остальные разделы не "
                                                "трогаются, загрузчик FurrOS ляжет в раздел EFI {2}").format(
                     r[0], self.plan["filesystem"], e[0]))
@@ -1266,13 +1327,18 @@ class DiskPage(Page):
             return tr("Нет раздела от 20 ГБ: создай его в менеджере разделов и нажми «Обновить список»")
         if not self.esp_combo.count():
             return tr("Нет раздела EFI: создай раздел FAT32 с типом «EFI System» (от 300 МБ) или выбери другой режим")
+        if self.enc.isChecked() and not self.root_combo.currentData():
+            return tr("Выбери раздел для FurrOS")
+        if self.enc.isChecked() and not self.boot_combo.currentData():
+            return tr("Выбери отдельный раздел Linux для /boot (от 1 ГиБ).")
         return ""
 
     def valid(self):
         if self.win.scanning_disks or self.refreshing_disks:
             return False
         if self.mode() == "manual":
-            return bool(self.plan.get("root_part") and self.plan.get("esp")) and not self.manual_why_not()
+            return (bool(self.plan.get("root_part") and self.plan.get("esp"))
+                    and not self.manual_why_not() and not self.enc_err.text())
         d = self.plan.get("_disk_info")
         return bool(self.plan.get("disk")) and d is not None and not self.why_not(d) and not self.enc_err.text()
 
@@ -1715,7 +1781,7 @@ def boot_menu_text(p):
         return tr("Limine с темой FurrOS (компьютер без UEFI)")
     if p.get("mode") == "alongside" and not (p.get("filesystem") == "btrfs" and not p.get("encrypt")):
         return tr("GRUB с темой FurrOS, в нём есть Windows")
-    if p.get("mode") == "manual" and p.get("filesystem") != "btrfs":
+    if p.get("mode") == "manual" and (p.get("encrypt") or p.get("filesystem") != "btrfs"):
         return tr("GRUB с темой FurrOS, в нём есть другие системы")
     return tr("FurrBoot — меню FurrOS с мышью и снимками системы (запасной: GRUB)")
 
@@ -1738,7 +1804,7 @@ class SummaryPage(Page):
         self.danger_text = label("")
         dl.addWidget(self.danger_text)
         self.confirm = QCheckBox(tr("Я понимаю, что все данные на этом диске будут удалены"))
-        self.confirm.toggled.connect(lambda _=None: self.changed.emit())
+        self.confirm.toggled.connect(self.confirm_changed)
         dl.addWidget(self.confirm)
         self.body.addWidget(self.danger)
         self.body.addStretch()
@@ -1749,6 +1815,12 @@ class SummaryPage(Page):
             if it.widget():
                 it.widget().deleteLater()
         p = self.plan
+        self.confirm.setChecked(False)
+        p.pop("manual_luks_format", None)
+        self.confirm.setEnabled(self.win.pages[4].valid())
+        if not self.confirm.isEnabled():
+            self.danger_text.setText(tr("Вернись к шагу «Диск» и проверь выбранные разделы."))
+            return
         de = catalog.desktop(p["desktop"])
         loc = dict(catalog.LOCALES).get(p["locale"], p["locale"])
         apps = [tr(b["name"]) for b in catalog.APP_BUNDLES if b["id"] in p.get("apps", [])]
@@ -1761,7 +1833,8 @@ class SummaryPage(Page):
             (tr("Язык и регион"), tr('{0}, {1}, раскладки: {2}').format(loc, p['timezone'], ', '.join(p['layouts'])), 3),
             (tr("Диск"), (tr('<b>Рядом с Windows</b>, в свободных {0} · ').format(human(p['_disk_info'].get('free', 0)))
                          if p.get('mode') == 'alongside' else
-                         tr('<b>Свои разделы</b>: FurrOS на {0}, EFI {1} · ').format(p.get('root_part', ''), p.get('esp', ''))
+                         tr('<b>Свои разделы</b>: FurrOS на {0}, EFI {1} · ').format(p.get('root_part', ''), p.get('esp', '')) +
+                         (f"/boot {p['boot_part']} · " if p.get('encrypt') else "")
                          if p.get('mode') == 'manual' else '') +
              tr('{0} ({1}), {2}, подкачка: {3}{4}').format(p['disk'], human(p['_disk_info']['size']), p['filesystem'], swap, tr(', <b>шифрование</b>') if p.get('encrypt') else ''), 4),
             (tr("Рабочий стол"), tr("Установить без интернета (Xfce)") if p.get("offline") else tr(de["name"]), 5),
@@ -1792,6 +1865,12 @@ class SummaryPage(Page):
                 "Ноутбук поставь на зарядку: если выключить компьютер, пока раздел сжимается, данные можно потерять. "
                 "При первом запуске Windows проверит диск — дождись конца.").format(p["shrink"]["part"], human(p["shrink"]["bytes"])))
             self.confirm.setText(tr("Я сделал(а) копию важных файлов и готов(а) ставить рядом с Windows"))
+        elif p.get("mode") == "manual" and p.get("encrypt"):
+            self.danger_text.setText(tr(
+                "<b style='font-size:17px; color:#FF8C94'>⚠ Разделы {0} (корневой) и {1} (/boot) будут отформатированы.</b><br>"
+                "Все файлы на этих двух разделах будут удалены. В существующий раздел EFI {2} добавится загрузчик FurrOS.")
+                .format(p["root_part"], p["boot_part"], p["esp"]))
+            self.confirm.setText(tr("Я подтверждаю форматирование корневого раздела и /boot"))
         elif p.get("mode") == "manual":
             self.danger_text.setText(tr(
                 "<b style='font-size:17px; color:#FF8C94'>⚠ Раздел {0} будет отформатирован, всё на нём исчезнет.</b><br>"
@@ -1812,10 +1891,18 @@ class SummaryPage(Page):
                            "Если хочешь оставить Windows, вернись к выбору диска и выбери «Рядом с Windows».")
             self.danger_text.setText(text)
             self.confirm.setText(tr("Я понимаю, что все данные на этом диске будут удалены"))
-        self.confirm.setChecked(False)
+
+    def confirm_changed(self, checked):
+        p = self.plan
+        p.pop("manual_luks_format", None)
+        if checked and p.get("mode") == "manual" and p.get("encrypt") and self.win.pages[4].valid():
+            p["manual_luks_format"] = [p["root_part"], p["boot_part"]]
+        self.changed.emit()
 
     def valid(self):
-        return self.confirm.isChecked()
+        return (self.confirm.isChecked() and self.win.pages[4].valid()
+                and (self.plan.get("mode") != "manual" or not self.plan.get("encrypt")
+                     or self.plan.get("manual_luks_format") == [self.plan.get("root_part"), self.plan.get("boot_part")]))
 
 
 TIPS = [
