@@ -4,6 +4,7 @@ and the terminal version (furros-downloader). Only the Python standard library.
 
 GitHub keeps every release file under 2 GiB, so the ISO is published as FurrOS-1.0-x86_64.iso.part1, .part2, ...
 next to FurrOS-1.0-x86_64.iso.sha256."""
+import errno
 import hashlib
 import http.client
 import json
@@ -21,11 +22,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from pathlib import Path
 
 REPO = "FurrOS-linux/FurrOS"
 CHUNK = 1024 * 1024
-RANGE_BLOCK = 256 * CHUNK
+RANGE_BLOCK = 192 * CHUNK
 RANGE_PROBE = 256 * 1024
 RANGE_WORKERS = 4
 PROJECT_MIRRORS = ("furros.xyz", "furros.ru", "furros.online")
@@ -96,6 +98,43 @@ def _why(e):
     if isinstance(r, socket.gaierror):
         return "DNS"
     return (type(r).__name__ + (f": {r}" if str(r) else ""))[:80]
+
+
+def transfer_reason(error):
+    reason = getattr(error, "reason", error)
+    if isinstance(error, urllib.error.HTTPError):
+        return (f"Сервер ответил HTTP {error.code}. Попробуй позже.",
+                f"The server returned HTTP {error.code}. Try again later.")
+    if isinstance(reason, ssl.SSLError):
+        return ("Не удалось установить защищённое соединение. Проверь дату и время Windows и настройки прокси.",
+                "Could not establish a secure connection. Check the system clock and proxy settings.")
+    if isinstance(reason, socket.gaierror):
+        return ("Не удалось найти сервер через DNS. Проверь подключение к интернету.",
+                "DNS could not find the server. Check your internet connection.")
+    if isinstance(reason, TimeoutError):
+        return ("Сервер слишком долго не отвечал. Проверь подключение и повтори загрузку.",
+                "The server took too long to respond. Check your connection and retry.")
+    return ("Соединение оборвалось или сервер прислал неполные данные.",
+            "The connection dropped or the server returned incomplete data.")
+
+
+@contextmanager
+def download_lock(folder):
+    # Keep the lock file in place: deleting it can let two processes lock different files.
+    with (folder / ".lock").open("a+b") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            if error.errno not in (errno.EACCES, errno.EAGAIN):
+                raise
+            raise DLError("Эта папка загрузки уже используется. Дождись другой загрузки или выбери другую папку.",
+                          "This download folder is already in use. Wait for the other download or choose another folder.") from error
+        yield
 
 
 def _request(url, token=None, accept=None, start=0, timeout=60, end=None):
@@ -457,12 +496,23 @@ class Job:
             if sha256_file(self.iso, lambda d, t: self.progress("check", d, t, 0)) == want:
                 self.verified_sha256 = want
                 return self.iso
+        cache = Path(self.dir) / ".furros-downloads"
+        cache.mkdir(exist_ok=True)
+        with download_lock(cache):
+            return self._run_download(want, cache / want)
+
+    def _run_download(self, want, cache):
+        b = self.b
+        # Older partial files named only after the release asset can contain bytes from a replaced release.
+        cache.mkdir(exist_ok=True)
         split = b.pieces != [b.iso_name]
-        transfers = {name: os.path.join(self.dir, name if split else name + ".download") for name in b.pieces}
+        transfers = {name: str(cache / name) for name in b.pieces}
         need = b.size * (2 if split else 1) - sum(
             os.path.getsize(p) for p in transfers.values() if os.path.isfile(p))
-        if shutil.disk_usage(self.dir).free < need:
-            raise DLError(f"Мало места: нужно ещё {human(need)}", f"Not enough space: {human(need, False)} more needed")
+        missing = need - shutil.disk_usage(self.dir).free
+        if missing > 0:
+            raise DLError(f"В папке загрузки не хватает {human(missing)}. Освободи место или выбери другой диск.",
+                          f"The download folder needs {human(missing, False)} more. Free space or choose another drive.")
         done_before = 0
         parallel = ParallelDownload(self, want) if b.project_mirrors else None
         for name in b.pieces:
@@ -475,8 +525,8 @@ class Job:
                 self.note(f"Проверяю {name}…", f"Checking {name}…")
                 if sha256_file(dest, lambda d, t: self.progress("check", d, t, 0)) != digest:
                     os.remove(dest)
-                    raise DLError(f"{name} скачан с ошибкой и удалён. Запусти ещё раз",
-                                  f"{name} was damaged and is deleted. Start again")
+                    raise DLError(f"SHA-256 файла {name} не совпал. Эта часть удалена и будет скачана заново при повторе.",
+                                  f"The SHA-256 of {name} did not match. This part was removed and will download from scratch on retry.")
             done_before += b.assets[name]["size"]
         candidate = transfers[b.pieces[0]]
         if split:
@@ -484,25 +534,31 @@ class Job:
             os.close(fd)
         try:
             if split:
-                self._join(candidate)
+                self._join(candidate, transfers)
             self.note("Проверяю готовый ISO…", "Checking the finished ISO…")
             if sha256_file(candidate, lambda d, t: self.progress("check", d, t, 0)) != want:
-                raise DLError("Хэш ISO не совпал. Удали файлы и скачай заново",
-                              "The ISO hash doesn't match. Delete the files and download again")
+                for part in transfers.values():
+                    Path(part).unlink(missing_ok=True)
+                raise DLError("Собранный ISO не прошёл SHA-256. Части этого образа удалены. Повтори загрузку или проверь выбранный выпуск.",
+                              "The combined ISO failed SHA-256 verification. Its parts were removed. Retry or check the selected release.")
             os.replace(candidate, self.iso)
         finally:
             if os.path.exists(candidate):
                 os.remove(candidate)
         self.verified_sha256 = want
-        if split and not self.keep:
-            for name in b.pieces:
-                os.remove(os.path.join(self.dir, name))
+        if split:
+            for name, part in transfers.items():
+                if self.keep:
+                    os.replace(part, os.path.join(self.dir, name))
+                else:
+                    os.remove(part)
         return self.iso
 
     def _download(self, name, dest, done_before):
         b = self.b
         total = b.assets[name]["size"]
         url, accept = b.url(name)
+        last_error = EOFError()
         for attempt in range(1, 21):
             self._check_stop()
             have = os.path.getsize(dest) if os.path.exists(dest) else 0
@@ -514,11 +570,15 @@ class Job:
                 have = 0
             try:
                 with _request(url, b.token, accept, start=have) as r, open(dest, "ab" if have else "wb") as f:
-                    if have and r.status != 206:  # the server ignored the range: start this part over
+                    if have and r.status == 200:  # Server ignored Range. Start this part over.
                         f.truncate(0)
                         have = 0
+                    if r.status == 206 and r.headers.get("Content-Range") != f"bytes {have}-{total - 1}/{total}":
+                        raise http.client.HTTPException("Incorrect Content-Range")
                     t0, got, last = time.monotonic(), 0, 0.0
                     while block := r.read(CHUNK):
+                        if have + got + len(block) > total:
+                            raise http.client.HTTPException("Response exceeds the release asset size")
                         f.write(block)
                         got += len(block)
                         now = time.monotonic()
@@ -526,24 +586,34 @@ class Job:
                             last = now
                             self.progress("download", done_before + have + got, b.size, got / max(now - t0, 0.001))
                         self._check_stop()
+                    if have + got == total:
+                        return
+                    last_error = EOFError()
             except DLError:
                 raise
-            except (urllib.error.URLError, OSError, TimeoutError):
-                self.note(f"Связь оборвалась, продолжаю с того же места ({attempt}/20)…",
-                          f"Connection dropped, resuming from the same point ({attempt}/20)…")
+            except TRANSFER_ERRORS as error:
+                if isinstance(error, OSError) and error.errno in (errno.ENOSPC, errno.EACCES, errno.EPERM, errno.EROFS):
+                    raise
+                last_error = error
+                if isinstance(error, urllib.error.HTTPError) and error.code in (401, 403, 404, 410):
+                    break
+                if isinstance(error, urllib.error.HTTPError) and error.code == 416 and have:
+                    Path(dest).unlink(missing_ok=True)
+            if attempt < 20:
+                self.note(f"Связь оборвалась, продолжаю загрузку ({attempt}/20)…",
+                          f"Connection dropped, retrying the download ({attempt}/20)…")
                 for _ in range(min(5 * attempt, 30) * 10):
                     self._check_stop()
                     time.sleep(0.1)
-        if os.path.getsize(dest) != total:
-            raise DLError(f"Не удалось скачать {name}. Запусти ещё раз — продолжу с того же места",
-                          f"Could not download {name}. Start again — it resumes from the same point")
+        ru, en = transfer_reason(last_error)
+        raise DLError(f"Не удалось скачать {name}. {ru}", f"Could not download {name}. {en}")
 
-    def _join(self, output):
+    def _join(self, output, transfers):
         self.note("Склеиваю части в один ISO…", "Joining the parts into one ISO…")
         done = 0
         with open(output, "wb") as out:
             for name in self.b.pieces:
-                with open(os.path.join(self.dir, name), "rb") as f:
+                with open(transfers[name], "rb") as f:
                     while block := f.read(CHUNK * 8):
                         out.write(block)
                         done += len(block)

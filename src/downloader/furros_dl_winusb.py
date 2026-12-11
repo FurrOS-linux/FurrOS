@@ -65,6 +65,7 @@ IOCTL_DISK_UPDATE_PROPERTIES = 0x00070140
 FILE_FLAG_WRITE_THROUGH = 0x80000000
 LAYOUT_RETRY_ERRORS = {1, 5, 87}  # ERROR_INVALID_FUNCTION, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER
 ERROR_NO_SUCH_DEVICE = 433
+USB_VERIFY_BLOCK = 64 * CHUNK
 
 _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 _kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
@@ -169,15 +170,20 @@ def check_device_number(handle, number):
         raise DLError("Выбранный носитель изменился", "The selected USB device changed")
 
 
-def stream_hash(source, size, stage, progress):
+def stream_hash(source, size, stage, progress, blocks):
     digest, done = hashlib.sha256(), 0
-    while done < size:
-        block = source.read(min(4 * CHUNK, size - done))
-        if not block:
-            raise OSError("Unexpected end of image or USB device")
-        digest.update(block)
-        done += len(block)
-        progress(stage, done, size, 0)
+    for offset in range(0, size, USB_VERIFY_BLOCK):
+        block_digest = hashlib.sha256()
+        end = min(offset + USB_VERIFY_BLOCK, size)
+        while done < end:
+            data = source.read(min(4 * CHUNK, end - done))
+            if not data:
+                raise OSError(f"Unexpected end of stream at byte {done}")
+            digest.update(data)
+            block_digest.update(data)
+            done += len(data)
+            progress(stage, done, size, 0)
+        blocks.append(block_digest.digest())
     return digest.hexdigest()
 
 
@@ -193,23 +199,22 @@ def write_device(target, block):
     return count.value
 
 
+def write_all(target, block, offset, sector):
+    pending = memoryview(block)
+    while pending:
+        try:
+            written = write_device(target, pending)
+            if not written or written > len(pending) or written % sector:
+                raise OSError(f"USB returned {written} of {len(pending)} bytes")
+        except OSError as error:
+            raise USBWriteError(f"USB write at byte {offset}: {error}") from error
+        pending = pending[written:]
+        offset += written
+
+
 def write_image(source, target, size, progress, sector):
     done = 0
     progress("write", 0, size, 0)
-
-    def write_block(block):
-        nonlocal done
-        pending = memoryview(block)
-        while pending:
-            try:
-                written = write_device(target, pending)
-                if not written or written > len(pending) or written % sector:
-                    raise OSError(f"USB returned {written} of {len(pending)} bytes")
-            except OSError as error:
-                raise USBWriteError(f"USB write after {done} bytes: {error}") from error
-            pending = pending[written:]
-            done += written
-        progress("write", done, size, 0)
 
     # Publish the partition table only after its payload is in place.
     prefix_size = min(sector * 34, size)
@@ -221,10 +226,13 @@ def write_image(source, target, size, progress, sector):
         block = source.read(min(4 * CHUNK, size - prefix_size - done))
         if not block:
             raise OSError("Unexpected end of ISO")
-        write_block(block)
+        write_all(target, block, prefix_size + done, sector)
+        done += len(block)
+        progress("write", done, size, 0)
     target.seek(0)
-    write_block(prefix)
+    write_all(target, prefix, 0, sector)
     os.fsync(target.fileno())
+    progress("write", size, size, 0)
 
 
 @contextmanager
@@ -246,8 +254,8 @@ def locked_usb(selected):
                     break
                 except OSError as error:
                     if attempt == 3 or error.winerror not in (5, 32, 33):
-                        raise DLError(f"Не удалось заблокировать раздел флешки: {error}",
-                                      f"Could not lock a USB volume: {error}") from error
+                        raise DLError(f"Windows не смогла заблокировать раздел флешки. Закрой Проводник и программы, использующие её. Код Windows {error.winerror}.",
+                                      f"Windows could not lock the USB volume. Close File Explorer and any apps using the drive. Windows error {error.winerror}.") from error
                     time.sleep(0.5)
             control(handle, FSCTL_DISMOUNT_VOLUME)
 
@@ -283,7 +291,56 @@ def reopen_usb(selected):
         yield device
 
 
-def write_and_verify(source, selected, size, expected, progress, sector):
+def verify_usb(target, size, expected, blocks, progress):
+    read_blocks = []
+    target.seek(0)
+    if stream_hash(target, size, "verify-usb", progress, read_blocks) == expected:
+        return []
+    offsets = [index * USB_VERIFY_BLOCK for index, (original, written) in enumerate(zip(blocks, read_blocks, strict=True))
+               if original != written]
+    if not offsets:
+        raise DLError("Итоговый SHA-256 флешки не совпал с ISO.", "The final USB SHA-256 did not match the ISO.")
+    return offsets
+
+
+def repair_usb(source, target, size, offsets, progress, sector):
+    done = 0
+    total = sum(min(USB_VERIFY_BLOCK, size - offset) for offset in offsets)
+    progress("repair-usb", done, total, 0)
+    for offset in offsets:
+        end = min(offset + USB_VERIFY_BLOCK, size)
+        prefix = min(sector * 34, size) if offset == 0 else 0
+        pos = offset + prefix
+        source.seek(pos)
+        target.seek(pos)
+        while pos < end:
+            data = source.read(min(4 * CHUNK, end - pos))
+            if not data:
+                raise OSError(f"Unexpected end of ISO at byte {pos}")
+            write_all(target, data, pos, sector)
+            pos += len(data)
+            done += len(data)
+            progress("repair-usb", done, total, 0)
+        if prefix:
+            source.seek(0)
+            target.seek(0)
+            data = source.read(prefix)
+            if len(data) != prefix:
+                raise OSError("Unexpected end of ISO")
+            write_all(target, data, 0, sector)
+            done += prefix
+    os.fsync(target.fileno())
+    progress("repair-usb", done, total, 0)
+
+
+def refresh_verified_usb(refresh):
+    try:
+        refresh()
+    except OSError:
+        pass  # Windows rescans the already verified disk when it is reinserted.
+
+
+def write_and_verify(source, selected, size, expected, progress, sector, blocks):
     for attempt, open_target in enumerate((locked_usb, reopen_usb)):
         with open_target(selected) as (target, reset_layout, refresh):
             try:
@@ -293,7 +350,7 @@ def write_and_verify(source, selected, size, expected, progress, sector):
                     raise
                 cause = error.__cause__
                 code = getattr(cause, "winerror", None)
-                if code == ERROR_NO_SUCH_DEVICE:
+                if code in (ERROR_NO_SUCH_DEVICE, 1167):
                     progress("reopen-usb", 0, size, 0)
                 elif code in LAYOUT_RETRY_ERRORS or (code is None and cause.errno in (errno.EACCES, errno.EINVAL)):
                     progress("recover-usb", 0, size, 0)
@@ -301,16 +358,23 @@ def write_and_verify(source, selected, size, expected, progress, sector):
                 else:
                     raise
             else:
-                target.seek(0)
-                if stream_hash(target, size, "verify-usb", progress) != expected:
-                    raise DLError("Проверка флешки не прошла: SHA-256 отличается от ISO",
-                                  "USB verification failed: its SHA-256 differed from the ISO")
-                try:
-                    refresh()
-                except OSError:
-                    pass  # Windows rescans the already verified disk when it is reinserted.
-                return
+                offsets = verify_usb(target, size, expected, blocks, progress)
+                if not offsets:
+                    refresh_verified_usb(refresh)
+                    return
+                break
         source.seek(0)
+
+    progress("reopen-usb", 0, size, 0)
+    with reopen_usb(selected) as (target, _, refresh):
+        repair_usb(source, target, size, offsets, progress, sector)
+        remaining = verify_usb(target, size, expected, blocks, progress)
+        if remaining:
+            raise DLError(f"Флешка вернула повреждённые данные даже после повторной записи. Блоков с ошибкой: {len(remaining)}. "
+                          f"Первый блок начинается с байта {remaining[0]}. Попробуй другую флешку или другой USB-порт.",
+                          f"The USB drive returned corrupted data after rewriting. Bad blocks: {len(remaining)}. "
+                          f"The first starts at byte {remaining[0]}. Try another USB stick or another USB port.")
+        refresh_verified_usb(refresh)
 
 
 def elevated_write(iso, selected, expected, progress):
@@ -325,12 +389,47 @@ def elevated_write(iso, selected, expected, progress):
     # Keep the verified image open without write or delete sharing throughout the operation.
     with device_file(open_device(image, GENERIC_READ, FILE_SHARE_READ)) as source:
         size = os.fstat(source.fileno()).st_size
-        if not size or size > disk["size"] or size % disk["sector"]:
-            raise DLError("Размер образа не подходит для носителя", "The image does not fit the USB device")
-        if stream_hash(source, size, "check", progress) != expected:
+        if size > disk["size"]:
+            raise DLError("ISO больше флешки. Выбери носитель большей ёмкости.", "The ISO is larger than this USB drive. Choose a larger drive.")
+        if not size or size % disk["sector"]:
+            raise DLError("Размер ISO не кратен размеру сектора флешки. Проверь образ или попробуй другой носитель.",
+                          "The ISO size is not aligned to the USB sector size. Check the image or try a different drive.")
+        blocks = []
+        if stream_hash(source, size, "check", progress, blocks) != expected:
             raise DLError("Образ изменился после проверки", "The image changed after verification")
         source.seek(0)
-        write_and_verify(source, selected, size, expected, progress, disk["sector"])
+        write_and_verify(source, selected, size, expected, progress, disk["sector"], blocks)
+
+
+def usb_error(error, stage):
+    cause = error.__cause__ if isinstance(error, USBWriteError) else error
+    code = getattr(cause, "winerror", None)
+    if code in (2, 21, ERROR_NO_SUCH_DEVICE, 1167):
+        ru = "Windows потеряла доступ к флешке. Подключи её напрямую к другому USB-порту. Если повторится, попробуй другую флешку."
+        en = "Windows lost access to the USB drive. Plug it directly into another USB port. If this repeats, try another stick."
+    elif code == 19:
+        ru, en = "Флешка защищена от записи. Проверь переключатель защиты или замени флешку.", "The USB drive is write-protected. Check its lock switch or replace the drive."
+    elif code in (23, 27, 29, 30, 31, 1117):
+        ru, en = "Флешка сообщила об ошибке чтения или записи. Переподключи её к другому порту. Если ошибка повторится, замени флешку.", "The USB drive reported a read or write error. Try another port. If it repeats, replace the drive."
+    elif code in (5, 32, 33):
+        ru, en = "Windows заблокировала доступ к устройству. Закрой программы, которые используют флешку, и повтори.", "Windows blocked access to the device. Close apps using the drive and retry."
+    elif code in (1, 87):
+        ru, en = "Windows отклонила команду записи. Переподключи флешку и повтори. При повторе попробуй другой носитель.", "Windows rejected a write request. Reconnect and retry. If it repeats, try another drive."
+    elif stage == "check":
+        ru, en = "Не удалось дочитать файл ISO. Проверь, что образ доступен на диске.", "Could not finish reading the ISO file. Check that the image is accessible."
+    elif stage == "verify-usb":
+        ru, en = "Не удалось дочитать данные с флешки. Попробуй другую флешку или другой USB-порт.", "Could not finish reading back the USB drive. Try another stick or another USB port."
+    else:
+        ru, en = "Не удалось закончить работу с флешкой. Переподключи её и повтори запись.", "Could not finish working with the USB drive. Reconnect it and try again."
+    if code is not None:
+        detail = f" [WinError {code}]"
+        ru += detail
+        en += detail
+    if isinstance(error, USBWriteError):
+        offset = str(error).partition(":")[0].removeprefix("USB write at byte ")
+        ru += f" Смещение записи: {offset}."
+        en += f" Write offset: {offset}."
+    return ru, en
 
 
 def worker_main(iso, encoded_disk, expected, response):
@@ -338,19 +437,28 @@ def worker_main(iso, encoded_disk, expected, response):
     if status.name != "result.jsonl" or not status.parent.name.startswith("furros-usb-"):
         return 2
     with status.open("x", encoding="utf-8") as messages:
+        stage = "prepare-usb"
+
         def send(record):
             messages.write(json.dumps(record, ensure_ascii=False) + "\n")
             messages.flush()
 
+        def report(*args):
+            nonlocal stage
+            stage = args[0]
+            send(["progress", *args])
+
         try:
             disk = json.loads(base64.urlsafe_b64decode(encoded_disk))
-            elevated_write(iso, disk, expected, lambda *args: send(["progress", *args]))
+            elevated_write(iso, disk, expected, report)
             send(["done"])
             return 0
         except DLError as error:
             send(["error", error.ru, error.en])
-        except (OSError, ValueError, KeyError) as error:
-            send(["error", f"Запись на USB остановлена: {error}", f"USB write stopped: {error}"])
+        except OSError as error:
+            send(["error", *usb_error(error, stage)])
+        except (ValueError, KeyError):
+            send(["error", "Не удалось прочитать параметры записи на USB.", "Could not read the USB write parameters."])
         return 1
 
 
@@ -368,30 +476,33 @@ def run_elevated_writer(iso, selected, progress, expected):
         env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
         with subprocess.Popen(powershell(ELEVATE), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               creationflags=subprocess.CREATE_NO_WINDOW) as child:
-            seen, result = 0, None
-            last_progress, last_update, waiting = None, 0.0, False
+            position, result = 0, None
+            last_progress, last_update, wait_seconds = None, 0.0, 0
             while True:
                 code = child.poll()
                 if response.is_file():
-                    records = response.read_bytes().split(b"\n")[:-1]
-                    for line in records[seen:]:
-                        kind, *data = json.loads(line)
-                        if kind == "progress":
-                            progress(*data)
-                            last_progress, last_update, waiting = data, time.monotonic(), False
-                        else:
-                            result = (kind, data)
-                    seen = len(records)
+                    with response.open("rb") as records:
+                        records.seek(position)
+                        while (line := records.readline()).endswith(b"\n"):
+                            position = records.tell()
+                            kind, *data = json.loads(line)
+                            if kind == "progress":
+                                progress(*data)
+                                last_progress, last_update, wait_seconds = data, time.monotonic(), 0
+                            else:
+                                result = (kind, data)
                 if code is not None:
                     break
-                if (last_progress and last_progress[0] in ("write", "verify-usb")
-                        and not waiting and time.monotonic() - last_update >= 15):
-                    progress("wait-usb", *last_progress[1:])
-                    waiting = True
+                elapsed = int(time.monotonic() - last_update)
+                if (last_progress and last_progress[0] in ("write", "repair-usb", "verify-usb")
+                        and elapsed >= 15 and elapsed != wait_seconds):
+                    progress("wait-usb", last_progress[1], last_progress[2], elapsed)
+                    wait_seconds = elapsed
                 time.sleep(0.25)
         if result and result[0] == "error":
             raise DLError(*result[1])
         if code == 1223:
-            raise DLError("Запрос прав администратора отменён", "The administrator prompt was cancelled")
+            raise DLError("Запрос прав администратора отменён. Нажми «Записать» снова и подтверди запрос Windows.",
+                          "Administrator approval was cancelled. Click Write again and approve the Windows prompt.")
         if code or result != ("done", []):
             raise DLError("Запись на флешку не удалась", "Writing to the USB device failed")
