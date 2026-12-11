@@ -196,6 +196,22 @@ TILING = set(TILING_CONFIGS)
 
 X11_PACKAGES =["xorg-server", "xorg-xinit", "xorg-xrandr"]
 
+MANUAL_BOOT_MIN = 1024 ** 3
+LINUX_PARTITIONS = {"0fc63daf-8483-4772-8e79-3d69d8477de4", "4f68bce3-e8cd-4db1-96e7-fbcaf984b709", "0x83", "83"}
+
+
+def manual_luks_candidate(partition, *, boot=False):
+    """Only Linux partitions with a known format can be chosen for manual LUKS."""
+    kind = (partition.get("parttype") or "").lower()
+    filesystem = (partition.get("fstype") or "").lower()
+    formats = {"", "ext2", "ext3", "ext4"}
+    if not boot:
+        formats.update(("btrfs", "xfs", "f2fs", "crypto_luks"))
+    minimum = MANUAL_BOOT_MIN if boot else 20 * 1024 ** 3
+    return (kind in LINUX_PARTITIONS and filesystem in formats
+            and int(partition.get("size") or 0) >= minimum and partition.get("ro") not in (True, "1"))
+
+
 # id, title, blurb, packages, default-on
 APP_BUNDLES = [
     {"id": "browser-firefox", "group": "browser", "name": "Firefox", "blurb": "Свободный браузер от Mozilla.",

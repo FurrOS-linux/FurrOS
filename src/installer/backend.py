@@ -192,8 +192,15 @@ def validate_plan(plan):
     if mode not in ("whole", "alongside", "manual"):
         raise InstallError("Invalid installation mode")
     fields = ("root_part", "esp") if mode == "manual" else ("disk", "esp") if mode == "alongside" else ("disk",)
+    if mode == "manual" and plan.get("encrypt"):
+        fields += ("boot_part",)
+        validate_manual_luks_selection(plan)
     if any(not re.fullmatch(r"/dev/[a-zA-Z0-9._-]+", plan.get(key, "")) for key in fields):
         raise InstallError("Invalid device path")
+    if plan.get("encrypt"):
+        passphrase = plan.get("encrypt_password")
+        if not isinstance(passphrase, str) or len(passphrase) < 6 or not all(" " <= c <= "~" for c in passphrase):
+            raise InstallError(T("Пароль шифрования должен содержать не менее шести символов из раскладки США."))
     username = plan.get("username", "")
     if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", username) or username == "root":
         raise InstallError("Invalid username")
@@ -228,7 +235,7 @@ def validate_plan(plan):
 
 
 def device_info(device):
-    result = subprocess.run(["lsblk", "-Jbd", "-o", "TYPE,SIZE,PARTTYPE,FSTYPE,PKNAME", device],
+    result = subprocess.run(["lsblk", "-Jbd", "-o", "TYPE,SIZE,PARTTYPE,FSTYPE,PKNAME,RO,MAJ:MIN", device],
                             capture_output=True, text=True, check=True)
     return json.loads(result.stdout)["blockdevices"][0]
 
@@ -351,9 +358,9 @@ def boot_in_root(plan):
     """/boot (kernel + initramfs) inside the Btrfs root, so every snapshot carries the kernel its modules belong to.
     On a separate /boot grub-btrfs boots every snapshot with today's kernel: after a kernel update an older
     snapshot then has no matching /usr/lib/modules (no graphics, no network). Encrypted roots keep a plain /boot:
-    GRUB can't open LUKS2 with argon2. Own partitions ("manual", never encrypted): /boot is always inside the root."""
+    GRUB can't open LUKS2 with argon2."""
     if plan.get("mode") == "manual":
-        return True
+        return not plan.get("encrypt")
     return plan.get("filesystem") == "btrfs" and not plan.get("encrypt")
 
 
@@ -556,21 +563,27 @@ def is_live_medium(disk):
     return False
 
 
+def validate_manual_luks_selection(plan):
+    targets = [plan.get(key, "") for key in ("root_part", "boot_part", "esp")]
+    if (any(not isinstance(path, str) or not re.fullmatch(r"/dev/[a-zA-Z0-9._-]+", path) for path in targets)
+            or len(set(targets)) != 3):
+        raise InstallError(T("Для LUKS2 выбери три разных раздела: корень FurrOS, /boot и EFI."))
+    if plan.get("manual_luks_format") != targets[:2]:
+        raise InstallError(T("Подтверди форматирование корневого раздела и /boot на итоговом экране."))
+
+
 def prepare_manual(plan):
-    """Own partitions: the person made them (e.g. in KDE Partition Manager) and picked one for FurrOS, which is
-    formatted, and an existing EFI partition, which is only added to (another Linux or Windows keeps its loader).
-    Nothing else on the disks is touched."""
+    """Check selected partitions before formatting the root and optional dedicated /boot."""
     root, esp = plan.get("root_part", ""), plan.get("esp", "")
+    boot = plan.get("boot_part") if plan.get("encrypt") else None
+    if plan.get("encrypt"):
+        validate_manual_luks_selection(plan)
     if DRY:
-        return root or "/dev/sda3", esp or "/dev/sda1"
+        return boot, root or "/dev/sda3", esp or "/dev/sda1"
     if not is_uefi():
         raise InstallError(T("Установка на свои разделы работает только в режиме UEFI"))
     if not root or not esp or root == esp:
         raise InstallError(T("Выбери раздел для FurrOS и раздел EFI"))
-    if plan.get("encrypt"):
-        # /boot sits inside the root here, and GRUB can't open LUKS2 with argon2
-        raise InstallError(T("Шифрование на своих разделах пока не поддерживается"))
-
     ri, ei = device_info(root), device_info(esp)
     rtype, rsize, rpt = ri["type"], ri["size"], ri["parttype"] or ""
     etype, ept, efs = ei["type"], ei["parttype"] or "", ei["fstype"]
@@ -581,8 +594,32 @@ def prepare_manual(plan):
         raise InstallError(T("Раздел для FurrOS меньше 20 ГБ"))
     if etype != "part" or ept.lower() != ESP_GUID or efs != "vfat":
         raise InstallError(T("Выбранный раздел EFI не похож на раздел EFI (нужен тип «EFI System» и FAT32)"))
-    if any(not i["pkname"] or is_live_medium(f"/dev/{i['pkname']}") for i in (ri, ei)):
+    devices = [ri, ei]
+    if boot:
+        bi = device_info(boot)
+        devices.append(bi)
+        if bi["type"] != "part" or not catalog.manual_luks_candidate(bi, boot=True):
+            raise InstallError(T("Для /boot выбери отдельный раздел Linux от 1 ГиБ."))
+        if not catalog.manual_luks_candidate(ri):
+            raise InstallError(T("Для шифрования выбери корневой раздел Linux от 20 ГиБ."))
+        identities = [info.get("maj:min") for info in devices]
+        if any(not identity for identity in identities) or len(set(identities)) != 3:
+            raise InstallError(T("Для LUKS2 выбери три разных раздела: корень FurrOS, /boot и EFI."))
+        if ei.get("ro") in (True, "1"):
+            raise InstallError(T("Раздел EFI доступен только для чтения."))
+    parents = {info.get("pkname") for info in devices}
+    if None in parents or "" in parents or any(is_live_medium(f"/dev/{parent}") for parent in sorted(parents)):
         raise InstallError(T("Это флешка, с которой запущена FurrOS: на неё ставить нельзя. Выбери другой диск"))
+    if boot:
+        for parent in sorted(parents):
+            check_windows_shut_down(f"/dev/{parent}")
+        if Path("/dev/mapper/cryptroot").exists():
+            raise InstallError(T("Уже открыт зашифрованный том cryptroot. Закрой его перед установкой."))
+        for device in (root, boot, esp):
+            require_unused_device(device)
+            types = run(["lsblk", "-lnro", "TYPE", "--", device], detail=True).split()
+            if types != ["part"]:
+                raise InstallError(T("Раздел {0} используется другим устройством.", device))
     # the same look at the EFI partition as next to Windows: room for the loaders
     tmp = "/run/furros-esp-check"
     run(f"mkdir -p {tmp} && mount -o ro -t vfat {esp} {tmp}")
@@ -595,12 +632,13 @@ def prepare_manual(plan):
         raise InstallError(T("В разделе EFI меньше {0} МБ свободного места, загрузчик FurrOS туда не поместится. Диск не тронут",
                              ESP_MIN_FREE // 1024 ** 2))
     progress(42, "Готовлю раздел {0}", root)
-    run(["swapoff", root], check=False)
-    run(["umount", "--all-targets", root], check=False)
+    if not boot:
+        run(["swapoff", root], check=False)
+        run(["umount", "--all-targets", root], check=False)
     run(["udevadm", "settle"], detail=True)
     require_unused_device(root)
     run(["wipefs", "-af", root], detail=True)
-    return root, esp
+    return boot, root, esp
 
 
 def partition(plan):
@@ -611,8 +649,8 @@ def partition(plan):
         boot, root, esp = partition_alongside(plan)
         return make_filesystems(plan, boot, root, esp)
     if plan.get("mode") == "manual":
-        root, esp = prepare_manual(plan)
-        return make_filesystems(plan, None, root, esp)
+        boot, root, esp = prepare_manual(plan)
+        return make_filesystems(plan, boot, root, esp)
     if not DRY and is_live_medium(disk):
         raise InstallError(T("Это флешка, с которой запущена FurrOS: на неё ставить нельзя. Выбери другой диск"))
     progress(42, "Размечаю {0}", disk)
@@ -1956,9 +1994,9 @@ def furrboot(plan):
     if plan.get("mode") == "alongside" and not boot_in_root(plan):
         out("furrboot: /boot is a separate ext4 partition next to Windows, GRUB stays the boot menu")
         return
-    if plan.get("mode") == "manual" and plan.get("filesystem") != "btrfs":
-        # FurrBoot reads kernels from Btrfs or FAT only; on an ext4 root GRUB stays the boot menu
-        out("furrboot: own partitions with an ext4 root, GRUB stays the boot menu")
+    if plan.get("mode") == "manual" and (plan.get("encrypt") or plan.get("filesystem") != "btrfs"):
+        # FurrBoot reads kernels from Btrfs or FAT only, and the shared ESP can be too small to hold copies.
+        out("furrboot: own partitions with /boot on ext4, GRUB stays the boot menu")
         return
     if plan.get("mode") == "manual" and not DRY:
         if device_info(plan["root_part"])["pkname"] != device_info(plan["esp"])["pkname"]:
