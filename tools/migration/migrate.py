@@ -145,7 +145,7 @@ def run(*args, capture=True, package_total=0):
         if code:
             raise MigrationError(f"{args[0]} failed ({code}). See the migration log.")
         return ""
-    result = subprocess.run(args, text=True, stdout=subprocess.PIPE if capture else None,
+    result = subprocess.run(args, encoding="utf-8", errors="replace", stdout=subprocess.PIPE if capture else None,
                             stderr=subprocess.PIPE if capture else None, check=False)
     if result.stdout:
         LOG.debug("stdout:\n%s", result.stdout.rstrip())
@@ -155,6 +155,13 @@ def run(*args, capture=True, package_total=0):
     if result.returncode:
         raise MigrationError(f"{args[0]} failed ({result.returncode}): {(result.stderr or '').strip()}")
     return result.stdout or ""
+
+
+def has_system_key(fingerprint):
+    listing = run("gpg", "--no-options", "--batch", "--homedir", "/etc/pacman.d/gnupg",
+                  "--with-colons", "--fingerprint", "--list-keys")
+    return any(len(fields) > 9 and fields[0] == "fpr" and fields[9].upper() == fingerprint
+               for fields in (line.split(":") for line in listing.splitlines()))
 
 
 def fetch(url, target):
@@ -849,8 +856,7 @@ def migrate(bundle, check, from_legacy=False):
         for path in overwrites:
             copy_once(Path("/") / path, Path("unowned") / path)
 
-        key_list = run("pacman-key", "--finger")
-        if REVOKED in re.sub(r"[ \t]", "", key_list).upper():
+        if has_system_key(REVOKED):
             run("pacman-key", "--delete", REVOKED)
         for name in ("furros.gpg", "furros-trusted", "furros-revoked"):
             path = KEYRINGS / name
