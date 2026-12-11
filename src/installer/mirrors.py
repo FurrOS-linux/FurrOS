@@ -40,31 +40,12 @@ def probe(server):
     return None
 
 
-def prioritize_mirrorlist(mirrorlist, report=None):
-    """Test every enabled HTTPS mirror and keep unresponsive entries as fallbacks."""
-    try:
-        path = mirrorlist.resolve(strict=True)
-        original = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        return 0
-
-    lines = [(line, match[1] if (match := SERVER_LINE.fullmatch(line)) else None)
-             for line in original.splitlines()]
-    candidates = {}
-    for _, server in lines:
-        if not server:
-            continue
-        try:
-            url = urlsplit(server)
-        except ValueError:
-            continue
-        if (url.scheme != "https" or not url.hostname or url.username is not None
-                or url.query or url.fragment or "$repo" not in url.path):
-            continue
-        candidates[server] = None
+def rank_mirrors(candidates, report=None):
+    """Return mirrors that served the probe, fastest first."""
+    candidates = list(dict.fromkeys(candidates))
     total = len(candidates)
     if not total:
-        return 0
+        return []
 
     if report:
         report(0, total)
@@ -77,10 +58,34 @@ def prioritize_mirrorlist(mirrorlist, report=None):
                 results[probes[future]] = elapsed
             if report and (checked % PROBE_WORKERS == 0 or checked == total):
                 report(checked, total)
-    if not results:
+    return sorted((server for server in candidates if server in results), key=results.__getitem__)
+
+
+def prioritize_mirrorlist(mirrorlist, report=None):
+    """Test every enabled HTTPS mirror and keep unresponsive entries as fallbacks."""
+    try:
+        path = mirrorlist.resolve(strict=True)
+        original = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
         return 0
 
-    ranked = sorted((server for server in candidates if server in results), key=results.__getitem__)
+    lines = [(line, match[1] if (match := SERVER_LINE.fullmatch(line)) else None)
+             for line in original.splitlines()]
+    candidates = []
+    for _, server in lines:
+        if not server:
+            continue
+        try:
+            url = urlsplit(server)
+        except ValueError:
+            continue
+        if (url.scheme != "https" or not url.hostname or url.username is not None
+                or url.query or url.fragment or "$repo" not in url.path):
+            continue
+        candidates.append(server)
+    ranked = rank_mirrors(candidates, report)
+    if not ranked:
+        return 0
     if ranked == [server for _, server in lines if server][:len(ranked)]:
         return len(ranked)
     promoted = set(ranked)

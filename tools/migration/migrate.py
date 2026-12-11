@@ -16,13 +16,17 @@ import stat
 import subprocess
 import sys
 import tempfile
+from mirrors import rank_mirrors
 from repo_urls import mirrorlist_text, repository_urls
 
 
 CONF = Path("/etc/pacman.conf")
 KEYRINGS = Path("/usr/share/pacman/keyrings")
 MIRRORLIST = Path("/etc/pacman.d/furros-mirrorlist")
-STATE = Path("/var/lib/furros-migration/4.2")
+STATE = Path("/var/lib/furros-migration/4.3")
+TARGET_VERSION = "1.0-beta.4.3"
+BUILD_VERSION = "usr/share/furros/build-version"
+PREVIOUS_BOOT_STATE = Path("/var/lib/furros-migration/4.2/legacy-boot")
 LOG_DIR = Path("/var/log/furros-migration")
 FURROS_SETTINGS = Path("/etc/furros/settings.conf")
 LOG = logging.getLogger("furros.migration")
@@ -32,11 +36,19 @@ PACKAGES = (
     "furros-staya", "furros-academy", "furros-drivers",
 )
 ARCH_REPOS = {"core", "extra", "multilib"}
-ARCH_MIRROR = "https://geo.mirror.pkgbuild.com/$repo/os/$arch"
+ARCH_MIRRORS = (
+    "https://fastly.mirror.pkgbuild.com/$repo/os/$arch",
+    "https://mirror.yandex.ru/archlinux/$repo/os/$arch",
+    "https://berlin.mirror.pkgbuild.com/$repo/os/$arch",
+    "https://warsaw.mirror.pkgbuild.com/$repo/os/$arch",
+    "https://geo.mirror.pkgbuild.com/$repo/os/$arch",
+)
 LEGACY_BOOT_PACKAGES = re.compile(r"^(furrboot|linux-furros|linux-cachyos)")
 UNTESTED_PACKAGES = re.compile(r"^(deepin|dde-)")
 NVIDIA_PACKAGES = re.compile(r"^(?:lib32-)?nvidia(?:$|-)")
 NVIDIA_USERSPACE_PACKAGES = {"nvidia-utils", "nvidia-settings", "nvidia-prime", "lib32-nvidia-utils"}
+NVIDIA_DKMS_PACKAGE = re.compile(r"nvidia(?:-[a-z0-9]+)*-dkms")
+NVIDIA_RUNTIME_PACKAGE = re.compile(r"(?:lib32-)?nvidia(?:-[a-z0-9]+)*-utils")
 DESKTOP_PREFERENCES = {"etc/xdg/kcminputrc", "etc/xdg/konsolerc", "etc/xdg/ksplashrc"}
 FIREFOX_POLICIES = "etc/firefox/policies/policies.json"
 SECTION = re.compile(r"(?m)^[ \t]*\[([^\]\n]+)\][ \t]*(?:\#.*)?$")
@@ -77,7 +89,7 @@ def guided_backup():
     if (root == database and root.endswith(" btrfs") and shutil.which("snapper")
             and config.is_file() and re.search(r'(?m)^SUBVOLUME="/"\s*$', config.read_text())):
         number = run("snapper", "-c", "root", "create", "--print-number",
-                     "--description", "Before FurrOS 4.2 migration").strip()
+                     "--description", "Before FurrOS 4.3 migration").strip()
         if not number.isdecimal():
             raise MigrationError("Snapper did not return a snapshot number.")
         atomic_text(snapshot, number + "\n")
@@ -174,11 +186,87 @@ def clean_config(original):
     return original[:sections[i].start()] + original[stop:]
 
 
+def arch_transaction_config(config):
+    sections = list(SECTION.finditer(config))
+    for index in range(len(sections) - 1, -1, -1):
+        section = sections[index]
+        if section[1] in ARCH_REPOS or section[1] == "options":
+            continue
+        LOG.info("Skipping third-party repository [%s] for this migration transaction", section[1])
+        end = sections[index + 1].start() if index + 1 < len(sections) else len(config)
+        config = config[:section.start()] + config[end:]
+    return config
+
+
+def arch_mirror_config(config, ranked, fallback):
+    """Add candidates to the transaction while retaining the installed Arch sources."""
+    preferred = "".join(f"Server = {server}\n" for server in ranked)
+    remaining = "".join(f"Server = {server}\n" for server in fallback)
+    sections = list(SECTION.finditer(config))
+    for index in reversed(range(len(sections))):
+        section = sections[index]
+        if section[1] not in ARCH_REPOS:
+            continue
+        end = sections[index + 1].start() if index + 1 < len(sections) else len(config)
+        body = config[section.end():end].strip("\n")
+        config = config[:section.end()] + "\n" + preferred + body + "\n" + remaining + config[end:]
+    return config
+
+
 def migration_profile(installed, repositories, pending, force_legacy=False):
     legacy_boot = any(LEGACY_BOOT_PACKAGES.match(name) for name in installed)
     if force_legacy or pending or legacy_boot or any(name.startswith("cachyos") for name in repositories):
         return "legacy"
     return "arch"
+
+
+def uses_nvidia_dkms(installed):
+    return any(NVIDIA_DKMS_PACKAGE.fullmatch(name) for name in installed)
+
+
+def nvidia_kernel_packages(installed):
+    return {name for name in installed
+            if NVIDIA_PACKAGES.match(name) and name not in NVIDIA_USERSPACE_PACKAGES
+            and not NVIDIA_RUNTIME_PACKAGE.fullmatch(name)}
+
+
+def verify_nvidia_kernel(installed, rebuild=False):
+    drivers = nvidia_kernel_packages(installed)
+    if not drivers:
+        return False
+    uses_dkms = uses_nvidia_dkms(installed)
+    kernels = sorted(
+        entry.parent.name for entry in Path("/usr/lib/modules").glob("*/pkgbase")
+        if entry.read_text(encoding="utf-8").strip() == "linux"
+        and run("pacman", "-Qqo", str(entry)).strip() == "linux"
+    )
+    if len(kernels) != 1:
+        raise MigrationError("Could not identify one installed stock Arch linux kernel for NVIDIA.")
+    kernel = kernels[0]
+    if uses_dkms:
+        headers = Path("/usr/lib/modules") / kernel / "build"
+        if not (headers / "Makefile").is_file():
+            raise MigrationError("NVIDIA DKMS requires the matching Arch linux-headers package.")
+
+    def module_matches():
+        try:
+            vermagic = run("modinfo", "-k", kernel, "-F", "vermagic", "nvidia").split()
+        except MigrationError:
+            return False
+        return bool(vermagic and vermagic[0] == kernel)
+
+    rebuilt = not module_matches()
+    if rebuilt:
+        if not rebuild or not uses_dkms:
+            raise MigrationError(f"NVIDIA has no matching module for Arch linux {kernel}. Keep the current kernel.")
+        try:
+            run("dkms", "autoinstall", "-k", kernel, capture=False)
+        except MigrationError as error:
+            raise MigrationError(f"DKMS failed for Arch linux {kernel}. Keep the current kernel. {error}") from error
+        if not module_matches():
+            raise MigrationError(f"DKMS did not produce an NVIDIA module for Arch linux {kernel}. Keep the current kernel.")
+    LOG.info("Verified NVIDIA module for Arch linux %s: %s", kernel, ", ".join(sorted(drivers)))
+    return rebuilt
 
 
 def machine(from_legacy=False):
@@ -190,16 +278,14 @@ def machine(from_legacy=False):
         raise MigrationError("Only installed FurrOS on x86_64 is supported.")
     if Path("/run/archiso").exists() or Path("/var/lib/pacman/db.lck").exists():
         raise MigrationError("Use the installed system and close other Pacman processes first.")
+    if PREVIOUS_BOOT_STATE.is_file() and PREVIOUS_BOOT_STATE.read_text(encoding="utf-8").strip() != "complete":
+        raise MigrationError("Finish the in-progress FurrOS 4.2 boot transition before migrating to 4.3.")
     installed = dict(line.split(maxsplit=1) for line in run("pacman", "-Q").splitlines())
     unsupported = [name for name in installed if UNTESTED_PACKAGES.match(name)]
     repositories = run("pacman-conf", "--repo-list").splitlines()
     pending = (STATE / "legacy-boot").exists()
     legacy_profile = migration_profile(installed, repositories, pending, from_legacy) == "legacy"
     nvidia = {name for name in installed if NVIDIA_PACKAGES.match(name)}
-    cachyos_base = (any(name.startswith("cachyos") for name in repositories)
-                    or any(name.startswith(("linux-cachyos", "linux-furros")) for name in installed))
-    nvidia_drivers = nvidia - NVIDIA_USERSPACE_PACKAGES
-    unsupported.extend(nvidia_drivers if legacy_profile and cachyos_base else nvidia_drivers - {"nvidia-open"})
     legacy = [name for name in installed if LEGACY_BOOT_PACKAGES.match(name)]
     if Path("/usr/local/bin/furrboot-update").exists() or Path("/usr/bin/furrboot-update").exists():
         legacy.append("FurrBoot")
@@ -209,9 +295,14 @@ def machine(from_legacy=False):
         raise MigrationError("Untested bootloader, kernel, desktop or driver: " + ", ".join(sorted(set(unsupported))))
     if not legacy_profile and not {"linux", "grub"} <= set(installed):
         raise MigrationError("This migration requires the stock Arch linux kernel and GRUB.")
-    if "nvidia-open" in nvidia:
-        verify_stock_boot("Boot into the stock Arch linux kernel before migrating with nvidia-open.")
-        LOG.info("Detected stock NVIDIA packages: %s", ", ".join(sorted(nvidia)))
+    if nvidia_kernel_packages(installed):
+        if uses_nvidia_dkms(installed):
+            for command in ("dkms", "modinfo"):
+                if not shutil.which(command):
+                    raise MigrationError(f"NVIDIA DKMS migration needs {command}.")
+            LOG.info("NVIDIA DKMS detected. The plan includes Arch linux-headers and verifies the module before reboot.")
+        else:
+            verify_nvidia_kernel(installed)
     elif Path("/sys/module/nvidia").is_dir():
         raise MigrationError("The NVIDIA kernel module is loaded without a supported driver package.")
     elif nvidia:
@@ -237,7 +328,7 @@ def legacy_esp():
     records = run("efibootmgr", "-v")
     current = re.search(r"(?m)^BootCurrent:\s*([0-9A-Fa-f]{4})\s*$", records)
     entry = re.search(rf"(?im)^Boot{current[1]}\*?\s+([^\n]+)", records) if current else None
-    if not entry or not re.search(r"(?i)\\EFI\\FurrOS\\furrboot\.efi(?:\)|\s|RC$|$)", entry[1]):
+    if not entry or not re.search(r"(?i)\\EFI\\FurrOS\\furrboot\.efi(?=\)|\s|RC$|[0-9a-f]{8}|$)", entry[1]):
         raise MigrationError("Boot from your existing FurrBoot entry before running legacy migration.")
     partition = re.search(r"(?i)HD\(\d+,GPT,([0-9a-f-]{36}),", entry[1])
     esp = run("bootctl", "--print-esp-path").strip()
@@ -328,14 +419,24 @@ def local_package_signature_options(config):
     return []
 
 
-def legacy_arch_config(original, before=None):
-    sections = {match[1].casefold() for match in SECTION.finditer(original)}
+def legacy_arch_config(original, before=None, mirrors=ARCH_MIRRORS):
+    matches = list(SECTION.finditer(original))
+    sections = {match[1].casefold() for match in matches}
     names = ("core", "extra", "multilib") if "multilib" in sections else ("core", "extra")
     local_options = local_package_signature_options(original)
     if not local_options and before is not None and before.is_file() and not before.is_symlink():
         local_options = local_package_signature_options(before.read_text(encoding="utf-8"))
     options = ["[options]", "Architecture = auto", "SigLevel = Required DatabaseOptional", *local_options]
-    return "\n".join(options) + "\n" + "".join(f"\n[{name}]\nServer = {ARCH_MIRROR}\n" for name in names)
+    servers = "".join(f"Server = {server}\n" for server in mirrors)
+    official = "".join(f"\n[{name}]\n{servers}" for name in names)
+    third_party = []
+    for index, match in enumerate(matches):
+        name = match[1].casefold()
+        if name in ARCH_REPOS or name in {"options", "furros"} or name.startswith("cachyos"):
+            continue
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(original)
+        third_party.append("\n" + original[match.start():end].rstrip() + "\n")
+    return "\n".join(options) + "\n" + official + "".join(third_party)
 
 
 def legacy_arch_packages(pacman, repositories, installed):
@@ -422,6 +523,9 @@ def download_repository(urls, stage, gnupg, fingerprint):
                     fetch(f"{url}/{filename}{suffix}", repo / f"{filename}{suffix}")
                 verify(gnupg, fingerprint, repo / filename)
                 progress("Пакеты", 100 * index // len(targets), f"Подписи: {index}/{len(targets)}")
+            branding = repo / targets["furros-branding"][1]
+            if run("bsdtar", "-xOf", str(branding), BUILD_VERSION).strip() != TARGET_VERSION:
+                raise MigrationError(f"The signed repository does not contain FurrOS {TARGET_VERSION}.")
             return url, repo, targets
         except MigrationError as error:
             LOG.warning("Repository %s failed: %s", url, error)
@@ -528,7 +632,7 @@ def preserve_preferences(configs):
         if not (backup.is_file() and path.is_file()) or path.is_symlink():
             continue
         if path.read_bytes() != backup.read_bytes():
-            candidate = path.with_name(path.name + ".furros-4.2")
+            candidate = path.with_name(path.name + ".furros-4.3")
             if not candidate.exists() and not candidate.is_symlink():
                 shutil.copy2(path, candidate)
             shutil.copy2(backup, path)
@@ -556,7 +660,7 @@ def migrate(bundle, check, from_legacy=False):
     LOG.info("Checking the installed system")
     progress("Проверка", 0, "Определяю систему")
     if GUIDED and (STATE / "guided-complete").is_file():
-        print("🐾 Миграция 4.2 уже завершена.")
+        print("🐾 Миграция 4.3 уже завершена.")
         return
     installed, from_legacy = machine(from_legacy)
     esp = None
@@ -565,12 +669,13 @@ def migrate(bundle, check, from_legacy=False):
     if from_legacy:
         marker, boot_id, resume = legacy_resume()
         if resume == "complete":
-            print("FurrOS 4.2 migration already completed.")
+            print("FurrOS 4.3 migration already completed.")
             return
         esp = legacy_esp()
         if resume == "arch-installed":
             print("Phase 1 packages installed. FurrBoot menu generation still pending.")
             if not check:
+                verify_nvidia_kernel(installed, rebuild=True)
                 run("mkinitcpio", "-p", "linux", capture=False)
                 update_furrboot(esp)
                 atomic_text(CONF, legacy_arch_config(
@@ -587,8 +692,9 @@ def migrate(bundle, check, from_legacy=False):
             raise MigrationError("Mount the EFI system partition before migrating.")
         esp = mounted
     original = CONF.read_text(encoding="utf-8")
-    base = (legacy_arch_config(original, STATE / "pacman.conf.before" if resume else None)
-            if from_legacy else clean_config(original))
+    saved_config = (legacy_arch_config(original, STATE / "pacman.conf.before" if resume else None)
+                    if from_legacy else clean_config(original))
+    base = arch_transaction_config(saved_config)
     previous_repo = any(match[1] == "furros" for match in SECTION.finditer(original))
     LOG.info("Previous [furros]: %s", "configured" if previous_repo else "absent")
     with tempfile.TemporaryDirectory(prefix="furros-migration-") as directory:
@@ -609,6 +715,18 @@ def migrate(bundle, check, from_legacy=False):
             siglevel = set(run("pacman-conf", "--config", str(config), "--repo", repository, "SigLevel").split())
             if not {"PackageRequired", "PackageTrustedOnly"} <= (siglevel or default_siglevel):
                 raise MigrationError(f"Pacman must require trusted package signatures for [{repository}].")
+        ranked = rank_mirrors(ARCH_MIRRORS, lambda done, total: progress(
+            "Зеркала", 100 * done // total, f"Проверяю скорость зеркал Arch ({done}/{total})"
+        ))
+        fallback = [server for server in ARCH_MIRRORS if server not in ranked]
+        LOG.info("Arch mirrors passing the speed probe, fastest first: %s", ", ".join(ranked) or "none")
+        if from_legacy:
+            saved_config = legacy_arch_config(
+                original, STATE / "pacman.conf.before" if resume else None, [*ranked, *fallback]
+            )
+            base = arch_transaction_config(saved_config)
+        else:
+            base = arch_mirror_config(base, ranked, fallback)
         progress("Пакеты", 0, "Загружаю и сверяю подписи")
         url, repo, targets = download_repository(urls, stage, gnupg, fingerprint)
         ownership, overwrites, configs = owners(), set(), set()
@@ -650,16 +768,22 @@ def migrate(bundle, check, from_legacy=False):
         progress("Проверка", 50, "Проверяю зависимости Pacman")
         run(*plan, "-Sy")
         arch_packages = legacy_arch_packages(plan, repos, installed) if from_legacy and not resume else []
+        dkms_targets = ["linux-headers"] if uses_nvidia_dkms(installed) else []
+        updater_tools = [name for name in ("pacman-contrib", "fakeroot") if name not in installed]
+        install_targets = [*PACKAGES, *dkms_targets, *updater_tools]
         if arch_packages:
+            arch_packages = sorted(set(arch_packages + dkms_targets))
             config.write_text(base, encoding="utf-8")
             transaction = run("pacman", "--config", str(config), "--dbpath", str(database),
                 "--gpgdir", str(plan_keyring), "-Suu",
                 "--print", "--print-format", "%r/%n %v", *arch_packages)
         else:
-            transaction = run(*plan, "-Su", "--print", "--print-format", "%r/%n %v", *PACKAGES)
+            transaction = run(*plan, "-Su", "--print", "--print-format", "%r/%n %v", *install_targets)
         planned = {match[2]: match[1] for match in re.finditer(
             r"(?m)^([a-z0-9_-]+)/([^ \n]+) [^ \n]+$", transaction
         )}
+        if dkms_targets and "linux" in planned and "linux-headers" not in planned:
+            raise MigrationError("Pacman plans to update linux without matching linux-headers for DKMS.")
         if "nvidia-open" in installed:
             if any(repository not in ARCH_REPOS for name, repository in planned.items()
                    if name == "linux" or NVIDIA_PACKAGES.match(name)):
@@ -674,8 +798,8 @@ def migrate(bundle, check, from_legacy=False):
             report("Verified the reboot into the stock kernel. Phase 2 will update the FurrOS packages.")
         report(f"Verified {url} ({fingerprint}). Explicit unowned conflicts: {len(overwrites)}.")
         description = (f"Этап 1 из 2. База Arch и штатное ядро ({len(arch_packages)} пакетов)"
-                       if arch_packages else "Этап 2 из 2. Пакеты FurrOS 4.2"
-                       if from_legacy else "Переход с Arch на FurrOS 4.2")
+                       if arch_packages else "Этап 2 из 2. Пакеты FurrOS 4.3"
+                       if from_legacy else "Переход с Arch на FurrOS 4.3")
         progress("Проверка", 100, description)
         if check:
             LOG.info("Preflight passed. No package or configuration changes were made.")
@@ -708,9 +832,10 @@ def migrate(bundle, check, from_legacy=False):
             progress("Установка", 100, "Пакеты Arch установлены")
             progress("Загрузка", 0, "Готовлю штатное ядро и FurrBoot")
             atomic_text(marker, "arch-installed\n")
+            verify_nvidia_kernel(installed, rebuild=True)
             run("mkinitcpio", "-p", "linux", capture=False)
             update_furrboot(esp)
-            atomic_text(CONF, base)
+            atomic_text(CONF, saved_config)
             atomic_text(marker, boot_id + "\n")
             progress("Загрузка", 100, "Штатное ядро добавлено в меню")
             if GUIDED:
@@ -739,22 +864,26 @@ def migrate(bundle, check, from_legacy=False):
         config.write_text(base + repo_block(repo.as_uri()), encoding="utf-8")
         arguments = [item for path in sorted(overwrites) for item in ("--overwrite", path)]
         progress("Установка", 0, "Pacman загружает и устанавливает пакеты")
-        apply_packages(config, "-Syyu", *arguments, *PACKAGES, total=total)
+        apply_packages(config, "-Syyu", *arguments, *install_targets, total=total)
+        if verify_nvidia_kernel(installed, rebuild=True):
+            run("mkinitcpio", "-p", "linux", capture=False)
         progress("Установка", 100, "Пакеты FurrOS установлены")
         progress("Загрузка", 0, "Проверяю версии и сохраняю настройки")
         refreshed = dict(line.split(maxsplit=1) for line in run("pacman", "-Q", *PACKAGES).splitlines())
         if any(refreshed.get(name) != targets[name][0] for name in PACKAGES):
             raise MigrationError("Pacman did not install the verified package versions.")
+        if (Path("/") / BUILD_VERSION).read_text(encoding="utf-8").strip() != TARGET_VERSION:
+            raise MigrationError(f"The installed build version is not {TARGET_VERSION}.")
         preserve_preferences(configs)
         atomic_text(MIRRORLIST, mirrorlist_text(urls))
-        atomic_text(CONF, base + "\n[furros]\nSigLevel = PackageRequired DatabaseRequired TrustedOnly\n"
+        atomic_text(CONF, saved_config + "\n[furros]\nSigLevel = PackageRequired DatabaseRequired TrustedOnly\n"
                     "Include = /etc/pacman.d/furros-mirrorlist\n")
         if from_legacy:
             update_furrboot(esp, make_default=True)
             atomic_text(marker, "complete\n")
         if GUIDED:
-            atomic_text(STATE / "guided-complete", "4.2\n")
-            progress("Загрузка", 100, "FurrOS 4.2 готова")
+            atomic_text(STATE / "guided-complete", "4.3\n")
+            progress("Загрузка", 100, "FurrOS 4.3 готова")
             print("🐾 Миграция завершена. Перезагрузитесь обычным способом.")
             print(f"   Резервные копии: {STATE}")
         else:
@@ -835,7 +964,7 @@ def main():
         stream, handler = create_log()
     except (MigrationError, OSError) as error:
         parser.exit(1, f"Could not open a migration log: {error}\n")
-    print(f"🐾 FurrOS · переход на 4.2\n   Журнал: {stream.name}" if GUIDED
+    print(f"🐾 FurrOS · переход на 4.3\n   Журнал: {stream.name}" if GUIDED
           else f"Migration log: {stream.name}", flush=True)
     operation = "inspection" if args.inspect else "preflight" if args.check else "migration"
     LOG.info("Started %s on %s (%s)", operation, os.uname().release, os.uname().machine)
