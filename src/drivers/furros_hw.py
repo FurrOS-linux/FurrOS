@@ -157,9 +157,7 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
                     res["repo_card"] = c["name"]
                     res["notes"].append(("ok", "{0}: фирменный драйвер NVIDIA 580 из репозитория FurrOS", [c["name"]]))
                 elif not mixed_nvidia:
-                    res["notes"].append(("warn", "{0}: свободный драйвер nouveau. Фирменный драйвер для этой карты "
-                                                 "есть только в AUR, его можно поставить позже командой furros-drivers --nvidia-legacy",
-                                         [c["name"]]))
+                    res["notes"].append(("warn", "{0}: свободный драйвер nouveau для старой NVIDIA.", [c["name"]]))
         elif c["vendor"] == AMD:
             pk.append("vulkan-radeon")
             if multilib:
@@ -290,9 +288,9 @@ def main(argv):
         if any(not (Path("/etc/modprobe.d") / n).exists() for n in (p.get("modprobe") or {})):
             print("Старая AMD на ядре LTS: включить драйвер amdgpu (Vulkan) — sudo furros-drivers --install")
         if p["nvidia"] in ("legacy", "nouveau") and _installed("nvidia-utils") and not _installed("nvidia-580xx-utils"):
-            print("! Стоит nvidia-utils без модуля ядра NVIDIA: он отключает nouveau, видеокарта работает без драйвера.\n"
-                  "  Исправить: furros-drivers --nvidia-legacy (фирменный драйвер) или (nouveau):\n"
-                  "  sudo pacman -S --needed vulkan-nouveau lib32-vulkan-nouveau && sudo pacman -R nvidia-utils lib32-nvidia-utils")
+            print("! nvidia-utils отключает nouveau. Проверь, какой пакет драйвера установлен для этой видеокарты.")
+            if p["nvidia"] == "legacy":
+                print("Для поддерживаемых карт: furros-drivers --nvidia-legacy")
         return 0
     if missing:
         r = subprocess.run(["pacman", "-Syu", "--needed", *missing])
@@ -338,6 +336,11 @@ NVIDIA_SLEEP_FIX = ("printf 'options nvidia NVreg_PreserveVideoMemoryAllocations
 
 def legacy_nvidia(argv):
     """Proprietary driver for Maxwell/Pascal cards: prebuilt in [furros] when available, otherwise from the AUR."""
+    families = {nvidia_family(card["device"]) for card in gpus() if card["vendor"] == NVIDIA}
+    if families and families != {"legacy"}:
+        print("Обнаруженная конфигурация NVIDIA требует другой ветки драйвера. NVIDIA 580xx не установлен.",
+              file=sys.stderr)
+        return 2
     pkgs = [k + "-headers" for k in installed_kernels()] + ["nvidia-580xx-dkms", "nvidia-580xx-utils"]
     in_repo = subprocess.run(["pacman", "-Si", "furros/nvidia-580xx-dkms"], capture_output=True).returncode == 0
     if in_repo:
