@@ -423,7 +423,9 @@ fi
 log 'Building the ISO'
 # Some archiso releases write the temporary modules.alias path ahead of the
 # gzip stream consumed by the BIOS hardware detection menu.
-sed "/-name 'modules[.]alias' -print -exec gzip /s/ -print -exec gzip / -exec gzip /" \
+# ISO directory records also need the release epoch instead of staging times.
+sed -e "/-name 'modules[.]alias' -print -exec gzip /s/ -print -exec gzip / -exec gzip /" \
+    -e '/^[[:space:]]*xorriso .* -as mkisofs /s| -as mkisofs | -as mkisofs --set_all_file_dates "=${SOURCE_DATE_EPOCH}" |' \
     "$(command -v mkarchiso)" > "$WORK/mkarchiso"
 bash "$WORK/mkarchiso" -v -w "$WORK/work" -o "$OUT" "$PROFILE"
 
