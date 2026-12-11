@@ -127,18 +127,25 @@ class Backdrop(QWidget):
         self.timer.start()
 
     def _particle(self, initial=False):
-        w, h = max(self.width(), 960), max(self.height(), 640)
-        return dict(x=random.uniform(0, w), y=random.uniform(0, h) if initial else h + 30, s=random.uniform(14, 34),
+        return dict(x=random.random(), y=random.random() if initial else 1 + 30 / max(self.height(), 1), s=random.uniform(14, 34),
                     v=random.uniform(0.25, 0.9), r=random.uniform(0, 360), vr=random.uniform(-0.6, 0.6),
                     a=random.uniform(0.05, 0.16), heart=random.random() < 0.3)
 
+    def resizeEvent(self, event):
+        area = event.size().width() * event.size().height()
+        count = min(80, max(26, round(26 * area / (960 * 640))))
+        del self.parts[count:]
+        self.parts.extend(self._particle(initial=True) for _ in range(count - len(self.parts)))
+        super().resizeEvent(event)
+
     def _tick(self):
         self.t += 0.033
+        width, height = max(self.width(), 1), max(self.height(), 1)
         for i, p in enumerate(self.parts):
-            p["y"] -= p["v"]
-            p["x"] += math.sin(self.t + i) * 0.25
+            p["y"] -= p["v"] / height
+            p["x"] += math.sin(self.t + i) * 0.25 / width
             p["r"] += p["vr"]
-            if p["y"] < -40:
+            if p["y"] < -40 / height:
                 self.parts[i] = self._particle()
         self.update()
 
@@ -162,7 +169,7 @@ class Backdrop(QWidget):
         for q in self.parts:
             p.save()
             p.setOpacity(q["a"])
-            p.translate(q["x"], q["y"])
+            p.translate(q["x"] * self.width(), q["y"] * self.height())
             p.rotate(q["r"])
             s = q["s"]
             if q["heart"]:
@@ -1047,12 +1054,18 @@ class DownloadPage(Page):
             self.stage.setText(T("Ожидаю права администратора и готовлю флешку", "Waiting for administrator approval and preparing the USB drive"))
         elif stage == "recover-usb":
             self.stage.setText(T("Сбрасываю разметку флешки и повторяю запись", "Resetting the USB partition table and retrying"))
+        elif stage == "reopen-usb":
+            self.stage.setText(T("Переподключаюсь к выбранной флешке", "Reopening the selected USB stick"))
+        elif stage == "wait-usb":
+            self.stage.setText(T("Windows ждёт ответа от флешки — не вынимай её", "Windows is waiting for the USB stick — don't unplug it"))
         self.lapa.hop()
 
     def on_note(self, ru, en):
         text = T(ru, en)
         if en.startswith("Connection"):
             self.note.setText("⚠ " + text)
+        elif en.startswith("Checking ISO download mirrors"):
+            self.note.setText(text)
         else:
             self.note.setText("")
 
@@ -1146,6 +1159,8 @@ class UsbPage(Page):
         self.status = label("", "dim")
         self.status.setTextFormat(Qt.PlainText)
         controls.addWidget(self.status)
+        self.scan_status = label("", "dim")
+        controls.addWidget(self.scan_status)
         self.capacity = label("", "dim")
         controls.addWidget(self.capacity)
         controls.addSpacing(12)
@@ -1180,12 +1195,13 @@ class UsbPage(Page):
             self.list.removeWidget(b)
             b.deleteLater()
         self.buttons, self.chosen = [], None
+        self.scan_status.clear()
         self.sure.setChecked(False)
         self.sync()
         self.refresh.setEnabled(False)
         self.scan = UsbScanWorker(self)
         self.scan.found.connect(self.show_disks)
-        self.scan.failed.connect(lambda ru, en: self.status.setText(T(ru, en)))
+        self.scan.failed.connect(lambda ru, en: self.scan_status.setText(T(ru, en)))
         self.scan.finished.connect(lambda: self.refresh.setEnabled(True))
         self.scan.start()
 

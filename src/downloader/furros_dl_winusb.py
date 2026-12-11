@@ -26,9 +26,11 @@ $disks = @(Get-Disk | Where-Object { [string]$_.BusType -eq 'USB' })
 $items = @(foreach ($disk in $disks) {
     $partitions = @()
     if ($disk.NumberOfPartitions -gt 0) {
-        $partitions = @(Get-Partition -DiskNumber $disk.Number | ForEach-Object {
-            [ordered]@{ number = $_.PartitionNumber; paths = @($_.AccessPaths | Where-Object { $_ }) }
-        })
+        try {
+            $partitions = @(Get-Partition -DiskNumber $disk.Number | ForEach-Object {
+                [ordered]@{ number = $_.PartitionNumber; paths = @($_.AccessPaths | Where-Object { $_ }) }
+            })
+        } catch { continue }
     }
     [ordered]@{
         number = $disk.Number; model = $disk.FriendlyName; size = $disk.Size
@@ -62,6 +64,7 @@ IOCTL_DISK_DELETE_DRIVE_LAYOUT = 0x0007C100
 IOCTL_DISK_UPDATE_PROPERTIES = 0x00070140
 FILE_FLAG_WRITE_THROUGH = 0x80000000
 LAYOUT_RETRY_ERRORS = {1, 5, 87}  # ERROR_INVALID_FUNCTION, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER
+ERROR_NO_SUCH_DEVICE = 433
 
 _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 _kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
@@ -105,10 +108,16 @@ def list_usb_disks():
     return [disk for disk in disks if eligible(disk)]
 
 
+class USBNotPresent(DLError):
+    pass
+
+
 def confirm_identity(selected):
     fields = ("number", "size", "sector", "identity", "unique_id", "serial")
     live = next((disk for disk in list_usb_disks() if disk["number"] == selected["number"]), None)
-    if not live or any(live.get(field) != selected.get(field) for field in fields):
+    if not live:
+        raise USBNotPresent("Выбранная флешка недоступна", "The selected USB device is unavailable")
+    if any(live.get(field) != selected.get(field) for field in fields):
         raise DLError("Выбранный носитель изменился", "The selected USB device changed")
     return live
 
@@ -218,23 +227,90 @@ def write_image(source, target, size, progress, sector):
     os.fsync(target.fileno())
 
 
-def write_and_verify(source, target, size, expected, progress, reset_layout, sector):
-    try:
-        write_image(source, target, size, progress, sector)
-    except USBWriteError as error:
-        cause = error.__cause__
-        code = getattr(cause, "winerror", None)
-        if code not in LAYOUT_RETRY_ERRORS and (code is not None or cause.errno not in (errno.EACCES, errno.EINVAL)):
-            raise
-        progress("recover-usb", 0, size, 0)
-        reset_layout()
+@contextmanager
+def locked_usb(selected):
+    disk = confirm_identity(selected)
+    number = disk["number"]
+    share = FILE_SHARE_READ | FILE_SHARE_WRITE
+    with device_file(open_device(fr"\\.\PhysicalDrive{number}", GENERIC_READ | GENERIC_WRITE, share,
+                                 FILE_FLAG_WRITE_THROUGH), write=True) as target, ExitStack() as locks:
+        raw_handle = msvcrt.get_osfhandle(target.fileno())
+        check_device_number(raw_handle, number)
+        for volume in volumes_for(confirm_identity(selected)):
+            handle = open_device(volume, GENERIC_READ | GENERIC_WRITE, share)
+            locks.callback(_kernel.CloseHandle, handle)
+            check_device_number(handle, number)
+            for attempt in range(4):
+                try:
+                    control(handle, FSCTL_LOCK_VOLUME)
+                    break
+                except OSError as error:
+                    if attempt == 3 or error.winerror not in (5, 32, 33):
+                        raise DLError(f"Не удалось заблокировать раздел флешки: {error}",
+                                      f"Could not lock a USB volume: {error}") from error
+                    time.sleep(0.5)
+            control(handle, FSCTL_DISMOUNT_VOLUME)
+
+        def refresh():
+            locks.close()
+            control(raw_handle, IOCTL_DISK_UPDATE_PROPERTIES)
+
+        def reset():
+            confirm_identity(selected)
+            check_device_number(raw_handle, number)
+            control(raw_handle, IOCTL_DISK_DELETE_DRIVE_LAYOUT)
+            try:
+                refresh()
+            except OSError as error:
+                if error.winerror not in (ERROR_NO_SUCH_DEVICE, 1167):
+                    raise
+
+        yield target, reset, refresh
+
+
+@contextmanager
+def reopen_usb(selected):
+    with ExitStack() as stack:
+        for attempt in range(4):
+            try:
+                device = stack.enter_context(locked_usb(selected))
+                break
+            except (USBNotPresent, OSError) as error:
+                if attempt == 3 or (isinstance(error, OSError)
+                                    and getattr(error, "winerror", None) not in (2, 21, ERROR_NO_SUCH_DEVICE, 1167)):
+                    raise
+                time.sleep(0.5)
+        yield device
+
+
+def write_and_verify(source, selected, size, expected, progress, sector):
+    for attempt, open_target in enumerate((locked_usb, reopen_usb)):
+        with open_target(selected) as (target, reset_layout, refresh):
+            try:
+                write_image(source, target, size, progress, sector)
+            except USBWriteError as error:
+                if attempt:
+                    raise
+                cause = error.__cause__
+                code = getattr(cause, "winerror", None)
+                if code == ERROR_NO_SUCH_DEVICE:
+                    progress("reopen-usb", 0, size, 0)
+                elif code in LAYOUT_RETRY_ERRORS or (code is None and cause.errno in (errno.EACCES, errno.EINVAL)):
+                    progress("recover-usb", 0, size, 0)
+                    reset_layout()
+                else:
+                    raise
+            else:
+                target.seek(0)
+                if stream_hash(target, size, "verify-usb", progress) != expected:
+                    raise DLError("Проверка флешки не прошла: SHA-256 отличается от ISO",
+                                  "USB verification failed: its SHA-256 differed from the ISO")
+                try:
+                    refresh()
+                except OSError:
+                    pass  # Windows rescans the already verified disk when it is reinserted.
+                return
         source.seek(0)
-        target.seek(0)
-        write_image(source, target, size, progress, sector)
-    target.seek(0)
-    if stream_hash(target, size, "verify-usb", progress) != expected:
-        raise DLError("Проверка флешки не прошла: SHA-256 отличается от ISO",
-                      "USB verification failed: its SHA-256 differed from the ISO")
 
 
 def elevated_write(iso, selected, expected, progress):
@@ -254,47 +330,7 @@ def elevated_write(iso, selected, expected, progress):
         if stream_hash(source, size, "check", progress) != expected:
             raise DLError("Образ изменился после проверки", "The image changed after verification")
         source.seek(0)
-        disk = confirm_identity(selected)
-        number = disk["number"]
-        share = FILE_SHARE_READ | FILE_SHARE_WRITE
-        with device_file(open_device(fr"\\.\PhysicalDrive{number}", GENERIC_READ | GENERIC_WRITE, share,
-                                     FILE_FLAG_WRITE_THROUGH), write=True) as target:
-            raw_handle = msvcrt.get_osfhandle(target.fileno())
-            check_device_number(raw_handle, number)
-            disk = confirm_identity(selected)
-            with ExitStack() as locks:
-                for volume in volumes_for(disk):
-                    handle = open_device(volume, GENERIC_READ | GENERIC_WRITE, share)
-                    locks.callback(_kernel.CloseHandle, handle)
-                    check_device_number(handle, number)
-                    for attempt in range(4):
-                        try:
-                            control(handle, FSCTL_LOCK_VOLUME)
-                            break
-                        except OSError as error:
-                            if attempt == 3 or error.winerror not in (5, 32, 33):
-                                raise DLError(f"Не удалось заблокировать раздел флешки: {error}",
-                                              f"Could not lock a USB volume: {error}") from error
-                            time.sleep(0.5)
-                    control(handle, FSCTL_DISMOUNT_VOLUME)
-
-                def reset_layout():
-                    # Delete the old layout while its volumes are locked, then release those
-                    # handles before Windows enumerates the blank disk. The physical disk
-                    # handle and the verified ISO remain open throughout the retry.
-                    confirm_identity(selected)
-                    check_device_number(raw_handle, number)
-                    control(raw_handle, IOCTL_DISK_DELETE_DRIVE_LAYOUT)
-                    locks.close()
-                    control(raw_handle, IOCTL_DISK_UPDATE_PROPERTIES)
-                    check_device_number(raw_handle, number)
-
-                write_and_verify(source, target, size, expected, progress, reset_layout, disk["sector"])
-            # Refresh the partition table only after releasing the old volume handles.
-            try:
-                control(raw_handle, IOCTL_DISK_UPDATE_PROPERTIES)
-            except OSError:
-                pass  # Windows rescans the already verified disk when it is reinserted.
+        write_and_verify(source, selected, size, expected, progress, disk["sector"])
 
 
 def worker_main(iso, encoded_disk, expected, response):
@@ -333,6 +369,7 @@ def run_elevated_writer(iso, selected, progress, expected):
         with subprocess.Popen(powershell(ELEVATE), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               creationflags=subprocess.CREATE_NO_WINDOW) as child:
             seen, result = 0, None
+            last_progress, last_update, waiting = None, 0.0, False
             while True:
                 code = child.poll()
                 if response.is_file():
@@ -341,11 +378,16 @@ def run_elevated_writer(iso, selected, progress, expected):
                         kind, *data = json.loads(line)
                         if kind == "progress":
                             progress(*data)
+                            last_progress, last_update, waiting = data, time.monotonic(), False
                         else:
                             result = (kind, data)
                     seen = len(records)
                 if code is not None:
                     break
+                if (last_progress and last_progress[0] in ("write", "verify-usb")
+                        and not waiting and time.monotonic() - last_update >= 15):
+                    progress("wait-usb", *last_progress[1:])
+                    waiting = True
                 time.sleep(0.25)
         if result and result[0] == "error":
             raise DLError(*result[1])
