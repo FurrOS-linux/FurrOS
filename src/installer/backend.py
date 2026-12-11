@@ -486,7 +486,13 @@ def shrink_windows(disk, shrink):
 
     progress(41, "Сжимаю раздел Windows {0} (не выключай компьютер)", p)
     run(["ntfsresize", "--force", "--size", str(new), p])
-    run(["sfdisk", "-N", str(num), disk], input=f",{new // ss}\n")
+    try:
+        run(["sfdisk", "-N", str(num), disk], input=f",{new // ss}\n")
+    except InstallError as error:
+        raise InstallError(
+            T("Файловая система NTFS уменьшена, но обновление таблицы разделов завершилось ошибкой. "
+              "Сохрани журнал и проверь состояние раздела перед повторной установкой. {0}", error)
+        ) from error
     run(f"partprobe {disk}; udevadm settle", check=False)
     after = next(x for x in disk_layout(disk)["partitions"] if x["node"] == p)
     out(f"after: {after}")
@@ -520,16 +526,23 @@ def partition_alongside(plan):
         run(["sgdisk", "-n", f"0:{first}:{boot_last}", "-t", "0:8300", "-c", "0:FurrOS boot",
              "-n", f"0:{boot_last + 1}:{last}", "-t", "0:8304", "-c", "0:FurrOS", disk])
     run(f"partprobe {disk}; udevadm settle", check=False)
-    # find the two new partitions by where they start
-    nums = {}
-    for line in subprocess.run(["partx", "-g", "-o", "NR,START", disk], capture_output=True, text=True).stdout.splitlines():
-        nr, start = line.split()
-        nums[int(start)] = int(nr)
-    if boot_in_root(plan):
-        return None, part(disk, 3 if DRY else nums[first]), plan["esp"]
     if DRY:
-        nums = {first: 3, boot_last + 1: 4}
-    return part(disk, nums[first]), part(disk, nums[boot_last + 1]), plan["esp"]
+        return (None, part(disk, 3), plan["esp"]) if boot_in_root(plan) else (
+            part(disk, 3), part(disk, 4), plan["esp"]
+        )
+    # sfdisk reports logical sectors, matching parted and sgdisk on 4Kn disks as well as 512-byte disks.
+    layout = disk_layout(disk)
+    if int(layout.get("sectorsize", 0)) != ss:
+        raise InstallError(f"Unexpected logical sector size after changing {disk}")
+    partitions = {entry["start"]: entry for entry in layout["partitions"]}
+    expected = ((first, last),) if boot_in_root(plan) else ((first, boot_last), (boot_last + 1, last))
+    devices = []
+    for start, end in expected:
+        entry = partitions.get(start)
+        if not entry or int(entry["size"]) != end - start + 1:
+            raise InstallError(f"Could not verify the new partition on {disk} at sector {start}")
+        devices.append(entry["node"])
+    return (devices[0] if len(devices) == 2 else None), devices[-1], plan["esp"]
 
 
 def is_live_medium(disk):
