@@ -5,20 +5,26 @@ import shutil
 import stat
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE if (HERE / "catalog.py").is_file() else HERE.parent / "installer"))
 import catalog
 
 PROFILES = tuple(desktop for desktop in catalog.DESKTOPS
-                 if desktop["id"] in catalog.TILING_CONFIGS and desktop["id"] != "awesome")
+                 if desktop["session"] and desktop["id"] != "awesome")
 
 
 def packages_for(desktop):
-    packages = [name for name in desktop["packages"] if name != desktop["dm"]]
+    # Keep the existing greeter. COSMIC's session itself depends on cosmic-greeter;
+    # the package can coexist with the active display manager without enabling it.
+    packages = [name for name in desktop["packages"] if name not in (desktop["dm"], "sddm-kcm")]
     if desktop["x11"]:
         packages.extend(catalog.X11_PACKAGES)
+    if desktop["id"] == "kde":
+        packages.extend(("qt6-multimedia", "qt6-multimedia-ffmpeg"))
+    elif desktop["id"] in catalog.VIDEO_DESKTOPS:
+        packages.append("mpv")
     return list(dict.fromkeys(packages))
 
 
@@ -30,19 +36,48 @@ def session_file(root, desktop):
 def verify_session(root, desktop):
     session = session_file(root, desktop)
     entry = configparser.ConfigParser(interpolation=None)
-    with session.open(encoding="utf-8") as file:
-        entry.read_file(file)
-    command = shlex.split(entry.get("Desktop Entry", "Exec"))
-    launchers = command[:1]
-    if try_exec := entry.get("Desktop Entry", "TryExec", fallback="").strip():
-        launchers.append(try_exec)
-    if not launchers or any(not shutil.which(launcher, path="/usr/local/bin:/usr/bin") for launcher in launchers):
-        raise ValueError(f"{session}: missing session executable")
+    try:
+        with session.open(encoding="utf-8") as file:
+            entry.read_file(file)
+        if entry.getboolean("Desktop Entry", "Hidden", fallback=False):
+            raise ValueError("the session is hidden at sign-in")
+        command = shlex.split(entry.get("Desktop Entry", "Exec"))
+        if not command:
+            raise ValueError("missing Exec command")
+        launchers = command[:1]
+        if try_exec := entry.get("Desktop Entry", "TryExec", fallback="").strip():
+            launchers.append(try_exec)
+        if desktop["id"] == "deepin":
+            launchers.extend(("/usr/bin/dde-session", "/usr/bin/kwin_x11"))
+        for launcher in dict.fromkeys(launchers):
+            path = PurePosixPath(launcher)
+            if path.is_absolute():
+                candidates = [root.joinpath(*path.parts[1:])]
+            elif len(path.parts) == 1:
+                candidates = [root / folder / launcher for folder in ("usr/local/bin", "usr/bin")]
+            else:
+                candidates = []
+            if not any(binary.is_file() and os.access(binary, os.X_OK) for binary in candidates):
+                raise ValueError(f"session executable is unavailable: {launcher}")
+    except (configparser.Error, ValueError) as error:
+        raise ValueError(f"{session}: {error}") from error
+
+
+def has_session(root, desktop):
+    try:
+        verify_session(root, desktop)
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def install_templates(root, config, desktop):
+    required = catalog.TILING_CONFIGS.get(desktop["id"])
+    if required is None:
+        # Standard desktops load their FurrOS defaults in their own session.
+        return []
     source = root / "usr/share/furros/skel" / desktop["id"] / ".config"
-    for name in catalog.TILING_CONFIGS[desktop["id"]]:
+    for name in required:
         if not (source / name).is_file():
             raise ValueError(f"Missing desktop template: {source / name}")
     config.mkdir(parents=True, exist_ok=True)
@@ -72,19 +107,30 @@ def install_templates(root, config, desktop):
     return preserved
 
 
+def display_manager_config(root):
+    path = root / "etc/systemd/system/display-manager.service"
+    if path.is_symlink():
+        return path.readlink()
+    return path.read_bytes() if path.is_file() else None
+
+
 def main(args):
     if os.geteuid() != 0 or len(args) != 1:
         return 2
     desktop = next((desktop for desktop in PROFILES if desktop["id"] == args[0]), None)
     if desktop is None:
         return 2
+    root = Path("/")
     command = ["/usr/bin/pacman", "-Syu", "--needed", "--noconfirm", "--", *packages_for(desktop)]
-    result = subprocess.run(command, check=False)
-    if result.returncode:
-        return result.returncode
     try:
-        verify_session(Path("/"), desktop)
-    except (OSError, configparser.Error, ValueError) as error:
+        display_manager = display_manager_config(root)
+        result = subprocess.run(command, check=False)
+        if display_manager_config(root) != display_manager:
+            raise ValueError("The display-manager.service configuration changed during the package transaction.")
+        if result.returncode:
+            return result.returncode
+        verify_session(root, desktop)
+    except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
     return 0
