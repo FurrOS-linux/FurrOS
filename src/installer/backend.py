@@ -263,10 +263,11 @@ def prepare(plan):
     progress(1, "Проверяю интернет и часы")
     run("timedatectl set-ntp true", check=False)
     if not DRY:
-        progress(2, "Ищу самые быстрые зеркала")
-        mirrors = prioritize_mirrorlist(MIRRORLIST)
+        mirrors = prioritize_mirrorlist(
+            MIRRORLIST, lambda checked, total: progress(2, "Проверяю зеркала: {0}/{1}", checked, total),
+        )
         if mirrors:
-            progress(2, "Проверено зеркал: {0}. Быстрые поставлены первыми", mirrors)
+            progress(2, "Ответило зеркал: {0}. Быстрые поставлены первыми", mirrors)
         else:
             progress(2, "Использую текущий список зеркал Arch Linux")
     prepare_keyring()
