@@ -8,11 +8,11 @@
 
 </div>
 
-Дистрибутив на базе Arch Linux со штатным ядром Arch. Live-образ запускается с KDE Plasma, а рабочий стол установленной системы выбирается в установщике.
+Дистрибутив на базе Arch Linux со штатным ядром Arch. Live-образ запускается с Xfce, а рабочий стол установленной системы выбирается в установщике.
 
 ## Загрузка и обновление
 
-**FurrOS 1.0 Beta 4.2** · [Скачать ISO](https://furros.xyz/downloads/furros-1.0-beta.4.2-x86_64.iso) · [Примечания к выпуску и инструкция по обновлению](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.2)
+**FurrOS 1.0 Beta 4.3** · [Windows-загрузчик (.exe)](https://furros.xyz/downloads/releases/v1.0-beta.4.3/FurrOS-Downloader-1.0-beta.4.3.exe) · [Lite ISO](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-1.0-beta.4.3-x86_64.iso) · [Offline ISO](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-offline-1.0-beta.4.3-x86_64.iso) · [Релиз и миграция](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3)
 
 Для старых установок начните с предварительной проверки по инструкции. На системах с FurrBoot может потребоваться перезагрузка на штатном ядре между двумя этапами.
 

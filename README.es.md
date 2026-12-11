@@ -8,11 +8,11 @@
 
 </div>
 
-Una distribución basada en Arch Linux que utiliza el kernel estándar de Arch. La imagen en vivo inicia KDE Plasma y el instalador permite elegir el escritorio del sistema.
+Una distribución basada en Arch Linux que utiliza el kernel estándar de Arch. La imagen en vivo inicia Xfce y el instalador permite elegir el escritorio del sistema.
 
 ## Descarga y actualización
 
-**FurrOS 1.0 Beta 4.2** · [Descargar la ISO](https://furros.xyz/downloads/furros-1.0-beta.4.2-x86_64.iso) · [Notas de la versión e instrucciones de actualización](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.2)
+**FurrOS 1.0 Beta 4.3** · [Descargador para Windows (.exe)](https://furros.xyz/downloads/releases/v1.0-beta.4.3/FurrOS-Downloader-1.0-beta.4.3.exe) · [ISO ligera](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-1.0-beta.4.3-x86_64.iso) · [ISO sin conexión](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-offline-1.0-beta.4.3-x86_64.iso) · [Versión y migración](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3)
 
 Para instalaciones antiguas, empieza con la comprobación previa. Puede ser necesario iniciar el kernel estándar desde FurrBoot entre las dos etapas.
 
