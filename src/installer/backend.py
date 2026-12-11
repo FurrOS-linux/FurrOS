@@ -696,8 +696,8 @@ def packages_for(plan, include_apps=True):
             pk += app_bundle_packages(plan, bundle)
     pk += gpu_packages(plan)
     if plan.get("offline"):
-        # The Academy can open in the bundled Firefox instead of shipping a second browser engine.
-        pk.remove("qt6-webengine")
+        # Firefox serves the Academy, and Nano is available for offline editing.
+        pk = [package for package in pk if package not in ("qt6-webengine", "fwupd", "vim")]
         pk.append("firefox")
     if de["id"] in catalog.VIDEO_DESKTOPS:
         # always, not only when a live wallpaper is picked in the installer: it can be picked later in the
