@@ -1,0 +1,6 @@
+{
+  "layer": "top",
+  "modules-left": ["niri/workspaces"],
+  "modules-center": ["clock"],
+  "modules-right": ["pulseaudio", "network", "tray"]
+}

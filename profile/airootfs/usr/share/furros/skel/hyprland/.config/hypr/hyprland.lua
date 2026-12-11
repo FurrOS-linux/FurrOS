@@ -32,6 +32,10 @@ hl.bind(mod .. " + E", hl.dsp.exec_cmd("thunar"))
 hl.bind(mod .. " + L", hl.dsp.exec_cmd("hyprlock"))
 hl.bind(mod .. " + F1", hl.dsp.exec_cmd("furros-academy"))
 hl.bind(mod .. " + Q", hl.dsp.window.close({}))
+hl.bind(mod .. " + Left", hl.dsp.focus({ direction = "left" }))
+hl.bind(mod .. " + Right", hl.dsp.focus({ direction = "right" }))
+hl.bind(mod .. " + Up", hl.dsp.focus({ direction = "up" }))
+hl.bind(mod .. " + Down", hl.dsp.focus({ direction = "down" }))
 hl.bind(mod .. " + Shift + M", hl.dsp.exit())
 
 for number = 1, 9 do

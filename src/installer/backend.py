@@ -40,7 +40,6 @@ MIRRORLIST = Path("/etc/pacman.d/mirrorlist")
 PACMAN_SYNC = Path("/var/lib/pacman/sync")
 OFFLINE_REPO = SHARE / "offline-packages"
 PACKAGE_CACHE = Path("/tmp/furros-package-cache")
-HYPRLAND_CONFIG = Path(".config/hypr/hyprland.lua")
 DOWNLOAD_ATTEMPTS = 3
 MIRROR_DOWNLOAD_ERROR = re.compile(r"^error: failed retrieving file '.+' from (\S+?)\s*:\s+")
 DRY = False
@@ -755,11 +754,22 @@ def verify_installed(targets, groups=None):
             raise InstallError(T("Не установлены пакеты: {0}", ", ".join(missing)))
 
 
+def check_desktop_templates(home, desktop, *, installed=False):
+    files = catalog.TILING_CONFIGS.get(desktop, ())
+    if installed and desktop == "awesome":
+        files += ("awesome/rc.lua",)
+    for file in files:
+        path = home / ".config" / file
+        if not path.is_file() or path.stat().st_size == 0:
+            raise InstallError(T("Отсутствует конфигурация {0}: {1}", desktop, file))
+        if installed and file == "bspwm/bspwmrc" and not os.access(path, os.X_OK):
+            raise InstallError(T("Файл запуска {0} не исполняемый: {1}", desktop, file))
+
+
 def check_package_plan(plan):
     if DRY:
         return
-    if plan["desktop"] == "hyprland" and not (SHARE / "skel/hyprland" / HYPRLAND_CONFIG).is_file():
-        raise InstallError(T("В этом образе отсутствует конфигурация Hyprland."))
+    check_desktop_templates(SHARE / "skel" / plan["desktop"], plan["desktop"])
     progress(4, "Проверяю доступность пакетов")
     with tempfile.TemporaryDirectory(prefix="furros-package-plan-") as directory:
         database = Path(directory)
@@ -1481,8 +1491,8 @@ def users(plan):
     u = plan["username"]
     run(["useradd", "-m", "-G", "wheel,audio,video,input,storage", "-s", "/bin/bash", "-c", plan.get("fullname", u), u],
         chroot=True)
-    if not DRY and plan["desktop"] == "hyprland" and not (MNT / "home" / u / HYPRLAND_CONFIG).is_file():
-        raise InstallError(T("В домашней папке не появилась конфигурация Hyprland."))
+    if not DRY:
+        check_desktop_templates(MNT / "home" / u, plan["desktop"], installed=True)
     run(["chpasswd"], input=f"{u}:{plan['password']}\n", chroot=True)
     if plan.get("lock_root", True):
         run(["passwd", "-l", "root"], chroot=True)
@@ -1911,6 +1921,11 @@ def main():
         args.remove("--list-packages")
         plan = json.loads(Path(args[0]).read_text())
         print(" ".join(packages_for(plan)))
+        return 0
+    if args[:1] == ["--verify-desktop-templates"]:
+        skeletons = Path(args[1])
+        for desktop in catalog.TILING_CONFIGS:
+            check_desktop_templates(skeletons / desktop, desktop)
         return 0
     if args[:1] in (["--list-offline-packages"], ["--verify-offline-packages"]):
         plan = {"desktop": catalog.OFFLINE_DESKTOP, "offline": True, "encrypt": True}
