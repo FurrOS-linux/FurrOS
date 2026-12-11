@@ -183,7 +183,16 @@ DESKTOPS = [
     },
 ]
 
-TILING = {"hyprland", "niri", "sway", "i3", "bspwm", "awesome", "qtile"}
+TILING_CONFIGS = {
+    "hyprland": ("hypr/hyprland.lua", "waybar/config.jsonc"),
+    "niri": ("niri/config.kdl", "waybar/config.jsonc"),
+    "sway": ("sway/config", "waybar/config.jsonc"),
+    "i3": ("i3/config",),
+    "bspwm": ("bspwm/bspwmrc", "sxhkd/sxhkdrc", "polybar/config.ini"),
+    "awesome": ("awesome/furros-theme.lua", "awesome/furros-keys.lua"),
+    "qtile": ("qtile/config.py",),
+}
+TILING = set(TILING_CONFIGS)
 
 X11_PACKAGES =["xorg-server", "xorg-xinit", "xorg-xrandr"]
 

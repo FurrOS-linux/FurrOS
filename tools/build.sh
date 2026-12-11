@@ -75,7 +75,7 @@ fi
 
 log "Overlay FurrOS files"
 cp -rT "$SRC/profile/airootfs" "$AIR"
-test -s "$AIR/usr/share/furros/skel/hyprland/.config/hypr/hyprland.lua"
+python3 "$SRC/src/installer/backend.py" --verify-desktop-templates "$AIR/usr/share/furros/skel"
 mkdir -p "$AIR/usr/lib/furros"
 printf '%s\n' "$BUILD_VERSION" > "$AIR/usr/share/furros/build-version"
 bash "$AIR/usr/local/bin/furros-brand" --write-os-release \
