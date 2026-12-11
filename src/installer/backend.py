@@ -847,22 +847,64 @@ def local_package_config(directory, repository, repos, *, cache=None):
     return conf
 
 
-def verify_package_cache(pacman, targets, cache):
+def package_manifest(pacman, targets):
     prefix = "FURROS-PACKAGE "
     manifest = run([*pacman, "-Sp", "--print-format", prefix + "%f %h", "--noconfirm", *targets],
                    env={"LC_ALL": "C"}, detail=True, quiet=True)
     entries = [line.removeprefix(prefix) for line in manifest.splitlines() if line.startswith(prefix)]
     if not entries:
         raise InstallError("Empty base package transaction")
+    packages = {}
     for line in entries:
         name, _, expected = line.partition(" ")
         if (not re.fullmatch(r"[a-zA-Z0-9._+@:-]+\.pkg\.tar(?:\.[a-z0-9]+)?", name)
                 or not re.fullmatch(r"[0-9a-f]{64}", expected)):
             raise InstallError(f"Invalid package manifest entry: {line}")
-        file = cache / name
+        if packages.setdefault(name, expected) != expected:
+            raise InstallError(f"Conflicting checksums for package: {name}")
+    return packages
+
+
+def package_checksum(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def reuse_offline_packages(pacman, targets, cache):
+    if not OFFLINE_REPO.is_dir():
+        return
+    reused = 0
+    for name, expected in package_manifest(pacman, targets).items():
+        source = OFFLINE_REPO / name
+        target = cache / name
+        borrowed = target.is_symlink() and target.readlink() == source
+        if not borrowed and (target.exists() or target.is_symlink()):
+            continue
         try:
-            with file.open("rb") as stream:
-                actual = hashlib.file_digest(stream, "sha256").hexdigest()
+            matches = source.is_file() and package_checksum(source) == expected
+        except OSError:
+            matches = False
+        source_sig = OFFLINE_REPO / (name + ".sig")
+        target_sig = cache / source_sig.name
+        if not matches:
+            if borrowed:
+                target.unlink()
+                if target_sig.is_symlink() and target_sig.readlink() == source_sig:
+                    target_sig.unlink()
+            continue
+        if not borrowed:
+            target.symlink_to(source)
+        if source_sig.is_file() and not (target_sig.exists() or target_sig.is_symlink()):
+            target_sig.symlink_to(source_sig)
+        reused += 1
+    if reused:
+        out(f"Using {reused} matching package archives from the offline image.")
+
+
+def verify_package_cache(pacman, targets, cache):
+    for name, expected in package_manifest(pacman, targets).items():
+        try:
+            actual = package_checksum(cache / name)
         except OSError as error:
             raise InstallError(f"Cannot read cached package {name}: {error}") from error
         if actual != expected:
@@ -893,6 +935,7 @@ def prefetch_base_packages(plan):
         # The download and subsequent install use the same repository databases.
         shutil.copytree(PACMAN_SYNC, database / "sync")
         download_cmd = ["pacman", "--dbpath", str(database), "--cachedir", str(cache)]
+        reuse_offline_packages(download_cmd, targets, cache)
         progress(10, "Скачиваю пакеты с зеркал Arch Linux")
         with package_progress(cache) as status:
             download = ["stdbuf", "-oL", *download_cmd, "-Sw", "--noconfirm"]
@@ -902,6 +945,7 @@ def prefetch_base_packages(plan):
                 run_package_download([*download_cmd, "-Syy", "--noconfirm"], 10)
                 resolve_package_plan(plan, download_cmd)
                 targets = plan["_base_packages"]
+                reuse_offline_packages(download_cmd, targets, cache)
                 run_package_download([*download, *targets], 10, stream=status.on_line)
         for name in repos:
             for suffix in (".db", ".db.sig"):
