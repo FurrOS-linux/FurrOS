@@ -1,0 +1,37 @@
+# i3 config file (v4)
+set $mod Mod4
+font pango:Sans 10
+
+bindsym $mod+Return exec alacritty
+bindsym $mod+d exec rofi -show drun
+bindsym $mod+space exec rofi -show drun
+bindsym $mod+e exec thunar
+bindsym $mod+F1 exec furros-academy
+bindsym $mod+l exec i3lock -c 211820
+bindsym $mod+q kill
+bindsym $mod+Left focus left
+bindsym $mod+Right focus right
+bindsym $mod+Up focus up
+bindsym $mod+Down focus down
+bindsym $mod+1 workspace number 1
+bindsym $mod+2 workspace number 2
+bindsym $mod+3 workspace number 3
+bindsym $mod+4 workspace number 4
+bindsym $mod+5 workspace number 5
+bindsym $mod+Shift+1 move container to workspace number 1
+bindsym $mod+Shift+2 move container to workspace number 2
+bindsym $mod+Shift+3 move container to workspace number 3
+bindsym $mod+Shift+4 move container to workspace number 4
+bindsym $mod+Shift+5 move container to workspace number 5
+bindsym $mod+Shift+e exit
+
+bar {
+    status_command i3status
+}
+
+exec --no-startup-id dunst
+exec --no-startup-id furros-picom
+exec --no-startup-id nm-applet
+exec --no-startup-id /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+exec --no-startup-id furros-wallpaper
+exec --no-startup-id furros-firstrun
