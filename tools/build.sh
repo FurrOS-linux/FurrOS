@@ -2,7 +2,7 @@
 # Build an ISO on Arch Linux. The source-only profile needs no private inputs.
 # Usage: sudo bash tools/build.sh <source-dir> <new-output-dir>
 set -euo pipefail
-export LC_ALL=C TZ=UTC
+export LC_ALL=C TZ=UTC PYTHONDONTWRITEBYTECODE=1
 SRC=$(realpath "${1:-$(dirname "$0")/..}")
 OUT=$(realpath -m "${2:-./out}")
 BUILD_VERSION=${FURROS_BUILD_VERSION:-$(tr -d '\r' < "$SRC/VERSION")}
@@ -178,7 +178,9 @@ wallpaper=furros-lapa-wave.png
 [[ -f $backgrounds/$wallpaper ]] || wallpaper=furros-default.png
 ln -sf "$wallpaper" "$backgrounds/current.png"
 SD=$AIR/etc/systemd/system
-mkdir -p "$SD/multi-user.target.wants"
+mkdir -p "$SD/multi-user.target.wants" "$SD/sysinit.target.wants" "$SD/systemd-remount-fs.service.wants"
+ln -sf ../furros-live-identities.service "$SD/sysinit.target.wants/furros-live-identities.service"
+ln -sf /usr/lib/systemd/system/iscsi-init.service "$SD/systemd-remount-fs.service.wants/iscsi-init.service"
 ln -sf /usr/lib/systemd/system/sddm.service "$SD/display-manager.service"
 ln -sf /usr/lib/systemd/system/NetworkManager.service "$SD/multi-user.target.wants/NetworkManager.service"
 ln -sf /etc/systemd/system/furros-liveuser.service "$SD/multi-user.target.wants/furros-liveuser.service"
@@ -252,6 +254,7 @@ file_permissions+=(
   ["/usr/local/bin/furros-hypr-lua"]="0:0:755"
   ["/usr/lib/furros/wallpapers/furros_wallpapers.py"]="0:0:755"
   ["/usr/local/bin/furros-liveuser"]="0:0:755"
+  ["/usr/lib/furros/live-identities"]="0:0:755"
   ["/usr/local/bin/furros-installer"]="0:0:755"
   ["/usr/local/bin/furros-labwc-fix"]="0:0:755"
   ["/usr/local/bin/furros-academy"]="0:0:755"
@@ -290,8 +293,15 @@ fi
 
 compression_level=9
 [[ $ISO_EDITION == offline ]] && compression_level=15
-printf '\nairootfs_image_type="squashfs"\nairootfs_image_tool_options=(-noappend -comp zstd -Xcompression-level %s -b 1M)\n' \
-    "$compression_level" >> "$P"
+cat > "$WORK/squashfs-excludes" <<'EOF'
+etc/brlapi.key
+etc/iscsi/initiatorname.iscsi
+etc/nvme/hostid
+etc/nvme/hostnqn
+var/cache/ldconfig/aux-cache
+EOF
+printf '\nairootfs_image_type="squashfs"\nairootfs_image_tool_options=(-noappend -comp zstd -Xcompression-level %s -b 1M -ef %q)\n' \
+    "$compression_level" "$WORK/squashfs-excludes" >> "$P"
 
 log "Boot menus"
 for f in $(grep -rl "Arch Linux" "$PROFILE"/efiboot "$PROFILE"/grub "$PROFILE"/syslinux 2>/dev/null); do

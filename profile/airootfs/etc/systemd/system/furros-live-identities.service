@@ -1,0 +1,16 @@
+[Unit]
+Description=Create local device identities for FurrOS Live
+DefaultDependencies=no
+ConditionPathIsDirectory=/run/archiso
+After=systemd-remount-fs.service systemd-sysusers.service
+Before=sysinit.target systemd-tmpfiles-setup.service shutdown.target
+Before=nvmefc-boot-connections.service nvmf-connect-nbft.service nvmf-autoconnect.service nvme-discoverd.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/furros/live-identities
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

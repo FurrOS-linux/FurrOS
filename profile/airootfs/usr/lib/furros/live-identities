@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+
+umask 022
+brlapi_key=/etc/brlapi.key
+nvme=/etc/nvme
+staging=$(mktemp -d /etc/.furros-live-identities.XXXXXX)
+trap 'rm -f -- "$staging/brlapi.key" "$staging/hostid" "$staging/hostnqn"; rmdir -- "$staging"' EXIT
+
+# The Live overlay is writable. Keep local identities if a persistent overlay supplied them.
+if [[ ! -e $brlapi_key && ! -L $brlapi_key ]]; then
+    brltty-genkey -f "$staging/brlapi.key"
+    chown root:brlapi "$staging/brlapi.key"
+    chmod 0640 "$staging/brlapi.key"
+    ln -T -- "$staging/brlapi.key" "$brlapi_key"
+fi
+
+mkdir -p -- "$nvme"
+if [[ ! -e $nvme/hostid && ! -L $nvme/hostid ]]; then
+    uuidgen --random > "$staging/hostid"
+    ln -T -- "$staging/hostid" "$nvme/hostid"
+fi
+if [[ ! -e $nvme/hostnqn && ! -L $nvme/hostnqn ]]; then
+    # Use a random UUID even when the Live image provides a stable machine or hardware ID.
+    nqn_uuid=$(uuidgen --random)
+    printf 'nqn.2014-08.org.nvmexpress:uuid:%s\n' "$nqn_uuid" > "$staging/hostnqn"
+    ln -T -- "$staging/hostnqn" "$nvme/hostnqn"
+fi
