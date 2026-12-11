@@ -67,11 +67,43 @@ TR = {
     "Writing to the stick — don't unplug it": ("Zapisuję na pendrive — nie wyjmuj go", "Grabando en el USB — no lo desconectes"),
     "A fluffy Arch-based Linux distro": ("Puszysta dystrybucja Linuksa oparta na Archu", "Una distro Linux esponjosa basada en Arch"),
     "Where to save the ISO": ("Gdzie zapisać ISO", "Dónde guardar la ISO"),
+    "Looking for saved downloads and checking SHA-256…":
+        ("Szukam zapisanych plików i sprawdzam SHA-256…", "Buscando descargas guardadas y comprobando SHA-256…"),
+    "Found the ISO. Its SHA-256 matches.":
+        ("Znaleziono ISO. Suma SHA-256 jest zgodna.", "Se encontró la ISO. Su SHA-256 coincide."),
+    "Use the downloaded ISO": ("Użyj pobranej ISO", "Usar la ISO descargada"),
+    "Parts verified by SHA-256: {0}": ("Części sprawdzone przez SHA-256: {0}", "Partes verificadas mediante SHA-256: {0}"),
+    "Saved for resuming: {0}": ("Zapisano do wznowienia: {0}", "Guardado para reanudar: {0}"),
+    "Resume download": ("Wznów pobieranie", "Reanudar descarga"),
     "Download the offline installation image": ("Pobierz obraz do instalacji bez internetu", "Descargar la imagen para instalar sin conexión"),
     "The offline image includes Xfce and Firefox. The standard image downloads packages during installation.":
         ("Obraz offline zawiera Xfce i Firefoksa. Standardowy obraz pobiera pakiety podczas instalacji.",
          "La imagen sin conexión incluye Xfce y Firefox. La imagen estándar descarga los paquetes durante la instalación."),
     "The stick is ready! 🎉": ("Pendrive gotowy! 🎉", "¡El USB está listo! 🎉"),
+    "Choose a USB boot device": ("Wybierz pendrive do rozruchu", "Elegir USB de arranque"),
+    "Restart into UEFI": ("Uruchom ponownie do UEFI", "Reiniciar en UEFI"),
+    "Restart the computer?": ("Uruchomić komputer ponownie?", "¿Reiniciar el equipo?"),
+    "Save your open files.": ("Zapisz otwarte pliki.", "Guarda los archivos abiertos."),
+    "After restart, choose Use a device and select your USB stick.":
+        ("Po ponownym uruchomieniu wybierz „Użyj urządzenia”, a potem pendrive.",
+         "Tras reiniciar, elige «Usar un dispositivo» y selecciona tu memoria USB."),
+    "After restart, UEFI settings will open. Select the USB drive or change the boot order there.":
+        ("Po ponownym uruchomieniu otworzą się ustawienia UEFI. Wybierz tam pendrive lub zmień kolejność rozruchu.",
+         "Tras reiniciar se abrirá la configuración UEFI. Selecciona el USB o cambia el orden de arranque."),
+    "Could not restart into boot options":
+        ("Nie udało się uruchomić opcji rozruchu", "No se pudo reiniciar en las opciones de arranque"),
+    "Restart the computer manually and select the stick in the boot menu.":
+        ("Uruchom komputer ponownie i wybierz pendrive w menu rozruchu.",
+         "Reinicia el equipo manualmente y selecciona el USB en el menú de arranque."),
+    ("To start this PC from USB once, select the stick in the Use a device menu.<br>"
+     "If USB isn't listed, restart into UEFI or select the stick in the boot menu at startup.<br>"
+     "Before changing Windows partitions, shut down fully with <b>shutdown /s /t 0</b>."):
+        ("Aby jednorazowo uruchomić ten komputer z pendrive'a, wybierz go w menu „Użyj urządzenia”.<br>"
+         "Jeśli nie ma opcji USB, uruchom ponownie do UEFI lub wybierz pendrive w menu rozruchu przy włączaniu.<br>"
+         "Przed zmianą partycji Windows wyłącz komputer całkowicie poleceniem <b>shutdown /s /t 0</b>.",
+         "Para arrancar este equipo una vez desde el USB, selecciónalo en el menú «Usar un dispositivo».<br>"
+         "Si no aparece el USB, reinicia en UEFI o selecciónalo en el menú de arranque al encender.<br>"
+         "Antes de cambiar las particiones de Windows, apaga completamente el equipo con <b>shutdown /s /t 0</b>."),
     "Plug it in and pick it in the boot menu (F8 / F11 / F12 / Esc).":
         ("Podłącz go i wybierz w menu rozruchu (F8 / F11 / F12 / Esc).",
          "Conéctalo y elígelo en el menú de arranque (F8 / F11 / F12 / Esc)."),
