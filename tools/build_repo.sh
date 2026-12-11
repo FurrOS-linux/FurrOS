@@ -110,7 +110,9 @@ package() {
         cp -a "\$startdir/input/\$p" "\$pkgdir/\$p"
     done < "\$startdir/paths"
     # executables (Windows checkouts lose the x bit)
-    find "\$pkgdir" \( -path '*/usr/local/bin/*' -o -path '*/usr/lib/furros/ssh-setup' \) -type f -exec chmod 755 {} +
+    find "\$pkgdir" \( -path '*/usr/local/bin/*' -o -path '*/usr/lib/furros/ssh-setup' \
+        -o -path '*/usr/lib/systemd/user-environment-generators/*' \
+        -o -path '*/etc/grub.d/11_furros_safe_graphics' -o -path '*/etc/grub.d/45_furros_power' \) -type f -exec chmod 755 {} +
     find "\$pkgdir" -name '*.py' -type f -exec sh -c 'head -c2 "\$1" | grep -q "#!" && chmod 755 "\$1"' _ {} \;
     find "\$pkgdir" -name __pycache__ -prune -exec rm -rf {} +
     rm -f "\$pkgdir/usr/share/backgrounds/furros/current.png"   # the installer points it at the chosen wallpaper
