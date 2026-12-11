@@ -6,15 +6,14 @@ import re
 import stat
 import subprocess
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import suppress
 from urllib.parse import urlsplit
 
 
 SAMPLE_BYTES = 64 * 1024
 PROBE_SECONDS = 4
-PROBE_WORKERS = 4
-MAX_CANDIDATES = 8
+PROBE_WORKERS = 16
 SERVER_LINE = re.compile(r"\s*Server\s*=\s*(\S+)(?:\s*#.*)?\s*$")
 
 
@@ -41,8 +40,8 @@ def probe(server):
     return None
 
 
-def prioritize_mirrorlist(mirrorlist):
-    """Promote responsive mirrors, retaining the original entries as fallbacks."""
+def prioritize_mirrorlist(mirrorlist, report=None):
+    """Test every enabled HTTPS mirror and keep unresponsive entries as fallbacks."""
     try:
         path = mirrorlist.resolve(strict=True)
         original = path.read_text(encoding="utf-8")
@@ -51,8 +50,7 @@ def prioritize_mirrorlist(mirrorlist):
 
     lines = [(line, match[1] if (match := SERVER_LINE.fullmatch(line)) else None)
              for line in original.splitlines()]
-    candidates = []
-    hosts = set()
+    candidates = {}
     for _, server in lines:
         if not server:
             continue
@@ -60,23 +58,29 @@ def prioritize_mirrorlist(mirrorlist):
             url = urlsplit(server)
         except ValueError:
             continue
-        if (url.scheme != "https" or not url.hostname or url.hostname in hosts or url.username is not None
+        if (url.scheme != "https" or not url.hostname or url.username is not None
                 or url.query or url.fragment or "$repo" not in url.path):
             continue
-        hosts.add(url.hostname)
-        candidates.append(server)
-        if len(candidates) == MAX_CANDIDATES:
-            break
-    if len(candidates) < 2:
+        candidates[server] = None
+    total = len(candidates)
+    if not total:
         return 0
 
+    if report:
+        report(0, total)
+    results = {}
     with ThreadPoolExecutor(max_workers=PROBE_WORKERS) as executor:
-        results = [(elapsed, server) for server, elapsed in zip(candidates, executor.map(probe, candidates))
-                   if elapsed is not None]
+        probes = {executor.submit(probe, server): server for server in candidates}
+        for checked, future in enumerate(as_completed(probes), 1):
+            elapsed = future.result()
+            if elapsed is not None:
+                results[probes[future]] = elapsed
+            if report and (checked % PROBE_WORKERS == 0 or checked == total):
+                report(checked, total)
     if not results:
         return 0
 
-    ranked = [server for _, server in sorted(results, key=lambda result: result[0])]
+    ranked = sorted((server for server in candidates if server in results), key=results.__getitem__)
     if ranked == [server for _, server in lines if server][:len(ranked)]:
         return len(ranked)
     promoted = set(ranked)
