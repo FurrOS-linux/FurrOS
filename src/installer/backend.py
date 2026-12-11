@@ -998,17 +998,28 @@ def verify_package_cache(pacman, targets, cache):
             raise InstallError(f"Cached package checksum mismatch: {name}")
 
 
-def prefetch_base_packages(plan):
+def pending_package_bytes(pacman, targets):
+    prefix = "FURROS-DOWNLOAD-SIZE "
+    manifest = run([*pacman, "-Sp", "--print-format", prefix + "%s", "--noconfirm", *targets],
+                   env={"LC_ALL": "C"}, detail=True, quiet=True)
+    sizes = [line.removeprefix(prefix) for line in manifest.splitlines() if line.startswith(prefix)]
+    if not sizes or any(not re.fullmatch(r"[0-9]+", size) for size in sizes):
+        raise InstallError("Invalid package download size")
+    return sum(map(int, sizes))
+
+
+def prefetch_base_packages(plan, target_cache=None):
     if DRY:
         return
-    step("download")
+    if target_cache is None:
+        step("download")
     directory = plan["_work"]
     database = directory / "db"
-    database.mkdir()
+    database.mkdir(exist_ok=True)
     targets = plan["_base_packages"]
     repos = ("core", "extra", "multilib") if wants_multilib(plan) else ("core", "extra")
     offline = plan.get("offline")
-    cache = OFFLINE_REPO if offline else PACKAGE_CACHE
+    cache = OFFLINE_REPO if offline else target_cache or PACKAGE_CACHE
     repo = OFFLINE_REPO if offline else directory / "repo"
     conf = local_package_config(directory, repo, repos, cache=cache)
     local_cmd = ["pacman", "--config", str(conf), "--dbpath", str(database)]
@@ -1018,11 +1029,19 @@ def prefetch_base_packages(plan):
         cache.mkdir(mode=0o755, exist_ok=True)
         if cache.is_symlink() or cache.stat().st_uid != 0 or cache.stat().st_mode & 0o022:
             raise InstallError("Unsafe installer package cache directory")
-        repo.mkdir()
+        repo.mkdir(exist_ok=True)
         # The download and subsequent install use the same repository databases.
-        shutil.copytree(PACMAN_SYNC, database / "sync")
+        if target_cache is None:
+            shutil.copytree(PACMAN_SYNC, database / "sync")
         download_cmd = ["pacman", "--dbpath", str(database), "--cachedir", str(cache)]
         reuse_offline_packages(download_cmd, targets, cache)
+        if target_cache is None:
+            # Keep some room for database and signature writes on the Live filesystem.
+            required = pending_package_bytes(download_cmd, targets) + 32 * 1024**2
+            if required > shutil.disk_usage(cache).free:
+                plan["_download_on_target"] = True
+                progress(5, "В Live мало места. Скачаю пакеты на выбранный раздел после его подготовки")
+                return
         progress(10, "Скачиваю пакеты с зеркал Arch Linux")
         with package_progress(cache) as status:
             download = ["stdbuf", "-oL", *download_cmd, "-Sw", "--noconfirm"]
@@ -1067,22 +1086,40 @@ def install_packages(plan):
     step("packages")
     pkgs = plan.get("_base_packages") or packages_for(plan, include_apps=False)
     groups = plan.get("_package_groups", {})
-    multilib = wants_multilib(plan)
+    if plan.get("_download_on_target"):
+        if not plan["_mounted_target"] or not os.path.ismount(MNT):
+            raise InstallError(f"Installation target is not mounted at {MNT}")
+        with tempfile.TemporaryDirectory(prefix=".furros-package-cache-", dir=MNT) as directory:
+            cache = Path(directory)
+            cache.chmod(0o755)
+            prefetch_base_packages(plan, cache)
+            pkgs = plan["_base_packages"]
+            groups = plan["_package_groups"]
+            install_base_packages(plan, pkgs, groups, cache)
+    else:
+        install_base_packages(plan, pkgs, groups, OFFLINE_REPO if plan.get("offline") else PACKAGE_CACHE)
+    if wants_multilib(plan):
+        run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' " + f"{MNT}/etc/pacman.conf")
+    run(f"sed -i 's/^#Color/Color\\nILoveCandy/' {MNT}/etc/pacman.conf")
+    run(["cp", str(MIRRORLIST), str(MNT / "etc/pacman.d/mirrorlist")])
+    install_app_bundles(plan, pkgs, groups)
+
+
+def install_base_packages(plan, pkgs, groups, cache):
     progress(44, "Готовлю установку пакетов")
     cmd = ["stdbuf", "-oL", "pacstrap", "-K"]
     config = plan.get("_package_config")
     if config is not None:
         cmd += ["-c", "-C", str(config)]
-    with package_progress(PACKAGE_CACHE) as status:
+    with package_progress(cache) as status:
         try:
             run([*cmd, str(MNT), *pkgs], stream=status.on_line, env={"LC_ALL": "C"}, detail=True)
             verify_installed(pkgs, groups)
         except InstallError as error:
             raise InstallError(T("Не удалось установить базовую систему: {0}", error)) from error
-    if multilib:
-        run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' " + f"{MNT}/etc/pacman.conf")
-    run(f"sed -i 's/^#Color/Color\\nILoveCandy/' {MNT}/etc/pacman.conf")
-    run(["cp", str(MIRRORLIST), str(MNT / "etc/pacman.d/mirrorlist")])
+
+
+def install_app_bundles(plan, pkgs, groups):
     bundles = [(bundle, packages) for bundle in selected_app_bundles(plan)
                if (packages := app_bundle_packages(plan, bundle))]
     for index, (bundle, packages) in enumerate(bundles):
