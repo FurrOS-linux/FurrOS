@@ -696,8 +696,8 @@ def packages_for(plan, include_apps=True):
             pk += app_bundle_packages(plan, bundle)
     pk += gpu_packages(plan)
     if plan.get("offline"):
-        # Firefox serves the Academy, and Nano is available for offline editing.
-        pk = [package for package in pk if package not in ("qt6-webengine", "fwupd", "vim")]
+        # Firmware updates can wait for a connection, and Nano is available for offline editing.
+        pk = [package for package in pk if package not in ("fwupd", "vim")]
         pk.append("firefox")
     if de["id"] in catalog.VIDEO_DESKTOPS:
         # always, not only when a live wallpaper is picked in the installer: it can be picked later in the
