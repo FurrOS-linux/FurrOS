@@ -25,8 +25,17 @@ video_ok() { [[ -n ${WALLPAPER_VIDEO:-} && -f $WALLPAPER_VIDEO ]]; }
 desk=$(furros-desktop 2>/dev/null || printf '%s' "${XDG_CURRENT_DESKTOP:-}")
 desk=${desk,,}
 if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
-    pkill -x swaybg 2>/dev/null
-    pkill -x mpvpaper 2>/dev/null
+    case "$desk" in
+        *hyprland* | *sway* | *niri*)
+            if ! command -v swaybg >/dev/null; then
+                echo "furros-wallpaper: swaybg is required for $desk" >&2
+                exit 1
+            fi ;;
+        *cosmic*) ;;
+        *) exit 0 ;;
+    esac
+    pkill -u "$(id -u)" -x swaybg 2>/dev/null
+    pkill -u "$(id -u)" -x mpvpaper 2>/dev/null
     layer=()
     if [[ $desk == *cosmic* ]]; then
         # COSMIC draws the still picture itself (cosmic-bg): only the video is ours, one layer above it, under

@@ -1,8 +1,6 @@
 import QtQuick 2.15
-import QtQuick.Controls 2.15
+import QtQuick.Controls.Basic
 import QtQuick.Layouts 1.15
-import QtQuick.Effects
-import SddmComponents 2.0 as Sddm
 
 Rectangle {
     id: root
@@ -17,18 +15,19 @@ Rectangle {
     readonly property color cyan: "#7FF0F0"
     readonly property color pink: "#FF8CBE"
     readonly property color red: "#E23A44"
+    readonly property bool compact: width < 960 || height < 720
     property int sessionIndex: sessionModel.lastIndex
     // the login card in the system language: power buttons, greeting, password field, login button
-    // 0-2 power buttons, 3 greeting, 4 password, 5 login button, 6 wrong password, 7 checking, 8 the speech bubble
+    // Power buttons, greeting, password, login button, login statuses and the speech bubble.
     readonly property var words: ({
         "ru": ["Выключить", "Перезагрузить", "Сон", "Привет", "Пароль", "Войти →",
-               "Грр! Неверный пароль", "Нюхаю пароль…", "Это твоя FurrOS. Входи — погнали!"],
+               "Грр! Неверный пароль", "Нюхаю пароль…", "Это твоя FurrOS. Входи — погнали!", "Гав! 🐾"],
         "en": ["Shut down", "Restart", "Sleep", "Hi", "Password", "Log in →",
-               "Grr! Wrong password", "Sniffing the password…", "This is your FurrOS. Log in, let's go!"],
+               "Grr! Wrong password", "Sniffing the password…", "This is your FurrOS. Log in, let's go!", "Woof! 🐾"],
         "pl": ["Wyłącz", "Uruchom ponownie", "Uśpij", "Cześć", "Hasło", "Zaloguj →",
-               "Grr! Złe hasło", "Wącham hasło…", "To twoja FurrOS. Zaloguj się i lecimy!"],
+               "Grr! Złe hasło", "Wącham hasło…", "To twoja FurrOS. Zaloguj się i lecimy!", "Hau! 🐾"],
         "es": ["Apagar", "Reiniciar", "Suspender", "Hola", "Contraseña", "Entrar →",
-               "¡Grr! Contraseña incorrecta", "Olfateando la contraseña…", "Esta es tu FurrOS. ¡Entra y vamos!"] })
+               "¡Grr! Contraseña incorrecta", "Olfateando la contraseña…", "Esta es tu FurrOS. ¡Entra y vamos!", "¡Guau! 🐾"] })
     readonly property var labels: words[Qt.locale().name.substring(0, 2)] || words["en"]
     readonly property string fallbackAvatar: "/usr/share/furros/avatars/furros-danyok.png"
 
@@ -38,8 +37,6 @@ Rectangle {
         model: userModel
         delegate: Item { property string icon: model.icon || ""; property string realName: model.realName || "" }
     }
-
-    Sddm.TextConstants { id: textConstants }
 
     Connections {
         target: sddm
@@ -51,7 +48,7 @@ Rectangle {
             password.forceActiveFocus()
         }
         function onLoginSucceeded() {
-            message.text = "Гав! 🐾"
+            message.text = root.labels[9]
         }
     }
 
@@ -123,13 +120,13 @@ Rectangle {
         anchors.left: parent.left
         anchors.leftMargin: parent.width * 0.09
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 18
+        spacing: root.compact ? 10 : 18
 
         Text {
             id: clock
             color: root.txt
             font.family: "Dela Gothic One"
-            font.pixelSize: 104
+            font.pixelSize: root.compact ? 72 : 104
             style: Text.Outline
             styleColor: root.ink
             text: Qt.formatTime(new Date(), "HH:mm")
@@ -139,7 +136,7 @@ Rectangle {
             color: root.cyan
             font.family: "Nunito"
             font.weight: Font.Bold
-            font.pixelSize: 24
+            font.pixelSize: root.compact ? 19 : 24
             text: Qt.locale().toString(new Date(), "dddd, d MMMM")
         }
 
@@ -226,23 +223,47 @@ Rectangle {
                         // users.count: re-evaluate once the Repeater has made its items
                         property var entry: users.count > 0 ? users.itemAt(user.currentIndex) : null
                         Image {
-                            id: face
-                            anchors.fill: parent
-                            source: avatar.entry && avatar.entry.icon ? avatar.entry.icon : root.fallbackAvatar
-                            onStatusChanged: if (status === Image.Error && source != root.fallbackAvatar) source = root.fallbackAvatar
+                            id: userFace
+                            source: avatar.entry && avatar.entry.icon ? avatar.entry.icon : ""
                             sourceSize: Qt.size(168, 168)
-                            fillMode: Image.PreserveAspectCrop
-                            smooth: true
                             visible: false
                         }
-                        Rectangle { id: faceMask; anchors.fill: parent; radius: width / 2; visible: false; layer.enabled: true }
-                        MultiEffect {
+                        Image {
+                            id: defaultFace
+                            source: root.fallbackAvatar
+                            sourceSize: Qt.size(168, 168)
+                            visible: false
+                        }
+                        Canvas {
+                            id: faceCanvas
                             anchors.fill: parent
-                            source: face
-                            maskEnabled: true
-                            maskSource: faceMask
-                            maskThresholdMin: 0.5
-                            maskSpreadAtMin: 1.0
+                            readonly property url faceSource: userFace.status === Image.Ready ? userFace.source : defaultFace.source
+                            function prepareImage() {
+                                if (available)
+                                    loadImage(faceSource)
+                                requestPaint()
+                            }
+                            onAvailableChanged: if (available) prepareImage()
+                            onFaceSourceChanged: prepareImage()
+                            onImageLoaded: requestPaint()
+                            onWidthChanged: requestPaint()
+                            onHeightChanged: requestPaint()
+                            onPaint: {
+                                const c = getContext("2d")
+                                c.clearRect(0, 0, width, height)
+                                const face = userFace.status === Image.Ready ? userFace : defaultFace
+                                const w = face.implicitWidth
+                                const h = face.implicitHeight
+                                if (!isImageLoaded(faceSource) || !w || !h)
+                                    return
+                                const scale = Math.max(width / w, height / h)
+                                c.save()
+                                c.beginPath()
+                                c.ellipse(0, 0, width, height)
+                                c.clip()
+                                c.drawImage(faceSource, (width - w * scale) / 2, (height - h * scale) / 2, w * scale, h * scale)
+                                c.restore()
+                            }
                         }
                         Rectangle { anchors.fill: parent; radius: width / 2; color: "transparent"; border.color: root.cyan; border.width: 3 }
                     }
@@ -324,6 +345,7 @@ Rectangle {
                     id: message
                     Layout.fillWidth: true
                     text: " "
+                    wrapMode: Text.WordWrap
                     color: root.dim
                     font.family: "Nunito"
                     font.pixelSize: 14
@@ -332,11 +354,12 @@ Rectangle {
         }
     }
 
-    Row {  // bottom right: on 768 px tall laptop screens the left corner is taken by the card
+    Row {
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: 28
-        spacing: 18
+        anchors.top: root.width < 960 ? parent.top : undefined
+        anchors.bottom: root.width < 960 ? undefined : parent.bottom
+        anchors.margins: root.compact ? 16 : 28
+        spacing: root.compact ? 10 : 18
         Repeater {
             model: [
                 { icon: "icons/power.svg", label: root.labels[0], action: function () { sddm.powerOff() }, enabled: sddm.canPowerOff },
@@ -349,8 +372,8 @@ Rectangle {
                 Button {
                     id: pw
                     anchors.horizontalCenter: parent.horizontalCenter
-                    implicitWidth: 64
-                    implicitHeight: 64
+                    implicitWidth: root.compact ? 48 : 64
+                    implicitHeight: implicitWidth
                     onClicked: modelData.action()
                     Accessible.name: modelData.label
                     contentItem: Image { source: modelData.icon; sourceSize: Qt.size(36, 36); fillMode: Image.PreserveAspectFit; horizontalAlignment: Image.AlignHCenter; verticalAlignment: Image.AlignVCenter }

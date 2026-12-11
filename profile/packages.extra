@@ -16,6 +16,7 @@ file-roller
 gparted
 gvfs
 sddm
+breeze-cursors
 # Live safe graphics uses a minimal X11 session with software rendering.
 openbox
 xorg-server

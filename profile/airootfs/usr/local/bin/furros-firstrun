@@ -18,7 +18,7 @@ gnome_like() {  # $1 = schema prefix for background, $2 = schema for interface
     q gsettings set "$2" gtk-theme adw-gtk3-dark
     q gsettings set "$2" icon-theme Papirus-Dark
     q gsettings set "$2" font-name "Nunito 11"
-    q gsettings set "$2" cursor-theme Breeze_Snow
+    q gsettings set "$2" cursor-theme Breeze_Light
     # GNOME/Budgie only: Cinnamon's schemas have no picture-uri-dark, color-scheme or accent-color
     # (checked against cinnamon-desktop's schemas, tools/check-gsettings.sh)
     if [[ $1 == org.gnome.* ]]; then
@@ -28,7 +28,27 @@ gnome_like() {  # $1 = schema prefix for background, $2 = schema for interface
     fi
 }
 
-if [[ ! -e $state/look-done ]]; then
+case "$desk" in
+    *kde* | *plasma*) profile=kde ;;
+    *gnome*) profile=gnome ;;
+    *cinnamon*) profile=cinnamon ;;
+    *xfce*) profile=xfce ;;
+    *mate*) profile=mate ;;
+    *budgie*) profile=budgie ;;
+    *lxqt*) profile=lxqt ;;
+    *deepin* | *dde*) profile=deepin ;;
+    *cosmic*) profile=cosmic ;;
+    *hyprland* | *niri* | *sway* | *i3* | *bspwm* | *awesome* | *qtile*)
+        profile=${desk%%:*} ;;
+    *) profile=other ;;
+esac
+[[ $profile =~ ^[a-z0-9_-]+$ ]] || profile=other
+marker="$state/look-done-$profile"
+# Older versions kept just one marker for the desktop selected by the installer.
+if [[ -e $state/look-done && $profile == "${DESKTOP:-$profile}" && ! -e $marker ]]; then
+    touch "$marker"
+fi
+if [[ ! -e $marker ]]; then
     sleep 3
     case "$desk" in
     *kde* | *plasma*)
@@ -71,7 +91,7 @@ if [[ ! -e $state/look-done ]]; then
         q gsettings set org.mate.interface gtk-theme adw-gtk3-dark
         q gsettings set org.mate.interface icon-theme Papirus-Dark
         q gsettings set org.mate.Marco.general theme BlackMATE
-        q gsettings set org.mate.peripherals-mouse cursor-theme Breeze_Snow
+        q gsettings set org.mate.peripherals-mouse cursor-theme Breeze_Light
         q gsettings set org.mate.sound theme-name furros
         ;;
     *xfce*)
@@ -141,7 +161,7 @@ if [[ ! -e $state/look-done ]]; then
         echo true > "$bg/same-on-all"
         ;;
     esac
-    touch "$state/look-done"
+    touch "$marker"
 fi
 
 # GNOME-family sound theme (the gnome_like helper handles the cursor)
