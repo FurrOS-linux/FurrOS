@@ -51,5 +51,17 @@ class ArchMirrorTests(unittest.TestCase):
         self.assertNotIn("[multilib]", migrate.legacy_arch_config(STOCK_CONFIG))
 
 
+class MigrationOutputTests(unittest.TestCase):
+    def test_command_output_can_contain_an_old_locale(self):
+        output = migrate.run(sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'uid: \\xdf')")
+        self.assertEqual(output, "uid: �")
+
+    def test_revoked_key_search_reads_fingerprint_records(self):
+        with patch.object(migrate, "run", return_value=f"uid:::::::::{migrate.REVOKED}:\n"):
+            self.assertFalse(migrate.has_system_key(migrate.REVOKED))
+        with patch.object(migrate, "run", return_value=f"fpr:::::::::{migrate.REVOKED}:\n"):
+            self.assertTrue(migrate.has_system_key(migrate.REVOKED))
+
+
 if __name__ == "__main__":
     unittest.main()
