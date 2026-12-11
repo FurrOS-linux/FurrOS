@@ -8,6 +8,7 @@ Protocol on stdout (one per line):
     anything else            log output
 """
 import configparser
+import fcntl
 import hashlib
 import json
 import os
@@ -248,6 +249,36 @@ def unmount_installation():
     except InstallError:
         time.sleep(1)
         run(["umount", "-R", str(MNT)], detail=True)
+
+
+@contextmanager
+def installation_lock():
+    if DRY:
+        yield
+        return
+    descriptor = os.open("/run/furros-install.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise InstallError("Установка FurrOS уже запущена в другом процессе.") from error
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def release_installation_resources(plan):
+    """Release only mounts and encryption opened by this installation."""
+    target = plan["_mounted_target"]
+    if target and os.path.ismount(MNT):
+        source = run(["findmnt", "-nro", "SOURCE", "--mountpoint", str(MNT)]).split("[", 1)[0].strip()
+        if not source or os.path.realpath(source) != os.path.realpath(target):
+            raise InstallError(f"Mount source at {MNT} changed: {source}")
+        unmount_installation()
+    plan["_mounted_target"] = None
+    if plan["_crypt_open"]:
+        run(["cryptsetup", "close", "cryptroot"], detail=True)
+        plan["_crypt_open"] = False
 
 
 # ------------------------------------------------------------------ steps
@@ -615,6 +646,7 @@ def make_filesystems(plan, boot, root, esp):
         run(["cryptsetup", "-q", "luksFormat", "--type", "luks2", root, "-"], input=plan["encrypt_password"])
         run(["cryptsetup", "open", root, "cryptroot", "-"], input=plan["encrypt_password"])
         target = "/dev/mapper/cryptroot"
+        plan["_crypt_open"] = True
 
     progress(44, "Создаю файловые системы")
     fs = plan.get("filesystem", "ext4")
@@ -625,13 +657,14 @@ def make_filesystems(plan, boot, root, esp):
         # so booting a snapshot or rolling back would leave a failed swap unit behind (Arch wiki, Btrfs#Swap file)
         subs = ["@", "@home", "@log", "@pkg", "@snapshots"] + (["@swap"] if plan.get("swap") == "file" else [])
         run(["mount", "--mkdir", "-t", "btrfs", target, str(MNT)])
-        try:
-            for sub in subs:
-                run(["btrfs", "subvolume", "create", str(MNT / sub)])
-        finally:
-            run(["umount", str(MNT)])
+        plan["_mounted_target"] = target
+        for sub in subs:
+            run(["btrfs", "subvolume", "create", str(MNT / sub)])
+        run(["umount", str(MNT)])
+        plan["_mounted_target"] = None
         opts = "noatime,compress=zstd:1,space_cache=v2"
         run(f"mkdir -p {MNT} && mount -t btrfs -o {opts},subvol=@ {target} {MNT}")
+        plan["_mounted_target"] = target
         for sub, where in [("@home", "home"), ("@log", "var/log"), ("@pkg", "var/cache/pacman/pkg"),
                            ("@snapshots", ".snapshots"), ("@swap", "swap")]:
             if sub not in subs:
@@ -641,6 +674,7 @@ def make_filesystems(plan, boot, root, esp):
         run(["mkfs.ext4", "-F", "-L", "FurrOS", target], detail=True)
         run(["udevadm", "settle"], detail=True)
         run(f"mkdir -p {MNT} && mount -t ext4 {target} {MNT}")
+        plan["_mounted_target"] = target
     if esp:
         if boot:
             run(["mkfs.ext4", "-F", "-L", "FurrOS-boot", boot], detail=True)
@@ -1943,9 +1977,8 @@ def finish(plan):
     if not DRY:
         (MNT / "etc/sudoers.d/99-furros-install").unlink(missing_ok=True)
     run("sync")
-    unmount_installation()
-    if plan.get("encrypt"):
-        run(["cryptsetup", "close", "cryptroot"], detail=True)
+    if not DRY:
+        release_installation_resources(plan)
     progress(100, "Готово! Гав!")
 
 
@@ -2003,10 +2036,20 @@ def main():
             plan = json.loads(Path(args[0]).read_text(encoding="utf-8")) if DRY and args else json.load(sys.stdin)
         validate_plan(plan)
         LANG = plan.get("ui_lang", "ru")
-        with tempfile.TemporaryDirectory(prefix="furros-install-") as directory:
+        with installation_lock(), tempfile.TemporaryDirectory(prefix="furros-install-") as directory:
             plan["_work"] = Path(directory)
-            for fn in STEPS:
-                fn(plan)
+            plan["_mounted_target"] = None
+            plan["_crypt_open"] = False
+            try:
+                for fn in STEPS:
+                    fn(plan)
+            except (Exception, KeyboardInterrupt):
+                if not DRY:
+                    try:
+                        release_installation_resources(plan)
+                    except (InstallError, OSError) as error:
+                        warn("Не удалось освободить ресурсы установки: {0}", str(error))
+                raise
     except InstallError as e:
         out(f"@@E {e}")
         return 2
