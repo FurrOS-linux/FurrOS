@@ -16,7 +16,7 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QIcon, QImage, QImageRe
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
-from furros_profiles import PROFILES, install_templates, session_file
+from furros_profiles import PROFILES, has_session, install_templates, verify_session
 from furros_wallpaper_assets import load_video_manifest
 
 ROOT = Path(os.environ.get("FURROS_ROOT", "/"))
@@ -62,8 +62,8 @@ TXT = {
                         "pl": "Dodaj pulpit FurrOS i wybierz sesję na ekranie logowania.",
                         "es": "Añade un escritorio de FurrOS y elige la sesión en la pantalla de acceso."},
     "desktop_install": {"ru": "Установить {0}", "en": "Install {0}", "pl": "Zainstaluj {0}", "es": "Instalar {0}"},
-    "desktop_apply": {"ru": "Добавить оформление {0}", "en": "Apply {0} defaults",
-                      "pl": "Zastosuj wygląd {0}", "es": "Aplicar la apariencia de {0}"},
+    "desktop_apply": {"ru": "Подготовить {0}", "en": "Prepare {0}",
+                      "pl": "Przygotuj {0}", "es": "Preparar {0}"},
     "desktop_confirm": {"ru": "Pacman обновит систему и установит пакеты {0}. Продолжить?",
                         "en": "Pacman will update the system and install the {0} packages. Continue?",
                         "pl": "Pacman zaktualizuje system i zainstaluje pakiety {0}. Kontynuować?",
@@ -586,14 +586,14 @@ class Window(QMainWindow):
 
     def update_profile_button(self):
         desktop = self.profile_choice.currentData()
-        key = "desktop_apply" if session_file(ROOT, desktop).is_file() else "desktop_install"
+        key = "desktop_apply" if has_session(ROOT, desktop) else "desktop_install"
         self.profile_button.setText(tr(key, desktop["name"]))
         self.profile_button.setEnabled(self.profile_process is None and not DRY
                                        and ROOT == Path("/") and not (ROOT / "run/archiso").is_dir())
 
     def install_profile(self):
         desktop = self.profile_choice.currentData()
-        if session_file(ROOT, desktop).is_file():
+        if has_session(ROOT, desktop):
             self.apply_profile(desktop)
             return
         if QMessageBox.question(self, tr("desktop_install", desktop["name"]),
@@ -645,6 +645,7 @@ class Window(QMainWindow):
     def apply_profile(self, desktop):
         config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
         try:
+            verify_session(ROOT, desktop)
             preserved = install_templates(ROOT, config, desktop)
         except (OSError, ValueError) as error:
             self.status.setText(tr("fail", str(error)))
