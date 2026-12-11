@@ -18,9 +18,12 @@ if [[ -z $public_certificate ]]; then
     gpg --batch --list-secret-keys "$KEY" >/dev/null
 fi
 VER=1.0.r$(date -u -d "@${SOURCE_DATE_EPOCH:?Set the build epoch}" +%Y%m%d%H%M)
-B=$(mktemp -d /var/tmp/furros-packages.XXXXXXXX)
+# makepkg records its working directory in .BUILDINFO, so keep it stable between builds.
+B=/var/tmp/furros-packages
+exec {build_lock}>/run/furros-package-build.lock
+flock "$build_lock"
+mkdir -m 0711 -- "$B"
 trap 'rm -rf -- "$B"' EXIT
-chmod 0711 "$B"
 mkdir -- "$OUT"
 builder=${FURROS_BUILD_USER:-builder}
 [[ $(id -u "$builder") != 0 ]] || exit 1
@@ -88,6 +91,7 @@ mkpkg() {  # name desc depends... -- paths...
     paths=("$@")
     local d=$B/$name
     mkdir -p "$d"
+    ln -s "$AIR" "$d/input"
     printf '%s\n' "${paths[@]}" > "$d/paths"
     cat > "$d/PKGBUILD" <<EOF
 pkgname=$name
@@ -103,8 +107,8 @@ package() {
     while read -r p; do
         [[ -z \$p ]] && continue
         mkdir -p "\$pkgdir/\$(dirname "\$p")"
-        cp -a "$AIR/\$p" "\$pkgdir/\$p"
-    done < "$d/paths"
+        cp -a "\$startdir/input/\$p" "\$pkgdir/\$p"
+    done < "\$startdir/paths"
     # executables (Windows checkouts lose the x bit)
     find "\$pkgdir" \( -path '*/usr/local/bin/*' -o -path '*/usr/lib/furros/ssh-setup' \) -type f -exec chmod 755 {} +
     find "\$pkgdir" -name '*.py' -type f -exec sh -c 'head -c2 "\$1" | grep -q "#!" && chmod 755 "\$1"' _ {} \;
@@ -117,6 +121,7 @@ EOF
 
 # keyring (its own PKGBUILD: files come from $KR, populated after install)
 mkdir -p "$B/furros-keyring"
+ln -s ../keyring-files "$B/furros-keyring/input"
 cat > "$B/furros-keyring/furros-keyring.install" <<'EOF'
 post_install() {
     if usr/bin/pacman-key -l >/dev/null 2>&1; then
@@ -135,12 +140,13 @@ url="https://furros.xyz"
 license=(GPL-3.0-or-later)
 install=furros-keyring.install
 package() {
-    install -Dm644 "$KR/furros.gpg" "\$pkgdir/usr/share/pacman/keyrings/furros.gpg"
-    install -Dm644 "$KR/furros-trusted" "\$pkgdir/usr/share/pacman/keyrings/furros-trusted"
-    install -Dm644 "$KR/furros-revoked" "\$pkgdir/usr/share/pacman/keyrings/furros-revoked"
+    install -Dm644 "\$startdir/input/furros.gpg" "\$pkgdir/usr/share/pacman/keyrings/furros.gpg"
+    install -Dm644 "\$startdir/input/furros-trusted" "\$pkgdir/usr/share/pacman/keyrings/furros-trusted"
+    install -Dm644 "\$startdir/input/furros-revoked" "\$pkgdir/usr/share/pacman/keyrings/furros-revoked"
 }
 EOF
 mkdir -p "$B/furros-mirrorlist"
+ln -s ../mirrorlist.txt "$B/furros-mirrorlist/input"
 cat > "$B/furros-mirrorlist/PKGBUILD" <<EOF
 pkgname=furros-mirrorlist
 pkgver=$VER
@@ -151,7 +157,7 @@ url="https://furros.xyz"
 license=(GPL-3.0-or-later)
 backup=(etc/pacman.d/furros-mirrorlist)
 package() {
-    install -Dm644 "$B/mirrorlist.txt" "\$pkgdir/etc/pacman.d/furros-mirrorlist"
+    install -Dm644 "\$startdir/input" "\$pkgdir/etc/pacman.d/furros-mirrorlist"
 }
 EOF
 mkpkg furros-drivers "FurrOS: detect and install graphics drivers (furros-drivers)" python pciutils -- "${DRIVERS[@]}"
