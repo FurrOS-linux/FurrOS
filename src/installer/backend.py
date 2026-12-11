@@ -980,6 +980,17 @@ def release_disk(disk):
     require_unused_device(disk)
 
 
+# These stock app-menu shortcuts share the key used by the XKB layout switch.
+SUPER_SPACE_BINDS = {
+    "niri/config.kdl": r"/^\s*Mod+Space {/d",
+    "hypr/hyprland.lua": r'/^hl\.bind(mod \.\. " + Space"/d',
+    "sway/config": r"/^bindsym \$mod+space exec/d",
+    "i3/config": r"/^bindsym \$mod+space exec/d",
+    "qtile/config.py": r'/Key(\[mod\], "space"/d',
+    "sxhkd/sxhkdrc": r"s/^super + {d,space}$/super + d/",
+}
+
+
 def free_super_space():
     """The user switches layouts with Super+Space: the compositor would grab that key for the app menu first,
     so the layout never changes. Drop those bindings (the menu is still on Super+D); in Awesome Super+Space picks
@@ -1336,6 +1347,9 @@ def configure(plan):
     write("/etc/xdg/kxkbrc", f"[Layout]\nLayoutList={kb}\n" + (f"VariantList={var}\n" if has_var else "") +
           f"Options={toggle}\nResetOldOptions=true\nUse=true\n")
     write("/etc/furros/keyboard.conf", f"LAYOUTS={kb}\nVARIANTS={var}\nTOGGLE={toggle}\n")
+    if plan["desktop"] == "deepin" and toggle == "grp:win_space_toggle" and len(base) > 1:
+        write("/etc/skel/.config/furros/deepin-layouts",
+              "".join(f"{layout};{variant}\n" for layout, variant in zip(base, var.split(","))))
     # wayland compositors don't read xorg.conf.d: give them the layouts directly
     # Hyprland 0.57+ only reads Lua (hyprland.lua requires this file)
     write("/etc/skel/.config/furros/keyboard-hypr.lua",
@@ -1538,11 +1552,31 @@ def input_method(plan, im, layouts):
                     fh.write(f"\n# input method (FurrOS installer)\n{start[1]}\n" if not f.name.endswith(".lua")
                              else f"\n-- input method (FurrOS installer)\n{start[1]}\n")
 
+def repair_deepin_lock_path():
+    wrapper = MNT / "usr/bin/dde-lock"
+    old_binary = "usr/libexec/deepin/dde-lock"
+    new_binary = "usr/lib/deepin/dde-lock"
+    candidate = MNT / new_binary
+    if wrapper.is_symlink() or not wrapper.is_file() or (MNT / old_binary).exists():
+        return
+    if not candidate.is_file() or not os.access(candidate, os.X_OK):
+        return
+    old_line = f'REAL_BINARY="/{old_binary}"'
+    if wrapper.read_bytes().splitlines().count(old_line.encode()) != 1:
+        return
+    # Arch deepin-session-shell 6.3.0-1 ships the binary in /usr/lib.
+    # Keep the distribution's wrapper, including its authentication setup.
+    run(["sed", "-i", f"s|^{old_line}$|REAL_BINARY=\"/{new_binary}\"|", "/usr/bin/dde-lock"],
+        chroot=True, detail=True)
+
+
 def desktop_setup(plan):
     step("desktop")
     de = catalog.desktop(plan["desktop"])
     progress(83, "Настраиваю {0}", de["name"])
     session = verify_desktop_session(de) if de["dm"] and not DRY else ""
+    if de["id"] == "deepin" and not DRY:
+        repair_deepin_lock_path()
     run(["systemctl", "--root", str(MNT), "disable", "sshd.service"])
     services = ["NetworkManager", "fstrim.timer", "systemd-timesyncd", "paccache.timer", "systemd-oomd",
                 "power-profiles-daemon", "reflector.timer"]

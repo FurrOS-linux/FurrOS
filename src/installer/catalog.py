@@ -13,7 +13,8 @@ BASE_PACKAGES = [
     # Japanese/Chinese/Korean text (names in games, Discord, sites) showed as boxes everywhere (tester report 22.11)
     "noto-fonts-cjk", "ttf-jetbrains-mono", "ttf-hack",
     "fastfetch", "plymouth", "papirus-icon-theme", "adw-gtk-theme", "xdg-user-dirs", "xdg-utils",
-    "git", "htop", "pciutils", "ufw", "zram-generator", "power-profiles-daemon", "pacman-contrib", "reflector", "gvfs",  # gvfs (+ udisks2): file managers see USB sticks (tester report 24.11, Thunar)
+    "git", "htop", "pciutils", "ufw", "zram-generator", "power-profiles-daemon", "pacman-contrib", "fakeroot",
+    "reflector", "gvfs",  # gvfs (+ udisks2): file managers see USB sticks (tester report 24.11, Thunar)
     "fuse2", "fuse3", "fwupd", "unzip", "7zip", "wget", "which",
     "python", "pyside6", "qt6-webengine", "qt6-svg", "libnotify",
     # laptop/multimedia keys in the tiling desktops (brightness, play/pause/next)
@@ -106,8 +107,12 @@ DESKTOPS = [
         "blurb": "Очень красивая оболочка с док-панелью и плавными эффектами, похожа на macOS. "
                  "Иногда капризничает после обновлений." + EXPERIMENTAL,
         "ram": 1000, "level": "Новичкам", "dm": "sddm", "session": "deepin", "x11": True,
-        "packages": ["deepin", "deepin-session", "deepin-kwin", "deepin-terminal", "deepin-editor", "deepin-image-viewer",
-                     "deepin-calculator", "deepin-system-monitor", "sddm"],
+        # The Arch group pulls in deepin-image-viewer, whose Qt RAW plugin crashes the desktop shell.
+        "packages": ["deepin-session", "deepin-session-shell", "deepin-kwin", "deepin-desktop-base", "deepin-daemon",
+                     "deepin-control-center", "deepin-file-manager", "deepin-launchpad", "deepin-polkit-agent",
+                     "deepin-desktop-theme", "deepin-gtk-theme", "deepin-icon-theme", "deepin-wallpapers",
+                     "deepin-network-core", "xdg-desktop-portal-dde", "deepin-terminal", "deepin-editor",
+                     "ristretto", "deepin-calculator", "deepin-system-monitor", "sddm"],
     },
     {
         "id": "hyprland", "name": "Hyprland", "tag": "Для красоты",
