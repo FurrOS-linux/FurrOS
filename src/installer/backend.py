@@ -1021,6 +1021,7 @@ def prefetch_base_packages(plan, target_cache=None):
     offline = plan.get("offline")
     cache = OFFLINE_REPO if offline else target_cache or PACKAGE_CACHE
     repo = OFFLINE_REPO if offline else directory / "repo"
+    download_start, verify_at = (45, 54) if target_cache is not None else (10, 40)
     conf = local_package_config(directory, repo, repos, cache=cache)
     local_cmd = ["pacman", "--config", str(conf), "--dbpath", str(database)]
     if offline:
@@ -1042,23 +1043,23 @@ def prefetch_base_packages(plan, target_cache=None):
                 plan["_download_on_target"] = True
                 progress(5, "В Live мало места. Скачаю пакеты на выбранный раздел после его подготовки")
                 return
-        progress(10, "Скачиваю пакеты с зеркал Arch Linux")
-        with package_progress(cache) as status:
+        progress(download_start, "Скачиваю пакеты с зеркал Arch Linux")
+        with package_progress(cache, download=(download_start, verify_at), install=(verify_at, verify_at)) as status:
             download = ["stdbuf", "-oL", *download_cmd, "-Sw", "--noconfirm"]
             try:
-                run_package_download([*download, *targets], 10, stream=status.on_line)
+                run_package_download([*download, *targets], download_start, stream=status.on_line)
             except StalePackagesError:
-                run_package_download([*download_cmd, "-Syy", "--noconfirm"], 10)
+                run_package_download([*download_cmd, "-Syy", "--noconfirm"], download_start)
                 resolve_package_plan(plan, download_cmd)
                 targets = plan["_base_packages"]
                 reuse_offline_packages(download_cmd, targets, cache)
-                run_package_download([*download, *targets], 10, stream=status.on_line)
+                run_package_download([*download, *targets], download_start, stream=status.on_line)
         for name in repos:
             for suffix in (".db", ".db.sig"):
                 source = database / "sync" / (name + suffix)
                 if source.is_file():
                     shutil.copyfile(source, repo / source.name)
-    progress(40, "Проверяю подписи и целостность пакетов")
+    progress(verify_at, "Проверяю подписи и целостность пакетов")
     verify_package_cache(local_cmd, targets, cache)
     run([*local_cmd, "-Sw", "--noconfirm", *targets], env={"LC_ALL": "C"}, detail=True)
     plan["_package_config"] = conf
@@ -1106,12 +1107,13 @@ def install_packages(plan):
 
 
 def install_base_packages(plan, pkgs, groups, cache):
-    progress(44, "Готовлю установку пакетов")
+    start = 55 if plan.get("_download_on_target") else 44
+    progress(start, "Готовлю установку пакетов")
     cmd = ["stdbuf", "-oL", "pacstrap", "-K"]
     config = plan.get("_package_config")
     if config is not None:
         cmd += ["-c", "-C", str(config)]
-    with package_progress(cache) as status:
+    with package_progress(cache, install=(start, 68)) as status:
         try:
             run([*cmd, str(MNT), *pkgs], stream=status.on_line, env={"LC_ALL": "C"}, detail=True)
             verify_installed(pkgs, groups)
