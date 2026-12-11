@@ -5,7 +5,8 @@ set -euo pipefail
 src=$(realpath -- "$(dirname -- "$0")")
 bundle=$(realpath -e -- "${1:?Pass the directory containing the signed migration archive}")
 output=${2:?Pass the output .sh path}
-archive="$bundle/furros-4.2-migration.tar.gz"
+: "${SOURCE_DATE_EPOCH:?}"
+archive="$bundle/furros-4.3-migration.tar.gz"
 fingerprint=37B416746728B351E93F41265FFA17E1067D5A38
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
@@ -15,12 +16,14 @@ awk -v fingerprint="$fingerprint" '
     $1=="[GNUPG:]" && $2=="VALIDSIG" && $3==fingerprint { verified=1 }
     END { exit !verified }
 ' "$stage/status"
-mkdir "$stage/payload"
+mkdir -m 0755 "$stage/payload"
 for item in repository.json furros-repo-signing.gpg; do
     tar -xOzf "$archive" "$item" >"$stage/payload/$item"
 done
-install -m 0644 "$src/migrate.py" "$src/../../src/installer/repo_urls.py" "$stage/payload/"
-tar --sort=name --owner=0 --group=0 -czf "$stage/payload.tar.gz" -C "$stage/payload" .
+chmod 0644 "$stage/payload/repository.json" "$stage/payload/furros-repo-signing.gpg"
+install -m 0644 "$src/migrate.py" "$src/../../src/installer/repo_urls.py" "$src/../../src/installer/mirrors.py" "$stage/payload/"
+tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner -C "$stage/payload" -cf - . |
+    gzip -n > "$stage/payload.tar.gz"
 digest=$(sha256sum "$stage/payload.tar.gz")
 {
     cat <<'LAUNCHER'
@@ -29,7 +32,7 @@ set -euo pipefail
 
 case "${1:-}" in
     --help|-h)
-        printf '%s\n' '🐾 FurrOS · переход на 4.2' \
+        printf '%s\n' '🐾 FurrOS · переход на 4.3' \
             "Запуск: bash ${0##*/}" \
             "Проверка без установки: bash ${0##*/} --check" \
             'После первого этапа старой FurrOS запустите тот же файл после перезагрузки.'

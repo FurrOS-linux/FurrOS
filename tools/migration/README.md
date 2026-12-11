@@ -1,8 +1,19 @@
 # Переход на FurrOS 1.0 Beta 4.3
 
-[Мигратор 4.3](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.3/FurrOS-4.3-Migrate.sh) · [Проверка SHA-256 и команды запуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3#миграция-с-beta-42-и-раньше)
+[Мигратор 4.3](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.3/FurrOS-4.3-Migrate.sh) · [Проверка SHA-256 и команды запуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3#тест-миграции-со-старых-beta-на-43)
 
 Сделайте резервную копию и сначала запустите мигратор с `--check`. Проверка не устанавливает пакеты.
+
+Мигратор параллельно проверяет скорость HTTPS-зеркал Arch и начинает с тех, которые быстрее отдали пробу. Остальные зеркала остаются резервными. Список для проверки и установки выводится в журнале. Локальные тесты упорядочивания зеркал и конфигурации Pacman запускаются командой `python3 tools/migration/test_mirrors.py`.
+
+Чтобы собрать однопакетный скрипт из релизного коммита, укажите каталог с подписанным `furros-4.3-migration.tar.gz` и ключом ISO:
+
+```bash
+export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+bash tools/migration/build-standalone.sh /path/to/signed FurrOS-4.3-Migrate.sh
+sha256sum FurrOS-4.3-Migrate.sh
+```
+
 
 ## Архивная инструкция для мигратора 4.2
 
@@ -56,7 +67,7 @@ sudo bash ./furros-migrate-4.2.sh --from-legacy
 
 Когда появится сообщение о завершении первого этапа, перезагрузитесь, выберите **Стандартное ядро** в FurrBoot и повторите `sudo bash ./furros-migrate-4.2.sh --from-legacy`. Второй запуск проверит активное ядро и обновит пакеты FurrOS. После этого FurrBoot будет предлагать штатное ядро по умолчанию. Запись FurrBoot в меню UEFI сохраняет своё имя.
 
-## Сборка подписанного архива
+## Сборка подписанного архива 4.3
 
 Задайте параметры обоих релизных ключей и репозитория из `BUILD.md`. Из чистого релизного checkout запустите:
 
@@ -74,7 +85,7 @@ export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 bash tools/migration/build.sh /path/to/out --prepare
 ```
 
-Перенесите этот архив на машину подписи, создайте `furros-4.2-migration.tar.gz.sig` ключом ISO и проверьте подпись открытым ключом ISO перед публикацией.
+Перенесите этот архив на машину подписи, создайте `furros-4.3-migration.tar.gz.sig` ключом ISO и проверьте подпись открытым ключом ISO перед публикацией.
 
 ## Проверка обоих сценариев перед выпуском
 
@@ -103,7 +114,8 @@ bash tools/migration/build.sh /path/to/out --prepare
 Собрать файл из текущих исходников, используя проверенные параметры и открытый ключ репозитория из подписанного архива:
 
 ```bash
-bash tools/migration/build-standalone.sh outputs/beta-4.2-staged-migration outputs/FurrOS-4.2-Migrate.sh
+export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+bash tools/migration/build-standalone.sh outputs/beta-4.3-migration outputs/FurrOS-4.3-Migrate.sh
 ```
 
 Сборщик проверяет подпись исходного архива и закреплённый отпечаток ключа ISO. В одиночном файле используется локальная версия мигратора. Её контрольная сумма защищает от повреждения вложения. Для публичной публикации подпишите готовый одиночный файл ключом релиза.
