@@ -39,7 +39,7 @@ ACADEMY=(usr/lib/furros/academy usr/local/bin/furros-academy usr/share/applicati
          etc/xdg/autostart/furros-lapa.desktop)
 # the «FurrOS Wallpapers» picker ships with the wallpapers it shows
 WALLS=(usr/share/backgrounds/furros usr/lib/furros/wallpapers usr/local/bin/furros-set-wallpaper usr/local/bin/furros-wallpapers-app
-       usr/share/applications/furros-wallpapers.desktop)
+       usr/local/bin/furros-customization usr/share/applications/furros-customization.desktop)
 BRANDING=()
 for p in "${ALL[@]}"; do
     case "$p" in
@@ -47,7 +47,7 @@ for p in "${ALL[@]}"; do
         usr/local/bin/furros-welcome|usr/share/applications/furros-academy.desktop|usr/share/applications/furros-welcome.desktop|usr/share/backgrounds/furros*|\
         usr/local/bin/furros-ssh-setup|usr/lib/furros/ssh-setup|usr/share/applications/furros-ssh-setup.desktop|usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy|\
         usr/local/bin/furros-about|usr/local/bin/furros-lapa|usr/share/applications/furros-about.desktop|etc/xdg/autostart/furros-lapa.desktop|usr/share/furros-staya*|\
-        usr/lib/furros/wallpapers*|usr/local/bin/furros-set-wallpaper|usr/local/bin/furros-wallpapers-app|usr/share/applications/furros-wallpapers.desktop) ;;
+        usr/lib/furros/wallpapers*|usr/local/bin/furros-set-wallpaper|usr/local/bin/furros-wallpapers-app|usr/local/bin/furros-customization|usr/share/applications/furros-customization.desktop) ;;
         usr/share/wallpapers/FurrOS*) WALLS+=("$p") ;;
         *) BRANDING+=("$p") ;;
     esac
@@ -156,8 +156,8 @@ package() {
 EOF
 mkpkg furros-drivers "FurrOS: detect and install graphics drivers (furros-drivers)" python pciutils -- "${DRIVERS[@]}"
 mkpkg furros-staya "The FurrOS Pack: names of the supporters shown in About FurrOS" --  "${STAYA[@]}"
-mkpkg furros-academy "Lapa's School: the FurrOS built-in Linux textbook" python pyside6 qt6-webengine furros-staya openssh polkit ufw -- "${ACADEMY[@]}"
-mkpkg furros-wallpapers "FurrOS wallpapers, static and animated, and the FurrOS Wallpapers picker" python pyside6 polkit -- "${WALLS[@]}"
+mkpkg furros-academy "Lapa's School: the FurrOS built-in Linux textbook" python pyside6 qt6-declarative furros-staya openssh polkit ufw -- "${ACADEMY[@]}"
+mkpkg furros-wallpapers "FurrOS wallpapers and desktop customization" python pyside6 polkit furros-branding -- "${WALLS[@]}"
 # noto-fonts-cjk: existing installs get Japanese/Chinese/Korean fonts with the next update (tester report 22.11)
 mkpkg furros-branding "FurrOS look: themes, boot splash, login screen, fonts, settings" bash gettext noto-fonts-cjk -- "${BRANDING[@]}"
 
@@ -168,6 +168,28 @@ for d in "$B"/furros-*/; do
     (cd "$d" && runuser -u "$builder" -- env -u GNUPGHOME makepkg --nodeps --noconfirm >/dev/null)
     cp "$d"/*.pkg.tar.zst "$OUT/"
 done
+if [[ -n ${FURROS_NVIDIA_580_DIR:-} ]]; then
+    nvidia_version=
+    for name in nvidia-580xx-utils nvidia-580xx-dkms lib32-nvidia-580xx-utils; do
+        archives=("$FURROS_NVIDIA_580_DIR"/"$name"-[0-9]*.pkg.tar.zst)
+        if [[ ${#archives[@]} -ne 1 || ! -f ${archives[0]} || -L ${archives[0]} ]]; then
+            echo "Expected exactly one NVIDIA package archive for $name" >&2
+            exit 1
+        fi
+        metadata=$(bsdtar -xOf "${archives[0]}" .PKGINFO)
+        read -r actual version <<< "$(LC_ALL=C pacman -Qp -- "${archives[0]}")"
+        if [[ $actual != "$name" || $version != 580.* ]] || ! grep -Fxq 'arch = x86_64' <<< "$metadata"; then
+            echo "Unexpected name, version or architecture for $name: $actual $version" >&2
+            exit 1
+        fi
+        if [[ -n $nvidia_version && $nvidia_version != "${version%-*}" ]]; then
+            echo "NVIDIA driver and utilities must have the same upstream version." >&2
+            exit 1
+        fi
+        nvidia_version=${version%-*}
+        install -m 0644 "${archives[0]}" "$OUT/"
+    done
+fi
 if [[ -n ${FURROS_WALLPAPER_PLAYERS_DIR:-} ]]; then
     for player in plasma6-wallpapers-smart-video-wallpaper-reborn mpvpaper xwinwrap-git; do
         archives=("$FURROS_WALLPAPER_PLAYERS_DIR"/"$player"-[0-9r]*.pkg.tar.zst)
