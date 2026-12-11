@@ -421,7 +421,11 @@ if [[ -n ${FURROS_ARCH_SNAPSHOT:-} ]]; then
 fi
 
 log 'Building the ISO'
-mkarchiso -v -w "$WORK/work" -o "$OUT" "$PROFILE"
+# Some archiso releases write the temporary modules.alias path ahead of the
+# gzip stream consumed by the BIOS hardware detection menu.
+sed "/-name 'modules[.]alias' -print -exec gzip /s/ -print -exec gzip / -exec gzip /" \
+    "$(command -v mkarchiso)" > "$WORK/mkarchiso"
+bash "$WORK/mkarchiso" -v -w "$WORK/work" -o "$OUT" "$PROFILE"
 
 {
     printf 'SOURCE_DATE_EPOCH=%s\nFURROS_ARCH_SNAPSHOT=%s\nFURROS_ISO_EDITION=%s\n' \
