@@ -131,10 +131,16 @@ if [[ -n ${FURROS_WALLPAPERS_DIR:-} ]]; then
         [[ $name =~ ^anim-[a-z0-9-]+\.png$ ]] || { echo "Invalid wallpaper file: $name" >&2; exit 1; }
         install -m 0644 "$asset" "$backgrounds/animated/$name"
     done
-    default_mirrors="https://github.com/alexmoondev/FurrOS/releases/download/v$BUILD_VERSION"
+    default_mirrors="https://github.com/FurrOS-linux/FurrOS/releases/download/v$BUILD_VERSION"
     for domain in furros.xyz furros.online furros.ru; do
         default_mirrors+=" https://$domain/downloads/wallpapers/v$BUILD_VERSION"
     done
+    # Reuse videos carried over from 4.2 only when their size and SHA-256 match the current manifest.
+    if [[ $BUILD_VERSION != 1.0-beta.4.2 ]]; then
+        for domain in furros.xyz furros.online furros.ru; do
+            default_mirrors+=" https://$domain/downloads/wallpapers/v1.0-beta.4.2"
+        done
+    fi
     read -r -a wallpaper_mirrors <<< "${FURROS_WALLPAPER_MIRRORS:-$default_mirrors}"
     PYTHONPATH="$SRC/src/wallpapers" python3 - "$FURROS_WALLPAPERS_DIR" "$backgrounds/animated/video-manifest.json" "${wallpaper_mirrors[@]}" <<'EOF'
 import hashlib
