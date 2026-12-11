@@ -1220,6 +1220,11 @@ class DesktopPage(Page):
     def __init__(self, win):
         super().__init__(win)
         self.cards = []
+        self.offline = QCheckBox(tr("Установить без интернета (Xfce)"))
+        self.offline.setVisible(DRY or all((SHARE / "offline-packages" / f"{repo}.db").is_file()
+                                           for repo in ("core", "extra")))
+        self.offline.toggled.connect(self.set_offline)
+        self.body.addWidget(self.offline)
         self.details = label("", "dim")
         self.body.addWidget(self.details)
         if not any(video for _, _, video, _ in available_anim_wallpapers()):
@@ -1278,7 +1283,17 @@ class DesktopPage(Page):
             return tr("Поддерживает живые обои")
         return tr("Только статичные обои")
 
+    def set_offline(self, checked):
+        self.plan["offline"] = checked
+        for card, de in self.cards:
+            card.setEnabled(not checked or de["id"] == catalog.OFFLINE_DESKTOP)
+        if checked:
+            self.pick(catalog.OFFLINE_DESKTOP)
+        self.win.apps.sync()
+
     def pick(self, did):
+        if self.plan.get("offline") and did != catalog.OFFLINE_DESKTOP:
+            return
         self.plan["desktop"] = did
         for c, de in self.cards:
             c.setSelected(de["id"] == did)
@@ -1366,8 +1381,12 @@ class AppsPage(Page):
         self.sync()
 
     def enter(self):
+        offline = self.plan.get("offline", False)
         btrfs = self.plan.get("filesystem") == "btrfs"
+        for choice in self.browser.buttons() + self.kernel.buttons():
+            choice.setEnabled(not offline)
         for cb, b, card in self.checks:
+            card.setEnabled(not offline)
             if b.get("needs_btrfs"):
                 cb.setEnabled(btrfs)
                 if not btrfs:
@@ -1376,6 +1395,12 @@ class AppsPage(Page):
         self.sync()
 
     def sync(self, *_):
+        if self.plan.get("offline"):
+            self.plan.update(apps=[], kernel="linux")
+            self.kernel_note.clear()
+            self.note.setText(tr("С ISO установятся Xfce, Firefox и обычное ядро Arch. Остальные программы можно добавить позже."))
+            self.changed.emit()
+            return
         apps = [cb_b["id"] for cb_b in [b for cb, b, _ in self.checks if cb.isChecked()]]
         r = self.browser.checkedButton()
         if r:
@@ -1649,7 +1674,7 @@ class SummaryPage(Page):
         apps = [tr(b["name"]) for b in catalog.APP_BUNDLES if b["id"] in p.get("apps", [])]
         anim = {f"{st}.png": n for st, n, _ in catalog.ANIMATED}
         wp = tr(dict(catalog.WALLPAPERS).get(p.get("wallpaper")) or anim.get(p.get("wallpaper"), p.get("wallpaper")))
-        if p.get("wallpaper_video"):
+        if p.get("wallpaper_video") and not p.get("offline"):
             wp = "▶ " + wp + " (" + tr("анимированные") + ")"
         swap = {"zram": "zram", "file": tr("файл 4 ГБ"), "none": tr("нет")}[p["swap"]]
         rows = [
@@ -1659,7 +1684,7 @@ class SummaryPage(Page):
                          tr('<b>Свои разделы</b>: FurrOS на {0}, EFI {1} · ').format(p.get('root_part', ''), p.get('esp', ''))
                          if p.get('mode') == 'manual' else '') +
              tr('{0} ({1}), {2}, подкачка: {3}{4}').format(p['disk'], human(p['_disk_info']['size']), p['filesystem'], swap, tr(', <b>шифрование</b>') if p.get('encrypt') else ''), 4),
-            (tr("Рабочий стол"), tr(de["name"]), 5),
+            (tr("Рабочий стол"), tr("Установить без интернета (Xfce)") if p.get("offline") else tr(de["name"]), 5),
             (tr("Программы"), (", ".join(apps) or tr("ничего лишнего")) + " · " + tr("Ядро: {0}").format(
                 tr(next((k["name"] for k in catalog.KERNELS if k["id"] == p.get("kernel", "linux")), "Обычное"))), 6),
             (tr("Загрузчик"), boot_menu_text(p), 4),
@@ -1785,7 +1810,8 @@ class InstallPage(Page):
     tip = ""
     finished = Signal(bool, str)
 
-    STEPS = [("prepare", "Подготовка и зеркала"), ("disk", "Разметка диска"), ("packages", "Установка пакетов"),
+    STEPS = [("prepare", "Подготовка и зеркала"), ("download", "Загрузка и проверка пакетов"),
+             ("disk", "Разметка диска"), ("packages", "Установка пакетов"),
              ("branding", "Оформление FurrOS"), ("system", "Язык, время, загрузка"), ("user", "Аккаунт"),
              ("desktop", "Рабочий стол"), ("extras", "Дополнения"), ("boot", "Загрузчик"), ("finish", "Завершение")]
 
@@ -2036,7 +2062,14 @@ class FinishPage(Page):
                 message += "<br><br>" + tr("Сохрани журнал. Повторная установка начнёт разметку и форматирование заново.")
             self.msg.setText(message)
             self.img.setPixmap(pix(SHARE / "lapa" / "lapa-grr-small.png", h=420))
-            if last_step != "finish":
+            if last_step in ("prepare", "download"):
+                b = button(tr("Повторить подготовку пакетов"), "primary")
+                b.clicked.connect(self.win.start_install)
+                self.buttons.addWidget(b)
+                edit = button(tr("Изменить"), "link")
+                edit.clicked.connect(lambda: self.win.go(self.win.pages.index(self.win.summary)))
+                self.buttons.addWidget(edit)
+            elif last_step != "finish":
                 b = button(tr("Начать установку заново"), "primary")
                 b.clicked.connect(lambda: self.win.go(self.win.pages.index(self.win.summary)))
                 self.buttons.addWidget(b)
@@ -2080,6 +2113,7 @@ class Installer(QMainWindow):
                       DesktopPage(self), AppsPage(self), LookPage(self), UserPage(self), SummaryPage(self),
                       InstallPage(self), FinishPage(self)]
         self.summary = self.pages[9]
+        self.apps = self.pages[6]
         self.install = self.pages[10]
         self.finish = self.pages[11]
         self.install.finished.connect(self.on_finished)
@@ -2193,10 +2227,13 @@ class Installer(QMainWindow):
         if not self.next.isVisible() or not p.valid():
             return
         if p is self.summary:
-            self.go(self.index + 1)
-            self.install.start()
+            self.start_install()
             return
         self.go(self.index + 1)
+
+    def start_install(self):
+        self.go(self.pages.index(self.install))
+        self.install.start()
 
     def on_finished(self, ok, err):
         self.go(len(self.pages) - 1)
