@@ -2,14 +2,16 @@
 # furros-report: everything that helps find a FurrOS bug, in one text file to attach to a Discord post or a GitHub issue.
 #   furros-report           write ~/furros-report-<date>.txt and print its path
 #   furros-report --share   the same, then upload it to paste.rs and print the link (the window asks first)
-# Add an installer log explicitly with --install-log PATH.
+# Add an installer log with --install-log PATH or sound devices with --audio.
 set -euo pipefail
 umask 077
 share=0
+audio=0
 install_log=
 while (( $# )); do
     case $1 in
         --share) share=1; shift ;;
+        --audio) audio=1; shift ;;
         --install-log) install_log=${2:?Missing log file}; shift 2 ;;
         *) exit 2 ;;
     esac
@@ -42,8 +44,23 @@ collect() {
     sec "Packages"
     pacman -Q linux linux-furros linux-zen linux-lts nvidia-open nvidia-open-dkms nvidia-utils mesa furrboot \
         vulkan-nouveau vulkan-mesa-implicit-layers linux-firmware-nvidia \
+        nvidia-580xx-dkms nvidia-580xx-utils lib32-nvidia-580xx-utils \
         furros-branding furros-academy furros-wallpapers furros-drivers 2>/dev/null || true
     command -v dkms >/dev/null && { sec "DKMS"; run dkms status; }
+    if ((audio)); then
+        sec "Audio"
+        run lspci -nnk | grep -A3 -Ei 'audio device|multimedia audio' || true
+        [[ ! -r /proc/asound/cards ]] || run cat /proc/asound/cards
+        if command -v wpctl >/dev/null; then
+            # Keep device/profile sections without reporting application streams or client names.
+            run timeout 5s env LC_ALL=C wpctl status | awk '
+                /^Audio$/ { audio = 1 }
+                /^Video$/ || /^Settings$/ { audio = 0 }
+                audio && /[[:space:]]Streams:/ { audio = 0 }
+                audio'
+        fi
+        run systemctl --user is-active pipewire pipewire-pulse wireplumber
+    fi
     sec "Failed services"
     run systemctl --failed --no-legend --plain
     if [[ -d /run/archiso ]]; then
