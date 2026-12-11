@@ -12,16 +12,17 @@ import errno
 import math
 import os
 import random
+import subprocess
 import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import (QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, Qt, QThread, QTimer,
+from PySide6.QtCore import (QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, QSettings, Qt, QThread, QTimer,
                             QUrl, QVariantAnimation, Signal)
 from PySide6.QtGui import (QColor, QConicalGradient, QDesktopServices, QFont, QFontDatabase, QIcon, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPixmap, QTransform)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QGraphicsDropShadowEffect,
-                               QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QPushButton, QStackedLayout,
+                               QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QStackedLayout,
                                QVBoxLayout, QWidget)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -38,7 +39,7 @@ LANG = "ru"
 RU = True
 LINUX = sys.platform.startswith("linux")
 WINDOWS = sys.platform == "win32"
-DOWNLOADER_BUILD = "1.0-beta.4.3-usb-diagnostics"
+DOWNLOADER_BUILD = "1.0-beta.4.3-usb-boot"
 
 
 def T(ru, en):
@@ -691,6 +692,29 @@ class UsbScanWorker(QThread):
             self.failed.emit(f"Не удалось найти флешки: {error}", f"Could not list USB drives: {error}")
 
 
+class SavedDownloadWorker(QThread):
+    def __init__(self, build, folder, expected, other_variant):
+        super().__init__()
+        self.request = build, folder, other_variant
+        variants = [build, build.select_variant(not build.offline)] if other_variant else [build]
+        self.jobs = [core.Job(variant, folder, expected_sha256=expected) for variant in variants]
+        self.result = None
+
+    def run(self):
+        for job in self.jobs:
+            try:
+                status = job.inspect_saved()
+            except (core.DLError, OSError):
+                continue
+            if status.iso or status.verified or status.pending:
+                self.result = job.b, status
+                return
+
+    def stop(self):
+        for job in self.jobs:
+            job.stop()
+
+
 class DemoBuild:
     has_offline = offline = False
     title, tag, iso_name, size = "FurrOS 1.0", "demo", "FurrOS-1.0-x86_64.iso", 2718859264
@@ -858,6 +882,9 @@ class SetupPage(Page):
         cl.addWidget(self.build)
         self.size = label("", "dim")
         cl.addWidget(self.size)
+        self.saved = label("", "dim")
+        self.saved.hide()
+        cl.addWidget(self.saved)
         self.offline = QCheckBox(T("Скачать образ для установки без интернета", "Download the offline installation image"))
         self.offline.setToolTip(T("Офлайн-образ включает Xfce и Firefox. Обычный образ скачивает пакеты при установке.",
                                   "The offline image includes Xfce and Firefox. The standard image downloads packages during installation."))
@@ -867,7 +894,8 @@ class SetupPage(Page):
         cl.addSpacing(6)
         cl.addWidget(label(T("Куда сохранить ISO", "Where to save the ISO"), "dim"))
         row = QHBoxLayout()
-        self.folder = QLineEdit(str(Path.home() / ("Downloads" if (Path.home() / "Downloads").exists() else "")))
+        default_folder = Path.home() / ("Downloads" if (Path.home() / "Downloads").exists() else "")
+        self.folder = QLineEdit(self.win.settings.value("downloadFolder", str(default_folder), type=str))
         pick = QPushButton(T("Выбрать…", "Browse…"))
         pick.clicked.connect(self.choose)
         row.addWidget(self.folder, 1)
@@ -889,6 +917,12 @@ class SetupPage(Page):
         outer.addStretch()
         self.bubble = Bubble(self, None, 300)
         self.bubble.hide()
+        self.scan = None
+        self.scan_timer = QTimer(self)
+        self.scan_timer.setSingleShot(True)
+        self.scan_timer.timeout.connect(self.scan_saved)
+        self.folder.textChanged.connect(self.folder_changed)
+        self.look_for_other = not self.win.settings.contains("offline")
 
     def lapa_spot(self):
         return QPoint(self.width() - self.lapa.width() - 50, self.height() - self.lapa.height() - 24)
@@ -915,6 +949,7 @@ class SetupPage(Page):
         self.offline.setVisible(b.has_offline and self.win.args.sha256 is None)
         self.go.setEnabled(True)
         self.local_iso.setEnabled(not self.win.args.demo)
+        self.queue_scan()
         QTimer.singleShot(500, lambda: self.bubble.say(self.lapa, T("Лапа", "Lapa"),
                                                        T("Сборка нашлась! Выбери папку и жми кнопку.",
                                                          "Found the build! Pick a folder and press the button.")))
@@ -923,6 +958,8 @@ class SetupPage(Page):
         self.size.setText(F("size", core.human(build.size, RU), len(build.pieces)))
 
     def select_variant(self, offline):
+        self.win.resume_on_open = False
+        self.look_for_other = False
         try:
             self.win.build = self.win.build.select_variant(offline)
         except core.DLError as error:
@@ -930,6 +967,70 @@ class SetupPage(Page):
             self.win.show_page("error", error.ru, error.en)
             return
         self.show_size(self.win.build)
+        self.queue_scan()
+
+    def folder_path(self):
+        return self.folder.text().strip() or "."
+
+    def folder_changed(self, *_):
+        self.win.resume_on_open = False
+        self.queue_scan()
+
+    def scan_request(self):
+        build = self.win.build
+        other = self.look_for_other and build.has_offline and self.win.args.sha256 is None
+        return build, self.folder_path(), other
+
+    def queue_scan(self, *_):
+        if not self.win.build or self.win.args.demo:
+            return
+        self.go.setText(T("Скачать FurrOS", "Download FurrOS"))
+        self.saved.setText(T("Ищу сохранённую загрузку и сверяю SHA-256…", "Looking for saved downloads and checking SHA-256…"))
+        self.saved.show()
+        if self.scan and self.scan.isRunning():
+            self.scan.stop()
+        self.scan_timer.start(250)
+
+    def scan_saved(self):
+        if self.win.current is not self or (self.scan and self.scan.isRunning()):
+            return
+        build, folder, other = self.scan_request()
+        self.scan = SavedDownloadWorker(build, folder, self.win.args.sha256, other)
+        self.scan.finished.connect(self.show_saved)
+        self.scan.start()
+
+    def show_saved(self):
+        if self.win.current is not self:
+            return
+        if self.scan.request != self.scan_request():
+            self.scan_timer.start(0)
+            return
+        if self.scan.result is None:
+            self.saved.hide()
+            return
+        build, status = self.scan.result
+        if build is not self.win.build:
+            self.win.build = build
+            self.offline.blockSignals(True)
+            self.offline.setChecked(build.offline)
+            self.offline.blockSignals(False)
+            self.show_size(build)
+        if status.iso:
+            self.saved.setText(T("Найден готовый ISO. SHA-256 совпадает.", "Found the ISO. Its SHA-256 matches."))
+            self.go.setText(T("Использовать скачанный ISO", "Use the downloaded ISO"))
+        else:
+            lines = []
+            if status.verified:
+                ru, en = core.human(status.verified), core.human(status.verified, False)
+                lines.append(T("Части проверены по SHA-256: {0}", "Parts verified by SHA-256: {0}").format(ru if RU else en))
+            if status.pending:
+                ru, en = core.human(status.pending), core.human(status.pending, False)
+                lines.append(T("Сохранено для докачки: {0}", "Saved for resuming: {0}").format(ru if RU else en))
+            self.saved.setText("\n".join(lines))
+            self.go.setText(T("Продолжить загрузку", "Resume download"))
+        self.saved.show()
+        if self.win.resume_on_open:
+            self.start()
 
     def choose(self):
         d = QFileDialog.getExistingDirectory(self, T("Папка для ISO", "Folder for the ISO"), self.folder.text())
@@ -937,7 +1038,15 @@ class SetupPage(Page):
             self.folder.setText(d)
 
     def start(self):
-        self.win.folder = self.folder.text().strip() or "."
+        self.win.resume_on_open = False
+        self.win.folder = self.folder_path()
+        if not self.win.args.demo:
+            self.win.settings.setValue("downloadFolder", str(Path(self.win.folder).resolve()))
+            self.win.settings.setValue("resumeDownload", True)
+            self.win.settings.setValue("resumeRepository", self.win.args.repo)
+            self.win.settings.setValue("resumeTag", self.win.build.tag)
+            if self.win.args.sha256 is None:
+                self.win.settings.setValue("offline", self.win.build.offline)
         self.win.start_job()
 
     def choose_iso(self):
@@ -1110,6 +1219,7 @@ class DonePage(Page):
         outer.addWidget(self.path)
         self.next_steps = label("", "dim")
         self.next_steps.setAlignment(Qt.AlignHCenter)
+        self.next_steps.setTextInteractionFlags(Qt.TextSelectableByMouse)
         outer.addWidget(self.next_steps)
         outer.addStretch()
         row = QHBoxLayout()
@@ -1119,9 +1229,20 @@ class DonePage(Page):
         self.usb = QPushButton(T("Записать на флешку", "Write to a USB stick"))
         self.usb.setObjectName("go")
         self.usb.clicked.connect(lambda: self.win.show_page("usb"))
+        self.boot = QPushButton(T("Выбрать флешку для загрузки", "Choose a USB boot device"))
+        self.boot.setObjectName("go")
+        self.boot.clicked.connect(lambda: self.restart_windows(
+            "/o", T("После перезагрузки выбери «Использовать устройство» и свою флешку.",
+                    "After restart, choose Use a device and select your USB stick.")))
+        self.firmware = QPushButton(T("Перезагрузиться в UEFI", "Restart into UEFI"))
+        self.firmware.clicked.connect(lambda: self.restart_windows(
+            "/fw", T("После перезагрузки откроются настройки UEFI. Там можно выбрать флешку или изменить порядок загрузки.",
+                     "After restart, UEFI settings will open. Select the USB drive or change the boot order there.")))
+        self.boot.hide()
+        self.firmware.hide()
         close = QPushButton(T("Закрыть", "Close"))
         close.clicked.connect(self.win.close)
-        for b in (self.open, self.usb, close):
+        for b in (self.open, self.usb, self.boot, self.firmware, close):
             row.addWidget(b)
         row.addStretch()
         outer.addLayout(row)
@@ -1133,13 +1254,40 @@ class DonePage(Page):
     def resizeEvent(self, _):
         self.confetti.setGeometry(self.rect())
 
+    def restart_windows(self, option, instructions):
+        if not WINDOWS or self.boot.isHidden():
+            return
+        title = T("Перезагрузить компьютер?", "Restart the computer?")
+        message = T("Сохрани открытые файлы.", "Save your open files.") + "\n\n" + instructions
+        if QMessageBox.question(self, title, message, QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) != QMessageBox.Yes:
+            return
+        shutdown = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "shutdown.exe"
+        try:
+            subprocess.run([str(shutdown), "/r", option, "/t", "0"], check=True, timeout=5,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        except (OSError, subprocess.SubprocessError):
+            QMessageBox.information(self, T("Особый режим перезагрузки недоступен", "Could not restart into boot options"),
+                                    T("Перезагрузи компьютер вручную и выбери флешку в Boot Menu.",
+                                      "Restart the computer manually and select the stick in the boot menu."))
+
     def enter(self, written=False):
         self.path.setText(self.win.iso or "")
         self.usb.setVisible(not written and (LINUX or WINDOWS) and bool(self.win.iso_sha256))
+        windows_boot = written and WINDOWS
+        self.boot.setVisible(windows_boot)
+        self.firmware.setVisible(windows_boot)
+        self.open.setVisible(not windows_boot)
         if written:
             self.title.setText(T("Флешка готова! 🎉", "The stick is ready! 🎉"))
             self.next_steps.setText(T("Вставь её в компьютер и выбери в меню загрузки (F8 / F11 / F12 / Esc).",
                                       "Plug it in and pick it in the boot menu (F8 / F11 / F12 / Esc)."))
+            if windows_boot:
+                self.next_steps.setText(T("Для разовой загрузки на этом ПК выбери флешку в меню «Использовать устройство».<br>"
+                                          "Если USB там нет, перезагрузись в UEFI или выбери флешку в Boot Menu при включении.<br>"
+                                          "Перед изменением разделов Windows полностью выключи ПК командой <b>shutdown /s /t 0</b>.",
+                                          "To start this PC from USB once, select the stick in the Use a device menu.<br>"
+                                          "If USB isn't listed, restart into UEFI or select the stick in the boot menu at startup.<br>"
+                                          "Before changing Windows partitions, shut down fully with <b>shutdown /s /t 0</b>."))
             self.usb.hide()
         else:
             self.title.setText(T("Образ готов! 🎉", "The image is ready! 🎉"))
@@ -1384,6 +1532,9 @@ class Window(QWidget):
     def __init__(self, args):
         super().__init__()
         self.args = args
+        self.settings = QSettings("FurrOS", "Downloader")
+        self.resume_on_open = (not args.demo and self.settings.value("resumeDownload", False, type=bool)
+                               and self.settings.value("resumeRepository", "", type=str) == args.repo)
         self.token = os.environ.get("GITHUB_TOKEN")
         self.build = None
         self.folder = "."
@@ -1450,6 +1601,10 @@ class Window(QWidget):
         self._finder.start()
 
     def _found(self, b):
+        if self.resume_on_open and self.settings.value("resumeTag", "", type=str) != b.tag:
+            self.resume_on_open = False
+        if b.has_offline and self.args.sha256 is None and self.settings.value("offline", False, type=bool):
+            b = b.select_variant(True)
         self.build = b
         if self.current is self.pages["setup"]:
             self.pages["setup"].show_build(b)
@@ -1475,6 +1630,8 @@ class Window(QWidget):
             self.worker.stop()
 
     def _job_done(self, iso):
+        if not self.args.demo:
+            self.settings.setValue("resumeDownload", False)
         self.iso = iso
         self.iso_sha256 = getattr(self.worker.job, "verified_sha256", None)
         self.show_page("done")
@@ -1530,6 +1687,14 @@ class Window(QWidget):
         if self.usb_writing or (usb_page and usb_page.scan and usb_page.scan.isRunning()):
             e.ignore()
             return
+        setup = self.pages.get("setup")
+        if setup:
+            setup.scan_timer.stop()
+            if setup.scan and setup.scan.isRunning():
+                setup.scan.stop()
+                setup.scan.finished.connect(self.close, Qt.ConnectionType.SingleShotConnection)
+                e.ignore()
+                return
         if self.worker and self.worker.isRunning():
             self.worker.stop()
             self.worker.wait(3000)

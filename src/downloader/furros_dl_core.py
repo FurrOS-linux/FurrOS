@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 REPO = "FurrOS-linux/FurrOS"
@@ -201,13 +202,13 @@ class Build:
         # a private repository serves files only through the API with a token; a public one through the plain link
         return (a["url"], "application/octet-stream") if self.token and "url" in a else (a["browser_download_url"], None)
 
-    def iso_sha256(self):
+    def iso_sha256(self, timeout=60):
         if self._sha is None:
             checksum = ""
             name = self.iso_name + ".sha256"
             if name in self.assets:
                 url, acc = self.url(name)
-                with _request(url, self.token, acc) as r:
+                with _request(url, self.token, acc, timeout=timeout) as r:
                     checksum = (r.read(4096).decode("ascii", "replace").split() or [""])[0].lower()
             if not SHA256.fullmatch(checksum) and self.pieces == [self.iso_name]:
                 checksum = (self.assets[self.iso_name].get("digest") or "").removeprefix("sha256:").lower()
@@ -393,49 +394,58 @@ class ParallelDownload:
                     temporary.unlink(missing_ok=True)
         raise OSError("No source could download the requested byte range")
 
+    def blocks(self, name, size):
+        return [(start, min(start + RANGE_BLOCK, size) - 1, self.cache / f"{name}.{start}")
+                for start in range(0, size, RANGE_BLOCK)]
+
+    def saved_bytes(self, name, size):
+        return sum(end - start + 1 for start, end, path in self.blocks(name, size)
+                   if is_sized_file(path, end - start + 1))
+
     def download(self, name, dest, done_before, digest):
         job = self.job
         size = job.b.assets[name]["size"]
-        if Path(dest).is_file() and Path(dest).stat().st_size == size:
-            return False  # The normal path verifies previously downloaded release assets.
-        blocks = [(start, min(start + RANGE_BLOCK, size) - 1, self.cache / f"{name}.{start}")
-                  for start in range(0, size, RANGE_BLOCK)]
+        blocks = self.blocks(name, size)
         progress = {path: end - start + 1 if path.is_file() and path.stat().st_size == end - start + 1 else 0
                     for start, end, path in blocks}
-        if shutil.disk_usage(job.dir).free < size * 2 - sum(progress.values()):
-            return False
-        job.note("Проверяю зеркала загрузки ISO…", "Checking ISO download mirrors…")
-        ranked = self.sources(name, size)
-        if not ranked:
-            return False
-        fast = [source for elapsed, source in ranked if elapsed <= 2 * ranked[0][0]]
-        alternatives = [source for _, source in ranked]
-        self.cache.mkdir(exist_ok=True)
-        started = last_report = time.monotonic()
         resumed = sum(progress.values())
-        lock = threading.Lock()
-
-        def report(path, count):
-            nonlocal last_report
-            with lock:
-                progress[path] = count
-                now = time.monotonic()
-                if now - last_report >= 0.25:
-                    done = sum(progress.values())
-                    job.progress("download", done_before + done, job.b.size, max(done - resumed, 0) / (now - started))
-                    last_report = now
-
-        try:
-            with ThreadPoolExecutor(RANGE_WORKERS) as pool:
-                futures = []
-                for index, (start, end, path) in enumerate(blocks):
-                    primary = fast[index % len(fast)]
-                    sources = [primary] + [source for source in alternatives if source != primary]
-                    futures.append(pool.submit(self.fetch_block, path, start, end, size, sources, report))
-                for future in as_completed(futures):
-                    future.result()
-        except TRANSFER_ERRORS:
+        if shutil.disk_usage(job.dir).free < size * 2 - resumed:
             return False
+
+        if resumed < size:
+            job.note("Проверяю зеркала загрузки ISO…", "Checking ISO download mirrors…")
+            ranked = self.sources(name, size)
+            if not ranked:
+                return False
+            fast = [source for elapsed, source in ranked if elapsed <= 2 * ranked[0][0]]
+            alternatives = [source for _, source in ranked]
+            self.cache.mkdir(exist_ok=True)
+            started = last_report = time.monotonic()
+            lock = threading.Lock()
+
+            def report(path, count):
+                nonlocal last_report
+                with lock:
+                    progress[path] = count
+                    now = time.monotonic()
+                    if now - last_report >= 0.25:
+                        done = sum(progress.values())
+                        job.progress("download", done_before + done, job.b.size, max(done - resumed, 0) / (now - started))
+                        last_report = now
+
+            try:
+                with ThreadPoolExecutor(RANGE_WORKERS) as pool:
+                    futures = []
+                    for index, (start, end, path) in enumerate(blocks):
+                        if progress[path]:
+                            continue
+                        primary = fast[index % len(fast)]
+                        sources = [primary] + [source for source in alternatives if source != primary]
+                        futures.append(pool.submit(self.fetch_block, path, start, end, size, sources, report))
+                    for future in as_completed(futures):
+                        future.result()
+            except TRANSFER_ERRORS:
+                return False
         job._check_stop()
         fd, candidate = tempfile.mkstemp(dir=self.cache)
         try:
@@ -459,6 +469,20 @@ class ParallelDownload:
                 pass
 
 
+def is_sized_file(path, size):
+    try:
+        return path.is_file() and path.stat().st_size == size
+    except FileNotFoundError:
+        return False
+
+
+@dataclass(frozen=True)
+class SavedDownload:
+    iso: bool = False
+    verified: int = 0
+    pending: int = 0
+
+
 class Job:
     """The whole download. progress(stage, done, total, speed) and note(ru, en) are called from the worker thread;
     stop() can be called from anywhere — the parts already downloaded are kept and continue next time."""
@@ -480,11 +504,59 @@ class Job:
             raise DLError("Остановлено. Запусти ещё раз — скачивание продолжится с того же места",
                           "Stopped. Start again — the download resumes from the same point")
 
-    def run(self):
-        b = self.b
-        want = self.expected_sha256.strip().lower() if self.expected_sha256 else b.iso_sha256()
+    def expected_hash(self, timeout=60):
+        want = self.expected_sha256.strip().lower() if self.expected_sha256 else self.b.iso_sha256(timeout=timeout)
         if not SHA256.fullmatch(want):
             raise DLError("Некорректный SHA-256 ISO", "Invalid expected ISO SHA-256")
+        return want
+
+    def part_hash(self, name, want):
+        return (self.b.assets[name].get("digest") or "").removeprefix("sha256:") or (want if name == self.b.iso_name else "")
+
+    def complete_part(self, paths, name, want):
+        digest = self.part_hash(name, want)
+        if not SHA256.fullmatch(digest):
+            return None
+        size = self.b.assets[name]["size"]
+        for path in paths:
+            self._check_stop()
+            if is_sized_file(path, size) and sha256_file(path, lambda *_: self._check_stop()) == digest:
+                return path
+        return None
+
+    def legacy_part(self, name):
+        return Path(self.dir) / (name + ".download" if name == self.b.iso_name else name)
+
+    def inspect_saved(self):
+        folder = Path(self.dir)
+        if not folder.is_dir():
+            return SavedDownload()
+        active = is_sized_file(Path(self.iso), self.b.size)
+        if not (active or (folder / ".furros-downloads").is_dir()
+                or any(self.legacy_part(name).is_file() for name in self.b.pieces)
+                or any(folder.glob(f".{self.b.iso_name}.*.ranges"))):
+            return SavedDownload()
+        self._check_stop()
+        want = self.expected_hash(timeout=8)
+        if active and sha256_file(self.iso, lambda *_: self._check_stop()) == want:
+            return SavedDownload(iso=True)
+
+        cache = folder / ".furros-downloads" / want
+        parallel = ParallelDownload(self, want)
+        verified = pending = 0
+        for name in self.b.pieces:
+            size = self.b.assets[name]["size"]
+            path = cache / name
+            if self.complete_part((path, self.legacy_part(name)), name, want):
+                verified += size
+                continue
+            partial = path.stat().st_size if path.is_file() else 0
+            pending += max(partial if 0 < partial < size else 0, parallel.saved_bytes(name, size))
+        return SavedDownload(verified=verified, pending=pending)
+
+    def run(self):
+        b = self.b
+        want = self.expected_hash()
         if self.local_iso is not None:
             def checking(done, total):
                 self._check_stop()
@@ -509,12 +581,22 @@ class Job:
 
     def _run_download(self, want, cache):
         b = self.b
-        # Older partial files named only after the release asset can contain bytes from a replaced release.
         cache.mkdir(exist_ok=True)
         split = b.pieces != [b.iso_name]
-        transfers = {name: str(cache / name) for name in b.pieces}
+        verified, transfers = set(), {}
+        self.note("Проверяю сохранённые части…", "Checking saved parts…")
+        for name in b.pieces:
+            part = cache / name
+            complete = self.complete_part((part, self.legacy_part(name)), name, want)
+            if complete:
+                verified.add(name)
+                transfers[name] = complete
+            else:
+                transfers[name] = part
+                if part.is_file() and part.stat().st_size >= b.assets[name]["size"] and self.part_hash(name, want):
+                    part.unlink()
         need = b.size * (2 if split else 1) - sum(
-            os.path.getsize(p) for p in transfers.values() if os.path.isfile(p))
+            min(p.stat().st_size, b.assets[name]["size"]) for name, p in transfers.items() if p.is_file())
         missing = need - shutil.disk_usage(self.dir).free
         if missing > 0:
             raise DLError(f"В папке загрузки не хватает {human(missing)}. Освободи место или выбери другой диск.",
@@ -523,17 +605,23 @@ class Job:
         parallel = ParallelDownload(self, want) if b.project_mirrors else None
         for name in b.pieces:
             dest = transfers[name]
-            digest = (b.assets[name].get("digest") or "").removeprefix("sha256:")
-            verified = parallel and SHA256.fullmatch(digest) and parallel.download(name, dest, done_before, digest)
-            if not verified:
+            size = b.assets[name]["size"]
+            if name in verified:
+                done_before += size
+                continue
+            digest = self.part_hash(name, want)
+            have = dest.stat().st_size if dest.is_file() else 0
+            use_ranges = (parallel and SHA256.fullmatch(digest)
+                          and (not have or parallel.saved_bytes(name, size) > have))
+            if not (use_ranges and parallel.download(name, dest, done_before, digest)):
                 self._download(name, dest, done_before)
-            if digest and not verified:
-                self.note(f"Проверяю {name}…", f"Checking {name}…")
-                if sha256_file(dest, lambda d, t: self.progress("check", d, t, 0)) != digest:
-                    os.remove(dest)
-                    raise DLError(f"SHA-256 файла {name} не совпал. Эта часть удалена и будет скачана заново при повторе.",
-                                  f"The SHA-256 of {name} did not match. This part was removed and will download from scratch on retry.")
-            done_before += b.assets[name]["size"]
+                if digest:
+                    self.note(f"Проверяю {name}…", f"Checking {name}…")
+                    if sha256_file(dest, lambda d, t: self.progress("check", d, t, 0)) != digest:
+                        os.remove(dest)
+                        raise DLError(f"SHA-256 файла {name} не совпал. Эта часть удалена и будет скачана заново при повторе.",
+                                      f"The SHA-256 of {name} did not match. This part was removed and will download from scratch on retry.")
+            done_before += size
         candidate = transfers[b.pieces[0]]
         if split:
             fd, candidate = tempfile.mkstemp(prefix=b.iso_name + ".", suffix=".download", dir=self.dir)
@@ -544,16 +632,19 @@ class Job:
             self.note("Проверяю готовый ISO…", "Checking the finished ISO…")
             if sha256_file(candidate, lambda d, t: self.progress("check", d, t, 0)) != want:
                 for part in transfers.values():
-                    Path(part).unlink(missing_ok=True)
+                    if part.parent == cache:
+                        part.unlink(missing_ok=True)
                 raise DLError("Собранный ISO не прошёл SHA-256. Части этого образа удалены. Повтори загрузку или проверь выбранный выпуск.",
                               "The combined ISO failed SHA-256 verification. Its parts were removed. Retry or check the selected release.")
             os.replace(candidate, self.iso)
         finally:
-            if os.path.exists(candidate):
+            if (split or Path(candidate).parent == cache) and os.path.exists(candidate):
                 os.remove(candidate)
         self.verified_sha256 = want
         if split:
             for name, part in transfers.items():
+                if part.parent != cache:
+                    continue
                 if self.keep:
                     os.replace(part, os.path.join(self.dir, name))
                 else:
