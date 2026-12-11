@@ -377,6 +377,26 @@ if [[ $ISO_EDITION == offline ]]; then
     unshare --net python3 "$SRC/src/installer/backend.py" --verify-offline-packages "$offline_repo"
 fi
 
+if [[ -n ${FURROS_ARCH_SNAPSHOT:-} ]]; then
+    log 'Downloading the pinned live-system packages'
+    cache="$WORK/archiso-cache"
+    database="$WORK/archiso-db"
+    chmod 0711 "$WORK"
+    mkdir -m 0755 "$cache" "$database"
+    sed -i -E '/^[[:space:]]*CacheDir[[:space:]]*=/d' "$PROFILE/pacman.conf"
+    sed -i "/^\[options\]$/a CacheDir = $cache" "$PROFILE/pacman.conf"
+    mapfile -t live_packages < <(awk '!/^[[:space:]]*(#|$)/ { print $1 }' "$PROFILE/packages.x86_64")
+    for attempt in 1 2 3; do
+        if pacman --config "$PROFILE/pacman.conf" --dbpath "$database" \
+            -Syw --noconfirm "${live_packages[@]}"; then
+            break
+        fi
+        (( attempt < 3 )) || exit 1
+        log "Package retrieval failed. Retrying the same snapshot (attempt $((attempt + 1))/3)."
+        sleep "$((attempt * 2))"
+    done
+fi
+
 log 'Building the ISO'
 mkarchiso -v -w "$WORK/work" -o "$OUT" "$PROFILE"
 
