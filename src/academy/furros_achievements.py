@@ -131,10 +131,16 @@ def check():
     """Look at the system, save what's newly earned and return those ids."""
     d = load()
     now = time.time()
-    up, inst = _pacman_counts()
-    hist = _history_len()
     base = d.get("_base")
-    if not isinstance(base, dict):   # the first run: whatever happened before doesn't count
+    reset_baseline = not isinstance(base, dict) or not all(
+        isinstance(base.get(key), int) for key in ("up", "inst", "hist")
+    )
+    if reset_baseline or "update" not in d or "install" not in d:
+        up, inst = _pacman_counts()
+    else:
+        up, inst = base["up"], base["inst"]
+    hist = _history_len() if reset_baseline or "terminal" not in d else base["hist"]
+    if reset_baseline:
         base = d["_base"] = {"up": up, "inst": inst, "hist": hist, "since": int(now)}
     new = []
 
@@ -143,17 +149,19 @@ def check():
             d[aid] = int(now)
             new.append(aid)
 
-    done = _school_done()
     give("hello", True)
     give("update", up > base["up"])
     give("install", inst > base["inst"])
     give("terminal", hist >= base["hist"] + 100)
-    give("school1", done >= 1)
-    give("school_half", done >= LAPA_CHAPTERS // 2)
-    give("school_all", done >= LAPA_CHAPTERS)
+    if any(badge not in d for badge in ("school1", "school_half", "school_all")):
+        done = _school_done()
+        give("school1", done >= 1)
+        give("school_half", done >= LAPA_CHAPTERS // 2)
+        give("school_all", done >= LAPA_CHAPTERS)
     give("night", 3 <= time.localtime(now).tm_hour < 5)
     give("week", now - base.get("since", now) >= 7 * 86400)
-    save(d)
+    if reset_baseline or new:
+        save(d)
     return new
 
 
