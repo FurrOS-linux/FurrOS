@@ -1742,7 +1742,7 @@ def desktop_setup(plan):
         auto = f"[Autologin]\nUser={u}\nSession={session_name}\n\n" if plan.get("autologin") else ""
         display_server = "DisplayServer=x11\n" if de["id"] == "deepin" else ""
         write("/etc/sddm.conf.d/furros.conf",
-              f"{auto}[Theme]\nCurrent=furros\nCursorTheme=Breeze_Snow\nCursorSize=24\n\n"
+              f"{auto}[Theme]\nCurrent=furros\nCursorTheme=Breeze_Light\nCursorSize=24\n\n"
               f"[General]\n{display_server}Numlock=on\n")
         # preselect the right session on the login screen: SDDM lists Wayland sessions first, so Xfce got
         # "Xfce (Wayland)" (no compositor installed -> black screen after typing the password)

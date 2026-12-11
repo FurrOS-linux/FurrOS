@@ -17,6 +17,13 @@ fi
 # session name and the running window manager (tester report 20.11)
 desk=$(furros-desktop 2>/dev/null || printf '%s' "${XDG_CURRENT_DESKTOP:-}")
 desk=${desk,,}
+case "$desk" in
+    *hyprland* | *sway* | *niri*)
+        if ! command -v swaybg >/dev/null; then
+            echo "furros-set-wallpaper: swaybg is required for $desk" >&2
+            exit 1
+        fi ;;
+esac
 q() { "$@" >/dev/null 2>&1; }
 
 conf="${XDG_CONFIG_HOME:-$HOME/.config}/furros"

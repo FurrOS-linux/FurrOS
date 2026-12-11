@@ -12,7 +12,7 @@ BASE_PACKAGES = [
     "noto-fonts", "noto-fonts-emoji", "ttf-dejavu",
     # Japanese/Chinese/Korean text (names in games, Discord, sites) showed as boxes everywhere (tester report 22.11)
     "noto-fonts-cjk", "ttf-jetbrains-mono", "ttf-hack",
-    "fastfetch", "plymouth", "papirus-icon-theme", "adw-gtk-theme", "xdg-user-dirs", "xdg-utils",
+    "fastfetch", "plymouth", "papirus-icon-theme", "breeze-cursors", "adw-gtk-theme", "xdg-user-dirs", "xdg-utils",
     "git", "htop", "pciutils", "ufw", "zram-generator", "power-profiles-daemon", "pacman-contrib", "fakeroot",
     "reflector", "gvfs",  # gvfs (+ udisks2): file managers see USB sticks (tester report 24.11, Thunar)
     "fuse2", "fuse3", "fwupd", "unzip", "7zip", "wget", "which",
