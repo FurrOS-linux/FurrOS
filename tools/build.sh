@@ -288,6 +288,11 @@ file_permissions+=(["/usr/share/furros/skel/bspwm/.config/bspwm/bspwmrc"]="0:0:7
 EOF
 fi
 
+compression_level=9
+[[ $ISO_EDITION == offline ]] && compression_level=15
+printf '\nairootfs_image_type="squashfs"\nairootfs_image_tool_options=(-noappend -comp zstd -Xcompression-level %s -b 1M)\n' \
+    "$compression_level" >> "$P"
+
 log "Boot menus"
 for f in $(grep -rl "Arch Linux" "$PROFILE"/efiboot "$PROFILE"/grub "$PROFILE"/syslinux 2>/dev/null); do
     sed -i 's/Arch Linux/FurrOS/g' "$f"
@@ -411,7 +416,7 @@ mkarchiso -v -w "$WORK/work" -o "$OUT" "$PROFILE"
 {
     printf 'SOURCE_DATE_EPOCH=%s\nFURROS_ARCH_SNAPSHOT=%s\nFURROS_ISO_EDITION=%s\n' \
         "$SOURCE_DATE_EPOCH" "${FURROS_ARCH_SNAPSHOT:-rolling}" "$ISO_EDITION"
-    printf 'FURROS_BUILD_VERSION=%s\n' "$BUILD_VERSION"
+    printf 'FURROS_BUILD_VERSION=%s\nFURROS_ISO_COMPRESSION=squashfs-zstd\n' "$BUILD_VERSION"
     git -c "safe.directory=$SRC" -C "$SRC" rev-parse HEAD 2>/dev/null || true
     pacman -Q archiso archlinux-keyring pacman
 } > "$OUT/build-environment.txt"
