@@ -1,4 +1,11 @@
-# Переход на FurrOS 1.0-beta.4.2
+# Переход на FurrOS 1.0 Beta 4.3
+
+[Мигратор 4.3](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.3/FurrOS-4.3-Migrate.sh) · [Проверка SHA-256 и команды запуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3#миграция-с-beta-42-и-раньше)
+
+Сделайте резервную копию и сначала запустите мигратор с `--check`. Проверка не устанавливает пакеты.
+
+## Архивная инструкция для мигратора 4.2
+
 
 Обычный режим миграции предназначен для FurrOS x86_64 с ядром Arch `linux` и GRUB. Он распознаёт установки со старым `[furros]` и установки, где файлы оформления скопированы с ISO. Для сборок со старой базой и FurrBoot предусмотрен режим `--from-legacy`. Проверка допускает `nvidia-open` при загрузке штатного ядра Arch без пакетов ядер FurrOS/CachyOS и репозиториев CachyOS в профиле FurrBoot. Если модуль NVIDIA не загружен, наличие `nvidia-utils`, `lib32-nvidia-utils`, `nvidia-settings` или `nvidia-prime` само по себе не мешает миграции. Зависимости этих пакетов проверяет Pacman. Deepin и другие варианты драйверов NVIDIA, в том числе DKMS, требуют отдельной проверки.
 

@@ -8,11 +8,11 @@
 
 </div>
 
-An Arch Linux distribution using the standard Arch kernel. The live image runs KDE Plasma and the installer lets you choose the desktop for the installed system.
+An Arch Linux distribution using the standard Arch kernel. The live image runs Xfce and the installer lets you choose the desktop for the installed system.
 
 ## Download and upgrade
 
-**FurrOS 1.0 Beta 4.2** · [Download the ISO](https://furros.xyz/downloads/furros-1.0-beta.4.2-x86_64.iso) · [Release notes and upgrade instructions](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.2)
+**FurrOS 1.0 Beta 4.3** · [Windows downloader (.exe)](https://furros.xyz/downloads/releases/v1.0-beta.4.3/FurrOS-Downloader-1.0-beta.4.3.exe) · [Lite ISO](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-1.0-beta.4.3-x86_64.iso) · [Offline ISO](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-offline-1.0-beta.4.3-x86_64.iso) · [Release and migration](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3)
 
 Start with the preflight check for older installations. FurrBoot systems may need to boot the standard kernel between the two upgrade stages.
 
