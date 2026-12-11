@@ -5,6 +5,7 @@ and the terminal version (furros-downloader). Only the Python standard library.
 GitHub keeps every release file under 2 GiB, so the ISO is published as FurrOS-1.0-x86_64.iso.part1, .part2, ...
 next to FurrOS-1.0-x86_64.iso.sha256."""
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -14,13 +15,20 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
 
 REPO = "FurrOS-linux/FurrOS"
 CHUNK = 1024 * 1024
+RANGE_BLOCK = 256 * CHUNK
+RANGE_PROBE = 256 * 1024
+RANGE_WORKERS = 4
+PROJECT_MIRRORS = ("furros.xyz", "furros.ru", "furros.online")
 UA = "furros-downloader/1.0"
 PUBLIC_ISOS = {
     "v1.0-beta.4.2": {
@@ -90,7 +98,7 @@ def _why(e):
     return (type(r).__name__ + (f": {r}" if str(r) else ""))[:80]
 
 
-def _request(url, token=None, accept=None, start=0, timeout=60):
+def _request(url, token=None, accept=None, start=0, timeout=60, end=None):
     authority = urllib.parse.urlsplit(url)
     if authority.scheme != "https":
         raise urllib.error.URLError("refusing a non-HTTPS URL")
@@ -99,18 +107,19 @@ def _request(url, token=None, accept=None, start=0, timeout=60):
         req.add_unredirected_header("Authorization", f"Bearer {token}")
     if accept:
         req.add_header("Accept", accept)
-    if start:
-        req.add_header("Range", f"bytes={start}-")
+    if start or end is not None:
+        req.add_header("Range", f"bytes={start}-" + (str(end) if end is not None else ""))
     return OPENER.open(req, timeout=timeout)
 
 
 class Build:
     """One release: which files to download and what the ISO must hash to."""
 
-    def __init__(self, rel, token, external_iso=None, *, offline=False):
+    def __init__(self, rel, token, external_iso=None, *, offline=False, project_mirrors=False):
         self._release = rel
         self._external_iso = external_iso
         self.offline = offline
+        self.project_mirrors = project_mirrors and not token and not rel.get("draft")
         self.token = token
         self.tag = rel.get("tag_name", "")
         self.title = rel.get("name") or self.tag
@@ -140,7 +149,7 @@ class Build:
     def select_variant(self, offline):
         if offline == self.offline:
             return self
-        return Build(self._release, self.token, self._external_iso, offline=offline)
+        return Build(self._release, self.token, self._external_iso, offline=offline, project_mirrors=self.project_mirrors)
 
     def url(self, name):
         a = self.assets[name]
@@ -217,7 +226,7 @@ def find_build(repo=REPO, tag=None, token=None):
         raise DLError(f"Нет связи с GitHub ({why}). Проверь интернет или попробуй с VPN",
                       f"Can't reach GitHub ({why}). Check the internet or try a VPN") from e
     if tag:
-        return Build(data, token, public_isos.get(tag))
+        return Build(data, token, public_isos.get(tag), project_mirrors=repo.casefold() == REPO.casefold())
     # the list is sorted by the tag's date, not by publication: releases whose tags point at the same commit come
     # in any order, so take the most recently published one
     ready = [rel for rel in data if not rel.get("draft") and rel.get("published_at")
@@ -225,7 +234,7 @@ def find_build(repo=REPO, tag=None, token=None):
                   or any(ISO_NAME.fullmatch(a["name"]) for a in rel.get("assets", [])))]
     if ready:
         latest = max(ready, key=lambda rel: rel["published_at"])
-        return Build(latest, token, public_isos.get(latest.get("tag_name")))
+        return Build(latest, token, public_isos.get(latest.get("tag_name")), project_mirrors=repo.casefold() == REPO.casefold())
     raise DLError("Сборка не найдена. Возможно, она ещё не опубликована", "Build not found. It may not be published yet")
 
 
@@ -238,6 +247,171 @@ def sha256_file(path, progress=None):
             if progress:
                 progress(done, size)
     return h.hexdigest()
+
+
+def open_range(url, accept, start, end, size, timeout):
+    response = _request(url, accept=accept, start=start, end=end, timeout=timeout)
+    if response.status != 206 or response.headers.get("Content-Range") != f"bytes {start}-{end}/{size}":
+        response.close()
+        raise OSError("Server returned the wrong byte range")
+    return response
+
+
+TRANSFER_ERRORS = (OSError, http.client.HTTPException)
+
+
+class ParallelDownload:
+    """Fetch only ranges for the selected release and verify each complete release asset."""
+
+    def __init__(self, job, checksum):
+        self.job = job
+        self.checksum = checksum
+        self.cache = Path(job.dir) / f".{job.b.iso_name}.{checksum}.ranges"
+        self.mirrors = None
+
+    def matching_mirrors(self):
+        if self.mirrors is not None:
+            return self.mirrors
+        tag = urllib.parse.quote(self.job.b.tag, safe="")
+        bases = [f"https://{host}/downloads/releases/{tag}/" for host in PROJECT_MIRRORS]
+
+        def matches(base):
+            try:
+                url = base + self.job.b.iso_name + ".sha256?rev=" + self.checksum
+                with _request(url, timeout=4) as response:
+                    digest = response.read(4096).decode("ascii", "replace").split()
+                return base if digest and digest[0].lower() == self.checksum else None
+            except TRANSFER_ERRORS:
+                return None
+
+        with ThreadPoolExecutor(RANGE_WORKERS) as pool:
+            self.mirrors = [base for base in pool.map(matches, bases) if base]
+        return self.mirrors
+
+    def sources(self, name, size):
+        candidates = [self.job.b.url(name)]
+        candidates.extend((base + name + "?rev=" + self.checksum, None) for base in self.matching_mirrors())
+        probe_size = min(size, RANGE_PROBE)
+
+        def probe(source):
+            start = time.monotonic()
+            try:
+                with open_range(*source, 0, probe_size - 1, size, timeout=4) as response:
+                    remaining = probe_size
+                    while remaining and time.monotonic() - start < 4:
+                        chunk = response.read1(remaining)
+                        if not chunk:
+                            break
+                        remaining -= len(chunk)
+                    if not remaining:
+                        return time.monotonic() - start, source
+            except TRANSFER_ERRORS:
+                pass
+            return None
+
+        with ThreadPoolExecutor(RANGE_WORKERS) as pool:
+            return sorted(result for result in pool.map(probe, candidates) if result)
+
+    def fetch_block(self, path, start, end, size, sources, report):
+        length = end - start + 1
+        if path.is_file() and path.stat().st_size == length:
+            return
+        for url, accept in sources:
+            self.job._check_stop()
+            temporary = None
+            got = 0
+            try:
+                with open_range(url, accept, start, end, size, timeout=10) as response, tempfile.NamedTemporaryFile(
+                    dir=self.cache, delete=False
+                ) as stream:
+                    temporary = Path(stream.name)
+                    window_start, window_bytes = time.monotonic(), 0
+                    while got < length:
+                        self.job._check_stop()
+                        data = response.read1(min(CHUNK, length - got))
+                        if not data:
+                            raise OSError("Incomplete byte range")
+                        stream.write(data)
+                        got += len(data)
+                        report(path, got)
+                        now = time.monotonic()
+                        if (elapsed := now - window_start) >= 8:
+                            if got - window_bytes < 64 * 1024 * elapsed and got < length:
+                                raise OSError("Mirror is too slow")
+                            window_start, window_bytes = now, got
+                os.replace(temporary, path)
+                return
+            except TRANSFER_ERRORS:
+                report(path, 0)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
+        raise OSError("No source could download the requested byte range")
+
+    def download(self, name, dest, done_before, digest):
+        job = self.job
+        size = job.b.assets[name]["size"]
+        if Path(dest).is_file() and Path(dest).stat().st_size == size:
+            return False  # The normal path verifies previously downloaded release assets.
+        blocks = [(start, min(start + RANGE_BLOCK, size) - 1, self.cache / f"{name}.{start}")
+                  for start in range(0, size, RANGE_BLOCK)]
+        progress = {path: end - start + 1 if path.is_file() and path.stat().st_size == end - start + 1 else 0
+                    for start, end, path in blocks}
+        if shutil.disk_usage(job.dir).free < size * 2 - sum(progress.values()):
+            return False
+        job.note("Проверяю зеркала загрузки ISO…", "Checking ISO download mirrors…")
+        ranked = self.sources(name, size)
+        if not ranked:
+            return False
+        fast = [source for elapsed, source in ranked if elapsed <= 2 * ranked[0][0]]
+        alternatives = [source for _, source in ranked]
+        self.cache.mkdir(exist_ok=True)
+        started = last_report = time.monotonic()
+        resumed = sum(progress.values())
+        lock = threading.Lock()
+
+        def report(path, count):
+            nonlocal last_report
+            with lock:
+                progress[path] = count
+                now = time.monotonic()
+                if now - last_report >= 0.25:
+                    done = sum(progress.values())
+                    job.progress("download", done_before + done, job.b.size, max(done - resumed, 0) / (now - started))
+                    last_report = now
+
+        try:
+            with ThreadPoolExecutor(RANGE_WORKERS) as pool:
+                futures = []
+                for index, (start, end, path) in enumerate(blocks):
+                    primary = fast[index % len(fast)]
+                    sources = [primary] + [source for source in alternatives if source != primary]
+                    futures.append(pool.submit(self.fetch_block, path, start, end, size, sources, report))
+                for future in as_completed(futures):
+                    future.result()
+        except TRANSFER_ERRORS:
+            return False
+        job._check_stop()
+        fd, candidate = tempfile.mkstemp(dir=self.cache)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                for _, _, path in blocks:
+                    with path.open("rb") as part:
+                        shutil.copyfileobj(part, stream, CHUNK)
+            valid = sha256_file(candidate, lambda *_: job._check_stop()) == digest
+            for _, _, path in blocks:
+                path.unlink(missing_ok=True)
+            if not valid:
+                return False
+            os.replace(candidate, dest)
+            job.progress("download", done_before + size, job.b.size, 0)
+            return True
+        finally:
+            Path(candidate).unlink(missing_ok=True)
+            try:
+                self.cache.rmdir()
+            except OSError:
+                pass
 
 
 class Job:
@@ -290,11 +464,14 @@ class Job:
         if shutil.disk_usage(self.dir).free < need:
             raise DLError(f"Мало места: нужно ещё {human(need)}", f"Not enough space: {human(need, False)} more needed")
         done_before = 0
+        parallel = ParallelDownload(self, want) if b.project_mirrors else None
         for name in b.pieces:
             dest = transfers[name]
-            self._download(name, dest, done_before)
             digest = (b.assets[name].get("digest") or "").removeprefix("sha256:")
-            if digest:
+            verified = parallel and SHA256.fullmatch(digest) and parallel.download(name, dest, done_before, digest)
+            if not verified:
+                self._download(name, dest, done_before)
+            if digest and not verified:
                 self.note(f"Проверяю {name}…", f"Checking {name}…")
                 if sha256_file(dest, lambda d, t: self.progress("check", d, t, 0)) != digest:
                     os.remove(dest)
