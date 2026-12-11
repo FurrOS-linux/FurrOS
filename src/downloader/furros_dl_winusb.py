@@ -61,6 +61,7 @@ IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x002D1080
 IOCTL_DISK_DELETE_DRIVE_LAYOUT = 0x0007C100
 IOCTL_DISK_UPDATE_PROPERTIES = 0x00070140
 FILE_FLAG_WRITE_THROUGH = 0x80000000
+LAYOUT_RETRY_ERRORS = {1, 5, 87}  # ERROR_INVALID_FUNCTION, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER
 
 _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 _kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
@@ -223,7 +224,7 @@ def write_and_verify(source, target, size, expected, progress, reset_layout, sec
     except USBWriteError as error:
         cause = error.__cause__
         code = getattr(cause, "winerror", None)
-        if code not in (5, 87) and (code is not None or cause.errno not in (errno.EACCES, errno.EINVAL)):
+        if code not in LAYOUT_RETRY_ERRORS and (code is not None or cause.errno not in (errno.EACCES, errno.EINVAL)):
             raise
         progress("recover-usb", 0, size, 0)
         reset_layout()
@@ -278,11 +279,15 @@ def elevated_write(iso, selected, expected, progress):
                     control(handle, FSCTL_DISMOUNT_VOLUME)
 
                 def reset_layout():
-                    # The verified ISO and the locked USB are held open throughout recovery.
+                    # Delete the old layout while its volumes are locked, then release those
+                    # handles before Windows enumerates the blank disk. The physical disk
+                    # handle and the verified ISO remain open throughout the retry.
                     confirm_identity(selected)
                     check_device_number(raw_handle, number)
                     control(raw_handle, IOCTL_DISK_DELETE_DRIVE_LAYOUT)
+                    locks.close()
                     control(raw_handle, IOCTL_DISK_UPDATE_PROPERTIES)
+                    check_device_number(raw_handle, number)
 
                 write_and_verify(source, target, size, expected, progress, reset_layout, disk["sector"])
             # Refresh the partition table only after releasing the old volume handles.
