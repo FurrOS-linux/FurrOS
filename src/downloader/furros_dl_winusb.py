@@ -195,7 +195,9 @@ class USBWriteError(OSError):
 
 def write_device(target, block):
     count = wintypes.DWORD()
-    buffer = (ctypes.c_char * len(block)).from_buffer_copy(block)
+    view = memoryview(block)
+    array = ctypes.c_char * len(view)
+    buffer = array.from_buffer_copy(view) if view.readonly else array.from_buffer(view)
     if not _kernel.WriteFile(msvcrt.get_osfhandle(target.fileno()), buffer, len(block), ctypes.byref(count), None):
         raise ctypes.WinError(ctypes.get_last_error())
     return count.value
@@ -224,12 +226,13 @@ def write_image(source, target, size, progress, sector):
     if len(prefix) != prefix_size:
         raise OSError("Unexpected end of ISO")
     target.seek(prefix_size)
+    buffer = memoryview(bytearray(min(4 * CHUNK, size - prefix_size)))
     while done < size - prefix_size:
-        block = source.read(min(4 * CHUNK, size - prefix_size - done))
-        if not block:
+        written = source.readinto(buffer[:size - prefix_size - done])
+        if not written:
             raise OSError("Unexpected end of ISO")
-        write_all(target, block, prefix_size + done, sector)
-        done += len(block)
+        write_all(target, buffer[:written], prefix_size + done, sector)
+        done += written
         progress("write", done, size, 0)
     target.seek(0)
     write_all(target, prefix, 0, sector)
@@ -309,28 +312,30 @@ def repair_usb(source, target, size, offsets, progress, sector):
     done = 0
     total = sum(min(USB_VERIFY_BLOCK, size - offset) for offset in offsets)
     progress("repair-usb", done, total, 0)
+    prefix = min(sector * 34, size) if 0 in offsets else 0
+    buffer = memoryview(bytearray(min(4 * CHUNK, size)))
     for offset in offsets:
         end = min(offset + USB_VERIFY_BLOCK, size)
-        prefix = min(sector * 34, size) if offset == 0 else 0
-        pos = offset + prefix
+        pos = prefix if offset == 0 else offset
         source.seek(pos)
         target.seek(pos)
         while pos < end:
-            data = source.read(min(4 * CHUNK, end - pos))
-            if not data:
+            read = source.readinto(buffer[:end - pos])
+            if not read:
                 raise OSError(f"Unexpected end of ISO at byte {pos}")
-            write_all(target, data, pos, sector)
-            pos += len(data)
-            done += len(data)
+            write_all(target, buffer[:read], pos, sector)
+            pos += read
+            done += read
             progress("repair-usb", done, total, 0)
-        if prefix:
-            source.seek(0)
-            target.seek(0)
-            data = source.read(prefix)
-            if len(data) != prefix:
-                raise OSError("Unexpected end of ISO")
-            write_all(target, data, 0, sector)
-            done += prefix
+    if prefix:
+        # Keep the partition table out of the way until every damaged payload block is repaired.
+        source.seek(0)
+        target.seek(0)
+        data = source.read(prefix)
+        if len(data) != prefix:
+            raise OSError("Unexpected end of ISO")
+        write_all(target, data, 0, sector)
+        done += prefix
     os.fsync(target.fileno())
     progress("repair-usb", done, total, 0)
 
