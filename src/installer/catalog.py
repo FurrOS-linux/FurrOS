@@ -16,7 +16,7 @@ BASE_PACKAGES = [
     "git", "htop", "pciutils", "ufw", "zram-generator", "power-profiles-daemon", "pacman-contrib", "fakeroot",
     "reflector", "gvfs",  # gvfs (+ udisks2): file managers see USB sticks (tester report 24.11, Thunar)
     "fuse2", "fuse3", "fwupd", "unzip", "7zip", "wget", "which",
-    "python", "pyside6", "qt6-webengine", "qt6-svg", "libnotify",
+    "python", "pyside6", "qt6-declarative", "qt6-svg", "libnotify",
     # laptop/multimedia keys in the tiling desktops (brightness, play/pause/next)
     "brightnessctl", "playerctl",
     "cowsay", "lolcat", "cmatrix", "sl",

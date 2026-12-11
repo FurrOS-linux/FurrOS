@@ -19,6 +19,15 @@ sudo bash tools/build.sh "$PWD" "$PWD/out"
 
 Для установки проигрывателей с ISO укажите `FURROS_WALLPAPER_PLAYERS_DIR` при сборке со встроенным подписанным репозиторием. В этом каталоге должны лежать заново собранные пакеты `mpvpaper`, `xwinwrap-git` и `plasma6-wallpapers-smart-video-wallpaper-reborn`. При подготовке пакетов и финального ISO передайте один комплект обоев и один список зеркал.
 
+Комплект NVIDIA 580xx можно собрать на Arch x86_64 обычным пользователем с установленными `base-devel` и `git`:
+
+```bash
+bash tools/build_nvidia_580.sh "$PWD/out-nvidia-580"
+export FURROS_NVIDIA_580_DIR="$PWD/out-nvidia-580"
+```
+
+Скрипт собирает `nvidia-580xx-dkms`, `nvidia-580xx-utils` и `lib32-nvidia-580xx-utils` из закреплённых ревизий AUR. Для образа со встроенным репозиторием передайте `FURROS_NVIDIA_580_DIR` при подготовке пакетов. Сборка проверяет имена, архитектуру и совпадение версии. Архивы проходят обычную подпись репозитория. Перед публикацией проверьте DKMS с ядрами ISO и загрузку на поддерживаемой карте. Установка без сети пока использует nouveau.
+
 Workflow `Build FurrOS ISO` использует образ Arch по digest и датированный снимок пакетов. Он публикует артефакт проверки с ISO, SHA‑256, списком входных файлов и версиями инструментов. Опция `compare_rebuild` запускает две сборки с одного исходного коммита и сравнивает хеши. Локально дату зеркала можно задать через `FURROS_ARCH_SNAPSHOT=YYYY/MM/DD`. `SOURCE_DATE_EPOCH` берётся из Git или задаётся явно для распакованного архива исходников. Побитовую воспроизводимость подтверждает совпадение двух независимо собранных образов.
 
 Перед подписью релиза соберите Lite и Offline по два раза в чистых сборочных средах. Для всех четырёх сборок используйте один коммит, один digest образа Arch, одну дату снимка пакетов и один `SOURCE_DATE_EPOCH`. Если в ISO встраиваются подписанный репозиторий или дополнительные обои, сохраните и используйте во всех сборках один комплект этих файлов. Сверьте сами ISO и манифесты:
@@ -48,7 +57,7 @@ Arch собирает пакеты, индексы и ISO. Windows подпис�
 1. Подготовьте пакеты на Arch из проверенного checkout. Укажите полный отпечаток ключа пакетов в `FURROS_REPO_SIGNER`, путь к его открытому сертификату в `FURROS_REPO_PUBLIC_KEY` и опубликованный HTTPS-адрес будущего репозитория в `FURROS_REPO_URL`. Сохраните параметры снимка Arch и ресурсы, чтобы использовать их при сборке ISO.
 
    ```bash
-   sudo --preserve-env=FURROS_REPO_SIGNER,FURROS_REPO_PUBLIC_KEY,FURROS_REPO_URL,FURROS_BUILD_USER,FURROS_ARCH_SNAPSHOT,SOURCE_DATE_EPOCH,FURROS_WALLPAPERS_DIR,FURROS_WALLPAPER_PLAYERS_DIR \
+   sudo --preserve-env=FURROS_REPO_SIGNER,FURROS_REPO_PUBLIC_KEY,FURROS_REPO_URL,FURROS_BUILD_USER,FURROS_ARCH_SNAPSHOT,SOURCE_DATE_EPOCH,FURROS_WALLPAPERS_DIR,FURROS_WALLPAPER_PLAYERS_DIR,FURROS_NVIDIA_580_DIR \
      bash tools/build.sh "$PWD" "$PWD/out-repo"
    ```
 
@@ -109,7 +118,7 @@ set -a
 . ./.env
 set +a
 export GPG_TTY="$(tty)"
-sudo --preserve-env=FURROS_ISO_SIGNER,FURROS_ISO_SIGNING_HOME,FURROS_REPO_SIGNER,FURROS_REPO_SIGNING_HOME,FURROS_REPO_URL,FURROS_BUILD_USER,GPG_TTY \
+sudo --preserve-env=FURROS_ISO_SIGNER,FURROS_ISO_SIGNING_HOME,FURROS_REPO_SIGNER,FURROS_REPO_SIGNING_HOME,FURROS_REPO_URL,FURROS_BUILD_USER,FURROS_NVIDIA_580_DIR,GPG_TTY \
   bash tools/build.sh "$PWD" "$PWD/out-signed"
 ```
 

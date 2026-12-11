@@ -13,9 +13,10 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QProcess, QSize, Qt, QTimer
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QIcon, QImage, QImageReader, QPainter, QPainterPath, QPen,
                            QPixmap, QPolygonF)
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QMainWindow, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+                               QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
+from furros_profiles import PROFILES, install_templates, session_file
 from furros_wallpaper_assets import load_video_manifest
 
 ROOT = Path(os.environ.get("FURROS_ROOT", "/"))
@@ -52,11 +53,35 @@ LANG = SET.get("UI_LANG") or os.environ.get("LANG", "en")[:2]
 LANG = LANG if LANG in ("ru", "en", "pl", "es") else "en"
 
 TXT = {
-    "title": {"ru": "Обои FurrOS", "en": "FurrOS Wallpapers", "pl": "Tapety FurrOS", "es": "Fondos de FurrOS"},
-    "sub": {"ru": "Нажми на картинку, и она сразу встанет на рабочий стол",
-            "en": "Click a picture and it goes straight onto your desktop",
-            "pl": "Kliknij obrazek, a od razu trafi na pulpit",
-            "es": "Haz clic en una imagen y irá directa al escritorio"},
+    "title": {"en": "FurrOS Customization"},
+    "sub": {"ru": "Обои, рабочие столы и оформление", "en": "Wallpapers, desktops and appearance",
+            "pl": "Tapety, pulpity i wygląd", "es": "Fondos, escritorios y apariencia"},
+    "desktops": {"ru": "Рабочие столы", "en": "Desktops", "pl": "Pulpity", "es": "Escritorios"},
+    "desktop_details": {"ru": "Добавь рабочий стол FurrOS и выбирай сессию на экране входа.",
+                        "en": "Add a FurrOS desktop and choose the session at the sign-in screen.",
+                        "pl": "Dodaj pulpit FurrOS i wybierz sesję na ekranie logowania.",
+                        "es": "Añade un escritorio de FurrOS y elige la sesión en la pantalla de acceso."},
+    "desktop_install": {"ru": "Установить {0}", "en": "Install {0}", "pl": "Zainstaluj {0}", "es": "Instalar {0}"},
+    "desktop_apply": {"ru": "Добавить оформление {0}", "en": "Apply {0} defaults",
+                      "pl": "Zastosuj wygląd {0}", "es": "Aplicar la apariencia de {0}"},
+    "desktop_confirm": {"ru": "Pacman обновит систему и установит пакеты {0}. Продолжить?",
+                        "en": "Pacman will update the system and install the {0} packages. Continue?",
+                        "pl": "Pacman zaktualizuje system i zainstaluje pakiety {0}. Kontynuować?",
+                        "es": "Pacman actualizará el sistema e instalará los paquetes de {0}. ¿Continuar?"},
+    "desktop_ready": {"ru": "{0} готов. Выйди из системы и выбери сессию на экране входа.",
+                      "en": "{0} is ready. Sign out and choose the session at the sign-in screen.",
+                      "pl": "{0} jest gotowy. Wyloguj się i wybierz sesję na ekranie logowania.",
+                      "es": "{0} está listo. Cierra sesión y elige la sesión en la pantalla de acceso."},
+    "desktop_preserved": {"ru": "Сохранены существующие файлы ({0}).",
+                          "en": "Existing files kept ({0}).",
+                          "pl": "Zachowano istniejące pliki ({0}).",
+                          "es": "Se conservaron los archivos existentes ({0})."},
+    "desktop_running": {"ru": "Дождись завершения установки.", "en": "Wait for the installation to finish.",
+                        "pl": "Poczekaj na zakończenie instalacji.", "es": "Espera a que termine la instalación."},
+    "desktop_failed": {"ru": "Проверь журнал. Установка завершилась с кодом {0}.",
+                       "en": "Check the log. Installation exited with code {0}.",
+                       "pl": "Sprawdź dziennik. Instalacja zakończyła się z kodem {0}.",
+                       "es": "Revisa el registro. La instalación terminó con el código {0}."},
     "still": {"ru": "Картинки", "en": "Pictures", "pl": "Obrazki", "es": "Imágenes"},
     "count": {"ru": "{0} шт.", "en": "{0} pcs", "pl": "{0} szt.", "es": "{0} uds."},
     "live": {"ru": "Живые", "en": "Live", "pl": "Ruchome", "es": "Animados"},
@@ -434,7 +459,9 @@ class Window(QMainWindow):
         tabs = QHBoxLayout()
         self.group = QButtonGroup(self)
         self.stack = QStackedWidget()
-        for i, key in enumerate(("still", "live") + (("boot",) if boot_menu_here() else ())):
+        boot_menu = boot_menu_here()
+        keys = ("still", "live") + (("boot",) if boot_menu else ()) + ("desktops",)
+        for i, key in enumerate(keys):
             b = QPushButton(tr(key))
             b.setObjectName("tab")
             b.setCheckable(True)
@@ -443,7 +470,7 @@ class Window(QMainWindow):
             tabs.addWidget(b)
         tabs.addStretch()
         self.group.idClicked.connect(self.stack.setCurrentIndex)
-        self.group.idClicked.connect(lambda i: own.setVisible(i != 2))  # «your own picture» means nothing for the boot menu
+        self.group.idClicked.connect(lambda i: own.setVisible(i < 2))
         lay.addLayout(tabs)
 
         stills = sorted(p for p in BG.glob("*.png") if p.name != "current.png" and not p.is_symlink())
@@ -483,7 +510,7 @@ class Window(QMainWindow):
             notes.append(tr("covers_only"))
         self.stack.addWidget(self.grid(live, notes))
         self.boot_cards = []
-        if boot_menu_here():
+        if boot_menu:
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
             scroll.setFrameShape(QFrame.NoFrame)
@@ -506,6 +533,7 @@ class Window(QMainWindow):
             scroll.setWidget(inner)
             self.stack.addWidget(scroll)
             self.mark_boot_theme()
+        self.stack.addWidget(self.desktop_profiles())
         lay.addWidget(self.stack, 1)
 
         self.status = QLabel("")
@@ -517,6 +545,114 @@ class Window(QMainWindow):
         self._timer = QTimer(self, interval=0)
         self._timer.timeout.connect(self._load_some)
         self._timer.start()
+
+    def desktop_profiles(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        tip = QLabel(tr("desktop_details"))
+        tip.setWordWrap(True)
+        layout.addWidget(tip)
+        actions = QHBoxLayout()
+        self.profile_choice = QComboBox()
+        for desktop in PROFILES:
+            self.profile_choice.addItem(desktop["name"], desktop)
+        actions.addWidget(self.profile_choice, 1)
+        self.profile_button = QPushButton()
+        self.profile_button.clicked.connect(self.install_profile)
+        actions.addWidget(self.profile_button)
+        layout.addLayout(actions)
+        self.profile_preview = QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
+        self.profile_preview.setObjectName("profilePreview")
+        self.profile_preview.setMinimumHeight(250)
+        layout.addWidget(self.profile_preview, 2)
+        self.profile_output = QPlainTextEdit(readOnly=True)
+        self.profile_output.setMaximumBlockCount(1200)
+        self.profile_output.hide()
+        layout.addWidget(self.profile_output, 1)
+        layout.addStretch()
+        self.profile_process = None
+        self.profile_choice.currentIndexChanged.connect(self.update_profile_preview)
+        self.update_profile_preview()
+        return page
+
+    def update_profile_preview(self):
+        desktop = self.profile_choice.currentData()
+        preview = ROOT / "usr/share/furros/previews" / (desktop["id"] + ".png")
+        self.profile_preview.setPixmap(
+            QPixmap(str(preview)).scaled(625, 335, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        )
+        self.profile_preview.setAccessibleName(desktop["name"])
+        self.update_profile_button()
+
+    def update_profile_button(self):
+        desktop = self.profile_choice.currentData()
+        key = "desktop_apply" if session_file(ROOT, desktop).is_file() else "desktop_install"
+        self.profile_button.setText(tr(key, desktop["name"]))
+        self.profile_button.setEnabled(self.profile_process is None and not DRY
+                                       and ROOT == Path("/") and not (ROOT / "run/archiso").is_dir())
+
+    def install_profile(self):
+        desktop = self.profile_choice.currentData()
+        if session_file(ROOT, desktop).is_file():
+            self.apply_profile(desktop)
+            return
+        if QMessageBox.question(self, tr("desktop_install", desktop["name"]),
+                                tr("desktop_confirm", desktop["name"])) != QMessageBox.StandardButton.Yes:
+            return
+
+        process = QProcess(self)
+        self.profile_output.clear()
+        self.profile_output.show()
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.profile_process = process
+        self.update_profile_button()
+
+        def output():
+            data = bytes(process.readAllStandardOutput()).decode("utf-8", "replace")
+            if data:
+                self.profile_output.appendPlainText(data.rstrip())
+
+        def finished(code):
+            if self.profile_process is not process:
+                return
+            output()
+            self.profile_process = None
+            self.update_profile_button()
+            if code == 0:
+                self.apply_profile(desktop)
+            else:
+                self.status.setText(tr("desktop_failed", code))
+            process.deleteLater()
+
+        def error_occurred(error):
+            if error == QProcess.ProcessError.FailedToStart:
+                self.profile_output.appendPlainText(process.errorString())
+                finished(-1)
+
+        process.readyReadStandardOutput.connect(output)
+        process.finished.connect(finished)
+        process.errorOccurred.connect(error_occurred)
+        process.start("pkexec", ["/usr/bin/python3", "-I",
+                                 "/usr/lib/furros/wallpapers/furros_profiles.py", desktop["id"]])
+
+    def closeEvent(self, event):
+        if self.profile_process is not None:
+            self.status.setText(tr("desktop_running"))
+            event.ignore()
+        else:
+            super().closeEvent(event)
+
+    def apply_profile(self, desktop):
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        try:
+            preserved = install_templates(ROOT, config, desktop)
+        except (OSError, ValueError) as error:
+            self.status.setText(tr("fail", str(error)))
+            return
+        message = tr("desktop_ready", desktop["name"])
+        if preserved:
+            message += " " + tr("desktop_preserved", len(preserved))
+        self.status.setText(message)
 
     def packs(self, stills):
         """The «Pictures» tab: a section per pack (Pixie, Taroyadda, Lapa…), pictures without names."""
@@ -735,8 +871,8 @@ QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
 
 def main():
     app = QApplication(sys.argv)
-    app.setApplicationName("furros-wallpapers")
-    app.setDesktopFileName("furros-wallpapers")
+    app.setApplicationName("furros-customization")
+    app.setDesktopFileName("furros-customization")
     for f in (ROOT / "usr/share/fonts/furros").glob("*.ttf"):
         QFontDatabase.addApplicationFont(str(f))
     app.setFont(QFont("Nunito", 11))

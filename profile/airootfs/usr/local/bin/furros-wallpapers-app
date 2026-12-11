@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 /usr/lib/furros/wallpapers/furros_wallpapers.py "$@"
+exec /usr/local/bin/furros-customization "$@"

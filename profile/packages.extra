@@ -49,7 +49,6 @@ python
 gettext
 pacman-contrib
 pyside6
-qt6-webengine
 qt6-svg
 qt6-declarative
 libnotify

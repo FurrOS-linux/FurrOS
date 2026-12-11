@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=FurrOS Customization
+Name[ru]=Настройка FurrOS
+Name[pl]=Konfiguracja FurrOS
+Name[es]=Personalización de FurrOS
+Comment=Customize wallpapers and desktop sessions
+Comment[ru]=Настроить обои и рабочие столы
+Comment[pl]=Zmień tapetę i sesję pulpitu
+Comment[es]=Personaliza los fondos y las sesiones de escritorio
+Exec=furros-customization
+Icon=preferences-desktop-wallpaper
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=wallpaper;background;desktop;обои;tapeta;fondo;furros;
+StartupWMClass=furros-customization

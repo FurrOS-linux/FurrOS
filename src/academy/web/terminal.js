@@ -43,7 +43,7 @@ window.FurrTerminal = (() => {
     ],
   };
 
-  function create(setId, C, toast) {
+  function session(setId, C, print, clear, update, toast) {
     const T = C.term;
     const st = {
       fs: makeFs(T), cwd: HOME, hist: [], hi: 0, mission: 0, flags: {}, installed: new Set(["bash", "fastfetch"]),
@@ -52,56 +52,13 @@ window.FurrTerminal = (() => {
     const checks = SETS[setId] || [];
     const texts = (C.missions && C.missions[setId]) || [];
 
-    const root = document.createElement("div");
-    root.className = "term";
-    root.innerHTML = `<div class="top"><span class="dot" style="background:#E23A44"></span><span class="dot" style="background:#FFBE5A"></span><span class="dot" style="background:#78E6A0"></span>&nbsp; ${T.title}</div>
-      <div class="out" role="log" aria-live="polite"></div>
-      <div class="line"><span class="ps1"></span><input aria-label="${T.inputLabel}" autocomplete="off" spellcheck="false"></div>`;
-    const out = root.querySelector(".out");
-    const input = root.querySelector("input");
-    const ps1 = root.querySelector(".ps1");
-
-    const box = document.createElement("div");
-    box.className = "card";
-    box.innerHTML = `<b>🦴 ${T.missionsTitle}</b>`;
-    const ol = document.createElement("ol");
-    ol.className = "missions";
-    texts.forEach((t) => { const li = document.createElement("li"); li.innerHTML = t; ol.append(li); });
-    box.append(ol);
-    const reset = document.createElement("button");
-    reset.className = "btn";
-    reset.style.marginTop = "8px";
-    reset.textContent = "↺ " + T.reset;
-    reset.onclick = () => {
-      Object.assign(st, { fs: makeFs(T), cwd: HOME, mission: 0, flags: {}, installed: new Set(["bash", "fastfetch"]) });
-      out.innerHTML = "";
-      print(T.welcome, "c-dim");
-      paint();
-    };
-    box.append(reset);
-
-    const wrap = document.createElement("div");
-    wrap.append(box, root);
-
     function esc(s) { return String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])); }
-    function print(text, cls) {
-      const d = document.createElement("div");
-      if (cls) d.className = cls;
-      d.innerHTML = cls === "html" ? text : esc(text);
-      out.append(d);
-      out.scrollTop = out.scrollHeight;
-    }
     function prompt() {
       const p = st.cwd === HOME ? "~" : st.cwd.startsWith(HOME) ? "~" + st.cwd.slice(HOME.length) : st.cwd;
       return `🐾 furry@furros ${p} $`;
     }
     function paint() {
-      ps1.textContent = st.pending ? T.sudoPrompt : prompt();
-      input.type = st.pending ? "password" : "text";
-      [...ol.children].forEach((li, i) => {
-        li.classList.toggle("done", i < st.mission);
-        li.classList.toggle("now", i === st.mission);
-      });
+      update(st.pending ? T.sudoPrompt : prompt(), Boolean(st.pending), st.mission);
     }
 
     function abs(p) {
@@ -137,7 +94,7 @@ window.FurrTerminal = (() => {
       pwd() { print(st.cwd); },
       whoami() { print("furry"); },
       date() { print(new Date().toString()); },
-      clear() { out.innerHTML = ""; },
+      clear,
       history() { st.hist.forEach((h, i) => print(`${String(i + 1).padStart(4)}  ${h}`)); },
       uname(a) { print(a.includes("-a") ? "Linux furros 6.16.8-arch1-1 #1 SMP PREEMPT_DYNAMIC x86_64 GNU/Linux" : "Linux"); },
       bark() { print(T.bark, "c-acc"); },
@@ -284,7 +241,7 @@ window.FurrTerminal = (() => {
       if (!st.fs[parent(d)]) return print(T.noSuch.replace("{0}", dst), "c-err");
       Object.keys(st.fs).forEach((k) => {
         if (k === s || k.startsWith(s + "/")) {
-          st.fs[d + k.slice(s.length)] = { ...st.fs[k] };
+          st.fs[d + k.slice(s.length)] = Object.assign({}, st.fs[k]);
           if (isMove) delete st.fs[k];
         }
       });
@@ -302,6 +259,7 @@ window.FurrTerminal = (() => {
       print(`${prompt()} ${raw}`, "c-dim");
       if (!raw.trim()) return;
       st.hist.push(raw);
+      st.hi = st.hist.length;
       // redirection: echo text > file
       const m = raw.match(/^(.*?)\s*(>>?)\s*(\S+)\s*$/);
       if (m && m[1].trim().startsWith("echo")) {
@@ -319,7 +277,7 @@ window.FurrTerminal = (() => {
     function exec(argv, sudo, raw) {
       const [name, ...args] = argv;
       if (sudo && name === "rm" && args.some((x) => x === "/" || x === "/*")) { print(T.rmNo, "c-err"); return; }
-      const fn = cmds[name];
+      const fn = Object.prototype.hasOwnProperty.call(cmds, name) ? cmds[name] : null;
       if (!fn) print(T.notFound.replace("{0}", name), "c-err");
       else fn(args, sudo);
       if (!st.pending) after(argv, raw);
@@ -340,50 +298,126 @@ window.FurrTerminal = (() => {
       paint();
     }
 
+    function history(delta, value) {
+      if (st.pending) return value;
+      st.hi = Math.min(st.hist.length, Math.max(0, st.hi + delta));
+      return st.hist[st.hi] || "";
+    }
+
+    function complete(value) {
+      if (st.pending) return value;
+      const parts = value.split(" ");
+      const last = parts.pop();
+      if (!parts.length) {
+        const hits = Object.keys(cmds).filter((command) => command.startsWith(last));
+        if (hits.length === 1) return hits[0] + " ";
+        if (hits.length) print(hits.join("  "), "c-dim");
+        return value;
+      }
+      const slash = last.lastIndexOf("/");
+      const prefix = last.slice(0, slash + 1);
+      const dir = prefix ? abs(prefix) : st.cwd;
+      const hits = children(dir).filter((path) => base(path).startsWith(last.slice(slash + 1)));
+      if (hits.length === 1) {
+        const path = hits[0];
+        return [...parts, prefix + base(path) + (st.fs[path].d ? "/" : "")].join(" ");
+      }
+      if (hits.length) print(hits.map(base).join("  "), "c-dim");
+      return value;
+    }
+
+    function cancel(value) {
+      print(st.pending ? T.sudoPrompt + "^C" : `${prompt()} ${value}^C`, "c-dim");
+      st.pending = null;
+      paint();
+    }
+
+    function reset() {
+      Object.assign(st, {
+        fs: makeFs(T), cwd: HOME, hist: [], hi: 0, mission: 0, flags: {},
+        installed: new Set(["bash", "fastfetch"]), pending: null,
+      });
+      clear();
+      print(T.welcome, "c-dim");
+      paint();
+    }
+
+    print(T.welcome, "c-dim");
+    paint();
+    return { run(value) { run(value); paint(); }, history, complete, cancel, reset };
+  }
+
+  function create(setId, C, toast) {
+    const T = C.term;
+    const texts = (C.missions && C.missions[setId]) || [];
+
+    const root = document.createElement("div");
+    root.className = "term";
+    root.innerHTML = `<div class="top"><span class="dot" style="background:#E23A44"></span><span class="dot" style="background:#FFBE5A"></span><span class="dot" style="background:#78E6A0"></span>&nbsp; ${T.title}</div>
+      <div class="out" role="log" aria-live="polite"></div>
+      <div class="line"><span class="ps1"></span><input aria-label="${T.inputLabel}" autocomplete="off" spellcheck="false"></div>`;
+    const out = root.querySelector(".out");
+    const input = root.querySelector("input");
+    const ps1 = root.querySelector(".ps1");
+
+    const box = document.createElement("div");
+    box.className = "card";
+    box.innerHTML = `<b>🦴 ${T.missionsTitle}</b>`;
+    const ol = document.createElement("ol");
+    ol.className = "missions";
+    texts.forEach((t) => { const li = document.createElement("li"); li.innerHTML = t; ol.append(li); });
+    box.append(ol);
+    const reset = document.createElement("button");
+    reset.className = "btn";
+    reset.style.marginTop = "8px";
+    reset.textContent = "↺ " + T.reset;
+    box.append(reset);
+
+    const wrap = document.createElement("div");
+    wrap.append(box, root);
+
+    function esc(s) { return String(s).replace(/[&<>]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c])); }
+    function print(text, cls) {
+      const d = document.createElement("div");
+      if (cls) d.className = cls;
+      d.innerHTML = cls === "html" ? text : esc(text);
+      out.append(d);
+      out.scrollTop = out.scrollHeight;
+    }
+    const shell = session(setId, C, print, () => { out.textContent = ""; }, (prompt, pending, mission) => {
+      ps1.textContent = prompt;
+      input.type = pending ? "password" : "text";
+      [...ol.children].forEach((li, i) => {
+        li.classList.toggle("done", i < mission);
+        li.classList.toggle("now", i === mission);
+      });
+    }, toast);
+    reset.onclick = () => {
+      shell.reset();
+      input.value = "";
+      input.focus();
+    };
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
-        const v = input.value;
+        shell.run(input.value);
         input.value = "";
-        run(v);
-        paint();
-      } else if (e.key === "ArrowUp" && !st.pending) {
-        st.hi = Math.max(0, (st.hi || st.hist.length) - 1);
-        input.value = st.hist[st.hi] || "";
-        e.preventDefault();
-      } else if (e.key === "ArrowDown" && !st.pending) {
-        st.hi = Math.min(st.hist.length, st.hi + 1);
-        input.value = st.hist[st.hi] || "";
+      } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        input.value = shell.history(e.key === "ArrowUp" ? -1 : 1, input.value);
         e.preventDefault();
       } else if (e.key === "Tab") {
+        input.value = shell.complete(input.value);
         e.preventDefault();
-        const parts = input.value.split(" ");
-        const last = parts.pop();
-        const dir = last.includes("/") ? abs(last.slice(0, last.lastIndexOf("/")) || "/") : st.cwd;
-        const pre = last.slice(last.lastIndexOf("/") + 1);
-        const hits = children(dir).map(base).filter((n) => n.startsWith(pre));
-        if (parts.length === 0) {
-          const cmdHits = Object.keys(cmds).filter((c) => c.startsWith(last));
-          if (cmdHits.length === 1) input.value = cmdHits[0] + " ";
-          else if (cmdHits.length) print(cmdHits.join("  "), "c-dim");
-        } else if (hits.length === 1) {
-          const full = last.slice(0, last.lastIndexOf("/") + 1) + hits[0] + (st.fs[dir + "/" + hits[0]]?.d ? "/" : "");
-          input.value = [...parts, full].join(" ");
-        } else if (hits.length) print(hits.join("  "), "c-dim");
       } else if (e.key === "c" && e.ctrlKey) {
-        print(`${prompt()} ${input.value}^C`, "c-dim");
+        shell.cancel(input.value);
         input.value = "";
-        st.pending = null;
-        paint();
       } else if (e.key === "l" && e.ctrlKey) {
         e.preventDefault();
-        out.innerHTML = "";
+        out.textContent = "";
       }
     });
     root.addEventListener("click", () => input.focus());
-    print(T.welcome, "c-dim");
-    paint();
     return wrap;
   }
 
-  return { create };
+  return { session, create };
 })();
