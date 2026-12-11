@@ -8,6 +8,7 @@ the check, and a little celebration. It can write a verified ISO to USB on Linux
     python3 furros_downloader_gui.py --repo owner/name --tag test-xxxx   (GITHUB_TOKEN for a private repository)
 """
 import argparse
+import errno
 import math
 import os
 import random
@@ -37,6 +38,7 @@ LANG = "ru"
 RU = True
 LINUX = sys.platform.startswith("linux")
 WINDOWS = sys.platform == "win32"
+DOWNLOADER_BUILD = "1.0-beta.4.3-usb-diagnostics"
 
 
 def T(ru, en):
@@ -643,15 +645,33 @@ class JobWorker(QThread):
         super().__init__()
         self.factory = job_factory
         self.job = None
+        self.last_progress = None
+
+    def report_progress(self, stage, done, total, speed):
+        if stage != "wait-usb":
+            self.last_progress = (stage, int(done), int(total))
+        self.progress.emit(stage, done, total, speed)
 
     def run(self):
         try:
-            self.job = self.factory(lambda s, d, t, v: self.progress.emit(s, d, t, v), self.note.emit)
+            self.job = self.factory(self.report_progress, self.note.emit)
             self.done.emit(self.job.run())
         except core.DLError as e:
             self.failed.emit(e.ru, e.en)
+        except OSError as e:
+            if e.errno == errno.ENOSPC:
+                self.failed.emit("Закончилось место на диске. Освободи место в папке загрузки или выбери другую.",
+                                 "The disk ran out of space. Free space in the download folder or choose another folder.")
+            elif e.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+                self.failed.emit("Папка загрузки недоступна для записи. Выбери папку, куда можно сохранять файлы.",
+                                 "The download folder is not writable. Choose a folder where you can save files.")
+            else:
+                code = getattr(e, "winerror", None) or e.errno
+                self.failed.emit(f"Не удалось прочитать или сохранить файл. Код: {code}.",
+                                 f"Could not read or save a file. Error code: {code}.")
         except Exception as e:  # noqa: BLE001
-            self.failed.emit(f"Неожиданная ошибка: {e!r}", f"Unexpected error: {e!r}")
+            self.failed.emit(f"Неожиданная ошибка: {type(e).__name__}.",
+                             f"Unexpected error: {type(e).__name__}.")
 
     def stop(self):
         if self.job:
@@ -1017,7 +1037,8 @@ class DownloadPage(Page):
             self.info.setText(f"{core.human(done, RU)} / {core.human(total, RU)}"
                               + (f" · {core.human(avg, RU)}/{F('sec')}" if avg else "") + eta)
         else:
-            self.info.setText(f"{core.human(done, RU)} / {core.human(total, RU)}")
+            suffix = T(f" · без ответа {int(speed)} с", f" · no response for {int(speed)} s") if stage == "wait-usb" else ""
+            self.info.setText(f"{core.human(done, RU)} / {core.human(total, RU)}{suffix}")
         self.bar.set_value(frac)
         self.pct.setText(f"{int(frac * 100)}%")
         if stage == "join":
@@ -1039,7 +1060,8 @@ class DownloadPage(Page):
                                                         T("Кусочек к кусочку… Лимон, не подведи! 🍋",
                                                           "Piece by piece… Lemon, don't let me down! 🍋"), "danyok"))
         elif stage == "check":
-            self.stage.setText(T("Проверяю, что всё скачалось без ошибок", "Checking that everything arrived intact"))
+            self.stage.setText(T("Проверяю ISO перед записью", "Checking the ISO before writing") if self.win.usb_writing
+                               else T("Проверяю, что всё скачалось без ошибок", "Checking that everything arrived intact"))
             self.lapa.set_image("lapa-sip.png")
             self.lapa.place(self.spots()["lapa"])
             self.tip.hide()
@@ -1056,6 +1078,8 @@ class DownloadPage(Page):
             self.stage.setText(T("Сбрасываю разметку флешки и повторяю запись", "Resetting the USB partition table and retrying"))
         elif stage == "reopen-usb":
             self.stage.setText(T("Переподключаюсь к выбранной флешке", "Reopening the selected USB stick"))
+        elif stage == "repair-usb":
+            self.stage.setText(T("Перезаписываю блоки, которые не прошли проверку", "Rewriting blocks that failed verification"))
         elif stage == "wait-usb":
             self.stage.setText(T("Windows ждёт ответа от флешки — не вынимай её", "Windows is waiting for the USB stick — don't unplug it"))
         self.lapa.hop()
@@ -1159,6 +1183,10 @@ class UsbPage(Page):
         self.status = label("", "dim")
         self.status.setTextFormat(Qt.PlainText)
         controls.addWidget(self.status)
+        self.diagnostic = ""
+        self.copy = QPushButton(T("Скопировать диагностику", "Copy diagnostics"))
+        self.copy.clicked.connect(self.copy_diagnostic)
+        controls.addWidget(self.copy, 0, Qt.AlignLeft)
         self.scan_status = label("", "dim")
         controls.addWidget(self.scan_status)
         self.capacity = label("", "dim")
@@ -1182,11 +1210,18 @@ class UsbPage(Page):
         self.chosen = None
         self.scan = None
 
-    def enter(self, error=""):
+    def enter(self, error="", diagnostic=""):
         self.status.setText(error)
+        self.diagnostic = diagnostic
+        self.copy.setText(T("Скопировать диагностику", "Copy diagnostics"))
+        self.copy.setVisible(bool(diagnostic))
         self.sure.setChecked(False)
         self.fill()
         self.lapa.shake()
+
+    def copy_diagnostic(self):
+        QApplication.clipboard().setText(self.diagnostic)
+        self.copy.setText(T("Диагностика скопирована", "Diagnostics copied"))
 
     def fill(self):
         if self.scan and self.scan.isRunning():
@@ -1250,9 +1285,8 @@ class ErrorPage(Page):
         outer.setContentsMargins(56, 60, 56, 30)
         outer.addWidget(label(T("Грр, что-то пошло не так", "Grr, something went wrong"), "title"))
         self.msg = label("", "stage")
+        self.msg.setTextFormat(Qt.PlainText)
         outer.addWidget(self.msg)
-        outer.addWidget(label(T("Скачанное не пропадёт: при следующем запуске загрузка продолжится с того же места.",
-                                "Nothing downloaded is lost: next time it resumes from the same point."), "dim"))
         # private test builds: GitHub only lets collaborators in with a personal token (classic, "repo" scope)
         self.token_box = QWidget(self)
         tb = QVBoxLayout(self.token_box)
@@ -1278,6 +1312,10 @@ class ErrorPage(Page):
         close = QPushButton(T("Закрыть", "Close"))
         close.clicked.connect(self.win.close)
         row.addWidget(again)
+        self.diagnostic = ""
+        self.copy = QPushButton(T("Скопировать диагностику", "Copy diagnostics"))
+        self.copy.clicked.connect(self.copy_diagnostic)
+        row.addWidget(self.copy)
         row.addWidget(close)
         row.addStretch()
         outer.addLayout(row)
@@ -1292,8 +1330,14 @@ class ErrorPage(Page):
             self.win.build = None
         self.win.show_page("setup")
 
-    def enter(self, ru="", en="", need_token=False):
+    def copy_diagnostic(self):
+        QApplication.clipboard().setText(self.diagnostic)
+        self.copy.setText(T("Диагностика скопирована", "Diagnostics copied"))
+
+    def enter(self, ru="", en="", need_token=False, diagnostic=""):
         self.msg.setText(T(ru, en))
+        self.diagnostic = diagnostic or self.win.diagnostics(en, stage="release")
+        self.copy.setText(T("Скопировать диагностику", "Copy diagnostics"))
         self.token_box.setVisible(need_token)
         QTimer.singleShot(300, self.lapa.shake)
 
@@ -1421,7 +1465,8 @@ class Window(QWidget):
         self.worker.progress.connect(page.on_progress)
         self.worker.note.connect(page.on_note)
         self.worker.done.connect(self._job_done)
-        self.worker.failed.connect(lambda ru, en: self.show_page("error", ru, en))
+        self.worker.failed.connect(lambda ru, en: self.show_page("error", ru, en, False,
+                                                                 self.diagnostics(en, stage="download", worker=self.worker)))
         self.worker.start()
 
     def stop_job(self):
@@ -1456,13 +1501,26 @@ class Window(QWidget):
         self.worker = JobWorker(factory)
         self.worker.progress.connect(page.on_progress)
         self.worker.done.connect(lambda _: self.finish_write())
-        self.worker.failed.connect(lambda ru, en: self.finish_write(T(ru, en)))
+        self.worker.failed.connect(lambda ru, en: self.finish_write(T(ru, en),
+                                                                    self.diagnostics(en, stage="prepare-usb", worker=self.worker, disk=disk)))
         self.worker.start()
 
-    def finish_write(self, error=None):
+    def diagnostics(self, message, *, stage, worker=None, disk=None):
+        tag = getattr(self.build, "tag", None) or self.args.tag or "automatic"
+        lines = [f"FurrOS Downloader {DOWNLOADER_BUILD}", f"System: {sys.platform}", f"Release: {tag}"]
+        if worker and worker.last_progress:
+            stage, done, total = worker.last_progress
+            lines.append(f"Progress: {done}/{total} bytes")
+        lines.append(f"Stage: {stage}")
+        if disk:
+            lines.append(f"USB: {(disk.get('model') or 'USB').strip()} ({disk['size']} bytes)")
+        lines.append(message)
+        return "\n".join(lines)
+
+    def finish_write(self, error=None, diagnostic=""):
         self.usb_writing = False
         if error is not None:
-            self.show_page("usb", error)
+            self.show_page("usb", error, diagnostic)
         else:
             self.show_page("done", True)
 
