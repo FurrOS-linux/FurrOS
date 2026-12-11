@@ -774,7 +774,7 @@ disk=$1
 bytes=$2
 identity=$3
 [[ -b $disk && $(lsblk -brdno TYPE,TRAN,MAJ:MIN,SIZE -- "$disk") == "disk usb $identity" ]] || exit 1
-parts=$(lsblk -lrnpo PATH -- "$disk")
+parts=$(lsblk --list --noheadings --paths --output PATH -- "$disk")
 swaps=$(swapon --noheadings --raw --output NAME)
 while IFS= read -r part; do
     if grep -Fqx -- "$part" <<< "$swaps"; then
