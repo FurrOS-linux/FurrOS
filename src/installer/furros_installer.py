@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """FurrOS graphical installer ("Лапа-установщик")."""
+from dataclasses import dataclass
 import json
 from html import escape
 import os
@@ -249,9 +250,16 @@ def password_score(pw):
 
 
 # ------------------------------------------------------------------ system probing
-def list_disks():
+@dataclass
+class DiskScan:
+    disks: list
+    read_only: int = 0
+    live_media: int = 0
+
+
+def scan_disks():
     if DRY:
-        return [
+        return DiskScan([
             {"path": "/dev/sda", "size": 256 * 1024 ** 3, "model": "VBOX HARDDISK", "tran": "sata", "pttype": "gpt",
              "esp": "/dev/sda1", "windows": True, "free": 120 * 1024 ** 3, "parts": [
                 {"name": "sda1", "path": "/dev/sda1", "size": 100 * 1024 ** 2, "fstype": "vfat", "label": "EFI", "parttype": ESP_GUID},
@@ -269,33 +277,60 @@ def list_disks():
                  "parttype": "0fc63daf-8483-4772-8e79-3d69d8477de4"},
                 {"name": "sdb3", "path": "/dev/sdb3", "size": 175 * 1024 ** 3, "fstype": "", "label": "",
                  "parttype": "0fc63daf-8483-4772-8e79-3d69d8477de4"}]},
-        ]
+        ])
     live = subprocess.run(["findmnt", "-no", "SOURCE", "/run/archiso/bootmnt"], capture_output=True,
-                          text=True).stdout.strip()
-    data = json.loads(subprocess.run(
+                          text=True, timeout=5).stdout.strip()
+    result = subprocess.run(
         ["lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,MODEL,TRAN,TYPE,RO,FSTYPE,LABEL,PKNAME,PTTYPE,PARTTYPE,MOUNTPOINT"],
-        capture_output=True, text=True).stdout or '{"blockdevices": []}')
-    disks = []
-    for d in data["blockdevices"]:
-        if d["type"] != "disk" or d.get("ro") or d["name"].startswith(("loop", "zram", "sr")):
+        capture_output=True, text=True, timeout=15)
+    if result.returncode:
+        raise RuntimeError(f"lsblk ({result.returncode}): {result.stderr.strip()}")
+    devices = json.loads(result.stdout)["blockdevices"]
+    if not isinstance(devices, list):
+        raise ValueError("lsblk: blockdevices is not a list")
+    scan = DiskScan([])
+    for d in devices:
+        if d["type"] != "disk" or d["name"].startswith(("loop", "zram", "sr")):
+            continue
+        if is_live_medium(d, live):
+            scan.live_media += 1
+            continue
+        if d.get("ro") in (True, "1"):
+            scan.read_only += 1
             continue
         children = d.get("children") or []
-        if is_live_medium(d, live):
-            continue
         esp = next((c["path"] for c in children if (c.get("parttype") or "").lower() == ESP_GUID), "")
-        disks.append({"path": d["path"], "size": int(d["size"]), "model": (d.get("model") or tr("Диск")).strip(),
-                      "tran": d.get("tran") or "", "pttype": d.get("pttype") or "", "esp": esp,
-                      # Windows: its reserved partition (GPT) or a BitLocker volume; a lone NTFS may be a data disk
-                      "windows": any((c.get("parttype") or "").lower() == MSR_GUID or c.get("fstype") == "BitLocker"
-                                     for c in children), "free": free_space(d["path"]),
-                      "parts": [
-                          {"name": c["name"], "path": c["path"], "size": int(c["size"]), "fstype": c.get("fstype") or "",
-                           "label": c.get("label") or "", "parttype": (c.get("parttype") or "").lower()}
-                          for c in children],
-                      # NTFS partitions FurrOS could shrink to make room (only looked at on GPT disks with an ESP)
-                      "shrink": [ntfs_shrink_info(c) for c in children if c.get("fstype") == "ntfs"]
-                                if esp and d.get("pttype") == "gpt" else []})
-    return disks
+        size = int(d["size"])
+        free = free_space(d["path"]) if size >= FURROS_MIN else 0
+        # A sufficient unpartitioned gap makes NTFS shrink estimates unnecessary.
+        shrink = []
+        if esp and d.get("pttype") == "gpt" and free < FURROS_MIN:
+            shrink = [ntfs_shrink_info(c) for c in children
+                      if c.get("fstype") == "ntfs" and int(c["size"]) >= FURROS_MIN + WIN_RESERVE]
+        scan.disks.append({"path": d["path"], "size": size, "model": (d.get("model") or tr("Диск")).strip(),
+                           "tran": d.get("tran") or "", "pttype": d.get("pttype") or "", "esp": esp,
+                           # A lone NTFS partition may be a data disk.
+                           "windows": any((c.get("parttype") or "").lower() == MSR_GUID or c.get("fstype") == "BitLocker"
+                                          for c in children), "free": free, "shrink": shrink,
+                           "parts": [
+                               {"name": c["name"], "path": c["path"], "size": int(c["size"]),
+                                "fstype": c.get("fstype") or "", "label": c.get("label") or "",
+                                "parttype": (c.get("parttype") or "").lower()}
+                               for c in children]})
+    return scan
+
+
+def disk_scan_problem(scan):
+    if scan.disks:
+        return tr("Доступные для записи диски меньше 20 ГиБ. Это размер всего диска.")
+    if scan.read_only:
+        return tr("Диски найдены, но доступны только для чтения. Проверь подключение диска.")
+    if scan.live_media:
+        return tr("Вижу только установочный носитель. Проверь, виден ли внутренний диск в UEFI.")
+    return tr("Linux не видит дисков. Проверь, виден ли внутренний диск в UEFI.")
+
+
+DISK_DIAGNOSTIC = "lsblk -o NAME,TYPE,SIZE,RO,TRAN,MODEL,FSTYPE"
 
 
 def _tree(node):
@@ -377,10 +412,11 @@ def free_space(disk):
     except (OSError, subprocess.TimeoutExpired):
         return 0
     rows = (line.rstrip(";").split(":") for line in lines)
+    gaps = ((int(f[1][:-1]), int(f[2][:-1])) for f in rows
+            if len(f) >= 5 and f[4] == "free" and all(re.fullmatch(r"[0-9]+B", value) for value in f[1:3]))
     mib = 1024 ** 2
     # the backend puts partitions on 1 MiB boundaries: count only the aligned part of every gap
-    return max((max(0, (int(f[2].rstrip("B")) + 1) // mib * mib - -(-int(f[1].rstrip("B")) // mib) * mib)
-                for f in rows if len(f) >= 5 and f[4] == "free"), default=0)
+    return max((max(0, ((end + 1) // mib - (start + mib - 1) // mib) * mib) for start, end in gaps), default=0)
 
 
 def timezones():
@@ -582,8 +618,8 @@ class ChecksPage(Page):
         again.clicked.connect(self.enter)
         self.body.addWidget(again, 0, Qt.AlignLeft)
         self.body.addStretch()
-        self.async_ = Async()
-        self.async_.done.connect(self.on_async)
+        win.disk_probe.done.connect(self.on_async)
+        self.rows["disk"][1].setTextInteractionFlags(Qt.TextSelectableByMouse)
 
     def set(self, key, level, text):
         icon, det = self.rows[key]
@@ -615,9 +651,11 @@ class ChecksPage(Page):
         else:
             self.set("ram", "ok", tr('{0}: с запасом').format(human(ram)))
         self.plan["_ram"] = ram
-        # in the background: measuring how far a big Windows partition can shrink takes a while
-        self.set("disk", "wait", tr("Смотрю диски…"))
-        self.async_.run("disk", list_disks)
+        # Measuring how far an NTFS partition can shrink can take a while.
+        if self.state.get("disk") != "wait":
+            self.rows["disk"][1].setToolTip("")
+            self.set("disk", "wait", tr("Смотрю диски…"))
+            self.win.refresh_disks()
         on_battery = False
         if LINUX:
             for ps in Path("/sys/class/power_supply").glob("*"):
@@ -643,14 +681,21 @@ class ChecksPage(Page):
         self.set("gpu", "warn" if warn else "ok", "<br>".join(lines) or tr("Всё в порядке"))
 
     def on_async(self, key, res):
-        if key == "disk":
-            disks = res if isinstance(res, list) else []
-            self.win.disks = disks
-            big = [d for d in disks if d["size"] >= 20 * 1024 ** 3]
-            if big:
-                self.set("disk", "ok", tr('Нашла {0} шт.: ').format(len(big)) + ", ".join(f"{d['model']} ({human(d['size'])})" for d in big))
-            else:
-                self.set("disk", "bad", tr("Нет диска на 20 ГБ и больше"))
+        if key != "disk":
+            return
+        if isinstance(res, Exception):
+            self.rows["disk"][1].setToolTip("<pre>" + escape(str(res)[:500]) + "</pre>")
+            self.set("disk", "bad", tr("Не удалось получить список дисков. Нажми «Проверить снова».")
+                     + "<br>" + tr("Для помощи пришли вывод команды: {0}").format(DISK_DIAGNOSTIC))
+            return
+        self.rows["disk"][1].setToolTip("")
+        big = [d for d in res.disks if d["size"] >= FURROS_MIN]
+        if big:
+            detail = ", ".join(f"{escape(d['model'])} ({human(d['size'])})" for d in big)
+            self.set("disk", "ok", tr('Нашла {0} шт.: ').format(len(big)) + detail)
+        else:
+            hint = tr("Для помощи пришли вывод команды: {0}").format(DISK_DIAGNOSTIC)
+            self.set("disk", "bad", disk_scan_problem(res) + "<br>" + hint)
 
     def valid(self):
         return all(self.state.get(k) in ("ok", "warn") for k in ("net", "ram", "disk"))
@@ -827,6 +872,9 @@ class DiskPage(Page):
         self.cards_box.setSpacing(12)
         self.body.addLayout(self.cards_box)
         self.cards = []
+        self.shown_disks = None
+        self.refreshing_disks = False
+        win.disk_probe.done.connect(self.on_disk_refresh)
 
         # "own partitions": the person partitions with the live partition manager, then picks a
         # partition for FurrOS (formatted) and an existing EFI partition (only added to)
@@ -847,9 +895,9 @@ class DiskPage(Page):
         pm = button(tr("Открыть менеджер разделов"), "link", shadow=False)
         pm.clicked.connect(self.open_partition_manager)
         mb.addWidget(pm, 3, 1)
-        rf = button(tr("Обновить список"), "link", shadow=False)
-        rf.clicked.connect(self.refresh_parts)
-        mb.addWidget(rf, 3, 2)
+        self.refresh_button = button(tr("Обновить список"), "link", shadow=False)
+        self.refresh_button.clicked.connect(self.refresh_parts)
+        mb.addWidget(self.refresh_button, 3, 2)
         mb.setColumnStretch(1, 1)
         self.root_combo.currentIndexChanged.connect(self.root_changed)
         self.esp_combo.currentIndexChanged.connect(self.sync)
@@ -944,8 +992,21 @@ class DiskPage(Page):
         if bios:
             self.enc.setChecked(False)
             self.enc.setToolTip(tr("Шифрование доступно только при загрузке в режиме UEFI"))
-        if self.cards:
-            return
+        if self.shown_disks is not self.win.disks:
+            self.show_disks()
+
+    def show_disks(self):
+        selected = next((d for d in self.win.disks if d["path"] == self.plan.get("disk")), None)
+        if self.mode() != "manual":
+            self.plan["_disk_info"] = selected
+            self.plan["disk"] = selected["path"] if selected else ""
+            self.plan["esp"] = selected["esp"] if selected else ""
+        for card, _, _ in self.cards:
+            self.cards_box.removeWidget(card)
+            card.hide()
+            card.deleteLater()
+        self.cards.clear()
+        self.shown_disks = self.win.disks
         for d in self.win.disks:
             card = Card()
             h = QHBoxLayout(card)
@@ -953,9 +1014,9 @@ class DiskPage(Page):
             kind = {"nvme": "NVMe SSD", "sata": "SATA", "usb": tr("USB-диск"), "mmc": tr("Карта памяти")}.get(d["tran"],
                                                                                                     d["tran"].upper())
             v = QVBoxLayout()
-            v.addWidget(label(f"<b style='font-size:17px'>{d['model']}</b>&nbsp;&nbsp;"
-                              f"<span style='color:#C8AAB4'>{d['path']} · {kind}</span>"))
-            parts = ", ".join(f"{p['label'] or p['name']} ({p['fstype'] or '?'}, {human(p['size'])})"
+            v.addWidget(label(f"<b style='font-size:17px'>{escape(d['model'])}</b>&nbsp;&nbsp;"
+                              f"<span style='color:#C8AAB4'>{escape(d['path'])} · {escape(kind)}</span>"))
+            parts = ", ".join(f"{escape(p['label'] or p['name'])} ({escape(p['fstype'] or '?')}, {human(p['size'])})"
                               for p in d["parts"]) or tr("пустой диск")
             v.addWidget(label(tr('Сейчас на нём: {0}').format(parts), "dim"))
             free = label(tr('Свободно (не размечено): {0}').format(human(d.get("free", 0))), "dim")
@@ -965,6 +1026,7 @@ class DiskPage(Page):
             size = label(f"<b style='font-size:20px; color:#7FF0F0'>{human(d['size'])}</b>", wrap=False)
             h.addWidget(size)
             card.clicked.connect(lambda d=d: self.pick(d))
+            card.setSelected(d is selected)
             self.cards.append((card, d, free))
             self.cards_box.addWidget(card)
         self.fill_parts()
@@ -1002,9 +1064,25 @@ class DiskPage(Page):
         self.sync()
 
     def refresh_parts(self):
-        self.win.disks = list_disks()
-        self.fill_parts()
-        self.sync()
+        if self.refreshing_disks:
+            return
+        self.refreshing_disks = True
+        self.refresh_button.setEnabled(False)
+        self.refresh_button.setText(tr("Смотрю диски…"))
+        self.changed.emit()
+        self.win.refresh_disks()
+
+    def on_disk_refresh(self, _key, result):
+        if not self.refreshing_disks:
+            if self.isVisible():
+                self.show_disks()
+            return
+        self.refreshing_disks = False
+        self.refresh_button.setEnabled(True)
+        self.refresh_button.setText(tr("Обновить список"))
+        self.show_disks()
+        if isinstance(result, Exception):
+            QMessageBox.warning(self, tr("Подходящий диск"), tr("Не удалось обновить список разделов. Попробуй ещё раз."))
 
     def open_partition_manager(self):
         if shutil.which("gparted"):
@@ -1191,6 +1269,8 @@ class DiskPage(Page):
         return ""
 
     def valid(self):
+        if self.win.scanning_disks or self.refreshing_disks:
+            return False
         if self.mode() == "manual":
             return bool(self.plan.get("root_part") and self.plan.get("esp")) and not self.manual_why_not()
         d = self.plan.get("_disk_info")
@@ -2093,6 +2173,9 @@ class Installer(QMainWindow):
         self.resize(1180, 780)
         self.plan = {"locale": catalog.LANGUAGES[LANG][0], "ui_lang": LANG}
         self.disks = []
+        self.disk_probe = Async(self)
+        self.disk_probe.done.connect(self.on_disks)
+        self.scanning_disks = False
 
         root = QWidget()
         root.setObjectName("root")
@@ -2170,6 +2253,15 @@ class Installer(QMainWindow):
         self.index = 0
         self.max_seen = 0
         self.go(0)
+
+    def refresh_disks(self):
+        if not self.scanning_disks:
+            self.scanning_disks = True
+            self.disk_probe.run("disk", scan_disks)
+
+    def on_disks(self, _key, result):
+        self.scanning_disks = False
+        self.disks = result.disks if isinstance(result, DiskScan) else []
 
     def switch_lang(self, code):
         global LANG
@@ -2267,7 +2359,7 @@ def main():
         # dev helper: --screenshot <page> <out.png>
         i = sys.argv.index("--screenshot")
         page, outp = int(sys.argv[i + 1]), sys.argv[i + 2]
-        w.disks = list_disks()  # the checks page scans in the background: the disk page must not start empty
+        w.disks = scan_disks().disks  # screenshots can enter the disk page before the background scan
         w.plan.setdefault("timezone", catalog.LANGUAGES[LANG][3])
         w.plan.setdefault("layouts", ["us"])
         w.show()
