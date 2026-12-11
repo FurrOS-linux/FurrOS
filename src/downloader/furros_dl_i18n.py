@@ -4,6 +4,26 @@ code next to each other (T(ru, en)). Anything missing here is shown in English."
 LANGS = [("ru", "Русский"), ("en", "English"), ("pl", "Polski"), ("es", "Español")]
 
 TR = {
+    "The image is ready! 🎉": ("Obraz jest gotowy! 🎉", "¡La imagen está lista! 🎉"),
+    "To install, plug in a USB stick and select Write to a USB stick.":
+        ("Aby zainstalować system, podłącz pendrive i wybierz opcję zapisu na USB.",
+         "Para instalar, conecta una memoria USB y selecciona Grabar en un USB."),
+    "Verifying the written USB stick": ("Sprawdzam zapisany pendrive", "Verificando la memoria USB grabada"),
+    "The USB stick is too small for this ISO": ("Pendrive jest za mały na ten obraz ISO", "La memoria USB es demasiado pequeña para esta ISO"),
+    "Windows could not list USB disks": ("Windows nie mógł wyświetlić dysków USB", "Windows no pudo enumerar las unidades USB"),
+    "The USB is busy. Close its files and Explorer windows and try again.":
+        ("Pendrive jest zajęty. Zamknij jego pliki i okna Eksploratora, a następnie spróbuj ponownie.",
+         "La memoria USB está ocupada. Cierra sus archivos y ventanas del Explorador y vuelve a intentarlo."),
+    "The administrator prompt was cancelled": ("Anulowano żądanie uprawnień administratora", "Se canceló la solicitud de permisos de administrador"),
+    "What do I need for installation? Back up important files and have an internet connection ready.":
+        ("Co przygotować do instalacji? Zrób kopię ważnych plików i przygotuj połączenie z internetem.",
+         "¿Qué necesito para instalar? Haz una copia de los archivos importantes y ten a mano una conexión a Internet."),
+    "When should I plug in the USB stick? After downloading the ISO is fine. Writing erases the selected stick.":
+        ("Kiedy podłączyć pendrive? Możesz po pobraniu ISO. Zapis usunie z niego wszystkie dane.",
+         "¿Cuándo conecto el USB? Puedes hacerlo tras descargar la ISO. La grabación borra la memoria seleccionada."),
+    "How do I boot from USB? Reboot and open the boot menu, usually with F11, F12 or Esc.":
+        ("Jak uruchomić komputer z USB? Uruchom go ponownie i otwórz menu rozruchu, zwykle klawiszem F11, F12 lub Esc.",
+         "¿Cómo arranco desde USB? Reinicia y abre el menú de arranque, normalmente con F11, F12 o Esc."),
     "GitHub didn't accept the token: check it was copied whole and hasn't expired":
         ("GitHub nie przyjął tokenu: sprawdź, czy skopiowano go w całości i czy nie wygasł",
          "GitHub no aceptó el token: comprueba que lo copiaste entero y que no ha caducado"),
@@ -47,6 +67,10 @@ TR = {
     "Writing to the stick — don't unplug it": ("Zapisuję na pendrive — nie wyjmuj go", "Grabando en el USB — no lo desconectes"),
     "A fluffy Arch-based Linux distro": ("Puszysta dystrybucja Linuksa oparta na Archu", "Una distro Linux esponjosa basada en Arch"),
     "Where to save the ISO": ("Gdzie zapisać ISO", "Dónde guardar la ISO"),
+    "Download the offline installation image": ("Pobierz obraz do instalacji bez internetu", "Descargar la imagen para instalar sin conexión"),
+    "The offline image includes Xfce and Firefox. The standard image downloads packages during installation.":
+        ("Obraz offline zawiera Xfce i Firefoksa. Standardowy obraz pobiera pakiety podczas instalacji.",
+         "La imagen sin conexión incluye Xfce y Firefox. La imagen estándar descarga los paquetes durante la instalación."),
     "The stick is ready! 🎉": ("Pendrive gotowy! 🎉", "¡El USB está listo! 🎉"),
     "Plug it in and pick it in the boot menu (F8 / F11 / F12 / Esc).":
         ("Podłącz go i wybierz w menu rozruchu (F8 / F11 / F12 / Esc).",

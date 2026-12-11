@@ -7,6 +7,8 @@ sudo pacman -Syu --needed archiso python gettext git
 sudo bash tools/build.sh "$PWD" "$PWD/out"
 ```
 
+По умолчанию собирается облегчённый ISO. Для образа с пакетами Xfce и Firefox, который устанавливается без интернета, запустите `sudo env FURROS_ISO_EDITION=offline bash tools/build.sh "$PWD" "$PWD/out-offline"`. В имени этого ISO будет префикс `furros-offline-`.
+
 Перед релизом обновите `VERSION`. Сборщик записывает этот номер в образ, и установщик показывает его в боковой панели. Для отдельной сборки номер можно переопределить переменной `FURROS_BUILD_VERSION`.
 
 Подготовка подписанного архива миграции описана в [инструкции мигратора](tools/migration/README.md).

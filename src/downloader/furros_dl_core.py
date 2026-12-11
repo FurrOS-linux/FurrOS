@@ -19,9 +19,17 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-REPO = "Vitlikxbox/FurrOS"
+REPO = "FurrOS-linux/FurrOS"
 CHUNK = 1024 * 1024
 UA = "furros-downloader/1.0"
+PUBLIC_ISOS = {
+    "v1.0-beta.4.2": {
+        "name": "furros-1.0-beta.4.2-x86_64.iso",
+        "size": 2750447616,
+        "browser_download_url": "https://furros.ru/downloads/furros-1.0-beta.4.2-x86_64.iso",
+        "digest": "sha256:5f82160adad43f5190fe1b2420c0c45d46ca76af77f3a021633adac2ebd5fcfb",
+    },
+}
 
 
 class DLError(Exception):
@@ -66,6 +74,7 @@ class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
 
 OPENER = urllib.request.build_opener(HTTPSRedirect(), urllib.request.HTTPSHandler(context=SSL_CTX))
 ISO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.iso(?:\.part[1-9][0-9]*)?")
+OFFLINE_PREFIX = "furros-offline-"
 SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
@@ -98,13 +107,26 @@ def _request(url, token=None, accept=None, start=0, timeout=60):
 class Build:
     """One release: which files to download and what the ISO must hash to."""
 
-    def __init__(self, rel, token):
+    def __init__(self, rel, token, external_iso=None, *, offline=False):
+        self._release = rel
+        self._external_iso = external_iso
+        self.offline = offline
         self.token = token
         self.tag = rel.get("tag_name", "")
         self.title = rel.get("name") or self.tag
         self.assets = {a["name"]: a for a in rel.get("assets", [])}
         media = sorted(n for n in self.assets if ISO_NAME.fullmatch(n))
+        self.has_offline = any(n.startswith(OFFLINE_PREFIX) for n in media)
+        media = [n for n in media if n.startswith(OFFLINE_PREFIX) == offline]
+        if not media and external_iso and not offline:
+            name = external_iso["name"]
+            self.assets[name] = external_iso
+            self._sha = external_iso["digest"].removeprefix("sha256:")
+            self.iso_name, self.pieces, self.size = name, [name], external_iso["size"]
+            return
         if not media:
+            if offline:
+                raise DLError("Для этой сборки нет офлайн-образа", "This release has no offline ISO")
             raise DLError(f"В сборке {self.tag} нет ISO", f"Build {self.tag} has no ISO")
         isos = [n for n in media if n.endswith(".iso")]
         self.iso_name = isos[0] if isos else media[0].rsplit(".part", 1)[0]
@@ -115,10 +137,15 @@ class Build:
         self.size = sum(self.assets[p]["size"] for p in self.pieces)
         self._sha = None
 
+    def select_variant(self, offline):
+        if offline == self.offline:
+            return self
+        return Build(self._release, self.token, self._external_iso, offline=offline)
+
     def url(self, name):
         a = self.assets[name]
         # a private repository serves files only through the API with a token; a public one through the plain link
-        return (a["url"], "application/octet-stream") if self.token else (a["browser_download_url"], None)
+        return (a["url"], "application/octet-stream") if self.token and "url" in a else (a["browser_download_url"], None)
 
     def iso_sha256(self):
         if self._sha is None:
@@ -137,6 +164,7 @@ class Build:
 
 
 def find_build(repo=REPO, tag=None, token=None):
+    public_isos = PUBLIC_ISOS if repo.casefold() == REPO.casefold() else {}
     # not releases/latest: it skips pre-releases, and test builds are pre-releases. The list shows drafts to people
     # with push access (testers are collaborators), and a draft may still be uploading, so drafts are skipped
     path = f"releases/tags/{urllib.parse.quote(tag, safe='')}" if tag else "releases?per_page=20"
@@ -159,6 +187,17 @@ def find_build(repo=REPO, tag=None, token=None):
                           "GitHub didn't accept the token: check it was copied whole and hasn't expired",
                           need_token=True) from e
         if e.code == 404:
+            if tag and token:
+                # GitHub exposes drafts to maintainers through the release list, not the tag endpoint.
+                try:
+                    with _request(f"https://api.github.com/repos/{repo}/releases?per_page=100",
+                                  token, "application/vnd.github+json", timeout=30) as response:
+                        draft = next((release for release in json.load(response)
+                                      if release.get("draft") and release.get("tag_name") == tag), None)
+                except (urllib.error.URLError, OSError):
+                    draft = None
+                if draft:
+                    return Build(draft, token)
             if not token:
                 # GitHub answers 404 (not 401) for a private repository without a token
                 raise DLError("Сборка не найдена. Если это закрытая сборка для тестеров, нужен токен GitHub",
@@ -178,13 +217,15 @@ def find_build(repo=REPO, tag=None, token=None):
         raise DLError(f"Нет связи с GitHub ({why}). Проверь интернет или попробуй с VPN",
                       f"Can't reach GitHub ({why}). Check the internet or try a VPN") from e
     if tag:
-        return Build(data, token)
+        return Build(data, token, public_isos.get(tag))
     # the list is sorted by the tag's date, not by publication: releases whose tags point at the same commit come
     # in any order, so take the most recently published one
     ready = [rel for rel in data if not rel.get("draft") and rel.get("published_at")
-             and any(re.fullmatch(r".+\.iso(\.part\d+)?", a["name"]) for a in rel.get("assets", []))]
+             and (rel.get("tag_name") in public_isos
+                  or any(ISO_NAME.fullmatch(a["name"]) for a in rel.get("assets", [])))]
     if ready:
-        return Build(max(ready, key=lambda rel: rel["published_at"]), token)
+        latest = max(ready, key=lambda rel: rel["published_at"])
+        return Build(latest, token, public_isos.get(latest.get("tag_name")))
     raise DLError("Сборка не найдена. Возможно, она ещё не опубликована", "Build not found. It may not be published yet")
 
 
@@ -204,12 +245,13 @@ class Job:
     stop() can be called from anywhere — the parts already downloaded are kept and continue next time."""
 
     def __init__(self, build, folder, progress=lambda *a: None, note=lambda ru, en: None, keep_parts=False,
-                 expected_sha256=None):
+                 expected_sha256=None, local_iso=None):
         self.b, self.dir, self.progress, self.note, self.keep = build, folder, progress, note, keep_parts
         self.iso = os.path.join(folder, build.iso_name)
         self._stop = False
         self.expected_sha256 = expected_sha256 or os.environ.get("FURROS_ISO_SHA256")
         self.verified_sha256 = None
+        self.local_iso = local_iso
 
     def stop(self):
         self._stop = True
@@ -221,10 +263,21 @@ class Job:
 
     def run(self):
         b = self.b
-        os.makedirs(self.dir, exist_ok=True)
         want = self.expected_sha256.strip().lower() if self.expected_sha256 else b.iso_sha256()
         if not SHA256.fullmatch(want):
             raise DLError("Некорректный SHA-256 ISO", "Invalid expected ISO SHA-256")
+        if self.local_iso is not None:
+            def checking(done, total):
+                self._check_stop()
+                self.progress("check", done, total, 0)
+
+            if (os.path.getsize(self.local_iso) != b.size or
+                    sha256_file(self.local_iso, checking) != want):
+                raise DLError("Выбранный ISO не совпадает с текущим выпуском FurrOS.",
+                              "The selected ISO does not match the current FurrOS release.")
+            self.verified_sha256 = want
+            return self.local_iso
+        os.makedirs(self.dir, exist_ok=True)
         if os.path.exists(self.iso) and want and os.path.getsize(self.iso) == b.size:
             self.note("ISO уже скачан, проверяю…", "The ISO is already here, checking…")
             if sha256_file(self.iso, lambda d, t: self.progress("check", d, t, 0)) == want:
@@ -321,7 +374,10 @@ class Job:
 
 
 def usb_disks():
-    """USB disks only (Linux). Internal disks are never offered."""
+    """USB disks only. Internal disks are never offered."""
+    if sys.platform == "win32":
+        from furros_dl_winusb import list_usb_disks
+        return list_usb_disks()
     if not sys.platform.startswith("linux"):
         return []
     out = subprocess.run(["lsblk", "-J", "-b", "-d", "-o", "PATH,SIZE,MODEL,TRAN,MAJ:MIN,TYPE"],
@@ -355,6 +411,10 @@ printf "SUM %s\n" "$sum"
 
 def write_usb(iso, disk, progress=lambda *a: None, root_cmd=("sudo",), *, expected_sha256):
     """Stream the ISO with user permissions. The privileged process only opens the selected device."""
+    if sys.platform == "win32":
+        from furros_dl_winusb import run_elevated_writer
+        run_elevated_writer(iso, disk, progress, expected_sha256)
+        return
     latest = next((drive for drive in usb_disks() if drive["path"] == disk["path"]), None)
     if not latest or any(latest[key] != disk[key] for key in ("maj:min", "size", "model")):
         raise DLError("Выбранный носитель изменился", "The selected USB device changed")
