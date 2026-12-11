@@ -360,18 +360,20 @@ class ParallelDownload:
 
     def fetch_block(self, path, start, end, size, sources, report):
         length = end - start + 1
-        if path.is_file() and path.stat().st_size == length:
+        if is_sized_file(path, length):
             return
+        partial = range_partial(path)
+        got = range_partial_size(path, length)
+        if got == length:
+            os.replace(partial, path)
+            return
+        if not got:
+            partial.unlink(missing_ok=True)
         for url, accept in sources:
             self.job._check_stop()
-            temporary = None
-            got = 0
             try:
-                with open_range(url, accept, start, end, size, timeout=10) as response, tempfile.NamedTemporaryFile(
-                    dir=self.cache, delete=False
-                ) as stream:
-                    temporary = Path(stream.name)
-                    window_start, window_bytes = time.monotonic(), 0
+                with open_range(url, accept, start + got, end, size, timeout=10) as response, partial.open("ab") as stream:
+                    window_start, window_bytes = time.monotonic(), got
                     while got < length:
                         self.job._check_stop()
                         data = response.read1(min(CHUNK, length - got))
@@ -385,13 +387,14 @@ class ParallelDownload:
                             if got - window_bytes < 64 * 1024 * elapsed and got < length:
                                 raise OSError("Mirror is too slow")
                             window_start, window_bytes = now, got
-                os.replace(temporary, path)
+                os.replace(partial, path)
                 return
             except TRANSFER_ERRORS:
-                report(path, 0)
-            finally:
-                if temporary is not None:
-                    temporary.unlink(missing_ok=True)
+                got = range_partial_size(path, length)
+                if got == length:
+                    os.replace(partial, path)
+                    return
+                report(path, got)
         raise OSError("No source could download the requested byte range")
 
     def blocks(self, name, size):
@@ -399,15 +402,33 @@ class ParallelDownload:
                 for start in range(0, size, RANGE_BLOCK)]
 
     def saved_bytes(self, name, size):
-        return sum(end - start + 1 for start, end, path in self.blocks(name, size)
-                   if is_sized_file(path, end - start + 1))
+        return sum(end - start + 1 if is_sized_file(path, end - start + 1)
+                   else range_partial_size(path, end - start + 1)
+                   for start, end, path in self.blocks(name, size))
+
+    def discard(self, name, size):
+        for _, _, path in self.blocks(name, size):
+            path.unlink(missing_ok=True)
+            range_partial(path).unlink(missing_ok=True)
+        try:
+            self.cache.rmdir()
+        except OSError:
+            pass
 
     def download(self, name, dest, done_before, digest):
         job = self.job
         size = job.b.assets[name]["size"]
         blocks = self.blocks(name, size)
-        progress = {path: end - start + 1 if path.is_file() and path.stat().st_size == end - start + 1 else 0
-                    for start, end, path in blocks}
+        progress = {}
+        for start, end, path in blocks:
+            length = end - start + 1
+            if is_sized_file(path, length):
+                progress[path] = length
+                continue
+            got = range_partial_size(path, length)
+            if got == length:
+                os.replace(range_partial(path), path)
+            progress[path] = got
         resumed = sum(progress.values())
         if shutil.disk_usage(job.dir).free < size * 2 - resumed:
             return False
@@ -437,7 +458,7 @@ class ParallelDownload:
                 with ThreadPoolExecutor(RANGE_WORKERS) as pool:
                     futures = []
                     for index, (start, end, path) in enumerate(blocks):
-                        if progress[path]:
+                        if progress[path] == end - start + 1:
                             continue
                         primary = fast[index % len(fast)]
                         sources = [primary] + [source for source in alternatives if source != primary]
@@ -454,8 +475,7 @@ class ParallelDownload:
                     with path.open("rb") as part:
                         shutil.copyfileobj(part, stream, CHUNK)
             valid = sha256_file(candidate, lambda *_: job._check_stop()) == digest
-            for _, _, path in blocks:
-                path.unlink(missing_ok=True)
+            self.discard(name, size)
             if not valid:
                 return False
             os.replace(candidate, dest)
@@ -474,6 +494,22 @@ def is_sized_file(path, size):
         return path.is_file() and path.stat().st_size == size
     except FileNotFoundError:
         return False
+
+
+def range_partial(path):
+    return path.with_name(path.name + ".partial")
+
+
+def range_partial_size(path, length):
+    partial = range_partial(path)
+    try:
+        if partial.is_file():
+            size = partial.stat().st_size
+            if 0 < size <= length:
+                return size
+    except FileNotFoundError:
+        pass
+    return 0
 
 
 @dataclass(frozen=True)
@@ -621,6 +657,8 @@ class Job:
                         os.remove(dest)
                         raise DLError(f"SHA-256 файла {name} не совпал. Эта часть удалена и будет скачана заново при повторе.",
                                       f"The SHA-256 of {name} did not match. This part was removed and will download from scratch on retry.")
+                if parallel:
+                    parallel.discard(name, size)
             done_before += size
         candidate = transfers[b.pieces[0]]
         if split:
