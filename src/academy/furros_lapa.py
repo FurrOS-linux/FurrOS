@@ -64,7 +64,7 @@ class Lapa:
             menu = QMenu()
             menu.setStyleSheet(MENU_CSS)
             for key, cmd in [("about", ["furros-about"]), ("ach", ["furros-about", "--tab", "ach"]),
-                             ("school", ["furros-academy"]), ("walls", ["furros-wallpapers-app"])]:
+                             ("school", ["furros-academy"]), ("walls", ["furros-customization"])]:
                 a = QAction(self.t[key], menu)
                 a.triggered.connect(lambda _=False, c=cmd: launch(*c))
                 menu.addAction(a)
