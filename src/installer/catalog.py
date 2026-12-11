@@ -1,5 +1,9 @@
 """What FurrOS can install: desktops, app bundles, wallpapers. Shared by the GUI and the backend."""
 
+OFFLINE_DESKTOP = "xfce"
+OFFLINE_GRAPHICS = ["mesa", "mesa-utils", "vulkan-icd-loader", "vulkan-swrast",
+                    "vulkan-radeon", "vulkan-intel", "vulkan-nouveau"]
+
 BASE_PACKAGES = [
     "base", "linux", "linux-firmware", "intel-ucode", "amd-ucode", "sof-firmware",
     "grub", "efibootmgr", "os-prober", "dosfstools", "ntfs-3g", "ntfsprogs", "exfatprogs", "btrfs-progs",
