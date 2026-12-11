@@ -6,6 +6,11 @@ export LC_ALL=C TZ=UTC
 SRC=$(realpath "${1:-$(dirname "$0")/..}")
 OUT=$(realpath -m "${2:-./out}")
 BUILD_VERSION=${FURROS_BUILD_VERSION:-$(tr -d '\r' < "$SRC/VERSION")}
+ISO_EDITION=${FURROS_ISO_EDITION:-lite}
+case "$ISO_EDITION" in
+    lite|offline) ;;
+    *) echo 'Use lite or offline for FURROS_ISO_EDITION.' >&2; exit 1 ;;
+esac
 if [[ ! $BUILD_VERSION =~ ^[0-9]+(\.[0-9]+)+([+-][A-Za-z0-9]+([.+-][A-Za-z0-9]+)*)?$ ]]; then
     echo 'Invalid FurrOS build version.' >&2
     exit 1
@@ -344,36 +349,40 @@ elif [[ -n ${FURROS_REPO_SIGNER:-} ]]; then
     cp -a -- "$WORK/repo" "$AIR/usr/share/furros/repo"
 fi
 
-log 'Preparing the offline Xfce package repository'
-offline_repo="$AIR/usr/share/furros/offline-packages"
-offline_db="$WORK/offline-db"
-offline_conf="$WORK/offline.conf"
-mkdir -p "$offline_repo" "$offline_db"
-# The temporary build directory and its caches are private to the root build process.
-sed -E '/^[[:space:]]*(DownloadUser|SandboxUser)[[:space:]]*=/d' "$PROFILE/pacman.conf" > "$offline_conf"
-offline_targets=$(python3 "$SRC/src/installer/backend.py" --list-offline-packages)
-mapfile -t offline_packages <<< "$offline_targets"
-for attempt in 1 2 3; do
-    if pacman --config "$offline_conf" --dbpath "$offline_db" --cachedir "$offline_repo" \
-        -Syw --noconfirm "${offline_packages[@]}"; then
-        break
-    fi
-    (( attempt < 3 )) || exit 1
-    sleep "$((attempt * 2))"
-done
-for repository in core extra; do
-    cp -L "$offline_db/sync/$repository.db" "$offline_repo/$repository.db"
-    if [[ -f $offline_db/sync/$repository.db.sig ]]; then
-        cp -L "$offline_db/sync/$repository.db.sig" "$offline_repo/$repository.db.sig"
-    fi
-done
-unshare --net python3 "$SRC/src/installer/backend.py" --verify-offline-packages "$offline_repo"
+if [[ $ISO_EDITION == offline ]]; then
+    sed -i 's/^iso_name="furros"$/iso_name="furros-offline"/' "$PROFILE/profiledef.sh"
+    log 'Preparing the offline Xfce package repository'
+    offline_repo="$AIR/usr/share/furros/offline-packages"
+    offline_db="$WORK/offline-db"
+    offline_conf="$WORK/offline.conf"
+    mkdir -p "$offline_repo" "$offline_db"
+    # The temporary build directory and its caches are private to the root build process.
+    sed -E '/^[[:space:]]*(DownloadUser|SandboxUser)[[:space:]]*=/d' "$PROFILE/pacman.conf" > "$offline_conf"
+    offline_targets=$(python3 "$SRC/src/installer/backend.py" --list-offline-packages)
+    mapfile -t offline_packages <<< "$offline_targets"
+    for attempt in 1 2 3; do
+        if pacman --config "$offline_conf" --dbpath "$offline_db" --cachedir "$offline_repo" \
+            -Syw --noconfirm "${offline_packages[@]}"; then
+            break
+        fi
+        (( attempt < 3 )) || exit 1
+        sleep "$((attempt * 2))"
+    done
+    for repository in core extra; do
+        cp -L "$offline_db/sync/$repository.db" "$offline_repo/$repository.db"
+        if [[ -f $offline_db/sync/$repository.db.sig ]]; then
+            cp -L "$offline_db/sync/$repository.db.sig" "$offline_repo/$repository.db.sig"
+        fi
+    done
+    unshare --net python3 "$SRC/src/installer/backend.py" --verify-offline-packages "$offline_repo"
+fi
 
 log 'Building the ISO'
 mkarchiso -v -w "$WORK/work" -o "$OUT" "$PROFILE"
 
 {
-    printf 'SOURCE_DATE_EPOCH=%s\nFURROS_ARCH_SNAPSHOT=%s\n' "$SOURCE_DATE_EPOCH" "${FURROS_ARCH_SNAPSHOT:-rolling}"
+    printf 'SOURCE_DATE_EPOCH=%s\nFURROS_ARCH_SNAPSHOT=%s\nFURROS_ISO_EDITION=%s\n' \
+        "$SOURCE_DATE_EPOCH" "${FURROS_ARCH_SNAPSHOT:-rolling}" "$ISO_EDITION"
     printf 'FURROS_BUILD_VERSION=%s\n' "$BUILD_VERSION"
     git -c "safe.directory=$SRC" -C "$SRC" rev-parse HEAD 2>/dev/null || true
     pacman -Q archiso archlinux-keyring pacman
