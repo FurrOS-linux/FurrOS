@@ -89,7 +89,7 @@ cp -r "$SRC/src/installer" "$AIR/usr/lib/furros/installer"
 cp -r "$SRC/src/academy" "$AIR/usr/lib/furros/academy"
 cp -r "$SRC/src/drivers" "$AIR/usr/lib/furros/drivers"
 cp -r "$SRC/src/wallpapers" "$AIR/usr/lib/furros/wallpapers"
-install -m 0644 "$SRC/src/installer/catalog.py" "$AIR/usr/lib/furros/wallpapers/catalog.py"
+install -m 0644 -t "$AIR/usr/lib/furros/wallpapers" "$SRC/src/installer/catalog.py" "$SRC/src/installer/profile_config.py"
 find "$AIR/usr/lib/furros" -name __pycache__ -prune -exec rm -rf {} +
 # Normalize CRLF from Windows checkouts.
 while IFS= read -r -d '' file; do

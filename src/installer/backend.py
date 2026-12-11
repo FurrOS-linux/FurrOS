@@ -34,6 +34,7 @@ from repo_urls import repository_urls  # noqa: E402
 from i18n import STRINGS  # noqa: E402
 from mirrors import deprioritize_mirrors, prioritize_mirrorlist  # noqa: E402
 from package_progress import PackageProgress  # noqa: E402
+from profile_config import awesome_config  # noqa: E402
 
 MNT = Path("/mnt/furros")
 SHARE = Path("/usr/share/furros")
@@ -1509,17 +1510,9 @@ def configure(plan):
     qtile_kbs = ",".join(f"{l} {v}".strip() for l, v in zip(base, var.split(",")))
     run(f"printf 'export FURROS_LAYOUTS=\"%s\"\nexport FURROS_KBS=\"%s\"\n' {shlex.quote(' '.join(base))} "
         f"{shlex.quote(qtile_kbs)} > {MNT}/etc/profile.d/furros-keyboard.sh")
-    if plan["desktop"] == "awesome":
-        rc = MNT / "etc/skel/.config/awesome/rc.lua"
-        run(f"cp {MNT}/etc/xdg/awesome/rc.lua {rc}")
-        run(["sed", "-i",
-             's|beautiful.init(.*)|beautiful.init(os.getenv("HOME") .. "/.config/awesome/furros-theme.lua")|; '
-             's|terminal = "xterm"|terminal = "alacritty"|', str(rc)])
-        run(f"printf '\\nawful.spawn.once(\"furros-firstrun\")\\nawful.spawn.once(\"furros-picom\")\\n"
-            f"awful.spawn.once(\"nm-applet\")\\n"
-            f"awful.spawn.once(\"/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1\")\\n"
-            f"awful.spawn.once(\"furros-wallpaper\")\\n"
-            f"pcall(dofile, os.getenv(\"HOME\") .. \"/.config/awesome/furros-keys.lua\")\\n' >> {rc}")
+    if plan["desktop"] == "awesome" and not DRY:
+        stock_awesome = (MNT / "etc/xdg/awesome/rc.lua").read_text(encoding="utf-8")
+        write("/etc/skel/.config/awesome/rc.lua", awesome_config(stock_awesome))
     input_method(plan, catalog.system_language(loc)[3], layouts)
     if toggle == "grp:win_space_toggle":
         free_super_space()

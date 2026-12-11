@@ -10,9 +10,9 @@ from pathlib import Path, PurePosixPath
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE if (HERE / "catalog.py").is_file() else HERE.parent / "installer"))
 import catalog
+from profile_config import awesome_config
 
-PROFILES = tuple(desktop for desktop in catalog.DESKTOPS
-                 if desktop["session"] and desktop["id"] != "awesome")
+PROFILES = tuple(desktop for desktop in catalog.DESKTOPS if desktop["session"])
 
 
 def packages_for(desktop):
@@ -82,10 +82,11 @@ def install_templates(root, config, desktop):
             raise ValueError(f"Missing desktop template: {source / name}")
     config.mkdir(parents=True, exist_ok=True)
     preserved = []
-    for path in sorted(source.rglob("*")):
-        if path.is_dir() or path.is_symlink() or not path.is_file():
-            continue
-        relative = path.relative_to(source)
+    files = [(path.relative_to(source), path) for path in sorted(source.rglob("*"))
+             if not path.is_symlink() and path.is_file()]
+    if desktop["id"] == "awesome":
+        files.append((Path("awesome/rc.lua"), None))
+    for relative, path in files:
         target = config / relative
         parents = [config.joinpath(*relative.parts[:depth]) for depth in range(1, len(relative.parts))]
         if any(parent.is_symlink() or (parent.exists() and not parent.is_dir()) for parent in parents):
@@ -98,10 +99,17 @@ def install_templates(root, config, desktop):
             preserved.append(str(relative))
             continue
         try:
-            with file, path.open("rb") as original:
-                shutil.copyfileobj(original, file)
-            target.chmod(0o644 | (stat.S_IMODE(path.stat().st_mode) & 0o111))
-        except OSError:
+            with file:
+                if path is None:
+                    stock = (root / "etc/xdg/awesome/rc.lua").read_text(encoding="utf-8")
+                    file.write(awesome_config(stock).encode("utf-8"))
+                    mode = 0o644
+                else:
+                    with path.open("rb") as original:
+                        shutil.copyfileobj(original, file)
+                    mode = 0o644 | (stat.S_IMODE(path.stat().st_mode) & 0o111)
+            target.chmod(mode)
+        except (OSError, ValueError):
             target.unlink(missing_ok=True)
             raise
     return preserved
