@@ -124,10 +124,15 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
         pk += ["lib32-mesa", "lib32-vulkan-icd-loader"]
     res = {"packages": pk, "nvidia": None, "early_kms": [], "drop_kms": False, "notes": []}
     vendors = {c["vendor"] for c in cards}
+    families = {nvidia_family(card["device"]) for card in cards if card["vendor"] == NVIDIA}
+    mixed_nvidia = len(families) > 1
+    if mixed_nvidia:
+        res["notes"].append(("warn", "Для установленных карт NVIDIA нужны разные ветки драйвера. "
+                                     "Для установки использую nouveau.", []))
 
     for c in cards:
         if c["vendor"] == NVIDIA:
-            fam = nvidia_family(c["device"])
+            fam = "nouveau" if mixed_nvidia else nvidia_family(c["device"])
             res["nvidia"] = fam
             if fam == "open":
                 pk += ["nvidia-open", "nvidia-utils", "nvidia-settings"]
@@ -151,7 +156,7 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
                         res["repo_packages"].append("lib32-nvidia-580xx-utils")
                     res["repo_card"] = c["name"]
                     res["notes"].append(("ok", "{0}: фирменный драйвер NVIDIA 580 из репозитория FurrOS", [c["name"]]))
-                else:
+                elif not mixed_nvidia:
                     res["notes"].append(("warn", "{0}: свободный драйвер nouveau. Фирменный драйвер для этой карты "
                                                  "есть только в AUR, его можно поставить позже командой furros-drivers --nvidia-legacy",
                                          [c["name"]]))
