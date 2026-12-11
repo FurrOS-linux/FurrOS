@@ -117,9 +117,11 @@ def confirm_identity(selected):
     fields = ("number", "size", "sector", "identity", "unique_id", "serial")
     live = next((disk for disk in list_usb_disks() if disk["number"] == selected["number"]), None)
     if not live:
-        raise USBNotPresent("Выбранная флешка недоступна", "The selected USB device is unavailable")
+        raise USBNotPresent("Выбранная флешка пропала из доступных дисков Windows. Переподключи её и обнови список. Если она снова пропадает, попробуй другую флешку.",
+                            "Windows no longer lists the selected USB drive. Reconnect it and refresh the list. If it disappears again, try another stick.")
     if any(live.get(field) != selected.get(field) for field in fields):
-        raise DLError("Выбранный носитель изменился", "The selected USB device changed")
+        raise DLError("Windows вернула другое устройство. Обнови список и заново выбери нужную флешку.",
+                      "Windows returned a different device. Refresh the list and select the intended USB stick again.")
     return live
 
 
@@ -411,6 +413,8 @@ def usb_error(error, stage):
         ru, en = "Флешка защищена от записи. Проверь переключатель защиты или замени флешку.", "The USB drive is write-protected. Check its lock switch or replace the drive."
     elif code in (23, 27, 29, 30, 31, 1117):
         ru, en = "Флешка сообщила об ошибке чтения или записи. Переподключи её к другому порту. Если ошибка повторится, замени флешку.", "The USB drive reported a read or write error. Try another port. If it repeats, replace the drive."
+    elif code in (121, 1460):
+        ru, en = "Флешка слишком долго не отвечала Windows. Попробуй другой USB-порт. Если это повторится, замени флешку.", "The USB drive took too long to respond. Try another port. If it repeats, replace the drive."
     elif code in (5, 32, 33):
         ru, en = "Windows заблокировала доступ к устройству. Закрой программы, которые используют флешку, и повтори.", "Windows blocked access to the device. Close apps using the drive and retry."
     elif code in (1, 87):

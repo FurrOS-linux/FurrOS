@@ -1320,9 +1320,10 @@ class ErrorPage(Page):
         row.addStretch()
         outer.addLayout(row)
         self.lapa = Actor("lapa-grr.png", 280, self)
+        self.lapa.lower()
 
     def resizeEvent(self, _):
-        self.lapa.move(self.width() - self.lapa.width() - 60, self.height() - self.lapa.height() - 20)
+        self.lapa.move(self.width() - self.lapa.width() - 60, self.height() - self.lapa.height() - 94)
 
     def retry(self):
         if self.token_box.isVisible() and self.token.text().strip():

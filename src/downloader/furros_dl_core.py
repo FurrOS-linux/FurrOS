@@ -103,6 +103,12 @@ def _why(e):
 def transfer_reason(error):
     reason = getattr(error, "reason", error)
     if isinstance(error, urllib.error.HTTPError):
+        if error.code in (404, 410):
+            return (f"Файл выпуска больше недоступен на сервере (HTTP {error.code}). Открой установщик заново, чтобы обновить список выпусков.",
+                    f"The release file is no longer available (HTTP {error.code}). Reopen the downloader to refresh the list of releases.")
+        if error.code == 429:
+            return ("Сервер ограничил число запросов (HTTP 429). Подожди и повтори загрузку.",
+                    "The server is limiting requests (HTTP 429). Wait and retry the download.")
         return (f"Сервер ответил HTTP {error.code}. Попробуй позже.",
                 f"The server returned HTTP {error.code}. Try again later.")
     if isinstance(reason, ssl.SSLError):
