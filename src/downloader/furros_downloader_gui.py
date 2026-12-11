@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """FurrOS Downloader — the window. Lapa, Velvet and Danyok walk the person through downloading the FurrOS ISO:
 a short intro scene, the download with a paw-print progress bar and Velvet's tips, Danyok gluing the parts together,
-the check, and a little celebration. On Linux it can also write the ISO to a USB stick.
+the check, and a little celebration. It can write a verified ISO to USB on Linux and Windows.
 
     python3 furros_downloader_gui.py              the latest public build
     python3 furros_downloader_gui.py --demo       the whole show without downloading anything (for screenshots)
@@ -36,6 +36,7 @@ VOICE = {"lapa": C["pink"], "pixie": C["cyan"], "danyok": C["lemon"]}
 LANG = "ru"
 RU = True
 LINUX = sys.platform.startswith("linux")
+WINDOWS = sys.platform == "win32"
 
 
 def T(ru, en):
@@ -96,14 +97,16 @@ TIPS = [
      "Live wallpapers move right on your desktop. My favourites are the Lapa ones."),
     ("FurrOS встаёт рядом с Windows: при включении выбираешь систему.",
      "FurrOS installs next to Windows: you choose the system when the computer starts."),
-    ("Драйверы видеокарты ставятся сами, даже для старых NVIDIA GTX 10xx.",
-     "Graphics drivers install themselves, even for older NVIDIA GTX 10xx cards."),
+    ("Что приготовить для установки? Сделай резервную копию важных файлов и держи под рукой интернет.",
+     "What do I need for installation? Back up important files and have an internet connection ready."),
     ("Установщик говорит на 4 языках, а саму систему можно поставить на одном из 51 — с фонетическими раскладками.",
      "The installer speaks 4 languages, and the system itself comes in any of 51 — with phonetic layouts too."),
     ("Меню загрузки у FurrOS своё — FurrBoot: с мышкой, темами и снимками системы. И со мной!",
      "FurrOS has its own boot menu, FurrBoot: with a mouse, themes and system snapshots. And with me!"),
-    ("Флешку удобно записать через Rufus (режим DD) или Ventoy.",
-     "A handy way to write the stick: Rufus (DD mode) or Ventoy."),
+    ("Когда вставлять флешку? Можно после загрузки ISO. При записи всё на выбранной флешке будет удалено.",
+     "When should I plug in the USB stick? After downloading the ISO is fine. Writing erases the selected stick."),
+    ("Как загрузиться с флешки? Перезагрузи компьютер и открой меню загрузки. Часто это F11, F12 или Esc.",
+     "How do I boot from USB? Reboot and open the boot menu, usually with F11, F12 or Esc."),
     ("Если интернет оборвётся — ничего страшного, загрузка продолжится с того же места.",
      "If the internet drops — no worries, the download resumes from the same point."),
 ]
@@ -648,7 +651,21 @@ class JobWorker(QThread):
             self.job.stop()
 
 
+class UsbScanWorker(QThread):
+    found = Signal(object)
+    failed = Signal(str, str)
+
+    def run(self):
+        try:
+            self.found.emit(core.usb_disks())
+        except core.DLError as error:
+            self.failed.emit(error.ru, error.en)
+        except (OSError, ValueError) as error:
+            self.failed.emit(f"Не удалось найти флешки: {error}", f"Could not list USB drives: {error}")
+
+
 class DemoBuild:
+    has_offline = offline = False
     title, tag, iso_name, size = "FurrOS 1.0", "demo", "FurrOS-1.0-x86_64.iso", 2718859264
     pieces = ["FurrOS-1.0-x86_64.iso.part1", "FurrOS-1.0-x86_64.iso.part2"]
 
@@ -814,6 +831,12 @@ class SetupPage(Page):
         cl.addWidget(self.build)
         self.size = label("", "dim")
         cl.addWidget(self.size)
+        self.offline = QCheckBox(T("Скачать образ для установки без интернета", "Download the offline installation image"))
+        self.offline.setToolTip(T("Офлайн-образ включает Xfce и Firefox. Обычный образ скачивает пакеты при установке.",
+                                  "The offline image includes Xfce and Firefox. The standard image downloads packages during installation."))
+        self.offline.hide()
+        self.offline.toggled.connect(self.select_variant)
+        cl.addWidget(self.offline)
         cl.addSpacing(6)
         cl.addWidget(label(T("Куда сохранить ISO", "Where to save the ISO"), "dim"))
         row = QHBoxLayout()
@@ -823,12 +846,6 @@ class SetupPage(Page):
         row.addWidget(self.folder, 1)
         row.addWidget(pick)
         cl.addLayout(row)
-        self.usb = QCheckBox(T("Потом записать на USB-флешку", "Then write it to a USB stick"))
-        self.usb.setEnabled(LINUX)
-        cl.addWidget(self.usb)
-        if not LINUX:
-            cl.addWidget(label(T("На Windows флешку удобно записать через Rufus (режим DD) или Ventoy — подскажу в конце.",
-                                 "On Windows write the stick with Rufus (DD mode) or Ventoy — I'll remind you at the end."), "dim"))
         outer.addWidget(self.card)
         outer.addSpacing(26)
         self.go = QPushButton(T("Скачать FurrOS", "Download FurrOS"))
@@ -838,6 +855,10 @@ class SetupPage(Page):
         self.go.clicked.connect(self.start)
         glow(self.go)
         outer.addWidget(self.go, 0, Qt.AlignLeft)
+        self.local_iso = QPushButton(T("Выбрать скачанный ISO…", "Use an existing ISO…"))
+        self.local_iso.setEnabled(False)
+        self.local_iso.clicked.connect(self.choose_iso)
+        outer.addWidget(self.local_iso, 0, Qt.AlignLeft)
         outer.addStretch()
         self.bubble = Bubble(self, None, 300)
         self.bubble.hide()
@@ -860,11 +881,28 @@ class SetupPage(Page):
 
     def show_build(self, b):
         self.build.setText(f"{b.title}")
-        self.size.setText(F("size", core.human(b.size, RU), len(b.pieces)))
+        self.show_size(b)
+        self.offline.blockSignals(True)
+        self.offline.setChecked(b.offline)
+        self.offline.blockSignals(False)
+        self.offline.setVisible(b.has_offline and self.win.args.sha256 is None)
         self.go.setEnabled(True)
+        self.local_iso.setEnabled(not self.win.args.demo)
         QTimer.singleShot(500, lambda: self.bubble.say(self.lapa, T("Лапа", "Lapa"),
                                                        T("Сборка нашлась! Выбери папку и жми кнопку.",
                                                          "Found the build! Pick a folder and press the button.")))
+
+    def show_size(self, build):
+        self.size.setText(F("size", core.human(build.size, RU), len(build.pieces)))
+
+    def select_variant(self, offline):
+        try:
+            self.win.build = self.win.build.select_variant(offline)
+        except core.DLError as error:
+            self.offline.setChecked(False)
+            self.win.show_page("error", error.ru, error.en)
+            return
+        self.show_size(self.win.build)
 
     def choose(self):
         d = QFileDialog.getExistingDirectory(self, T("Папка для ISO", "Folder for the ISO"), self.folder.text())
@@ -873,8 +911,13 @@ class SetupPage(Page):
 
     def start(self):
         self.win.folder = self.folder.text().strip() or "."
-        self.win.want_usb = self.usb.isChecked()
         self.win.start_job()
+
+    def choose_iso(self):
+        path, _ = QFileDialog.getOpenFileName(self, T("Выбери ISO FurrOS", "Choose a FurrOS ISO"),
+                                              self.folder.text(), "ISO (*.iso)")
+        if path:
+            self.win.start_job(local_iso=path)
 
 
 class DownloadPage(Page):
@@ -947,7 +990,7 @@ class DownloadPage(Page):
         self.stop.setEnabled(True)
 
     def next_tip(self):
-        if self.mode in ("join", "check"):
+        if self.mode not in (None, "download") or self.win.usb_writing:
             return
         ru, en = self.tips.pop(0)
         self.tips.append((ru, en))
@@ -998,6 +1041,12 @@ class DownloadPage(Page):
             self.stage.setText(T("Записываю на флешку — не вынимай её", "Writing to the stick — don't unplug it"))
             self.lapa.set_image("lapa-timer.png")
             self.lapa.place(self.spots()["lapa"])
+        elif stage == "verify-usb":
+            self.stage.setText(T("Проверяю записанную флешку", "Verifying the written USB stick"))
+        elif stage == "prepare-usb":
+            self.stage.setText(T("Ожидаю права администратора и готовлю флешку", "Waiting for administrator approval and preparing the USB drive"))
+        elif stage == "recover-usb":
+            self.stage.setText(T("Сбрасываю разметку флешки и повторяю запись", "Resetting the USB partition table and retrying"))
         self.lapa.hop()
 
     def on_note(self, ru, en):
@@ -1033,7 +1082,6 @@ class DonePage(Page):
         self.usb = QPushButton(T("Записать на флешку", "Write to a USB stick"))
         self.usb.setObjectName("go")
         self.usb.clicked.connect(lambda: self.win.show_page("usb"))
-        self.usb.setVisible(LINUX)
         close = QPushButton(T("Закрыть", "Close"))
         close.clicked.connect(self.win.close)
         for b in (self.open, self.usb, close):
@@ -1050,14 +1098,17 @@ class DonePage(Page):
 
     def enter(self, written=False):
         self.path.setText(self.win.iso or "")
+        self.usb.setVisible(not written and (LINUX or WINDOWS) and bool(self.win.iso_sha256))
         if written:
             self.title.setText(T("Флешка готова! 🎉", "The stick is ready! 🎉"))
             self.next_steps.setText(T("Вставь её в компьютер и выбери в меню загрузки (F8 / F11 / F12 / Esc).",
                                       "Plug it in and pick it in the boot menu (F8 / F11 / F12 / Esc)."))
             self.usb.hide()
         else:
-            self.next_steps.setText(T("Дальше: запиши ISO на флешку — здесь, через Rufus (режим DD) или Ventoy — и загрузись с неё.",
-                                      "Next: write the ISO to a USB stick — here, with Rufus (DD mode) or Ventoy — and boot from it."))
+            self.title.setText(T("Образ готов! 🎉", "The image is ready! 🎉"))
+            self.next_steps.setText(T("Для установки подключи флешку и нажми «Записать на флешку».",
+                                      "To install, plug in a USB stick and select Write to a USB stick.")
+                                    if self.usb.isVisible() else "")
         w, h = self.width(), self.height()
         xs = [w // 2 - 330, w // 2 + 170, w // 2 - 70]
         for i, a in enumerate(self.actors):
@@ -1069,7 +1120,7 @@ class DonePage(Page):
 
 
 class UsbPage(Page):
-    """Linux: pick the stick. Only USB disks are listed, and the person has to tick that the stick will be erased."""
+    """Select a USB device and explicitly confirm erasing it."""
 
     def __init__(self, win):
         super().__init__(win)
@@ -1079,18 +1130,30 @@ class UsbPage(Page):
         outer.addWidget(label(T("Здесь только USB-диски — внутренние диски компьютера сюда не попадают.",
                                 "Only USB disks are shown here — the computer's internal disks never are."), "dim"))
         outer.addSpacing(12)
+        body = QHBoxLayout()
+        body.setSpacing(28)
+        controls = QVBoxLayout()
+        body.addLayout(controls, 1)
+        self.lapa = Actor("lapa-grr.png", 200, self)
+        body.addWidget(self.lapa, 0, Qt.AlignTop)
+        outer.addLayout(body, 1)
         self.list = QVBoxLayout()
-        outer.addLayout(self.list)
+        controls.addLayout(self.list)
         self.buttons = []
-        refresh = QPushButton(T("Обновить список", "Refresh"))
-        refresh.clicked.connect(self.fill)
-        outer.addWidget(refresh, 0, Qt.AlignLeft)
-        outer.addSpacing(12)
+        self.refresh = QPushButton(T("Обновить список", "Refresh"))
+        self.refresh.clicked.connect(self.fill)
+        controls.addWidget(self.refresh, 0, Qt.AlignLeft)
+        self.status = label("", "dim")
+        self.status.setTextFormat(Qt.PlainText)
+        controls.addWidget(self.status)
+        self.capacity = label("", "dim")
+        controls.addWidget(self.capacity)
+        controls.addSpacing(12)
         self.sure = QCheckBox(T("Я понимаю, что ВСЁ на выбранной флешке будет удалено",
                                 "I understand that EVERYTHING on the chosen stick will be erased"))
         self.sure.toggled.connect(self.sync)
-        outer.addWidget(self.sure)
-        outer.addStretch()
+        controls.addWidget(self.sure)
+        controls.addStretch()
         row = QHBoxLayout()
         back = QPushButton(T("Назад", "Back"))
         back.clicked.connect(lambda: self.win.show_page("done"))
@@ -1101,22 +1164,32 @@ class UsbPage(Page):
         row.addStretch()
         row.addWidget(self.go)
         outer.addLayout(row)
-        self.lapa = Actor("lapa-grr.png", 200, self)
         self.chosen = None
+        self.scan = None
 
-    def resizeEvent(self, _):
-        self.lapa.move(self.width() - self.lapa.width() - 50, 110)
-
-    def enter(self):
+    def enter(self, error=""):
+        self.status.setText(error)
         self.sure.setChecked(False)
         self.fill()
         self.lapa.shake()
 
     def fill(self):
+        if self.scan and self.scan.isRunning():
+            return
         for b in self.buttons:
+            self.list.removeWidget(b)
             b.deleteLater()
         self.buttons, self.chosen = [], None
-        disks = core.usb_disks()
+        self.sure.setChecked(False)
+        self.sync()
+        self.refresh.setEnabled(False)
+        self.scan = UsbScanWorker(self)
+        self.scan.found.connect(self.show_disks)
+        self.scan.failed.connect(lambda ru, en: self.status.setText(T(ru, en)))
+        self.scan.finished.connect(lambda: self.refresh.setEnabled(True))
+        self.scan.start()
+
+    def show_disks(self, disks):
         if not disks:
             b = label(T("Флешка не найдена — вставь её и нажми «Обновить список».",
                         "No stick found — plug it in and press Refresh."), "dim")
@@ -1131,6 +1204,8 @@ class UsbPage(Page):
         self.sync()
 
     def pick(self, d, btn):
+        if d != self.chosen:
+            self.sure.setChecked(False)
         for b in self.buttons:
             if isinstance(b, QPushButton):
                 b.setChecked(b is btn)
@@ -1138,10 +1213,18 @@ class UsbPage(Page):
         self.sync()
 
     def sync(self):
-        self.go.setEnabled(bool(self.chosen) and self.sure.isChecked())
+        try:
+            size = os.path.getsize(self.win.iso) if self.chosen else 0
+        except OSError:
+            size = 0
+        fits = bool(size) and self.chosen["size"] >= size
+        self.capacity.setText(T("На флешке недостаточно места для ISO", "The USB stick is too small for this ISO")
+                              if size and not fits else "")
+        self.go.setEnabled(fits and self.sure.isChecked())
 
     def write(self):
-        self.win.start_write(self.chosen)
+        if self.go.isEnabled():
+            self.win.start_write(self.chosen)
 
 
 class ErrorPage(Page):
@@ -1244,7 +1327,8 @@ class Window(QWidget):
         self.build = None
         self.folder = "."
         self.iso = None
-        self.want_usb = False
+        self.iso_sha256 = None
+        self.usb_writing = False
         self.worker = None
         self.setWindowTitle("FurrOS Downloader")
         self.setWindowIcon(QIcon(str(ASSETS / "paw.png")))
@@ -1309,11 +1393,12 @@ class Window(QWidget):
         if self.current is self.pages["setup"]:
             self.pages["setup"].show_build(b)
 
-    def start_job(self):
+    def start_job(self, local_iso=None):
         if self.args.demo:
             factory = lambda pr, nt: DemoJob(self.build, self.folder, pr, nt)  # noqa: E731
         else:
-            factory = lambda pr, nt: core.Job(self.build, self.folder, pr, nt, expected_sha256=self.args.sha256)  # noqa: E731
+            factory = lambda pr, nt: core.Job(self.build, self.folder, pr, nt,  # noqa: E731
+                                               expected_sha256=self.args.sha256, local_iso=local_iso)
         self.show_page("download")
         self.worker = JobWorker(factory)
         page = self.pages["download"]
@@ -1330,12 +1415,13 @@ class Window(QWidget):
     def _job_done(self, iso):
         self.iso = iso
         self.iso_sha256 = getattr(self.worker.job, "verified_sha256", None)
-        self.show_page("usb" if self.want_usb and LINUX and self.iso_sha256 else "done")
+        self.show_page("done")
 
     def start_write(self, disk):
-        if not self.iso_sha256:
+        if not self.iso_sha256 or self.usb_writing:
             return
         iso = self.iso
+        expected_sha256 = self.iso_sha256
 
         def factory(pr, nt):
             class W:
@@ -1343,20 +1429,32 @@ class Window(QWidget):
                     pass
 
                 def run(self):
-                    core.write_usb(iso, disk, pr, root_cmd=("pkexec",), expected_sha256=self.iso_sha256)
+                    core.write_usb(iso, disk, pr, root_cmd=("pkexec",), expected_sha256=expected_sha256)
                     return iso
             return W()
+        self.usb_writing = True
         self.show_page("download")
         page = self.pages["download"]
-        page.stage.setText(T("Записываю на флешку — не вынимай её", "Writing to the stick — don't unplug it"))
+        page.set_mode("prepare-usb")
         page.stop.setEnabled(False)
         self.worker = JobWorker(factory)
         self.worker.progress.connect(page.on_progress)
-        self.worker.done.connect(lambda _: self.show_page("done", True))
-        self.worker.failed.connect(lambda ru, en: self.show_page("error", ru, en))
+        self.worker.done.connect(lambda _: self.finish_write())
+        self.worker.failed.connect(lambda ru, en: self.finish_write(T(ru, en)))
         self.worker.start()
 
+    def finish_write(self, error=None):
+        self.usb_writing = False
+        if error is not None:
+            self.show_page("usb", error)
+        else:
+            self.show_page("done", True)
+
     def closeEvent(self, e):
+        usb_page = self.pages.get("usb")
+        if self.usb_writing or (usb_page and usb_page.scan and usb_page.scan.isRunning()):
+            e.ignore()
+            return
         if self.worker and self.worker.isRunning():
             self.worker.stop()
             self.worker.wait(3000)
@@ -1391,4 +1489,7 @@ def main():
 
 
 if __name__ == "__main__":
+    if WINDOWS and len(sys.argv) == 6 and sys.argv[1] == "--usb-worker":
+        from furros_dl_winusb import worker_main
+        sys.exit(worker_main(*sys.argv[2:]))
     main()
