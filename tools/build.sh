@@ -353,8 +353,14 @@ mkdir -p "$offline_repo" "$offline_db"
 sed -E '/^[[:space:]]*(DownloadUser|SandboxUser)[[:space:]]*=/d' "$PROFILE/pacman.conf" > "$offline_conf"
 offline_targets=$(python3 "$SRC/src/installer/backend.py" --list-offline-packages)
 mapfile -t offline_packages <<< "$offline_targets"
-pacman --config "$offline_conf" --dbpath "$offline_db" --cachedir "$offline_repo" \
-    -Syw --noconfirm "${offline_packages[@]}"
+for attempt in 1 2 3; do
+    if pacman --config "$offline_conf" --dbpath "$offline_db" --cachedir "$offline_repo" \
+        -Syw --noconfirm "${offline_packages[@]}"; then
+        break
+    fi
+    (( attempt < 3 )) || exit 1
+    sleep "$((attempt * 2))"
+done
 for repository in core extra; do
     cp -L "$offline_db/sync/$repository.db" "$offline_repo/$repository.db"
     if [[ -f $offline_db/sync/$repository.db.sig ]]; then
