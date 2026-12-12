@@ -73,10 +73,9 @@ DESKTOPS = [
                  "при этом всё настраивается мышкой. Экспериментальная: в обычном сеансе (X11) проверена тестерами, "
                  "сеанс Wayland пока может работать с ошибками.",
         "ram": 450, "level": "Новичкам", "dm": "sddm", "session": "xfce", "x11": True,
-        # labwc: Xfce 4.20's Wayland session (startxfce4 --wayland) runs on it; without it that session dies at once
-        # and the monitor shows "no signal" (tester report 23.11)
+        # labwc runs Xfce's Wayland session. wlr-randr supplies native output names to first-login branding.
         "packages": ["xfce4", "xfce4-goodies", "network-manager-applet", "pavucontrol", "blueman",
-                     "gnome-keyring", "sddm", "labwc"],
+                     "gnome-keyring", "sddm", "labwc", "wlr-randr"],
     },
     {
         "id": "mate", "name": "MATE", "tag": "Экспериментальная",
