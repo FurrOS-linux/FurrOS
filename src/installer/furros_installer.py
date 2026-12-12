@@ -1776,14 +1776,14 @@ class UserPage(Page):
 
 
 def boot_menu_text(p):
-    """Which boot menu this install gets (backend.bootloader / backend.furrboot decide the same way)."""
-    if LINUX and not Path("/sys/firmware/efi").exists():
-        return tr("Limine с темой FurrOS (компьютер без UEFI)")
+    """Describe the boot menu before the backend selects the available loader."""
+    if not p.get("_uefi", not LINUX or Path("/sys/firmware/efi").exists()):
+        return tr("Меню загрузки FurrOS для Legacy BIOS")
     if p.get("mode") == "alongside" and not (p.get("filesystem") == "btrfs" and not p.get("encrypt")):
         return tr("GRUB с темой FurrOS, в нём есть Windows")
     if p.get("mode") == "manual" and (p.get("encrypt") or p.get("filesystem") != "btrfs"):
         return tr("GRUB с темой FurrOS, в нём есть другие системы")
-    return tr("FurrBoot — меню FurrOS с мышью и снимками системы (запасной: GRUB)")
+    return tr("GRUB с темой FurrOS (FurrBoot, если доступен в образе)")
 
 
 class SummaryPage(Page):
@@ -1918,14 +1918,14 @@ TIPS = [
 
 # (picture in usr/share/furros/slides, title, text): the slideshow shown while FurrOS installs
 SLIDES = [
-    ("furrboot", "Твоё меню загрузки: FurrBoot",
-     "При включении тебя встретит Данёк. Стрелки или мышь выбирают, Enter запускает, T меняет тему."),
+    ("furrboot", "FurrBoot",
+     "Если образ включает FurrBoot, в меню загрузки можно выбирать стрелками и мышью, а клавишей T менять тему."),
     ("snapshots", "Машина времени",
      "На Btrfs перед каждым обновлением FurrOS делает снимок системы. Что-то сломалось? Выбери снимок прямо в меню загрузки."),
     ("academy", "Школа Лапы",
      "После первого входа откроется Школа Лапы: 14 глав, тесты и терминал-песочница, где ничего не сломаешь."),
     ("wallpapers", "Обои на любой вкус",
-     "Статичные и живые обои с Лапой, Велвет, Мими и Даньком меняются в приложении «Обои FurrOS»."),
+     "Статичные и живые обои с Лапой, Велвет, Мими и Даньком меняются в приложении «Настройка FurrOS»."),
     ("update", "Обновления одной командой",
      "<b>furros-update</b> обновит систему, AUR и Flatpak разом, а FurrOS сама напомнит, когда пора."),
     ("keys", "Забыл клавиши?",
