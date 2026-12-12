@@ -30,9 +30,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "wallpapers"))
 import catalog  # noqa: E402
 import furros_hw  # noqa: E402
 from furros_wallpaper_assets import fetch_video, load_video_manifest  # noqa: E402
-from repo_urls import repository_urls  # noqa: E402
+from repo_urls import read_mirrorlist  # noqa: E402
 from i18n import STRINGS  # noqa: E402
 from mirrors import deprioritize_mirrors, prioritize_mirrorlist  # noqa: E402
+from nvidia_repo import NvidiaRepoError, driver_repository  # noqa: E402
 from package_progress import PackageProgress  # noqa: E402
 from profile_config import awesome_config  # noqa: E402
 
@@ -912,7 +913,10 @@ def resolve_package_plan(plan, pacman):
     if targets := gpu.get("repo_packages"):
         failures = []
         for package in targets:
-            if package.startswith(("nvidia-580xx-", "lib32-nvidia-580xx-", "linux-furros")):
+            if package.startswith(("nvidia-580xx-", "lib32-nvidia-580xx-")):
+                # The optional driver step verifies the ISO or downloads from the signed FurrOS repository.
+                continue
+            if package == "linux-furros-headers":
                 try:
                     signed_archive(repo, package)
                 except InstallError as error:
@@ -1213,7 +1217,8 @@ def install_signed_archives(repo, names, staging, *, overwrite_skel=False):
     for name in names:
         archive = signed_archive(repo, name)
         for source in (archive, archive.with_name(archive.name + ".sig")):
-            shutil.copyfile(source, staging / source.name)
+            if source.parent != staging:
+                shutil.copyfile(source, staging / source.name)
         archives.append(f"{inside}/{archive.name}")
     original = (MNT / "etc/pacman.conf").read_text()
     signature_conf = re.sub(r"(?m)^[ \t]*LocalFileSigLevel[ \t]*=.*\n?", "", original)
@@ -1254,11 +1259,7 @@ def install_furros_repo(repo, desktop):
                 offer_skip(player, error)
         mirrorlist = MNT / "etc/pacman.d/furros-mirrorlist"
         try:
-            lines = (line.strip() for line in mirrorlist.read_text(encoding="utf-8").splitlines())
-            entries = [re.fullmatch(r"Server\s*=\s*(\S+)", line) for line in lines if line and not line.startswith("#")]
-            if not all(entries):
-                raise ValueError("Unexpected directive in the mirrorlist.")
-            repository_urls(entry[1] for entry in entries)
+            read_mirrorlist(mirrorlist)
         except (OSError, ValueError):
             out("FurrOS packages were installed from the ISO. No online repository was enabled.")
             return
@@ -1381,28 +1382,28 @@ def nvidia_legacy_driver(plan):
     """Offer nouveau if the optional legacy driver cannot be installed safely."""
     gpu = plan.get("_gpu") or {}
     pkgs = gpu.get("repo_packages")
-    if not pkgs:
-        return
-    if DRY:
+    if not pkgs or DRY or plan.get("offline"):
         return
     progress(72, "Ставлю драйвер NVIDIA для {0}", gpu.get("repo_card", "NVIDIA"))
     driver_packages = {name for name in pkgs if name.startswith(("nvidia-580xx-", "lib32-nvidia-580xx-"))}
     try:
-        repo = SHARE / "repo"
-        for name in sorted(driver_packages):
-            signed_archive(repo, name)
-        headers = [name for name in pkgs if name not in driver_packages and name != "linux-furros-headers"]
-        if headers:
-            run_package_download(["pacman", "-S", "--noconfirm", "--needed", *headers], 72, chroot=True)
-        verify_installed(headers)
         with tempfile.TemporaryDirectory(prefix="furros-nvidia-", dir=MNT / "var/tmp") as tmp:
-            install_signed_archives(repo, sorted(driver_packages), Path(tmp))
+            staging = Path(tmp)
+            repo = driver_repository(
+                SHARE / "repo", MNT / "etc/pacman.d/furros-mirrorlist",
+                SHARE / "revoked-signers", driver_packages, staging,
+            )
+            headers = [name for name in pkgs if name not in driver_packages and name != "linux-furros-headers"]
+            if headers:
+                run_package_download(["pacman", "-S", "--noconfirm", "--needed", *headers], 72, chroot=True)
+            verify_installed(headers)
+            install_signed_archives(repo, sorted(driver_packages), staging)
         chosen = plan.get("kernel", "linux")
         if chosen == "linux-furros" and not plan.get("_furros_kernel"):
             chosen = "linux"
         if chosen not in dkms_kernels("nvidia"):
             raise InstallError(T("DKMS не собрал модуль {0} для ядра {1}.", "nvidia", chosen))
-    except InstallError as error:
+    except (InstallError, NvidiaRepoError, OSError) as error:
         if not DRY:
             installed = set(run(["pacman", "-Qq"], chroot=True, detail=True).splitlines())
             # The proprietary utilities blacklist nouveau. Remove them before offering to proceed.
