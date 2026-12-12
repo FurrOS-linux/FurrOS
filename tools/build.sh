@@ -58,6 +58,29 @@ AIR=$PROFILE/airootfs
 
 log() { printf '%s\n' "$*"; }
 
+download_arch_packages() {
+    local config=$1 database=$2 attempt status
+    shift 2
+    for attempt in 1 2 3; do
+        # The archive can stall temporarily between chunks. Bound the full download
+        # while allowing individual transfers to recover past pacman's low-speed cutoff.
+        if timeout --signal=INT --kill-after=20s 12m \
+            pacman --disable-download-timeout --config "$config" --dbpath "$database" \
+                -Syw --noconfirm "$@"; then
+            return 0
+        else
+            status=$?
+        fi
+        if (( status == 124 || status == 137 )); then
+            # This database is private to the build. A killed pacman can leave a lock behind.
+            rm -f -- "$database/db.lck"
+        fi
+        (( attempt < 3 )) || return "$status"
+        log "Arch package retrieval failed (exit $status). Retrying with the existing cache (attempt $((attempt + 1))/3)."
+        sleep "$((attempt * 2))"
+    done
+}
+
 if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
     SOURCE_DATE_EPOCH=$(git -c "safe.directory=$SRC" -C "$SRC" log -1 --format=%ct 2>/dev/null || date -u +%s)
 fi
@@ -383,14 +406,7 @@ if [[ $ISO_EDITION == offline ]]; then
     sed -E '/^[[:space:]]*(DownloadUser|SandboxUser)[[:space:]]*=/d' "$PROFILE/pacman.conf" > "$offline_conf"
     offline_targets=$(python3 "$SRC/src/installer/backend.py" --list-offline-packages)
     mapfile -t offline_packages <<< "$offline_targets"
-    for attempt in 1 2 3; do
-        if pacman --config "$offline_conf" --dbpath "$offline_db" --cachedir "$offline_repo" \
-            -Syw --noconfirm "${offline_packages[@]}"; then
-            break
-        fi
-        (( attempt < 3 )) || exit 1
-        sleep "$((attempt * 2))"
-    done
+    download_arch_packages "$offline_conf" "$offline_db" --cachedir "$offline_repo" "${offline_packages[@]}"
     for repository in core extra; do
         cp -L "$offline_db/sync/$repository.db" "$offline_repo/$repository.db"
         if [[ -f $offline_db/sync/$repository.db.sig ]]; then
@@ -409,15 +425,7 @@ if [[ -n ${FURROS_ARCH_SNAPSHOT:-} ]]; then
     sed -i -E '/^[[:space:]]*CacheDir[[:space:]]*=/d' "$PROFILE/pacman.conf"
     sed -i "/^\[options\]$/a CacheDir = $cache" "$PROFILE/pacman.conf"
     mapfile -t live_packages < <(awk '!/^[[:space:]]*(#|$)/ { print $1 }' "$PROFILE/packages.x86_64")
-    for attempt in 1 2 3; do
-        if pacman --config "$PROFILE/pacman.conf" --dbpath "$database" \
-            -Syw --noconfirm "${live_packages[@]}"; then
-            break
-        fi
-        (( attempt < 3 )) || exit 1
-        log "Package retrieval failed. Retrying the same snapshot (attempt $((attempt + 1))/3)."
-        sleep "$((attempt * 2))"
-    done
+    download_arch_packages "$PROFILE/pacman.conf" "$database" "${live_packages[@]}"
 fi
 
 log 'Building the ISO'
