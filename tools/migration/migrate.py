@@ -29,6 +29,7 @@ BUILD_VERSION = "usr/share/furros/build-version"
 PREVIOUS_BOOT_STATE = Path("/var/lib/furros-migration/4.2/legacy-boot")
 LOG_DIR = Path("/var/log/furros-migration")
 FURROS_SETTINGS = Path("/etc/furros/settings.conf")
+EFI = Path("/sys/firmware/efi")
 LOG = logging.getLogger("furros.migration")
 REVOKED = "6D7CF8FE1B59637ACAA90BF66FA5E284DD02E46E"
 PACKAGES = (
@@ -329,12 +330,42 @@ def verify_stock_boot(boot_hint="Select Standard kernel in the FurrBoot menu and
     LOG.info("Verified running stock linux kernel %s", kernel)
 
 
+def firmware_boot_records():
+    if not EFI.is_dir():
+        raise MigrationError(
+            "Linux does not expose UEFI firmware. Boot the installed system from its FurrBoot UEFI entry "
+            "and check whether noefi or efi=noruntime is set in /proc/cmdline."
+        )
+    variables = EFI / "efivars"
+    try:
+        return run("efibootmgr", "-v")
+    except MigrationError as error:
+        if not variables.is_dir():
+            raise MigrationError(
+                "UEFI was detected, but the kernel did not expose efivarfs. "
+                "Check whether noefi or efi=noruntime is set in /proc/cmdline."
+            ) from error
+        if variables.is_mount():
+            raise MigrationError("UEFI was detected, but efibootmgr could not read its variables. "
+                                 "See the migration log.") from error
+
+    # A private, read-only mount also works in --check without changing the host's mount table.
+    try:
+        return run("unshare", "--mount", "--propagation", "private", "--", "/bin/sh", "-ec",
+                   'mount -t efivarfs -o ro,nosuid,nodev,noexec efivarfs "$1" && exec efibootmgr -v',
+                   "furros-efi", str(variables))
+    except (MigrationError, OSError) as error:
+        raise MigrationError("UEFI was detected, but efivarfs could not be read even with a temporary mount. "
+                             "See the migration log.") from error
+
+
 def legacy_esp():
-    if not Path("/sys/firmware/efi/efivars").is_dir():
-        raise MigrationError("Legacy migration requires a verified UEFI FurrBoot installation.")
-    records = run("efibootmgr", "-v")
+    records = firmware_boot_records()
     current = re.search(r"(?m)^BootCurrent:\s*([0-9A-Fa-f]{4})\s*$", records)
-    entry = re.search(rf"(?im)^Boot{current[1]}\*?\s+([^\n]+)", records) if current else None
+    if not current:
+        raise MigrationError("UEFI variables are readable, but the firmware did not report BootCurrent. "
+                             "Boot the installed system from its FurrBoot UEFI entry.")
+    entry = re.search(rf"(?im)^Boot{current[1]}\*?\s+([^\n]+)", records)
     if not entry or not re.search(r"(?i)\\EFI\\FurrOS\\furrboot\.efi(?=\)|\s|RC$|[0-9a-f]{8}|$)", entry[1]):
         raise MigrationError("Boot from your existing FurrBoot entry before running legacy migration.")
     partition = re.search(r"(?i)HD\(\d+,GPT,([0-9a-f-]{36}),", entry[1])
@@ -363,7 +394,7 @@ def backup_boot(esp):
         "findmnt", "-rn", "--output", "TARGET,SOURCE,FSTYPE,UUID,PARTUUID"
     ))
     if esp is not None:
-        atomic_text(backup / "efibootmgr.txt", run("efibootmgr", "-v"))
+        atomic_text(backup / "efibootmgr.txt", firmware_boot_records())
     locations = {"boot": Path("/boot")}
     if esp is not None and esp != Path("/boot"):
         locations["esp"] = esp
