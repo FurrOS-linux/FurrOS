@@ -12,6 +12,93 @@ desk=$(furros-desktop 2>/dev/null || printf '%s' "${XDG_CURRENT_DESKTOP:-}")
 desk=${desk,,}
 q() { "$@" >/dev/null 2>&1; }
 
+xfce_look() {
+    local backdrops monitors='' workspaces=4 screen=0 output property value prefix ws
+    local wayland=false output_query_available=true wallpaper_changed=false
+    local image style themes stock desired status=0 deadline=$((SECONDS + 3))
+    local stock_wall=/usr/share/backgrounds/xfce/xfce-x.svg
+    local -A settings=() targets=()
+    [[ -r $WALL ]] || return 1
+
+    if [[ ${XDG_SESSION_TYPE:-} == wayland || ( -z ${XDG_SESSION_TYPE:-} && -n ${WAYLAND_DISPLAY:-} ) ]]; then
+        wayland=true
+        command -v wlr-randr >/dev/null || output_query_available=false
+    fi
+    while :; do
+        if backdrops=$(timeout 1s xfconf-query -c xfce4-desktop -l -v 2>/dev/null); then
+            if [[ $output_query_available == false ]]; then
+                status=1
+                break
+            elif [[ $wayland == true ]]; then
+                # Xwayland reports synthetic outputs. Ask the compositor for its real connectors.
+                output=$(LC_ALL=C timeout 1s wlr-randr 2>/dev/null) || output=''
+                monitors=$(awk '/^[^[:space:]]/ { name=$1 } $1 == "Enabled:" && $2 == "yes" { print name }' <<< "$output")
+            else
+                output=$(LC_ALL=C timeout 1s xrandr --query 2>/dev/null) || output=''
+                monitors=$(awk '$2 == "connected" && / [0-9]+x[0-9]+[+-][0-9]+[+-][0-9]+/ {print $1}' <<< "$output")
+                [[ ${DISPLAY:-} =~ \.([0-9]+)$ ]] && screen=${BASH_REMATCH[1]}
+            fi
+            [[ -n $monitors ]] && break
+            if (( SECONDS >= deadline )); then
+                status=1
+                break
+            fi
+        fi
+        (( SECONDS < deadline )) || return 1
+        sleep 0.2
+    done
+    if [[ $wayland == false && -n $monitors ]]; then
+        value=$(timeout 1s xfconf-query -c xfwm4 -p /general/workspace_count 2>/dev/null) || value=''
+        # Match the range of Xfwm's Workspaces settings dialog.
+        [[ $value =~ ^([1-9][0-9]?|100)$ ]] && workspaces=$value
+    fi
+
+    while read -r property value; do
+        [[ $property == /backdrop/* ]] && settings[$property]=$value
+        if [[ $property =~ ^(/backdrop/screen[0-9]+/monitor[^/]+/workspace[0-9]+)/last-image$ ]]; then
+            targets[${BASH_REMATCH[1]}]=1
+        fi
+    done <<< "$backdrops"
+
+    # Include active outputs as well as existing paths, including additional compositor workspaces.
+    while read -r output; do
+        [[ -n $output ]] || continue
+        [[ $output =~ ^[A-Za-z0-9_.-]+$ ]] || return 1
+        for ((ws = 0; ws < workspaces; ws++)); do
+            targets[/backdrop/screen$screen/monitor$output/workspace$ws]=1
+        done
+    done <<< "$monitors"
+
+    for prefix in "${!targets[@]}"; do
+        image=${settings[$prefix/last-image]-$stock_wall}
+        style=${settings[$prefix/image-style]-5}
+        [[ $image == "$stock_wall" ]] || continue
+        # Zoom is xfdesktop's default. Leave a configured style or slideshow alone.
+        [[ $style == 5 && ${settings[$prefix/backdrop-cycle-enable]-false} != true ]] || continue
+        q timeout 1s xfconf-query -c xfce4-desktop -p "$prefix/last-image" -n -t string -s "$WALL" || return 1
+        wallpaper_changed=true
+    done
+
+    themes=$(timeout 1s xfconf-query -c xsettings -l -v 2>/dev/null) || return 1
+    settings=()
+    while read -r property value; do
+        [[ $property == /* ]] && settings[$property]=$value
+    done <<< "$themes"
+    while IFS='|' read -r property stock desired; do
+        [[ ${settings[$property]-$stock} == "$stock" ]] || continue
+        q timeout 1s xfconf-query -c xsettings -p "$property" -n -t string -s "$desired" || return 1
+    done <<'XFCE_APPEARANCE'
+/Net/ThemeName|Adwaita|adw-gtk3-dark
+/Net/IconThemeName|elementary|Papirus-Dark
+/Gtk/FontName|Sans 10|Nunito 10
+/Gtk/CursorThemeName||FurrOS
+/Net/SoundThemeName|default|furros
+XFCE_APPEARANCE
+    # Reload once if xfdesktop may already have started rendering the previous backdrop.
+    [[ $wallpaper_changed == false ]] || q timeout 1s xfdesktop --reload
+    return "$status"
+}
+
 gnome_like() {  # $1 = schema prefix for background, $2 = schema for interface
     q gsettings set "$1" picture-uri "file://$WALL"
     q gsettings set "$1" picture-options zoom
@@ -49,7 +136,8 @@ if [[ -e $state/look-done && $profile == "${DESKTOP:-$profile}" && ! -e $marker 
     touch "$marker"
 fi
 if [[ ! -e $marker ]]; then
-    sleep 3
+    look_pending=false
+    [[ $profile == xfce ]] || sleep 3
     case "$desk" in
     *kde* | *plasma*)
         q plasma-apply-lookandfeel -a org.kde.breezedark.desktop
@@ -95,33 +183,7 @@ if [[ ! -e $marker ]]; then
         q gsettings set org.mate.sound theme-name furros
         ;;
     *xfce*)
-        # Set the backdrop on the REAL monitor name (e.g. Virtual-1, HDMI-1, eDP-1).
-        # The old hardcoded "monitor0" path is ignored by modern xfdesktop, which then
-        # keeps the stock Xfce wallpaper. Enumerate monitors and set every workspace.
-        mons=$(xrandr --listmonitors 2>/dev/null | awk 'NR>1{print $NF}')
-        [[ -z $mons ]] && mons=$(xrandr 2>/dev/null | awk '/ connected/{print $1}')
-        [[ -z $mons ]] && mons=monitor0
-        for m in $mons; do
-            [[ $m == monitor* ]] && mp=$m || mp=monitor$m
-            for ws in 0 1 2 3; do
-                b=/backdrop/screen0/$mp/workspace$ws
-                q xfconf-query -c xfce4-desktop -p "$b/last-image"  -n -t string -s "$WALL"
-                q xfconf-query -c xfce4-desktop -p "$b/image-style" -n -t int    -s 5
-                q xfconf-query -c xfce4-desktop -p "$b/last-image"  -s "$WALL"
-                q xfconf-query -c xfce4-desktop -p "$b/image-style" -s 5
-            done
-        done
-        # also catch any last-image properties xfdesktop may have already created
-        for p in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'last-image$'); do
-            q xfconf-query -c xfce4-desktop -p "$p" -s "$WALL"
-        done
-        q xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s adw-gtk3-dark
-        q xfconf-query -c xsettings -p /Net/IconThemeName -n -t string -s Papirus-Dark
-        q xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s "Nunito 10"
-        q xfconf-query -c xfwm4 -p /general/theme -n -t string -s Default
-        q xfconf-query -c xsettings -p /Gtk/CursorThemeName -n -t string -s FurrOS
-        q xfconf-query -c xsettings -p /Net/SoundThemeName -n -t string -s furros
-        q xfdesktop --reload
+        xfce_look || look_pending=true
         ;;
     *lxqt*)
         mkdir -p "$HOME/.config/lxqt"
@@ -161,7 +223,7 @@ if [[ ! -e $marker ]]; then
         echo true > "$bg/same-on-all"
         ;;
     esac
-    touch "$marker"
+    [[ $look_pending == true ]] || touch "$marker"
 fi
 
 # GNOME-family sound theme (the gnome_like helper handles the cursor)
