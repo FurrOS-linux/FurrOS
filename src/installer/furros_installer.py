@@ -184,6 +184,11 @@ def lapa(mood, h=None, w=None):
     return l
 
 
+def has_offline_packages():
+    return all((SHARE / "offline-packages" / f"{repo}.db").is_file()
+               for repo in ("core", "extra"))
+
+
 def human(nbytes):
     for unit in (tr("Б"), tr("КБ"), tr("МБ"), tr("ГБ"), tr("ТБ")):
         if nbytes < 1024 or unit == tr("ТБ"):
@@ -533,8 +538,11 @@ class WelcomePage(Page):
         hard_shadow(info)
         il = QVBoxLayout(info)
         il.addWidget(label(tr("<b>Что понадобится</b>"), "h2"))
-        for t in (tr("Интернет: пакеты скачиваются свежими"), tr("От 20 ГБ на диске, лучше 40 ГБ и больше"),
-                  tr("Около 10–30 минут, смотря какая скорость интернета"),
+        if has_offline_packages():
+            network_hint = tr("Без интернета можно установить Xfce. Для других рабочих столов понадобится интернет.")
+        else:
+            network_hint = tr("Понадобится интернет для загрузки пакетов.")
+        for t in (network_hint, tr("От 20 ГБ на диске, лучше 40 ГБ и больше"),
                   tr("Важные файлы с выбранного диска лучше сохранить заранее")):
             il.addWidget(label(f"<span style='color:#FF8CBE'>●</span>&nbsp; {t}"))
         left.addWidget(info)
@@ -1367,8 +1375,7 @@ class DesktopPage(Page):
         super().__init__(win)
         self.cards = []
         self.offline = QCheckBox(tr("Установить без интернета (Xfce)"))
-        self.offline.setVisible(DRY or all((SHARE / "offline-packages" / f"{repo}.db").is_file()
-                                           for repo in ("core", "extra")))
+        self.offline.setVisible(DRY or has_offline_packages())
         self.offline.toggled.connect(self.set_offline)
         self.body.addWidget(self.offline)
         self.details = label("", "dim")
@@ -1829,10 +1836,15 @@ class SummaryPage(Page):
         if p.get("wallpaper_video") and not p.get("offline"):
             wp = "▶ " + wp + " (" + tr("анимированные") + ")"
         swap = {"zram": "zram", "file": tr("файл 4 ГБ"), "none": tr("нет")}[p["swap"]]
+        alongside = ""
+        if p.get("mode") == "alongside":
+            if p.get("shrink"):
+                alongside = tr("<b>Рядом с Windows</b>, освободится {0} · ").format(human(p["shrink"]["bytes"]))
+            else:
+                alongside = tr("<b>Рядом с Windows</b>, в свободных {0} · ").format(human(p["_disk_info"].get("free", 0)))
         rows = [
             (tr("Язык и регион"), tr('{0}, {1}, раскладки: {2}').format(loc, p['timezone'], ', '.join(p['layouts'])), 3),
-            (tr("Диск"), (tr('<b>Рядом с Windows</b>, в свободных {0} · ').format(human(p['_disk_info'].get('free', 0)))
-                         if p.get('mode') == 'alongside' else
+            (tr("Диск"), (alongside if p.get('mode') == 'alongside' else
                          tr('<b>Свои разделы</b>: FurrOS на {0}, EFI {1} · ').format(p.get('root_part', ''), p.get('esp', '')) +
                          (f"/boot {p['boot_part']} · " if p.get('encrypt') else "")
                          if p.get('mode') == 'manual' else '') +
