@@ -25,3 +25,12 @@ def repository_urls(values):
 
 def mirrorlist_text(urls):
     return "".join(f"Server = {url}\n" for url in repository_urls(urls))
+
+
+def read_mirrorlist(path):
+    lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
+    entries = [re.fullmatch(r"Server\s*=\s*(\S+)", line)
+               for line in lines if line and not line.startswith("#")]
+    if not all(entries):
+        raise ValueError("Unexpected directive in the mirrorlist.")
+    return repository_urls(entry[1] for entry in entries)
