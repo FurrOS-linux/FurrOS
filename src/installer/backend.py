@@ -1248,8 +1248,6 @@ def install_furros_repo(repo, desktop):
         shutil.copyfile(repo / "furros.gpg", staging / "furros.gpg")
         run(["pacman-key", "--add", f"{inside}/furros.gpg"], chroot=True)
         run(["pacman-key", "--lsign-key", fingerprint], chroot=True)
-        conf = MNT / "etc/pacman.conf"
-        original = conf.read_text()
         install_signed_archives(repo, names, staging, overwrite_skel=True)
         if player := wallpaper_player(desktop):
             try:
@@ -1257,14 +1255,20 @@ def install_furros_repo(repo, desktop):
             except InstallError as error:
                 run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True)
                 offer_skip(player, error)
-        mirrorlist = MNT / "etc/pacman.d/furros-mirrorlist"
-        try:
-            read_mirrorlist(mirrorlist)
-        except (OSError, ValueError):
-            out("FurrOS packages were installed from the ISO. No online repository was enabled.")
-            return
-        if not re.search(r"(?m)^\s*\[furros\]\s*$", original):
-            conf.write_text(original + "\n[furros]\nSigLevel = Required\nInclude = /etc/pacman.d/furros-mirrorlist\n")
+
+
+def enable_furros_repository():
+    # Register only after the package transactions: a new target has no FurrOS sync database yet.
+    mirrorlist = MNT / "etc/pacman.d/furros-mirrorlist"
+    try:
+        read_mirrorlist(mirrorlist)
+    except (OSError, ValueError):
+        out("FurrOS packages were installed from the ISO. No online repository was enabled.")
+        return
+    conf = MNT / "etc/pacman.conf"
+    original = conf.read_text()
+    if not re.search(r"(?m)^\s*\[furros\]\s*$", original):
+        conf.write_text(original + "\n[furros]\nSigLevel = Required\nInclude = /etc/pacman.d/furros-mirrorlist\n")
 
 
 def copy_furros_files(plan):
@@ -1274,6 +1278,7 @@ def copy_furros_files(plan):
     de = catalog.desktop(plan["desktop"])
     if not DRY and (repo / "furros.fingerprint").is_file():
         install_furros_repo(repo, de["id"])
+        plan["_furros_repo_installed"] = True
         files = []
     else:  # an ISO without the repository: copy the files like before
         files = [] if DRY else (SHARE / "files.list").read_text().splitlines()
@@ -2059,6 +2064,8 @@ def finish(plan):
         run(["test", "-s", f"/boot/vmlinuz-{kernel}"], chroot=True)
         run(["test", "-s", f"/boot/initramfs-{kernel}.img"], chroot=True)
     if not DRY:
+        if plan.get("_furros_repo_installed"):
+            enable_furros_repository()
         (MNT / "etc/sudoers.d/99-furros-install").unlink(missing_ok=True)
     run("sync")
     if not DRY:
