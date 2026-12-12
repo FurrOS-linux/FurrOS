@@ -1015,8 +1015,6 @@ def pending_package_bytes(pacman, targets):
 def prefetch_base_packages(plan, target_cache=None):
     if DRY:
         return
-    if target_cache is None:
-        step("download")
     directory = plan["_work"]
     database = directory / "db"
     database.mkdir(exist_ok=True)
@@ -1029,6 +1027,7 @@ def prefetch_base_packages(plan, target_cache=None):
     conf = local_package_config(directory, repo, repos, cache=cache)
     local_cmd = ["pacman", "--config", str(conf), "--dbpath", str(database)]
     if offline:
+        step("download")
         run([*local_cmd, "-Sy", "--noconfirm"], detail=True)
     else:
         cache.mkdir(mode=0o755, exist_ok=True)
@@ -1047,6 +1046,7 @@ def prefetch_base_packages(plan, target_cache=None):
                 plan["_download_on_target"] = True
                 progress(5, "В Live мало места. Скачаю пакеты на выбранный раздел после его подготовки")
                 return
+        step("download")
         progress(download_start, "Скачиваю пакеты с зеркал Arch Linux")
         with package_progress(cache, download=(download_start, verify_at), install=(verify_at, verify_at)) as status:
             download = ["stdbuf", "-oL", *download_cmd, "-Sw", "--noconfirm"]
@@ -1088,7 +1088,6 @@ def package_progress(cache, report=progress, **ranges):
 
 
 def install_packages(plan):
-    step("packages")
     pkgs = plan.get("_base_packages") or packages_for(plan, include_apps=False)
     groups = plan.get("_package_groups", {})
     if plan.get("_download_on_target"):
@@ -1111,6 +1110,7 @@ def install_packages(plan):
 
 
 def install_base_packages(plan, pkgs, groups, cache):
+    step("packages")
     start = 55 if plan.get("_download_on_target") else 44
     progress(start, "Готовлю установку пакетов")
     cmd = ["stdbuf", "-oL", "pacstrap", "-K"]

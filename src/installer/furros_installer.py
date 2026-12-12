@@ -2008,13 +2008,13 @@ class InstallPage(Page):
         row.setSpacing(14)
         steps = QFrame()
         steps.setObjectName("card")
-        sl = QVBoxLayout(steps)
+        self.steps_layout = QVBoxLayout(steps)
         self.step_labels = {}
         for sid, name in self.STEPS:
             name = tr(name)
             l = label(f"<span style='color:#5E4650'>○</span>&nbsp; {name}")
             self.step_labels[sid] = (l, name)
-            sl.addWidget(l)
+            self.steps_layout.addWidget(l)
         row.addWidget(steps, 3)
         # The slideshow switches the screenshot, text and navigation dots together.
         self.slide = QFrame()
@@ -2085,6 +2085,9 @@ class InstallPage(Page):
         LOG_PATH = Path(log_path)
         self.logf = os.fdopen(fd, "w", encoding="utf-8")
         self.current = None
+        download_label, _ = self.step_labels["download"]
+        self.steps_layout.removeWidget(download_label)
+        self.steps_layout.insertWidget(1, download_label)
         for l, name in self.step_labels.values():
             l.setText(f"<span style='color:#5E4650'>○</span>&nbsp; {name}")
         self.bar.setValue(0)
@@ -2173,6 +2176,11 @@ class InstallPage(Page):
         dialog.open()
 
     def mark(self, sid):
+        if sid == "disk" and self.current == "prepare":
+            download_label, _ = self.step_labels["download"]
+            disk_label, _ = self.step_labels["disk"]
+            self.steps_layout.removeWidget(download_label)
+            self.steps_layout.insertWidget(self.steps_layout.indexOf(disk_label) + 1, download_label)
         if self.current:
             l, name = self.step_labels[self.current]
             l.setText(f"<span style='color:{C['ok']}'>✓</span>&nbsp; {name}")
