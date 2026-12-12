@@ -142,7 +142,7 @@ def _download_set(mirrors, scratch, staging, names, verifier):
     raise NvidiaRepoError(reason)
 
 
-def driver_repository(embedded: Path, mirrorlist: Path, revoked: Path, names, staging: Path):
+def driver_repository(embedded: Path, mirrorlist: Path | None, revoked: Path, names, staging: Path):
     """Prefer the signed ISO packages. Fetch a coherent set into an empty private directory."""
     names = set(names)
     if names not in (DRIVER_PACKAGES, DRIVER_PACKAGES | {LIB32_PACKAGE}):
@@ -155,7 +155,9 @@ def driver_repository(embedded: Path, mirrorlist: Path, revoked: Path, names, st
             verifier = _Verifier(embedded, revoked, scratch)
             try:
                 return _embedded_set(embedded, names, verifier)
-            except (OSError, ValueError, subprocess.SubprocessError):
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                if mirrorlist is None:
+                    raise NvidiaRepoError("The offline NVIDIA packages could not be verified") from error
                 return _download_set(read_mirrorlist(mirrorlist), scratch, staging, names, verifier)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         if isinstance(error, NvidiaRepoError):

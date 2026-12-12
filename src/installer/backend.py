@@ -21,7 +21,7 @@ import threading
 import time
 import tempfile
 import tomllib
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -30,10 +30,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "wallpapers"))
 import catalog  # noqa: E402
 import furros_hw  # noqa: E402
 from furros_wallpaper_assets import fetch_video, load_video_manifest  # noqa: E402
-from repo_urls import read_mirrorlist  # noqa: E402
+from repo_urls import mirrorlist_text, read_mirrorlist  # noqa: E402
 from i18n import STRINGS  # noqa: E402
 from mirrors import deprioritize_mirrors, prioritize_mirrorlist, unavailable_packages  # noqa: E402
-from nvidia_repo import NvidiaRepoError, driver_repository  # noqa: E402
+from nvidia_repo import DRIVER_PACKAGES, NvidiaRepoError, driver_repository  # noqa: E402
 from repository_signatures import RepositoryVerifier  # noqa: E402
 from package_progress import PackageProgress  # noqa: E402
 from profile_config import awesome_config  # noqa: E402
@@ -857,6 +857,11 @@ def wants_multilib(plan):
 def gpu_packages(plan):
     """Graphics drivers for the cards in this machine (see src/drivers/furros_hw.py)."""
     if plan.get("offline"):
+        embedded = SHARE / "repo"
+        if not DRY and all(any(embedded.glob(f"{name}-[0-9]*.pkg.tar.zst")) for name in DRIVER_PACKAGES):
+            hw = furros_hw.for_kernels(furros_hw.plan(), ["linux"])
+            if hw.get("repo_packages"):
+                plan["_gpu"] = {"repo_packages": hw["repo_packages"], "repo_card": hw["repo_card"]}
         return catalog.OFFLINE_GRAPHICS
     if DRY:
         return ["mesa"]
@@ -967,6 +972,15 @@ def signed_dependencies(archives):
     return list(dict.fromkeys(dep for dep in dependencies if re.split(r"[<=>]", dep, maxsplit=1)[0] not in names))
 
 
+def pin_project_mirrors(mirrorlist):
+    version_file = SHARE / "build-version"
+    version = version_file.read_text().strip() if version_file.is_file() else None
+    original = read_mirrorlist(mirrorlist)
+    pinned = read_mirrorlist(mirrorlist, project_version=version)
+    if pinned != original:
+        mirrorlist.write_text(mirrorlist_text(pinned), encoding="utf-8")
+
+
 def check_additional_packages(plan, targets, check_packages):
     repo = SHARE / "repo"
     work = plan["_work"]
@@ -994,24 +1008,27 @@ def check_additional_packages(plan, targets, check_packages):
                     targets += dependencies
                     plan["_wallpaper_player"] = player
 
-    gpu = {} if plan.get("offline") else plan.get("_gpu") or {}
+    gpu = plan.get("_gpu") or {}
     if packages := gpu.get("repo_packages"):
         driver_packages = sorted(name for name in packages if name.startswith(("nvidia-580xx-", "lib32-nvidia-580xx-")))
         headers = [name for name in packages if name not in driver_packages]
         try:
             check_packages(targets + headers)
             if not plan.get("_nvidia_repo"):
-                mirrorlist = work / "furros-mirrorlist"
-                archive = signed_archive(repo, "furros-mirrorlist")
-                mirrorlist.write_text(run(["bsdtar", "-xOf", str(archive), "etc/pacman.d/furros-mirrorlist"],
-                                          detail=True, quiet=True) + "\n", encoding="utf-8")
+                mirrorlist = None
+                if not plan.get("offline"):
+                    mirrorlist = work / "furros-mirrorlist"
+                    archive = signed_archive(repo, "furros-mirrorlist")
+                    mirrorlist.write_text(run(["bsdtar", "-xOf", str(archive), "etc/pacman.d/furros-mirrorlist"],
+                                              detail=True, quiet=True) + "\n", encoding="utf-8")
+                    pin_project_mirrors(mirrorlist)
                 staging = work / "nvidia"
                 staging.mkdir(exist_ok=True)
                 plan["_nvidia_repo"] = driver_repository(repo, mirrorlist, revoked, driver_packages, staging)
             archives = [signed_archive(plan["_nvidia_repo"], name) for name in driver_packages]
             dependencies = signed_dependencies(archives)
             check_packages(targets + headers + dependencies)
-        except (InstallError, NvidiaRepoError, OSError) as error:
+        except (InstallError, ValueError, OSError) as error:
             offer_skip("NVIDIA 580xx", T("{0} · При пропуске останется драйвер nouveau.", error))
             gpu["repo_packages"] = []
         else:
@@ -1389,7 +1406,7 @@ def enable_furros_repository():
     # Register only after the package transactions: a new target has no FurrOS sync database yet.
     mirrorlist = MNT / "etc/pacman.d/furros-mirrorlist"
     try:
-        read_mirrorlist(mirrorlist)
+        pin_project_mirrors(mirrorlist)
     except (OSError, ValueError):
         out("FurrOS packages were installed from the ISO. No online repository was enabled.")
         return
@@ -1494,7 +1511,7 @@ def nvidia_legacy_driver(plan):
     """Offer nouveau if the optional legacy driver cannot be installed safely."""
     gpu = plan.get("_gpu") or {}
     pkgs = gpu.get("repo_packages")
-    if not pkgs or DRY or plan.get("offline"):
+    if not pkgs or DRY:
         return
     progress(72, "Ставлю драйвер NVIDIA для {0}", gpu.get("repo_card", "NVIDIA"))
     driver_packages = {name for name in pkgs if name.startswith(("nvidia-580xx-", "lib32-nvidia-580xx-"))}
@@ -2171,6 +2188,21 @@ STEPS = [capture_installation_devices, prepare, check_package_plan, prefetch_bas
          bootloader, finish]
 
 
+def offline_package_targets(embedded=None):
+    plan = {"desktop": catalog.OFFLINE_DESKTOP, "offline": True, "encrypt": True}
+    packages = set(packages_for(plan)) | {"limine"}
+    for method in catalog.INPUT_METHODS.values():
+        packages.update([*method["fonts"], *method["fcitx5"], "fcitx5", "fcitx5-configtool",
+                         "fcitx5-gtk", "fcitx5-qt"])
+    if embedded is not None and any(embedded.glob("nvidia-580xx-*.pkg.tar.zst")):
+        archives = [signed_archive(embedded, name) for name in sorted(DRIVER_PACKAGES)]
+        packages.add("linux-headers")
+        # Keep the package list on stdout and send command logging to stderr.
+        with redirect_stdout(sys.stderr):
+            packages.update(signed_dependencies(archives))
+    return sorted(packages)
+
+
 def main():
     global DRY, INTERACTIVE, LANG
     args = sys.argv[1:]
@@ -2191,13 +2223,10 @@ def main():
             check_desktop_templates(skeletons / desktop, desktop)
         return 0
     if args[:1] in (["--list-offline-packages"], ["--verify-offline-packages"]):
-        plan = {"desktop": catalog.OFFLINE_DESKTOP, "offline": True, "encrypt": True}
-        packages = set(packages_for(plan)) | {"limine"}
-        for method in catalog.INPUT_METHODS.values():
-            packages.update([*method["fonts"], *method["fcitx5"], "fcitx5", "fcitx5-configtool",
-                             "fcitx5-gtk", "fcitx5-qt"])
-        targets = sorted(packages)
-        if args[0] == "--list-offline-packages":
+        listing = args[0] == "--list-offline-packages"
+        embedded = args[1:] if listing else args[2:]
+        targets = offline_package_targets(Path(embedded[0]) if embedded else None)
+        if listing:
             print("\n".join(targets))
             return 0
         repo = Path(args[1]).resolve(strict=True)

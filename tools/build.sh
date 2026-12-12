@@ -256,6 +256,9 @@ grep -q plymouth "$AIR/etc/mkinitcpio.conf.d/archiso.conf" || { echo "plymouth h
 log "Packages"
 sed -i '/^virtualbox-guest-utils-nox$/d' "$PROFILE/packages.x86_64"
 grep -v '^#' "$WORK/packages.extra" | sed '/^$/d' >> "$PROFILE/packages.x86_64"
+if [[ $ISO_EDITION == lite ]]; then
+    sed -i -E '/^firefox(-i18n-[a-z-]+)?$/d' "$PROFILE/packages.x86_64"
+fi
 sort -u -o "$PROFILE/packages.x86_64" "$PROFILE/packages.x86_64"
 
 log "profiledef"
@@ -314,8 +317,12 @@ file_permissions+=(["/usr/share/furros/skel/bspwm/.config/bspwm/bspwmrc"]="0:0:7
 EOF
 fi
 
-compression_level=9
-[[ $ISO_EDITION == offline ]] && compression_level=15
+compression=squashfs-xz
+compression_options='-comp xz -Xbcj x86'
+if [[ $ISO_EDITION == offline ]]; then
+    compression=squashfs-zstd
+    compression_options='-comp zstd -Xcompression-level 15'
+fi
 cat > "$WORK/squashfs-excludes" <<'EOF'
 etc/brlapi.key
 etc/iscsi/initiatorname.iscsi
@@ -323,8 +330,8 @@ etc/nvme/hostid
 etc/nvme/hostnqn
 var/cache/ldconfig/aux-cache
 EOF
-printf '\nairootfs_image_type="squashfs"\nairootfs_image_tool_options=(-noappend -comp zstd -Xcompression-level %s -b 1M -ef %q)\n' \
-    "$compression_level" "$WORK/squashfs-excludes" >> "$P"
+printf '\nairootfs_image_type="squashfs"\nairootfs_image_tool_options=(-noappend %s -b 1M -ef %q)\n' \
+    "$compression_options" "$WORK/squashfs-excludes" >> "$P"
 
 log "Boot menus"
 for f in $(grep -rl "Arch Linux" "$PROFILE"/efiboot "$PROFILE"/grub "$PROFILE"/syslinux 2>/dev/null); do
@@ -391,8 +398,30 @@ elif [[ -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
 elif [[ -n ${FURROS_REPO_SIGNER:-} ]]; then
     log 'Building a signed FurrOS package repository'
     chmod 0711 "$WORK"
-    bash "$SRC/tools/build_repo.sh" "$AIR" "$WORK/repo"
+    nvidia_packages_dir=
+    if [[ $ISO_EDITION == offline ]]; then
+        nvidia_packages_dir=${FURROS_NVIDIA_580_DIR:-}
+    fi
+    FURROS_NVIDIA_580_DIR="$nvidia_packages_dir" bash "$SRC/tools/build_repo.sh" "$AIR" "$WORK/repo"
     cp -a -- "$WORK/repo" "$AIR/usr/share/furros/repo"
+fi
+
+embedded_repo="$AIR/usr/share/furros/repo"
+if [[ -d $embedded_repo ]]; then
+    (
+        shopt -s nullglob
+        for driver in nvidia-580xx-dkms nvidia-580xx-utils lib32-nvidia-580xx-utils; do
+            archives=("$embedded_repo"/"$driver"-[0-9]*.pkg.tar.zst)
+            if [[ $ISO_EDITION == lite && ${#archives[@]} -ne 0 ]]; then
+                echo "The signed Lite repository contains $driver. Build and sign a Lite index without NVIDIA 580xx." >&2
+                exit 1
+            fi
+            if [[ $ISO_EDITION == offline && ${#archives[@]} -ne 1 ]]; then
+                echo "The signed Offline repository needs one $driver package." >&2
+                exit 1
+            fi
+        done
+    )
 fi
 
 if [[ $ISO_EDITION == offline ]]; then
@@ -404,7 +433,7 @@ if [[ $ISO_EDITION == offline ]]; then
     mkdir -p "$offline_repo" "$offline_db"
     # The temporary build directory and its caches are private to the root build process.
     sed -E '/^[[:space:]]*(DownloadUser|SandboxUser)[[:space:]]*=/d' "$PROFILE/pacman.conf" > "$offline_conf"
-    offline_targets=$(python3 "$SRC/src/installer/backend.py" --list-offline-packages)
+    offline_targets=$(python3 "$SRC/src/installer/backend.py" --list-offline-packages "$embedded_repo")
     mapfile -t offline_packages <<< "$offline_targets"
     download_arch_packages "$offline_conf" "$offline_db" --cachedir "$offline_repo" "${offline_packages[@]}"
     for repository in core extra; do
@@ -413,7 +442,7 @@ if [[ $ISO_EDITION == offline ]]; then
             cp -L "$offline_db/sync/$repository.db.sig" "$offline_repo/$repository.db.sig"
         fi
     done
-    unshare --net python3 "$SRC/src/installer/backend.py" --verify-offline-packages "$offline_repo"
+    unshare --net python3 "$SRC/src/installer/backend.py" --verify-offline-packages "$offline_repo" "$embedded_repo"
 fi
 
 if [[ -n ${FURROS_ARCH_SNAPSHOT:-} ]]; then
@@ -440,7 +469,7 @@ bash "$WORK/mkarchiso" -v -w "$WORK/work" -o "$OUT" "$PROFILE"
 {
     printf 'SOURCE_DATE_EPOCH=%s\nFURROS_ARCH_SNAPSHOT=%s\nFURROS_ISO_EDITION=%s\n' \
         "$SOURCE_DATE_EPOCH" "${FURROS_ARCH_SNAPSHOT:-rolling}" "$ISO_EDITION"
-    printf 'FURROS_BUILD_VERSION=%s\nFURROS_ISO_COMPRESSION=squashfs-zstd\n' "$BUILD_VERSION"
+    printf 'FURROS_BUILD_VERSION=%s\nFURROS_ISO_COMPRESSION=%s\n' "$BUILD_VERSION" "$compression"
     git -c "safe.directory=$SRC" -C "$SRC" rev-parse HEAD 2>/dev/null || true
     pacman -Q archiso archlinux-keyring pacman
 } > "$OUT/build-environment.txt"

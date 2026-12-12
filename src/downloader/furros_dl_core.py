@@ -170,26 +170,38 @@ class Build:
         self.tag = rel.get("tag_name", "")
         self.title = rel.get("name") or self.tag
         self.assets = {a["name"]: a for a in rel.get("assets", [])}
-        media = sorted(n for n in self.assets if ISO_NAME.fullmatch(n))
-        self.has_offline = any(n.startswith(OFFLINE_PREFIX) for n in media)
-        media = [n for n in media if n.startswith(OFFLINE_PREFIX) == offline]
-        if not media and external_iso and not offline:
+        images = {}
+        for name in self.assets:
+            if ISO_NAME.fullmatch(name):
+                image = name if name.endswith(".iso") else name.rsplit(".part", 1)[0]
+                images.setdefault(image, []).append(name)
+        self.has_offline = any(image.startswith(OFFLINE_PREFIX) for image in images)
+        selected = [image for image in images if image.startswith(OFFLINE_PREFIX) == offline]
+        if not selected and external_iso and not offline:
             name = external_iso["name"]
             self.assets[name] = external_iso
             self._sha = external_iso["digest"].removeprefix("sha256:")
             self.iso_name, self.pieces, self.size = name, [name], external_iso["size"]
             return
-        if not media:
+        if not selected:
             if offline:
                 raise DLError("Для этой сборки нет офлайн-образа", "This release has no offline ISO")
             raise DLError(f"В сборке {self.tag} нет ISO", f"Build {self.tag} has no ISO")
-        isos = [n for n in media if n.endswith(".iso")]
-        self.iso_name = isos[0] if isos else media[0].rsplit(".part", 1)[0]
-        parts = [n for n in media if n.startswith(self.iso_name + ".part")]
-        self.pieces = [self.iso_name] if isos else sorted(parts, key=lambda n: int(n.rsplit(".part", 1)[1]))
-        if not isos and self.pieces != [f"{self.iso_name}.part{i}" for i in range(1, len(parts) + 1)]:
-            raise DLError("В релизе отсутствуют части ISO", "The release is missing ISO parts")
-        self.size = sum(self.assets[p]["size"] for p in self.pieces)
+        if len(selected) != 1:
+            raise DLError("В релизе несколько ISO для выбранной редакции",
+                          "The release contains multiple ISOs for the selected edition")
+        self.iso_name = selected[0]
+        files = images[self.iso_name]
+        if self.iso_name in files:
+            self.pieces = [self.iso_name]
+        else:
+            self.pieces = [f"{self.iso_name}.part{i}" for i in range(1, len(files) + 1)]
+            if set(self.pieces) != set(files):
+                raise DLError("В релизе отсутствуют части ISO", "The release is missing ISO parts")
+        sizes = [self.assets[name].get("size") for name in self.pieces]
+        if any(type(size) is not int or size <= 0 for size in sizes):
+            raise DLError("В релизе указан неверный размер ISO", "The release reports an invalid ISO size")
+        self.size = sum(sizes)
         self._sha = None
 
     def select_variant(self, offline):
