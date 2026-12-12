@@ -15,7 +15,10 @@ W=$(mktemp -d) || exit 1
 trap 'rm -rf -- "$W"' EXIT
 DB=$W/db
 mkdir -p "$DB" "$W/pkgs" || exit 1
-pacman --dbpath "$DB" -Sy >/dev/null 2>&1 || { echo "FAIL pacman -Sy"; exit 1; }
+# DownloadUser needs to traverse the temporary directories to reach its downloads.
+chmod 0711 "$W" "$DB" || exit 1
+chmod 0755 "$W/pkgs" || exit 1
+pacman --dbpath "$DB" -Sy >/dev/null || { echo "FAIL pacman -Sy"; exit 1; }
 pacman --dbpath "$DB" -Sw --cachedir "$W/pkgs" --noconfirm --nodeps --nodeps kscreenlocker kglobalacceld deepin-kwin >/dev/null 2>&1 \
     || { echo "FAIL download kscreenlocker/kglobalacceld/deepin-kwin"; exit 1; }
 ver() { basename "$1" | sed -E 's/^(.*)-([^-]+-[^-]+)-x86_64\.pkg\.tar\.zst$/\1 \2/'; }

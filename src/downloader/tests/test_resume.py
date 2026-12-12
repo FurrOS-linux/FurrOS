@@ -59,6 +59,103 @@ class RangeResumeTests(unittest.TestCase):
         self.assertFalse(core.range_partial(self.path).exists())
         self.assertFalse(self.path.exists())
 
+    def test_verified_blocks_survive_a_blocked_publish(self):
+        destination = self.folder / "result"
+        data = b"abcdef"
+        expected = hashlib.sha256(data).hexdigest()
+        self.path.write_bytes(data)
+        with patch.object(core.os, "replace", side_effect=PermissionError("destination is locked")):
+            with self.assertRaises(PermissionError):
+                self.download.download("part", destination, 0, expected)
+
+        self.assertEqual(self.path.read_bytes(), data)
+        self.assertFalse(destination.exists())
+        with patch.object(self.download, "sources") as network:
+            self.assertTrue(self.download.download("part", destination, 0, expected))
+        network.assert_not_called()
+        self.assertEqual(destination.read_bytes(), data)
+
+
+class FinalImageRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+
+    def test_verified_single_image_survives_a_blocked_publish(self):
+        data = b"verified ISO"
+        name = "furros.iso"
+        checksum = hashlib.sha256(data).hexdigest()
+        cache = self.folder / ".furros-downloads" / checksum
+        cache.mkdir(parents=True)
+        cached_image = cache / name
+        cached_image.write_bytes(data)
+        build = SimpleNamespace(iso_name=name, assets={name: {"size": len(data)}},
+                                size=len(data), pieces=[name], project_mirrors=False)
+        job = core.Job(build, self.folder, expected_sha256=checksum)
+        with patch.object(core.os, "replace", side_effect=PermissionError("destination is locked")):
+            with self.assertRaises(PermissionError):
+                job.run()
+
+        self.assertEqual(cached_image.read_bytes(), data)
+        with patch.object(job, "_download") as download:
+            self.assertEqual(Path(job.run()).read_bytes(), data)
+        download.assert_not_called()
+
+    def test_cancel_during_join_keeps_verified_parts(self):
+        name = "furros.iso"
+        parts = {f"{name}.part1": b"a" * 24, f"{name}.part2": b"b" * 24}
+        data = b"".join(parts.values())
+        checksum = hashlib.sha256(data).hexdigest()
+        cache = self.folder / ".furros-downloads" / checksum
+        cache.mkdir(parents=True)
+        assets = {}
+        for part, contents in parts.items():
+            assets[part] = {"size": len(contents), "digest": hashlib.sha256(contents).hexdigest()}
+            (cache / part).write_bytes(contents)
+        build = SimpleNamespace(iso_name=name, assets=assets, size=len(data),
+                                pieces=list(parts), project_mirrors=False)
+
+        def stop_after_first_chunk(stage, done, total, speed):
+            if stage == "join":
+                joined.append(done)
+                job.stop()
+
+        joined = []
+        job = core.Job(build, self.folder, progress=stop_after_first_chunk, expected_sha256=checksum)
+        with patch.object(core, "CHUNK", 2):
+            with self.assertRaises(core.DLError):
+                job.run()
+        self.assertEqual(joined, [16])
+        self.assertFalse((self.folder / name).exists())
+        self.assertFalse(list(self.folder.glob(f"{name}.*.download")))
+        for part, contents in parts.items():
+            self.assertEqual((cache / part).read_bytes(), contents)
+
+    def test_completed_ranges_reduce_required_free_space_for_a_split_image(self):
+        name = "furros.iso"
+        parts = {f"{name}.part1": b"abcdef", f"{name}.part2": b"ghijkl"}
+        data = b"".join(parts.values())
+        checksum = hashlib.sha256(data).hexdigest()
+        assets = {
+            part: {"size": len(contents), "digest": hashlib.sha256(contents).hexdigest()}
+            for part, contents in parts.items()
+        }
+        build = SimpleNamespace(iso_name=name, assets=assets, size=len(data),
+                                pieces=list(parts), project_mirrors=True)
+        job = core.Job(build, self.folder, expected_sha256=checksum)
+        ranges = core.ParallelDownload(job, checksum)
+        ranges.cache.mkdir()
+        for part, contents in parts.items():
+            (ranges.cache / f"{part}.0").write_bytes(contents)
+
+        with patch.object(core.shutil, "disk_usage", return_value=SimpleNamespace(free=len(data))), patch.object(
+            core.ParallelDownload, "sources"
+        ) as mirrors, patch.object(job, "_download") as download:
+            self.assertEqual(Path(job.run()).read_bytes(), data)
+        mirrors.assert_not_called()
+        download.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

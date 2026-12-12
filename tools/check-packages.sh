@@ -5,14 +5,16 @@
 #   bash tools/check-packages.sh
 set -uo pipefail
 SRC=$(realpath "$(dirname "$0")/..")
-TMP=$(mktemp -d)
+TMP=$(mktemp -d) || exit 1
 trap 'rm -rf -- "$TMP"' EXIT
 CONF=$TMP/pacman.conf
 DB=$TMP/db
 cp /etc/pacman.conf "$CONF"
 grep -q '^\[multilib\]' "$CONF" || printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> "$CONF"
-mkdir -p "$DB"
-pacman --config "$CONF" --dbpath "$DB" -Sy >/dev/null 2>&1 || { echo "FAIL pacman -Sy"; exit 1; }
+mkdir -p "$DB" || exit 1
+# DownloadUser needs to traverse the temporary directories to reach the sync cache.
+chmod 0711 "$TMP" "$DB" || exit 1
+pacman --config "$CONF" --dbpath "$DB" -Sy >/dev/null || { echo "FAIL pacman -Sy"; exit 1; }
 FAILS=0
 apps=$(python3 -c 'import sys; sys.path.insert(0,sys.argv[1]); import catalog; print(" ".join(b["id"] for b in catalog.APP_BUNDLES if b["id"] not in ("browser-none","aur","snapshots")))' "$SRC/src/installer") || exit 1
 desktops=$(python3 -c 'import sys; sys.path.insert(0,sys.argv[1]); import catalog; print(" ".join(d["id"] for d in catalog.DESKTOPS))' "$SRC/src/installer") || exit 1
