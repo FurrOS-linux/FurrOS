@@ -123,6 +123,43 @@ class NvidiaRepositoryTests(unittest.TestCase):
             backend.check_additional_packages(plan, ["linux"], lambda targets: None)
         packages.assert_not_called()
 
+    def test_offline_driver_fails_without_trying_a_mirror(self):
+        with patch.object(nvidia_repo, "_Verifier"), \
+                patch.object(nvidia_repo, "_embedded_set", side_effect=ValueError("invalid signature")), \
+                patch.object(nvidia_repo, "_download_set") as download:
+            with self.assertRaisesRegex(nvidia_repo.NvidiaRepoError, "offline NVIDIA"):
+                nvidia_repo.driver_repository(
+                    self.embedded, None, self.revoked, self.names, self.staging,
+                )
+        download.assert_not_called()
+
+    def test_offline_preflight_uses_the_embedded_repo_and_includes_dependencies(self):
+        names = sorted(nvidia_repo.DRIVER_PACKAGES)
+        plan = {"offline": True, "_work": self.root, "desktop": "xfce",
+                "_gpu": {"repo_packages": ["linux-headers", *names]}}
+        with patch.object(backend, "SHARE", self.root), \
+                patch.object(backend, "driver_repository", return_value=self.embedded) as packages, \
+                patch.object(backend, "signed_archive", side_effect=lambda repo, name: repo / name), \
+                patch.object(backend, "signed_dependencies", return_value=["dkms", "egl-wayland"]):
+            targets = backend.check_additional_packages(plan, ["linux"], lambda targets: None)
+        packages.assert_called_once_with(
+            self.root / "repo", None, self.root / "revoked-signers", names, self.root / "nvidia",
+        )
+        self.assertEqual(targets, ["linux", "linux-headers", "dkms", "egl-wayland"])
+
+    def test_release_mirrorlist_uses_versioned_project_paths(self):
+        (self.root / "build-version").write_text("1.0-beta.4.3.2\n")
+        self.mirrorlist.write_text(
+            "Server = https://furros.online/repo/x86_64\n"
+            "Server = https://custom.example/packages/x86_64\n"
+        )
+        with patch.object(backend, "SHARE", self.root):
+            backend.pin_project_mirrors(self.mirrorlist)
+        self.assertEqual(backend.read_mirrorlist(self.mirrorlist), [
+            "https://furros.online/repo/1.0-beta.4.3.2/x86_64",
+            "https://custom.example/packages/x86_64",
+        ])
+
     def test_missing_driver_is_skipped_during_package_preflight(self):
         plan = {"_work": self.root, "desktop": "xfce",
                 "_gpu": {"repo_packages": ["linux-headers", *self.names]}}
@@ -130,7 +167,7 @@ class NvidiaRepositoryTests(unittest.TestCase):
               patch.object(backend, "signed_archive", return_value=self.root / "mirrorlist.pkg.tar.zst"),
               patch.object(backend, "driver_repository",
                            side_effect=nvidia_repo.NvidiaRepoError("no mirrors")),
-              patch.object(backend, "run", return_value=""),
+              patch.object(backend, "run", return_value="Server = https://one.example"),
               patch.object(backend, "offer_skip") as fallback):
             targets = backend.check_additional_packages(plan, ["linux"], lambda targets: None)
         self.assertEqual(targets, ["linux"])

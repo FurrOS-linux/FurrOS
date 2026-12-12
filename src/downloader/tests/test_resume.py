@@ -12,6 +12,45 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import furros_dl_core as core
 
 
+class BuildEditionTests(unittest.TestCase):
+    def setUp(self):
+        self.lite = "furros-1.0-beta.4.3.2-x86_64.iso"
+        self.offline = "furros-offline-1.0-beta.4.3.2-x86_64.iso"
+        self.release = {"tag_name": "v1.0-beta.4.3.2", "assets": []}
+
+    def add_parts(self, name, sizes):
+        self.release["assets"].extend(
+            {"name": f"{name}.part{i}", "size": size} for i, size in enumerate(sizes, 1)
+        )
+
+    def test_selects_only_parts_of_the_chosen_edition(self):
+        self.add_parts(self.lite, [805306368] * 3 + [460636160])
+        self.add_parts(self.offline, [805306368] * 5 + [24838144])
+        self.release["assets"].reverse()
+        lite = core.Build(self.release, None)
+        offline = lite.select_variant(True)
+        self.assertEqual(lite.pieces, [f"{self.lite}.part{i}" for i in range(1, 5)])
+        self.assertEqual(offline.pieces, [f"{self.offline}.part{i}" for i in range(1, 7)])
+        self.assertEqual(lite.size, 2876555264)
+        self.assertEqual(offline.size, 4051369984)
+        self.assertEqual(offline.select_variant(False).pieces, lite.pieces)
+
+    def test_rejects_an_ambiguous_edition_but_leaves_the_other_selectable(self):
+        self.add_parts(self.lite, [1])
+        self.add_parts("furros-1.0-beta.4.3-x86_64.iso", [2])
+        self.add_parts(self.offline, [3])
+        with self.assertRaisesRegex(core.DLError, "multiple ISOs"):
+            core.Build(self.release, None)
+        self.assertEqual(core.Build(self.release, None, offline=True).size, 3)
+
+    def test_prefers_the_complete_iso_over_its_parts(self):
+        self.add_parts(self.lite, [123, 456])
+        self.release["assets"].append({"name": self.lite, "size": 579})
+        build = core.Build(self.release, None)
+        self.assertEqual(build.pieces, [self.lite])
+        self.assertEqual(build.size, 579)
+
+
 class RangeResumeTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

@@ -710,30 +710,27 @@ class UsbScanWorker(QThread):
 
 
 class SavedDownloadWorker(QThread):
-    def __init__(self, build, folder, expected, other_variant):
+    def __init__(self, build, folder, expected):
         super().__init__()
-        self.request = build, folder, other_variant
-        variants = [build, build.select_variant(not build.offline)] if other_variant else [build]
-        self.jobs = [core.Job(variant, folder, expected_sha256=expected) for variant in variants]
+        self.request = build, folder
+        self.job = core.Job(build, folder, expected_sha256=expected)
         self.result = None
         self.cancelled = False
 
     def run(self):
-        for job in self.jobs:
-            if self.cancelled:
-                return
-            try:
-                status = job.inspect_saved()
-            except (core.DLError, OSError):
-                continue
+        if self.cancelled:
+            return
+        try:
+            status = self.job.inspect_saved()
+        except (core.DLError, OSError):
+            return
+        if not self.cancelled:
             if status.iso or status.verified or status.pending:
-                self.result = job.b, status
-                return
+                self.result = status
 
     def stop(self):
         self.cancelled = True
-        for job in self.jobs:
-            job.stop()
+        self.job.stop()
 
 
 class DemoBuild:
@@ -943,7 +940,6 @@ class SetupPage(Page):
         self.scan_timer.setSingleShot(True)
         self.scan_timer.timeout.connect(self.scan_saved)
         self.folder.textChanged.connect(self.folder_changed)
-        self.look_for_other = not self.win.settings.contains("offline")
 
     def lapa_spot(self):
         return QPoint(self.width() - self.lapa.width() - 50, self.height() - self.lapa.height() - 24)
@@ -985,7 +981,6 @@ class SetupPage(Page):
 
     def select_variant(self, offline):
         self.win.resume_on_open = False
-        self.look_for_other = False
         try:
             self.win.build = self.win.build.select_variant(offline)
         except core.DLError as error:
@@ -1003,9 +998,7 @@ class SetupPage(Page):
         self.queue_scan()
 
     def scan_request(self):
-        build = self.win.build
-        other = self.look_for_other and build.has_offline and self.win.args.sha256 is None
-        return build, self.folder_path(), other
+        return self.win.build, self.folder_path()
 
     def queue_scan(self, *_):
         if not self.win.build or self.win.args.demo or self.win.close_timer.isActive():
@@ -1020,8 +1013,8 @@ class SetupPage(Page):
     def scan_saved(self):
         if self.win.current is not self or (self.scan and self.scan.isRunning()):
             return
-        build, folder, other = self.scan_request()
-        self.scan = SavedDownloadWorker(build, folder, self.win.args.sha256, other)
+        build, folder = self.scan_request()
+        self.scan = SavedDownloadWorker(build, folder, self.win.args.sha256)
         self.scan.finished.connect(self.show_saved)
         self.scan.start()
 
@@ -1034,13 +1027,7 @@ class SetupPage(Page):
         if self.scan.result is None:
             self.saved.hide()
             return
-        build, status = self.scan.result
-        if build is not self.win.build:
-            self.win.build = build
-            self.offline.blockSignals(True)
-            self.offline.setChecked(build.offline)
-            self.offline.blockSignals(False)
-            self.show_size(build)
+        status = self.scan.result
         if status.iso:
             self.saved.setText(T("Найден готовый ISO. SHA-256 совпадает.", "Found the ISO. Its SHA-256 matches."))
             self.go.setText(T("Использовать скачанный ISO", "Use the downloaded ISO"))
@@ -1135,13 +1122,18 @@ class DownloadPage(Page):
         if self.tip.isVisible():
             self.tip.aim(self.danyok if self.mode == "join" else self.pixie)
 
-    def enter(self):
+    def enter(self, build=None):
         self.mode = None
+        self.speeds.clear()
+        self.download_title = T("Скачиваю FurrOS", "Downloading FurrOS")
+        if build is not None and build.has_offline:
+            edition = "Offline" if build.offline else "Lite"
+            self.download_title = f"{self.download_title} · {edition}"
         self.bar.set_value(0)
         self.pct.setText("0%")
         self.note.setText("")
         self.info.setText(T("Подключаюсь…", "Connecting…"))
-        self.stage.setText(T("Скачиваю FurrOS", "Downloading FurrOS"))
+        self.stage.setText(self.download_title)
         self.lapa.set_image("lapa-timer.png")
         self.danyok.hide()
         self.disc.hide()
@@ -1160,6 +1152,7 @@ class DownloadPage(Page):
         self.pixie.hop(18)
 
     def on_progress(self, stage, done, total, speed):
+        done = max(0, min(done, total))
         frac = done / total if total else 0
         if stage != self.mode:
             self.mode = stage
@@ -1181,7 +1174,7 @@ class DownloadPage(Page):
 
     def set_mode(self, stage):
         if stage == "download":
-            self.stage.setText(T("Скачиваю FurrOS", "Downloading FurrOS"))
+            self.stage.setText(self.download_title)
             self.lapa.set_image("lapa-timer.png")
         elif stage == "join":
             self.stage.setText(T("Данёк склеивает части в один ISO", "Danyok is gluing the parts into one ISO"))
@@ -1640,12 +1633,13 @@ class Window(QWidget):
             self.pages["setup"].show_build(b)
 
     def start_job(self, local_iso=None):
+        build, folder = self.build, self.folder
         if self.args.demo:
-            factory = lambda pr, nt: DemoJob(self.build, self.folder, pr, nt)  # noqa: E731
+            factory = lambda pr, nt: DemoJob(build, folder, pr, nt)  # noqa: E731
         else:
-            factory = lambda pr, nt: core.Job(self.build, self.folder, pr, nt,  # noqa: E731
-                                               expected_sha256=self.args.sha256, local_iso=local_iso)
-        self.show_page("download")
+            factory = lambda pr, nt: core.Job(build, folder, pr, nt,  # noqa: E731
+                                              expected_sha256=self.args.sha256, local_iso=local_iso)
+        self.show_page("download", build)
         self.worker = JobWorker(factory)
         page = self.pages["download"]
         self.worker.progress.connect(page.on_progress)
