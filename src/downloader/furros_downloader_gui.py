@@ -39,7 +39,7 @@ LANG = "ru"
 RU = True
 LINUX = sys.platform.startswith("linux")
 WINDOWS = sys.platform == "win32"
-DOWNLOADER_BUILD = "1.0-beta.4.3-usb-boot"
+DOWNLOADER_BUILD = "1.0-beta.4.3.2"
 
 
 def T(ru, en):
@@ -117,7 +117,21 @@ TIPS = [
 
 # ------------------------------------------------------------------ animated pieces
 
-class Backdrop(QWidget):
+class AnimatedWidget(QWidget):
+    """Run continuous motion only while Qt shows the widget."""
+
+    motion: QTimer | QVariantAnimation
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.motion.start()
+
+    def hideEvent(self, event):
+        self.motion.stop()
+        super().hideEvent(event)
+
+
+class Backdrop(AnimatedWidget):
     """Maroon stripes drifting slowly and paw prints floating up — the FurrOS look, alive."""
 
     def __init__(self, parent=None):
@@ -126,8 +140,7 @@ class Backdrop(QWidget):
         self.paw = pix("paw.png")
         self.t = 0.0
         self.parts = [self._particle(initial=True) for _ in range(26)]
-        self.timer = QTimer(self, interval=33, timeout=self._tick)
-        self.timer.start()
+        self.motion = QTimer(self, interval=33, timeout=self._tick)
 
     def _particle(self, initial=False):
         return dict(x=random.random(), y=random.random() if initial else 1 + 30 / max(self.height(), 1), s=random.uniform(14, 34),
@@ -186,7 +199,7 @@ class Backdrop(QWidget):
             p.restore()
 
 
-class Actor(QWidget):
+class Actor(AnimatedWidget):
     """A character: slides in with a bounce, breathes (idle bob), hops, shakes, swaps poses."""
 
     def __init__(self, image, height, parent=None, flip=False, head=0.5):
@@ -202,7 +215,7 @@ class Actor(QWidget):
         self.set_image(image)
         self.idle = QVariantAnimation(self, startValue=0.0, endValue=2 * math.pi, duration=2600, loopCount=-1)
         self.idle.valueChanged.connect(lambda v: self._set("_bob", math.sin(v) * 5))
-        self.idle.start()
+        self.motion = self.idle
 
     def set_image(self, image):
         pm = pix(image) if isinstance(image, str) else image
@@ -354,7 +367,7 @@ class Bubble(QWidget):
         p.drawRoundedRect(QRectF(r.left() + 6, r.top() + 22, 5, max(r.height() - 34, 8)), 2, 2)
 
 
-class PawBar(QWidget):
+class PawBar(AnimatedWidget):
     """Progress: a glowing pink-to-cyan track, paw prints stamped along the filled part, a paw that runs at the head.
     busy(): a shimmer for steps without a percentage."""
 
@@ -366,7 +379,7 @@ class PawBar(QWidget):
         self.t = 0.0
         self.busy_mode = False
         self.paw = pix("paw.png")
-        QTimer(self, interval=16, timeout=self._tick).start()
+        self.motion = QTimer(self, interval=16, timeout=self._tick)
 
     def set_value(self, v):
         self.value = max(0.0, min(1.0, v))
@@ -432,7 +445,7 @@ class PawBar(QWidget):
         p.drawPixmap(QRectF(hx - 18, track.top() - 22 - hop, 36, 36), self.paw, QRectF(self.paw.rect()))
 
 
-class DiscMerge(QWidget):
+class DiscMerge(AnimatedWidget):
     """The FurrOS disc, cut in half: the halves of one finished disc (logo in the middle) slide together while the
     parts are joined, sparks fly along the seam, and once whole the disc glows and a light sweeps over it."""
 
@@ -445,7 +458,7 @@ class DiscMerge(QWidget):
         self.t = 0.0
         self.sparks = []
         self.disc = self._render()
-        QTimer(self, interval=16, timeout=self._tick).start()
+        self.motion = QTimer(self, interval=16, timeout=self._tick)
 
     def _render(self):
         r = self.R
@@ -647,6 +660,7 @@ class JobWorker(QThread):
         self.factory = job_factory
         self.job = None
         self.last_progress = None
+        self.stop_requested = False
 
     def report_progress(self, stage, done, total, speed):
         if stage != "wait-usb":
@@ -656,6 +670,8 @@ class JobWorker(QThread):
     def run(self):
         try:
             self.job = self.factory(self.report_progress, self.note.emit)
+            if self.stop_requested:
+                self.job.stop()
             self.done.emit(self.job.run())
         except core.DLError as e:
             self.failed.emit(e.ru, e.en)
@@ -675,6 +691,7 @@ class JobWorker(QThread):
                              f"Unexpected error: {type(e).__name__}.")
 
     def stop(self):
+        self.stop_requested = True
         if self.job:
             self.job.stop()
 
@@ -699,9 +716,12 @@ class SavedDownloadWorker(QThread):
         variants = [build, build.select_variant(not build.offline)] if other_variant else [build]
         self.jobs = [core.Job(variant, folder, expected_sha256=expected) for variant in variants]
         self.result = None
+        self.cancelled = False
 
     def run(self):
         for job in self.jobs:
+            if self.cancelled:
+                return
             try:
                 status = job.inspect_saved()
             except (core.DLError, OSError):
@@ -711,6 +731,7 @@ class SavedDownloadWorker(QThread):
                 return
 
     def stop(self):
+        self.cancelled = True
         for job in self.jobs:
             job.stop()
 
@@ -940,6 +961,11 @@ class SetupPage(Page):
         else:
             self.show_build(self.win.build)
 
+    def leave(self):
+        self.scan_timer.stop()
+        if self.scan and self.scan.isRunning():
+            self.scan.stop()
+
     def show_build(self, b):
         self.build.setText(f"{b.title}")
         self.show_size(b)
@@ -982,7 +1008,7 @@ class SetupPage(Page):
         return build, self.folder_path(), other
 
     def queue_scan(self, *_):
-        if not self.win.build or self.win.args.demo:
+        if not self.win.build or self.win.args.demo or self.win.close_timer.isActive():
             return
         self.go.setText(T("Скачать FurrOS", "Download FurrOS"))
         self.saved.setText(T("Ищу сохранённую загрузку и сверяю SHA-256…", "Looking for saved downloads and checking SHA-256…"))
@@ -1000,9 +1026,9 @@ class SetupPage(Page):
         self.scan.start()
 
     def show_saved(self):
-        if self.win.current is not self:
+        if self.win.close_timer.isActive() or self.win.current is not self or self.sender() is not self.scan:
             return
-        if self.scan.request != self.scan_request():
+        if self.scan.cancelled or self.scan.request != self.scan_request():
             self.scan_timer.start(0)
             return
         if self.scan.result is None:
@@ -1542,6 +1568,8 @@ class Window(QWidget):
         self.iso_sha256 = None
         self.usb_writing = False
         self.worker = None
+        self._finder = None
+        self.close_timer = QTimer(self, interval=100, timeout=self.close)
         self.setWindowTitle("FurrOS Downloader")
         self.setWindowIcon(QIcon(str(ASSETS / "paw.png")))
         self.resize(1000, 660)
@@ -1578,6 +1606,8 @@ class Window(QWidget):
         self.backdrop.setGeometry(self.rect())
 
     def show_page(self, name, *a):
+        if self.close_timer.isActive():
+            return
         page = self.pages[name]
         if self.current and hasattr(self.current, "leave"):
             self.current.leave()
@@ -1683,21 +1713,24 @@ class Window(QWidget):
             self.show_page("done", True)
 
     def closeEvent(self, e):
-        usb_page = self.pages.get("usb")
-        if self.usb_writing or (usb_page and usb_page.scan and usb_page.scan.isRunning()):
+        if self.usb_writing:
             e.ignore()
             return
         setup = self.pages.get("setup")
+        usb_page = self.pages.get("usb")
         if setup:
-            setup.scan_timer.stop()
-            if setup.scan and setup.scan.isRunning():
-                setup.scan.stop()
-                setup.scan.finished.connect(self.close, Qt.ConnectionType.SingleShotConnection)
-                e.ignore()
-                return
+            setup.leave()
         if self.worker and self.worker.isRunning():
             self.worker.stop()
-            self.worker.wait(3000)
+        threads = (self.worker, self._finder, setup.scan if setup else None, usb_page.scan if usb_page else None)
+        if any(thread and thread.isRunning() for thread in threads):
+            if not self.close_timer.isActive():
+                self.setWindowTitle(T("FurrOS Downloader · Останавливаюсь…", "FurrOS Downloader · Stopping…"))
+                self.setEnabled(False)
+                self.close_timer.start()
+            e.ignore()
+            return
+        self.close_timer.stop()
         e.accept()
 
 

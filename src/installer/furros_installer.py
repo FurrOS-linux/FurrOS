@@ -1281,15 +1281,15 @@ class DiskPage(Page):
         free = d.get("free", 0) if d else 0
         if sh:
             room = shrink_room(sh) // 1024 ** 3
-            if self.shrink_for != sh["path"]:
-                # new partition: set the range once, start at 40 GB (or all there is)
-                self.shrink_for = sh["path"]
-                self.shrink_gb.blockSignals(True)
-                self.shrink_gb.setRange(FURROS_MIN // 1024 ** 3, room)
+            new_partition = self.shrink_for != sh["path"]
+            self.shrink_for = sh["path"]
+            previously_blocked = self.shrink_gb.blockSignals(True)
+            self.shrink_gb.setRange(FURROS_MIN // 1024 ** 3, room)
+            if new_partition:
                 self.shrink_gb.setValue(min(40, room))
-                self.shrink_gb.blockSignals(False)
+            self.shrink_gb.blockSignals(previously_blocked)
             give = self.shrink_gb.value() * 1024 ** 3
-            name = f"{sh['label'] or tr('Windows')} ({sh['path']}, {human(sh['size'])})"
+            name = escape(f"{sh['label'] or tr('Windows')} ({sh['path']}, {human(sh['size'])})")
             self.shrink_text.setText(tr("<b>На диске нет свободного места, но его можно взять у Windows.</b> "
                                         "FurrOS уменьшит раздел {0}: занято примерно {1}, можно отдать до {2} ГБ.")
                                      .format(name, human(sh["min"]), room))
@@ -1300,17 +1300,15 @@ class DiskPage(Page):
             self.shrink_for = None
             self.plan.pop("shrink", None)
         fs_note = f"{self.plan['filesystem']}{tr(', шифрование') if enc else ''}"
-        if d and self.mode() == "alongside" and self.plan["filesystem"] == "btrfs" and not enc:
-            # /boot lives inside the Btrfs root (snapshots carry their kernel): one partition only
-            root = f"FurrOS {human(free)} ({fs_note})"
-            self.layout_preview.setText(tr(
-                "<b>Будет создано в свободном месте {0}:</b> &nbsp;{1}. "
-                "Windows останется как есть, загрузчик FurrOS ляжет рядом с ней в раздел EFI").format(d['path'], root))
-        elif d and self.mode() == "alongside":
-            root = f"FurrOS {human(free - 1024 ** 3)} ({fs_note})"
-            self.layout_preview.setText(tr(
-                "<b>Будет создано в свободном месте {0}:</b> &nbsp;/boot 1 ГБ &nbsp;+&nbsp; {1}. "
-                "Windows останется как есть, загрузчик FurrOS ляжет рядом с ней в раздел EFI").format(d['path'], root))
+        if d and self.mode() == "alongside":
+            separate_boot = self.plan["filesystem"] != "btrfs" or enc
+            boot_size = 1024 ** 3 if separate_boot else 0
+            root = f"FurrOS {human(free - boot_size)} ({fs_note})"
+            layout = f"/boot {human(boot_size)} &nbsp;+&nbsp; {root}" if separate_boot else root
+            preview = tr("<b>Будет создано на {0}:</b> &nbsp;{1}. Загрузчик FurrOS установится в общий раздел EFI.")
+            self.layout_preview.setText(preview.format(escape(d["path"]), layout) + (
+                " " + tr("Место освободится после уменьшения раздела Windows.") if sh else ""
+            ))
         elif d:
             boot = tr("EFI 1 ГБ (FAT32)") if self.plan.get("_uefi", True) else tr("BIOS boot 1 МБ")
             root = f"FurrOS {human(d['size'] - 1024 ** 3)} ({fs_note})"

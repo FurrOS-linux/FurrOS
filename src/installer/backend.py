@@ -32,8 +32,9 @@ import furros_hw  # noqa: E402
 from furros_wallpaper_assets import fetch_video, load_video_manifest  # noqa: E402
 from repo_urls import read_mirrorlist  # noqa: E402
 from i18n import STRINGS  # noqa: E402
-from mirrors import deprioritize_mirrors, prioritize_mirrorlist  # noqa: E402
+from mirrors import deprioritize_mirrors, prioritize_mirrorlist, unavailable_packages  # noqa: E402
 from nvidia_repo import NvidiaRepoError, driver_repository  # noqa: E402
+from repository_signatures import RepositoryVerifier  # noqa: E402
 from package_progress import PackageProgress  # noqa: E402
 from profile_config import awesome_config  # noqa: E402
 
@@ -193,12 +194,10 @@ def validate_plan(plan):
     mode = plan.get("mode")
     if mode not in ("whole", "alongside", "manual"):
         raise InstallError("Invalid installation mode")
-    fields = ("root_part", "esp") if mode == "manual" else ("disk", "esp") if mode == "alongside" else ("disk",)
-    if mode == "manual" and plan.get("encrypt"):
-        fields += ("boot_part",)
-        validate_manual_luks_selection(plan)
-    if any(not re.fullmatch(r"/dev/[a-zA-Z0-9._-]+", plan.get(key, "")) for key in fields):
+    if any(not re.fullmatch(r"/dev/[a-zA-Z0-9._-]+", device) for device in installation_devices(plan)):
         raise InstallError("Invalid device path")
+    if mode == "manual" and plan.get("encrypt"):
+        validate_manual_luks_selection(plan)
     if plan.get("encrypt"):
         passphrase = plan.get("encrypt_password")
         if not isinstance(passphrase, str) or len(passphrase) < 6 or not all(" " <= c <= "~" for c in passphrase):
@@ -211,6 +210,12 @@ def validate_plan(plan):
         raise InstallError(f"Password must have at least {catalog.MIN_PASSWORD_LENGTH} characters and no line breaks or NUL")
     if plan.get("filesystem", "ext4") not in ("btrfs", "ext4"):
         raise InstallError("Unsupported filesystem")
+    # Older plans may still request the kernel removed from installation media.
+    if plan.get("kernel") == "linux-furros":
+        plan["kernel"] = "linux"
+    kernel = plan.get("kernel", "linux")
+    if not isinstance(kernel, str) or kernel not in catalog.KERNEL_IDS:
+        raise InstallError("Unsupported installation kernel")
     if plan.get("offline") and (plan.get("desktop") != catalog.OFFLINE_DESKTOP
                                 or plan.get("kernel", "linux") != "linux" or plan.get("apps")):
         raise InstallError("The offline profile requires Xfce, the standard kernel and no optional app bundles")
@@ -228,18 +233,57 @@ def validate_plan(plan):
             raise InstallError("Invalid time zone")
     if type(plan.get("swap_size_mb", 4096)) is not int or plan.get("swap_size_mb", 4096) < 1:
         raise InstallError("Invalid swap size")
-    if mode == "alongside" and plan.get("shrink"):
-        if not re.fullmatch(r"/dev/[a-zA-Z0-9._-]+", plan["shrink"].get("part", "")):
-            raise InstallError("Invalid Windows partition path")
     if mode != "manual" and not DRY:
         if device_info(plan["disk"])["type"] != "disk" or is_live_medium(plan["disk"]):
             raise InstallError("Installation requires a disk other than the live medium")
 
 
 def device_info(device):
-    result = subprocess.run(["lsblk", "-Jbd", "-o", "TYPE,SIZE,PARTTYPE,FSTYPE,PKNAME,RO,MAJ:MIN", device],
+    result = subprocess.run(["lsblk", "-Jbd", "-o", "TYPE,SIZE,PARTTYPE,FSTYPE,PKNAME,RO,MAJ:MIN,PARTUUID", device],
                             capture_output=True, text=True, check=True)
     return json.loads(result.stdout)["blockdevices"][0]
+
+
+def installation_devices(plan):
+    mode = plan["mode"]
+    if mode == "manual":
+        yield plan.get("root_part", "")
+        yield plan.get("esp", "")
+        if plan.get("encrypt"):
+            yield plan.get("boot_part", "")
+        return
+    yield plan.get("disk", "")
+    if mode == "alongside":
+        yield plan.get("esp", "")
+        if plan.get("shrink"):
+            yield plan["shrink"].get("part", "")
+
+
+def installation_device_identity(device):
+    try:
+        # Linux assigns a new sequence even when a replacement reuses the device path.
+        sequence = run(["blockdev", "--getdiskseq", device], quiet=True).strip()
+        info = device_info(device)
+        return int(sequence), info["maj:min"], info["partuuid"], info["size"], info["type"]
+    except (InstallError, OSError, subprocess.SubprocessError, ValueError, LookupError) as error:
+        raise changed_installation_device(device) from error
+
+
+def changed_installation_device(device):
+    return InstallError(T("Устройство {0} изменилось или отключилось после проверки. Выбери диск заново.", device))
+
+
+def capture_installation_devices(plan):
+    if not DRY:
+        plan["_target_identities"] = {device: installation_device_identity(device)
+                                      for device in installation_devices(plan)}
+
+
+def verify_installation_devices(plan):
+    if not DRY:
+        for device, identity in plan["_target_identities"].items():
+            if installation_device_identity(device) != identity:
+                raise changed_installation_device(device)
 
 
 def require_unused_device(device):
@@ -645,14 +689,15 @@ def prepare_manual(plan):
 
 def partition(plan):
     step("disk")
-    disk = plan["disk"]
-    uefi = is_uefi()
+    verify_installation_devices(plan)
     if plan.get("mode") == "alongside":
         boot, root, esp = partition_alongside(plan)
         return make_filesystems(plan, boot, root, esp)
     if plan.get("mode") == "manual":
         boot, root, esp = prepare_manual(plan)
         return make_filesystems(plan, boot, root, esp)
+    disk = plan["disk"]
+    uefi = is_uefi()
     if not DRY and is_live_medium(disk):
         raise InstallError(T("Это флешка, с которой запущена FurrOS: на неё ставить нельзя. Выбери другой диск"))
     progress(42, "Размечаю {0}", disk)
@@ -745,10 +790,6 @@ def make_filesystems(plan, boot, root, esp):
     plan["_target"] = target
 
 
-# choices that also get the FurrOS kernel (from [furros], next to the stock one): FurrOS itself, and Zen/LTS so
-# that there are always spare kernels in the boot menu
-
-
 def selected_app_bundles(plan):
     return [bundle for bundle in catalog.APP_BUNDLES if bundle["id"] in plan.get("apps", [])]
 
@@ -773,8 +814,7 @@ def packages_for(plan, include_apps=True):
     de = catalog.desktop(plan["desktop"])
     pk = list(catalog.BASE_PACKAGES) + list(de["packages"])
     kernel = plan.get("kernel", "linux")
-    # zen / lts come next to the stock kernel, and the FurrOS kernel is added from [furros] later (furros_kernel):
-    # the chosen one is the default in the boot menu (KERNEL= in settings.conf), the others are the spares
+    # Always keep the stock Arch kernel, even when Zen or LTS is selected.
     if kernel in ("linux-zen", "linux-lts"):
         pk.insert(pk.index("linux") + 1, kernel)
     if de["x11"]:
@@ -821,11 +861,8 @@ def gpu_packages(plan):
     if DRY:
         return ["mesa"]
     kernel = plan.get("kernel", "linux")
-    furros = kernel == "linux-furros" and any((SHARE / "repo").glob("linux-furros-[0-9]*.pkg.tar.zst"))
     installed = ["linux"] + ([kernel] if kernel in ("linux-zen", "linux-lts") else [])
-    hw = furros_hw.for_kernels(furros_hw.plan(multilib=wants_multilib(plan)), installed, dkms=furros)
-    if furros and hw.get("repo_packages"):
-        hw["repo_packages"].insert(1, "linux-furros-headers")  # the legacy driver is built for both kernels
+    hw = furros_hw.for_kernels(furros_hw.plan(multilib=wants_multilib(plan)), installed)
     plan["_gpu"] = hw
     for level, text, args in hw["notes"]:
         out(("✓ " if level == "ok" else "! ") + text.format(*args))
@@ -886,46 +923,110 @@ def resolve_package_plan(plan, pacman):
         if missing := sorted(set(app_bundle_packages(plan, bundle)) - selectable):
             skip_app_bundle(plan, bundle, T("Пакеты отсутствуют в репозиториях: {0}", ", ".join(missing)))
     required = packages_for(plan, include_apps=False)
-    multilib = wants_multilib(plan)
     if missing := sorted(set(required) - selectable):
         raise InstallError(T("Пакеты отсутствуют в репозиториях: {0}", ", ".join(missing)))
     resolve = [*pacman, "-Sp", "--print-format", "%n", "--noconfirm"]
+
+    def check_packages(packages):
+        run([*resolve, *dict.fromkeys(packages)], env={"LC_ALL": "C"}, detail=True, quiet=True)
+
     try:
-        run([*resolve, *required], env={"LC_ALL": "C"}, detail=True, quiet=True)
+        check_packages(required)
     except InstallError as error:
         raise InstallError(T("Не удалось установить базовую систему: {0}", error)) from error
+    app_packages = []
     for bundle in selected_app_bundles(plan):
         packages = app_bundle_packages(plan, bundle)
         if not packages:
             continue
         try:
-            run([*resolve, *dict.fromkeys(required + packages)], env={"LC_ALL": "C"}, detail=True, quiet=True)
+            check_packages(required + app_packages + packages)
         except InstallError as error:
             skip_app_bundle(plan, bundle, error)
-    if multilib != wants_multilib(plan):
-        required = packages_for(plan, include_apps=False)
-    plan["_base_packages"] = required
+        else:
+            app_packages.extend(packages)
+
+    # Recalculate multilib and hardware selection after any skipped bundles.
+    required = packages_for(plan, include_apps=False)
+    targets = list(dict.fromkeys(required + app_packages))
+    targets = check_additional_packages(plan, targets, check_packages)
+    check_packages(targets)
+    plan["_base_packages"] = targets
+
+
+def signed_dependencies(archives):
+    names = set()
+    dependencies = []
+    for archive in archives:
+        for line in run(["bsdtar", "-xOf", str(archive), ".PKGINFO"], detail=True, quiet=True).splitlines():
+            field, _, value = line.partition(" = ")
+            if field == "pkgname":
+                names.add(value)
+            elif field == "depend":
+                dependencies.append(value)
+    return list(dict.fromkeys(dep for dep in dependencies if re.split(r"[<=>]", dep, maxsplit=1)[0] not in names))
+
+
+def check_additional_packages(plan, targets, check_packages):
     repo = SHARE / "repo"
+    work = plan["_work"]
+    revoked = SHARE / "revoked-signers"
+    plan["_wallpaper_player"] = None
     if (repo / "furros.fingerprint").is_file():
-        for package in ["furros-keyring", *FURROS_PACKAGES]:
-            signed_archive(repo, package)
-    gpu = plan.get("_gpu") or {}
-    if targets := gpu.get("repo_packages"):
-        failures = []
-        for package in targets:
-            if package.startswith(("nvidia-580xx-", "lib32-nvidia-580xx-")):
-                # The optional driver step verifies the ISO or downloads from the signed FurrOS repository.
-                continue
-            if package == "linux-furros-headers":
+        with tempfile.TemporaryDirectory(prefix="furros-signatures-", dir=work) as directory:
+            try:
+                verifier = RepositoryVerifier(repo, revoked, Path(directory))
+                archives = [signed_archive(repo, name) for name in ["furros-keyring", *FURROS_PACKAGES]]
+                for archive in archives:
+                    verifier.verify(archive, archive.with_name(archive.name + ".sig"))
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                raise InstallError(T("Не удалось проверить подписи пакетов FurrOS: {0}", error)) from error
+            targets += signed_dependencies(archives)
+            if player := wallpaper_player(plan["desktop"]):
                 try:
-                    signed_archive(repo, package)
-                except InstallError as error:
-                    failures.append(str(error))
-            elif package not in available:
-                failures.append(T("Пакеты отсутствуют в репозиториях: {0}", package))
-        if failures:
-            offer_skip("NVIDIA 580xx", T("{0} · При пропуске останется драйвер nouveau.", " · ".join(failures)))
+                    archive = signed_archive(repo, player)
+                    verifier.verify(archive, archive.with_name(archive.name + ".sig"))
+                    dependencies = signed_dependencies([archive])
+                    check_packages(targets + dependencies)
+                except (InstallError, OSError, ValueError, subprocess.SubprocessError) as error:
+                    offer_skip(player, error)
+                else:
+                    targets += dependencies
+                    plan["_wallpaper_player"] = player
+
+    gpu = {} if plan.get("offline") else plan.get("_gpu") or {}
+    if packages := gpu.get("repo_packages"):
+        driver_packages = sorted(name for name in packages if name.startswith(("nvidia-580xx-", "lib32-nvidia-580xx-")))
+        headers = [name for name in packages if name not in driver_packages]
+        try:
+            check_packages(targets + headers)
+            if not plan.get("_nvidia_repo"):
+                mirrorlist = work / "furros-mirrorlist"
+                archive = signed_archive(repo, "furros-mirrorlist")
+                mirrorlist.write_text(run(["bsdtar", "-xOf", str(archive), "etc/pacman.d/furros-mirrorlist"],
+                                          detail=True, quiet=True) + "\n", encoding="utf-8")
+                staging = work / "nvidia"
+                staging.mkdir(exist_ok=True)
+                plan["_nvidia_repo"] = driver_repository(repo, mirrorlist, revoked, driver_packages, staging)
+            archives = [signed_archive(plan["_nvidia_repo"], name) for name in driver_packages]
+            dependencies = signed_dependencies(archives)
+            check_packages(targets + headers + dependencies)
+        except (InstallError, NvidiaRepoError, OSError) as error:
+            offer_skip("NVIDIA 580xx", T("{0} · При пропуске останется драйвер nouveau.", error))
             gpu["repo_packages"] = []
+        else:
+            targets += headers + dependencies
+    if gpu.get("broadcom"):
+        kernels = ["linux"] + ([plan["kernel"]] if plan.get("kernel") in ("linux-zen", "linux-lts") else [])
+        packages = furros_hw.broadcom_packages(kernels)
+        try:
+            check_packages(targets + packages)
+        except InstallError as error:
+            offer_skip("Broadcom Wi-Fi", error)
+            gpu["broadcom"] = False
+        else:
+            targets += packages
+    return list(dict.fromkeys(targets))
 
 
 def local_package_config(directory, repository, repos, *, cache=None):
@@ -961,33 +1062,38 @@ def package_checksum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def reuse_offline_packages(pacman, targets, cache):
-    if not OFFLINE_REPO.is_dir():
+def package_matches(path, expected):
+    try:
+        return path.is_file() and package_checksum(path) == expected
+    except OSError:
+        return False
+
+
+def prepare_package_cache(pacman, targets, cache):
+    if not OFFLINE_REPO.is_dir() and not any(cache.iterdir()):
         return
-    reused = 0
+    reused = removed = 0
     for name, expected in package_manifest(pacman, targets).items():
         source = OFFLINE_REPO / name
         target = cache / name
-        borrowed = target.is_symlink() and target.readlink() == source
-        if not borrowed and (target.exists() or target.is_symlink()):
-            continue
-        try:
-            matches = source.is_file() and package_checksum(source) == expected
-        except OSError:
-            matches = False
         source_sig = OFFLINE_REPO / (name + ".sig")
         target_sig = cache / source_sig.name
-        if not matches:
-            if borrowed:
+        if target.is_symlink() or target.is_file():
+            if not package_matches(target, expected):
                 target.unlink()
-                if target_sig.is_symlink() and target_sig.readlink() == source_sig:
-                    target_sig.unlink()
-            continue
-        if not borrowed:
+                target_sig.unlink(missing_ok=True)
+                removed += 1
+            elif not (target.is_symlink() and target.readlink() == source):
+                continue
+        if not target.is_symlink():
+            if not package_matches(source, expected):
+                continue
             target.symlink_to(source)
         if source_sig.is_file() and not (target_sig.exists() or target_sig.is_symlink()):
             target_sig.symlink_to(source_sig)
         reused += 1
+    if removed:
+        out(f"Removed {removed} cached archives that failed SHA-256 verification before downloading.")
     if reused:
         out(f"Using {reused} matching package archives from the offline image.")
 
@@ -1010,6 +1116,54 @@ def pending_package_bytes(pacman, targets):
     if not sizes or any(not re.fullmatch(r"[0-9]+", size) for size in sizes):
         raise InstallError("Invalid package download size")
     return sum(map(int, sizes))
+
+
+def mirror_package_plan(pacman, targets, cache):
+    prefix = "FURROS-MIRROR "
+    with tempfile.TemporaryDirectory(prefix="furros-mirror-probe-") as directory:
+        # Pacman reports remaining download bytes when it sees cached or partial files.
+        # Probe the size of the whole archive with an empty cache.
+        command = list(pacman)
+        command[command.index("--cachedir") + 1] = directory
+        output = run([*command, "-Sp", "--print-format", prefix + "%r %f %s", "--noconfirm", *targets],
+                     env={"LC_ALL": "C"}, detail=True, quiet=True)
+    packages = {}
+    for entry in (line.removeprefix(prefix) for line in output.splitlines() if line.startswith(prefix)):
+        fields = entry.split()
+        if len(fields) != 3 or not fields[2].isdigit():
+            raise InstallError(f"Invalid package mirror manifest: {entry}")
+        repo, name, size = fields
+        if not (cache / name).is_file():
+            packages[name] = (repo, int(size))
+    return packages
+
+
+def verify_package_availability(pacman, targets, cache):
+    packages = mirror_package_plan(pacman, targets, cache)
+    servers = {}
+    for repo in {repo for repo, _ in packages.values()}:
+        output = run(["pacman-conf", "--repo", repo, "Server"], detail=True, quiet=True)
+        servers[repo] = list(dict.fromkeys(url for url in output.splitlines() if url.startswith("https://")))
+    progress(10, "Проверяю доступность всех пакетов на зеркалах")
+    failed = unavailable_packages(packages, servers, lambda done, total: progress(
+        10 + 25 * done / total, "Проверяю доступность пакетов на зеркалах: {0}/{1}", done, total
+    ))
+    if failed:
+        raise InstallError(T("Зеркала не подтвердили доступность {0} пакетов. Первые: {1}.",
+                             len(failed), ", ".join(failed[:5])))
+
+
+def check_package_cache_space(plan, pacman, targets, cache, target_cache):
+    required = pending_package_bytes(pacman, targets) + 32 * 1024**2
+    if required <= shutil.disk_usage(cache).free:
+        return True
+    if target_cache is not None:
+        raise InstallError(T("На разделе не хватает места для загрузки пакетов."))
+    step("download")
+    verify_package_availability(pacman, targets, cache)
+    plan["_download_on_target"] = True
+    progress(40, "Пакеты доступны на зеркалах. Скачаю их после подготовки раздела.")
+    return False
 
 
 def prefetch_base_packages(plan, target_cache=None):
@@ -1038,14 +1192,9 @@ def prefetch_base_packages(plan, target_cache=None):
         if target_cache is None:
             shutil.copytree(PACMAN_SYNC, database / "sync")
         download_cmd = ["pacman", "--dbpath", str(database), "--cachedir", str(cache)]
-        reuse_offline_packages(download_cmd, targets, cache)
-        if target_cache is None:
-            # Keep some room for database and signature writes on the Live filesystem.
-            required = pending_package_bytes(download_cmd, targets) + 32 * 1024**2
-            if required > shutil.disk_usage(cache).free:
-                plan["_download_on_target"] = True
-                progress(5, "В Live мало места. Скачаю пакеты на выбранный раздел после его подготовки")
-                return
+        prepare_package_cache(download_cmd, targets, cache)
+        if not check_package_cache_space(plan, download_cmd, targets, cache, target_cache):
+            return
         step("download")
         progress(download_start, "Скачиваю пакеты с зеркал Arch Linux")
         with package_progress(cache, download=(download_start, verify_at), install=(verify_at, verify_at)) as status:
@@ -1053,10 +1202,19 @@ def prefetch_base_packages(plan, target_cache=None):
             try:
                 run_package_download([*download, *targets], download_start, stream=status.on_line)
             except StalePackagesError:
+                if target_cache is not None:
+                    raise
+                # Pacman's DownloadUser must reach sync to write into its own download directory.
+                for path in (directory, database, database / "sync"):
+                    path.chmod(0o711)
                 run_package_download([*download_cmd, "-Syy", "--noconfirm"], download_start)
                 resolve_package_plan(plan, download_cmd)
                 targets = plan["_base_packages"]
-                reuse_offline_packages(download_cmd, targets, cache)
+                repos = ("core", "extra", "multilib") if wants_multilib(plan) else ("core", "extra")
+                conf = local_package_config(directory, repo, repos, cache=cache)
+                prepare_package_cache(download_cmd, targets, cache)
+                if not check_package_cache_space(plan, download_cmd, targets, cache, target_cache):
+                    return
                 run_package_download([*download, *targets], download_start, stream=status.on_line)
         for name in repos:
             for suffix in (".db", ".db.sig"):
@@ -1097,8 +1255,6 @@ def install_packages(plan):
             cache = Path(directory)
             cache.chmod(0o755)
             prefetch_base_packages(plan, cache)
-            pkgs = plan["_base_packages"]
-            groups = plan["_package_groups"]
             install_base_packages(plan, pkgs, groups, cache)
     else:
         install_base_packages(plan, pkgs, groups, OFFLINE_REPO if plan.get("offline") else PACKAGE_CACHE)
@@ -1106,7 +1262,6 @@ def install_packages(plan):
         run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' " + f"{MNT}/etc/pacman.conf")
     run(f"sed -i 's/^#Color/Color\\nILoveCandy/' {MNT}/etc/pacman.conf")
     run(["cp", str(MIRRORLIST), str(MNT / "etc/pacman.d/mirrorlist")])
-    install_app_bundles(plan, pkgs, groups)
 
 
 def install_base_packages(plan, pkgs, groups, cache):
@@ -1123,33 +1278,6 @@ def install_base_packages(plan, pkgs, groups, cache):
             verify_installed(pkgs, groups)
         except InstallError as error:
             raise InstallError(T("Не удалось установить базовую систему: {0}", error)) from error
-
-
-def install_app_bundles(plan, pkgs, groups):
-    bundles = [(bundle, packages) for bundle in selected_app_bundles(plan)
-               if (packages := app_bundle_packages(plan, bundle))]
-    for index, (bundle, packages) in enumerate(bundles):
-        start = 68 + 2 * index / len(bundles)
-        install = 68 + (2 * index + 1) / len(bundles)
-        end = 68 + (2 * index + 2) / len(bundles)
-        name = T(bundle["name"])
-
-        def report(percent, message, *args):
-            progress(percent, "Набор «{0}» · {1}", name, T(message, *args))
-
-        progress(start, "Готовлю набор «{0}»", name)
-        try:
-            with package_progress(MNT / "var/cache/pacman/pkg", report,
-                                  download=(start, install), install=(install, end)) as status:
-                # Put stdbuf inside the chroot so non-terminal output stays current.
-                run_package_download(["stdbuf", "-oL", "pacman", "-S", "--needed", "--noconfirm", *packages],
-                                     start, chroot=True, stream=status.on_line)
-            verify_installed(packages, groups)
-        except InstallError as error:
-            if not DRY:
-                run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True)
-                verify_installed(pkgs, groups)
-            skip_app_bundle(plan, bundle, error)
 
 
 def release_disk(disk):
@@ -1234,7 +1362,7 @@ def install_signed_archives(repo, names, staging, *, overwrite_skel=False):
     verify_installed(names)
 
 
-def install_furros_repo(repo, desktop):
+def install_furros_repo(repo, player):
     """Install signed packages and the trust anchor carried by the installation medium."""
     fingerprint = (repo / "furros.fingerprint").read_text().strip().upper()
     revoked = (SHARE / "revoked-signers").read_text().splitlines()
@@ -1249,7 +1377,7 @@ def install_furros_repo(repo, desktop):
         run(["pacman-key", "--add", f"{inside}/furros.gpg"], chroot=True)
         run(["pacman-key", "--lsign-key", fingerprint], chroot=True)
         install_signed_archives(repo, names, staging, overwrite_skel=True)
-        if player := wallpaper_player(desktop):
+        if player:
             try:
                 install_signed_archives(repo, [player], staging)
             except InstallError as error:
@@ -1277,7 +1405,7 @@ def copy_furros_files(plan):
     repo = SHARE / "repo"
     de = catalog.desktop(plan["desktop"])
     if not DRY and (repo / "furros.fingerprint").is_file():
-        install_furros_repo(repo, de["id"])
+        install_furros_repo(repo, plan.get("_wallpaper_player"))
         plan["_furros_repo_installed"] = True
         files = []
     else:  # an ISO without the repository: copy the files like before
@@ -1359,27 +1487,6 @@ def localize_skel(lang):
         f.write_text(text, encoding="utf-8")
 
 
-def furros_kernel(plan):
-    """Keep the installed Arch kernel available if the optional FurrOS kernel fails."""
-    if plan.get("kernel") != "linux-furros" or DRY:
-        return
-    progress(71.5, "Ставлю ядро FurrOS")
-    pkgs = ["linux-furros"]
-    gpu = plan.get("_gpu") or {}
-    if "nvidia-open-dkms" in gpu.get("packages", []) or gpu.get("repo_packages") or gpu.get("broadcom"):
-        pkgs.append("linux-furros-headers")
-    try:
-        with tempfile.TemporaryDirectory(prefix="furros-kernel-", dir=MNT / "var/tmp") as tmp:
-            install_signed_archives(SHARE / "repo", pkgs, Path(tmp))
-    except InstallError as error:
-        run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True)
-        verify_installed(plan.get("_base_packages", []), plan.get("_package_groups", {}))
-        offer_skip("Ядро FurrOS", error)
-        warn("Ядро FurrOS недоступно в этой сборке. Установлено стандартное ядро Arch.")
-        return
-    plan["_furros_kernel"] = True
-
-
 NVIDIA_MODULES = ["nvidia", "nvidia_modeset", "nvidia_uvm", "nvidia_drm"]
 
 
@@ -1394,18 +1501,11 @@ def nvidia_legacy_driver(plan):
     try:
         with tempfile.TemporaryDirectory(prefix="furros-nvidia-", dir=MNT / "var/tmp") as tmp:
             staging = Path(tmp)
-            repo = driver_repository(
-                SHARE / "repo", MNT / "etc/pacman.d/furros-mirrorlist",
-                SHARE / "revoked-signers", driver_packages, staging,
-            )
-            headers = [name for name in pkgs if name not in driver_packages and name != "linux-furros-headers"]
-            if headers:
-                run_package_download(["pacman", "-S", "--noconfirm", "--needed", *headers], 72, chroot=True)
+            repo = plan["_nvidia_repo"]
+            headers = [name for name in pkgs if name not in driver_packages]
             verify_installed(headers)
             install_signed_archives(repo, sorted(driver_packages), staging)
         chosen = plan.get("kernel", "linux")
-        if chosen == "linux-furros" and not plan.get("_furros_kernel"):
-            chosen = "linux"
         if chosen not in dkms_kernels("nvidia"):
             raise InstallError(T("DKMS не собрал модуль {0} для ядра {1}.", "nvidia", chosen))
     except (InstallError, NvidiaRepoError, OSError) as error:
@@ -1437,14 +1537,10 @@ def broadcom_driver(plan):
     kernels = ["linux"]
     if plan.get("kernel") in ("linux-zen", "linux-lts"):
         kernels.append(plan["kernel"])
-    if plan.get("_furros_kernel"):
-        kernels.append("linux-furros")
 
     progress(73, "Настраиваю Wi-Fi Broadcom")
-    packages = furros_hw.broadcom_packages(kernel for kernel in kernels if kernel != "linux-furros")
+    packages = furros_hw.broadcom_packages(kernels)
     try:
-        # The required packages already synchronized the target database. Use the same kernel versions.
-        run_package_download(["pacman", "-S", "--needed", "--noconfirm", *packages], 73, chroot=True)
         if DRY:
             return
         verify_installed(packages)
@@ -1469,6 +1565,7 @@ def broadcom_driver(plan):
             installed = set(run(["pacman", "-Qq"], chroot=True, detail=True).splitlines())
             if "broadcom-wl-dkms" in installed:
                 run(["pacman", "-R", "--noconfirm", "broadcom-wl-dkms"], chroot=True, env={"LC_ALL": "C"}, detail=True)
+                plan["_base_packages"] = [pkg for pkg in plan["_base_packages"] if pkg != "broadcom-wl-dkms"]
             run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True)
         offer_skip("Broadcom Wi-Fi", error)
         warn("Драйвер Wi-Fi Broadcom не удалось настроить. После перезагрузки подключись по кабелю или через USB-модем телефона и запусти sudo furros-drivers --install.")
@@ -1961,11 +2058,8 @@ def bootloader(plan):
     )
     chosen = plan.get("kernel", "linux")
     if chosen in ("linux-zen", "linux-lts"):
-        # the chosen kernel first; the stock and FurrOS kernels stay under "Advanced options" as the spares
+        # the chosen kernel first; the stock Arch kernel is available under "Advanced options"
         defaults += f'GRUB_TOP_LEVEL="/boot/vmlinuz-{chosen}"\n'
-    elif chosen == "linux-furros" and plan.get("_furros_kernel"):
-        # two kernels: ours first; the standard one stays under "Advanced options" as the spare
-        defaults += 'GRUB_TOP_LEVEL="/boot/vmlinuz-linux-furros"\n'
     # the theme must sit next to the kernel on the unencrypted /boot, not on the (maybe encrypted) root
     run(f"mkdir -p {MNT}/boot/grub/themes && cp -r {MNT}/usr/share/grub/themes/furros {MNT}/boot/grub/themes/")
     write("/etc/default/grub", defaults)
@@ -2059,8 +2153,6 @@ def finish(plan):
     verify_installed(plan.get("_base_packages", []), plan.get("_package_groups", {}))
     run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True, quiet=True)
     for kernel in {"linux", plan.get("kernel", "linux")}:
-        if kernel == "linux-furros" and not plan.get("_furros_kernel"):
-            continue
         run(["test", "-s", f"/boot/vmlinuz-{kernel}"], chroot=True)
         run(["test", "-s", f"/boot/initramfs-{kernel}.img"], chroot=True)
     if not DRY:
@@ -2073,8 +2165,8 @@ def finish(plan):
     progress(100, "Готово! Гав!")
 
 
-STEPS = [prepare, check_package_plan, prefetch_base_packages, release_previous_installation, partition,
-         install_packages, copy_furros_files, furros_kernel, nvidia_legacy_driver, broadcom_driver,
+STEPS = [capture_installation_devices, prepare, check_package_plan, prefetch_base_packages, release_previous_installation, partition,
+         install_packages, copy_furros_files, nvidia_legacy_driver, broadcom_driver,
          configure, users, desktop_setup, extras,
          bootloader, finish]
 

@@ -6,9 +6,10 @@ import re
 import stat
 import subprocess
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import suppress
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 
 SAMPLE_BYTES = 64 * 1024
@@ -135,3 +136,59 @@ def replace_mirrorlist(path, original, updated):
             with suppress(OSError):
                 os.unlink(temp)
     return True
+
+
+def unavailable_packages(packages, servers, report=None):
+    """Check all pending archives with HTTP HEAD, retrying only failed URLs."""
+    pending = dict(packages)
+    deadline = time.monotonic() + 180
+    max_mirrors = max((len(entries) for entries in servers.values()), default=0)
+    for index in range(max_mirrors):
+        if not pending or time.monotonic() >= deadline:
+            break
+        candidates = [
+            (name, f"{servers[repo][index].rstrip('/')}/{quote(name)}", size)
+            for name, (repo, size) in pending.items()
+            if index < len(servers.get(repo, ()))
+        ]
+        for start in range(0, len(candidates), 96):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return sorted(pending)
+            chunk = candidates[start:start + 96]
+            checked = available_package_urls(chunk, remaining)
+            pending = {name: entry for name, entry in pending.items() if name not in checked}
+            if report:
+                report(len(packages) - len(pending), len(packages))
+    return sorted(pending)
+
+
+def available_package_urls(packages, timeout):
+    command = [
+        "curl", "-q", "--silent", "--parallel", "--parallel-max", "16", "--head", "--location",
+        "--max-redirs", "2", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "3",
+        "--max-time", "8", "--write-out", "%{urlnum} %{http_code} %header{content-length} %{content_type}\\n",
+    ]
+    for _, url, _ in packages:
+        command.extend(["--output", os.devnull, "--url", url])
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=min(timeout, 55))
+        output = result.stdout
+    except subprocess.TimeoutExpired as error:
+        output = (error.stdout or b"").decode("utf-8", "replace")
+    except OSError:
+        return set()
+
+    available = set()
+    for line in output.splitlines():
+        # Empty Content-Length and Content-Type fields are meaningful.
+        fields = line.split(" ", 3)
+        if len(fields) != 4 or not fields[0].isdigit():
+            continue
+        index, status, length, content_type = fields
+        if status != "200" or int(index) >= len(packages) or content_type.startswith("text/html"):
+            continue
+        name, _, size = packages[int(index)]
+        if not length or (length.isdigit() and int(length) == size):
+            available.add(name)
+    return available

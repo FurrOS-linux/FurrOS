@@ -316,13 +316,11 @@ VIDEO_DESKTOPS = {"kde", "hyprland", "sway", "niri", "cosmic", "i3", "bspwm", "a
 MIN_PASSWORD_LENGTH = 8
 X11_VIDEO_DESKTOPS = {"i3", "bspwm", "awesome", "qtile"}
 
-# the kernel; "linux-furros" comes from [furros] once it is set up, so the stock kernel stays as the spare one
+# Keep the standard Arch kernel as a fallback when Zen or LTS is selected.
 KERNELS = [
     {"id": "linux", "name": "Обычное", "blurb": "Свежее ядро Arch. Подходит почти всем", "default": True},
     {"id": "linux-zen", "name": "Zen", "blurb": "Отзывчивее под нагрузкой: игры, стримы, музыка." + KERNEL_SPARES, "default": False},
     {"id": "linux-lts", "name": "LTS", "blurb": "Долгой поддержки: меньше сюрпризов, для работы и старого железа." + KERNEL_SPARES, "default": False},
-    {"id": "linux-furros", "name": "FurrOS", "blurb": "Сборка ядра на базе CachyOS. Нужен интернет во время установки",
-     "default": False},
 ]
 KERNEL_IDS = {k["id"] for k in KERNELS}
 

@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from repo_urls import read_mirrorlist
+from repository_signatures import RepositoryVerifier as _Verifier
 
 
 DRIVER_PACKAGES = frozenset({"nvidia-580xx-dkms", "nvidia-580xx-utils"})
@@ -67,49 +68,6 @@ def _read_index(index, names):
     if len({record[0] for record in index_entries.values()}) != 1:
         raise NvidiaRepoError("The signed NVIDIA archives have different versions")
     return index_entries
-
-
-class _Verifier:
-    def __init__(self, embedded, revoked, gpg_home):
-        self.fingerprint = (embedded / "furros.fingerprint").read_text(
-            encoding="ascii",
-        ).strip().upper()
-        self.revoked = {line.strip().upper() for line in revoked.read_text(encoding="ascii").splitlines()}
-        if not re.fullmatch("[0-9A-F]{40}", self.fingerprint) or self.fingerprint in self.revoked:
-            raise NvidiaRepoError("Invalid FurrOS repository signing key")
-        self.command = [
-            "gpg", "--no-options", "--homedir", str(gpg_home), "--batch",
-            "--no-autostart", "--no-auto-key-retrieve",
-        ]
-        certificate = str(embedded / "furros.gpg")
-        records = self._run("--with-colons", "--show-keys", "--", certificate)
-        primary = []
-        public = False
-        for record in records.splitlines():
-            fields = record.split(":")
-            if fields[0] in {"pub", "sub"}:
-                public = fields[0] == "pub"
-            elif fields[0] == "fpr" and public:
-                primary.append(fields[9])
-                public = False
-        if primary != [self.fingerprint]:
-            raise NvidiaRepoError("The FurrOS repository certificate does not match the pinned key")
-        self._run("--import", "--", certificate)
-
-    def _run(self, *args):
-        return subprocess.check_output(
-            [*self.command, *args], text=True, encoding="utf-8",
-            stderr=subprocess.DEVNULL, timeout=20,
-        )
-
-    def verify(self, artifact, signature):
-        status = self._run("--assert-signer", self.fingerprint, "--status-fd", "1",
-                           "--verify", str(signature), str(artifact))
-        valid = [line.split() for line in status.splitlines() if line.startswith("[GNUPG:] VALIDSIG ")]
-        if (not valid or any(len(fields) < 4 or fields[-1] != self.fingerprint or fields[2] in self.revoked
-                             for fields in valid)
-                or re.search(r"(?m)^\[GNUPG:\] (?:EXPSIG|EXPKEYSIG|REVKEYSIG) ", status)):
-            raise NvidiaRepoError("Invalid, expired or revoked NVIDIA repository signature")
 
 
 def _download(url, path, max_bytes, deadline, limit_seconds):

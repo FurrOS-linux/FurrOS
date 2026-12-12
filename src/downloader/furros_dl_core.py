@@ -475,10 +475,12 @@ class ParallelDownload:
                     with path.open("rb") as part:
                         shutil.copyfileobj(part, stream, CHUNK)
             valid = sha256_file(candidate, lambda *_: job._check_stop()) == digest
+            if valid:
+                # Keep the ranges if Windows prevents replacing the destination.
+                os.replace(candidate, dest)
             self.discard(name, size)
             if not valid:
                 return False
-            os.replace(candidate, dest)
             job.progress("download", done_before + size, job.b.size, 0)
             return True
         finally:
@@ -540,6 +542,11 @@ class Job:
             raise DLError("Остановлено. Запусти ещё раз — скачивание продолжится с того же места",
                           "Stopped. Start again — the download resumes from the same point")
 
+    def _report_check(self, done, total):
+        self._check_stop()
+        self.progress("check", done, total, 0)
+        self._check_stop()
+
     def expected_hash(self, timeout=60):
         want = self.expected_sha256.strip().lower() if self.expected_sha256 else self.b.iso_sha256(timeout=timeout)
         if not SHA256.fullmatch(want):
@@ -592,14 +599,11 @@ class Job:
 
     def run(self):
         b = self.b
+        self._check_stop()
         want = self.expected_hash()
         if self.local_iso is not None:
-            def checking(done, total):
-                self._check_stop()
-                self.progress("check", done, total, 0)
-
             if (os.path.getsize(self.local_iso) != b.size or
-                    sha256_file(self.local_iso, checking) != want):
+                    sha256_file(self.local_iso, self._report_check) != want):
                 raise DLError("Выбранный ISO не совпадает с текущим выпуском FurrOS.",
                               "The selected ISO does not match the current FurrOS release.")
             self.verified_sha256 = want
@@ -607,7 +611,7 @@ class Job:
         os.makedirs(self.dir, exist_ok=True)
         if os.path.exists(self.iso) and want and os.path.getsize(self.iso) == b.size:
             self.note("ISO уже скачан, проверяю…", "The ISO is already here, checking…")
-            if sha256_file(self.iso, lambda d, t: self.progress("check", d, t, 0)) == want:
+            if sha256_file(self.iso, self._report_check) == want:
                 self.verified_sha256 = want
                 return self.iso
         cache = Path(self.dir) / ".furros-downloads"
@@ -619,6 +623,7 @@ class Job:
         b = self.b
         cache.mkdir(exist_ok=True)
         split = b.pieces != [b.iso_name]
+        parallel = ParallelDownload(self, want) if b.project_mirrors else None
         verified, transfers = set(), {}
         self.note("Проверяю сохранённые части…", "Checking saved parts…")
         for name in b.pieces:
@@ -631,14 +636,25 @@ class Job:
                 transfers[name] = part
                 if part.is_file() and part.stat().st_size >= b.assets[name]["size"] and self.part_hash(name, want):
                     part.unlink()
-        need = b.size * (2 if split else 1) - sum(
-            min(p.stat().st_size, b.assets[name]["size"]) for name, p in transfers.items() if p.is_file())
+        saved_ranges = {}
+        additional = need = 0
+        for name, path in transfers.items():
+            if name in verified:
+                continue
+            size = b.assets[name]["size"]
+            have = min(path.stat().st_size, size) if path.is_file() else 0
+            saved = parallel.saved_bytes(name, size) if parallel else 0
+            saved_ranges[name] = saved
+            # The sequential transfer is the fallback with the smallest temporary footprint.
+            need = max(need, additional + size - have)
+            additional += size - have - saved
+        if split:
+            need = max(need, additional + b.size)
         missing = need - shutil.disk_usage(self.dir).free
         if missing > 0:
             raise DLError(f"В папке загрузки не хватает {human(missing)}. Освободи место или выбери другой диск.",
                           f"The download folder needs {human(missing, False)} more. Free space or choose another drive.")
         done_before = 0
-        parallel = ParallelDownload(self, want) if b.project_mirrors else None
         for name in b.pieces:
             dest = transfers[name]
             size = b.assets[name]["size"]
@@ -648,12 +664,12 @@ class Job:
             digest = self.part_hash(name, want)
             have = dest.stat().st_size if dest.is_file() else 0
             use_ranges = (parallel and SHA256.fullmatch(digest)
-                          and (not have or parallel.saved_bytes(name, size) > have))
+                          and (not have or saved_ranges[name] > have))
             if not (use_ranges and parallel.download(name, dest, done_before, digest)):
                 self._download(name, dest, done_before)
                 if digest:
                     self.note(f"Проверяю {name}…", f"Checking {name}…")
-                    if sha256_file(dest, lambda d, t: self.progress("check", d, t, 0)) != digest:
+                    if sha256_file(dest, self._report_check) != digest:
                         os.remove(dest)
                         raise DLError(f"SHA-256 файла {name} не совпал. Эта часть удалена и будет скачана заново при повторе.",
                                       f"The SHA-256 of {name} did not match. This part was removed and will download from scratch on retry.")
@@ -668,7 +684,7 @@ class Job:
             if split:
                 self._join(candidate, transfers)
             self.note("Проверяю готовый ISO…", "Checking the finished ISO…")
-            if sha256_file(candidate, lambda d, t: self.progress("check", d, t, 0)) != want:
+            if sha256_file(candidate, self._report_check) != want:
                 for part in transfers.values():
                     if part.parent == cache:
                         part.unlink(missing_ok=True)
@@ -676,8 +692,8 @@ class Job:
                               "The combined ISO failed SHA-256 verification. Its parts were removed. Retry or check the selected release.")
             os.replace(candidate, self.iso)
         finally:
-            if (split or Path(candidate).parent == cache) and os.path.exists(candidate):
-                os.remove(candidate)
+            if split:
+                Path(candidate).unlink(missing_ok=True)
         self.verified_sha256 = want
         if split:
             for name, part in transfers.items():
@@ -750,9 +766,11 @@ class Job:
             for name in self.b.pieces:
                 with open(transfers[name], "rb") as f:
                     while block := f.read(CHUNK * 8):
+                        self._check_stop()
                         out.write(block)
                         done += len(block)
                         self.progress("join", done, self.b.size, 0)
+        self._check_stop()
 
 
 def usb_disks():

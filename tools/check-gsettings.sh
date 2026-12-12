@@ -7,11 +7,14 @@ set -uo pipefail
 W=$(mktemp -d) || exit 1
 trap 'rm -rf -- "$W"' EXIT
 mkdir -p "$W/db" "$W/cache" "$W/x" "$W/schemas" || exit 1
+# DownloadUser needs to traverse the temporary directories to reach its downloads.
+chmod 0711 "$W" "$W/db" || exit 1
+chmod 0755 "$W/cache" || exit 1
 pacman_args=(--dbpath "$W/db")
 pacman "${pacman_args[@]}" -Sy >/dev/null || exit 1
-PKGS="gsettings-desktop-schemas cinnamon-desktop xapp mate-desktop marco mate-settings-daemon mate-control-center libmatekbd deepin-daemon dde-api"
+PKGS="gsettings-desktop-schemas gsettings-system-schemas cinnamon-desktop xapp mate-desktop marco mate-settings-daemon mate-control-center libmatekbd"
 for p in $PKGS; do
-    pacman "${pacman_args[@]}" -Sw --noconfirm --nodeps --nodeps --cachedir "$W/cache" "$p" >/dev/null 2>&1 || echo "WARN: $p did not download"
+    pacman "${pacman_args[@]}" -Sw --noconfirm --nodeps --nodeps --cachedir "$W/cache" "$p" >/dev/null || exit 1
 done
 for f in "$W"/cache/*.pkg.tar.zst; do
     [[ -f $f ]] || continue
@@ -19,8 +22,8 @@ for f in "$W"/cache/*.pkg.tar.zst; do
     bsdtar -xf "$f" -C "$W/x" 'usr/share/glib-2.0/schemas/*' 2>/dev/null
 done
 cp "$W"/x/usr/share/glib-2.0/schemas/* "$W/schemas/" || exit 1
-glib-compile-schemas "$W/schemas" || exit 1
-G=(gsettings --schemadir "$W/schemas")
+glib-compile-schemas --strict "$W/schemas" || exit 1
+G=(env XDG_DATA_DIRS="$W/empty" GSETTINGS_SCHEMA_DIR="$W/schemas" gsettings --schemadir "$W/schemas")
 FAILS=0
 chk() { # schema key value
     if ! "${G[@]}" list-keys "$1" 2>/dev/null | grep -Fx "$2" >/dev/null; then echo "FAIL $1 $2: no such key"; FAILS=$((FAILS+1)); return; fi

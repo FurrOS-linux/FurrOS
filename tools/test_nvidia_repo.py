@@ -118,25 +118,24 @@ class NvidiaRepositoryTests(unittest.TestCase):
                 nvidia_repo._read_index(self.root / "furros.db", self.names)
 
     def test_explicit_offline_mode_never_uses_network(self):
-        plan = {"offline": True, "_gpu": {"repo_packages": list(self.names)}}
+        plan = {"offline": True, "_work": self.root, "desktop": "xfce"}
         with patch.object(backend, "driver_repository") as packages:
-            backend.nvidia_legacy_driver(plan)
+            backend.check_additional_packages(plan, ["linux"], lambda targets: None)
         packages.assert_not_called()
 
-    def test_missing_driver_keeps_nouveau_and_leaves_headers_alone(self):
-        (self.root / "var/tmp").mkdir(parents=True)
-        plan = {"_gpu": {"repo_packages": ["linux-headers", *self.names]}}
-        with patch.object(backend, "MNT", self.root), \
-                patch.object(backend, "driver_repository",
-                             side_effect=nvidia_repo.NvidiaRepoError("no mirrors")), \
-                patch.object(backend, "run", return_value=""), \
-                patch.object(backend, "run_package_download") as download, \
-                patch.object(backend, "offer_skip") as fallback, \
-                patch.object(backend, "progress"):
-            backend.nvidia_legacy_driver(plan)
-        download.assert_not_called()
+    def test_missing_driver_is_skipped_during_package_preflight(self):
+        plan = {"_work": self.root, "desktop": "xfce",
+                "_gpu": {"repo_packages": ["linux-headers", *self.names]}}
+        with (patch.object(backend, "SHARE", self.root),
+              patch.object(backend, "signed_archive", return_value=self.root / "mirrorlist.pkg.tar.zst"),
+              patch.object(backend, "driver_repository",
+                           side_effect=nvidia_repo.NvidiaRepoError("no mirrors")),
+              patch.object(backend, "run", return_value=""),
+              patch.object(backend, "offer_skip") as fallback):
+            targets = backend.check_additional_packages(plan, ["linux"], lambda targets: None)
+        self.assertEqual(targets, ["linux"])
+        self.assertEqual(plan["_gpu"]["repo_packages"], [])
         fallback.assert_called_once()
-        self.assertNotIn("early_kms", plan["_gpu"])
 
     def test_furros_repo_registration_follows_package_transactions(self):
         etc = self.root / "etc"
@@ -158,7 +157,7 @@ class NvidiaRepositoryTests(unittest.TestCase):
                 patch.object(backend, "install_signed_archives"), patch.object(backend, "progress"), \
                 patch.object(backend, "step"), patch.object(backend, "release_installation_resources"), \
                 patch.object(backend, "run", side_effect=verify_before_registration):
-            backend.install_furros_repo(self.embedded, "xfce")
+            backend.install_furros_repo(self.embedded, None)
             self.assertNotIn("[furros]", conf.read_text())
             backend.finish({"kernel": "linux", "_furros_repo_installed": True})
             backend.enable_furros_repository()
