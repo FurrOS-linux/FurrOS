@@ -324,7 +324,7 @@ log "List of FurrOS files the installer copies to the new system"
            usr/local/bin/furros-ssh-setup usr/lib/furros/ssh-setup usr/share/applications/furros-ssh-setup.desktop usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy \
            usr/local/bin/furros-about usr/local/bin/furros-lapa usr/share/applications/furros-about.desktop etc/xdg/autostart/furros-lapa.desktop usr/share/furros-staya \
            usr/share/furros usr/share/backgrounds/furros usr/share/plymouth/themes/furros usr/share/grub/themes/furros \
-           usr/share/sddm/themes/furros usr/share/color-schemes/FurrOS.colors usr/share/konsole/FurrOS.profile \
+           usr/share/sddm/themes/furros usr/share/wayland-sessions/xfce-wayland-software.desktop usr/share/color-schemes/FurrOS.colors usr/share/konsole/FurrOS.profile \
            usr/share/konsole/FurrOS.colorscheme usr/share/fonts/furros usr/share/pixmaps/furros.png \
            usr/share/applications/furros-academy.desktop usr/share/applications/furros-welcome.desktop usr/share/applications/furros-customization.desktop \
            usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/furros-defaults.js \

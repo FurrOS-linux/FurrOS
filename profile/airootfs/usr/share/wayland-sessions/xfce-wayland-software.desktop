@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Xfce Wayland (software rendering)
+Name[ru]=Xfce Wayland (программная отрисовка)
+Name[pl]=Xfce Wayland (renderowanie programowe)
+Name[es]=Xfce Wayland (renderizado por software)
+Comment=Start Xfce Wayland when GPU rendering is unavailable
+Comment[ru]=Запустить Xfce Wayland, если отрисовка на видеокарте недоступна
+Comment[pl]=Uruchom Xfce Wayland, gdy renderowanie na karcie graficznej jest niedostępne
+Comment[es]=Iniciar Xfce Wayland cuando no esté disponible el renderizado por GPU
+Exec=/usr/bin/env WLR_RENDERER=pixman /usr/bin/startxfce4 --wayland
+TryExec=/usr/bin/startxfce4
+DesktopNames=XFCE
