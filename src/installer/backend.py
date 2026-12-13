@@ -360,7 +360,7 @@ def prepare(plan):
         if mirrors:
             progress(2, "Ответило зеркал: {0}. Быстрые поставлены первыми", mirrors)
         else:
-            progress(2, "Использую текущий список зеркал Arch Linux")
+            raise InstallError(T("Нет доступа к зеркалам Arch Linux. Подключись к Wi-Fi или по кабелю и повтори проверку."))
     prepare_keyring()
     run("sed -i 's/^#\\?ParallelDownloads.*/ParallelDownloads = 2/' /etc/pacman.conf")
     # Keep pacman's idle timeout and its built-in mirror fallback.
