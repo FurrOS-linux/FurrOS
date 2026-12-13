@@ -1490,25 +1490,13 @@ class AppsPage(Page):
         self.browser.buttonToggled.connect(self.sync)
         self.body.addLayout(brow)
 
-        self.body.addWidget(label(tr("Наборы"), "h2"))
-        grid = QGridLayout()
-        grid.setSpacing(14)
         self.checks = []
-        for i, b in enumerate([b for b in catalog.APP_BUNDLES if not b.get("group")]):
-            card = Card()
-            v = QVBoxLayout(card)
-            v.setContentsMargins(14, 10, 14, 12)
-            cb = QCheckBox(tr(b["name"]))
-            cb.setStyleSheet("font-weight: 800;")
-            cb.setChecked(b["default"])
-            cb.toggled.connect(self.sync)
-            v.addWidget(cb)
-            v.addWidget(label(tr(b["blurb"]), "dim"))
-            card.clicked.connect(cb.toggle)
-            card.setFocusPolicy(Qt.NoFocus)
-            self.checks.append((cb, b, card))
-            grid.addWidget(card, i // 3, i % 3)
-        self.body.addLayout(grid)
+        self.body.addWidget(label(tr("Наборы"), "h2"))
+        self.body.addLayout(self._bundle_grid([b for b in catalog.APP_BUNDLES if not b.get("group")]))
+
+        self.body.addWidget(label(tr("Обход блокировок"), "h2"))
+        self.body.addWidget(label(tr("Пакеты скачиваются и собираются из AUR во время установки, нужен интернет. Службы можно отключить в любой момент через systemctl"), "dim"))
+        self.body.addLayout(self._bundle_grid([b for b in catalog.APP_BUNDLES if b.get("group") == "bypass"]))
 
         self.body.addWidget(label(tr("Ядро"), "h2"))
         krow = QHBoxLayout()
@@ -1530,6 +1518,27 @@ class AppsPage(Page):
         self.body.addWidget(self.note)
         self.body.addStretch()
         self.sync()
+
+    def _bundle_grid(self, items):
+        grid = QGridLayout()
+        grid.setSpacing(14)
+        for column in range(3):
+            grid.setColumnStretch(column, 1)
+        for i, b in enumerate(items):
+            card = Card()
+            v = QVBoxLayout(card)
+            v.setContentsMargins(14, 10, 14, 12)
+            cb = QCheckBox(tr(b["name"]))
+            cb.setStyleSheet("font-weight: 800;")
+            cb.setChecked(b["default"])
+            cb.toggled.connect(self.sync)
+            v.addWidget(cb)
+            v.addWidget(label(tr(b["blurb"]), "dim"))
+            card.clicked.connect(cb.toggle)
+            card.setFocusPolicy(Qt.NoFocus)
+            self.checks.append((cb, b, card))
+            grid.addWidget(card, i // 3, i % 3)
+        return grid
 
     def enter(self):
         offline = self.plan.get("offline", False)
