@@ -16,8 +16,8 @@ An Arch Linux distribution using the standard Arch kernel. The live image runs X
 
 | ISO | Internet during installation | What you get |
 | --- | --- | --- |
-| [**Lite ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso?rev=b226dee) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso.sha256?rev=b226dee) | Required | Downloads packages from Arch Linux mirrors. Choose your desktop in the installer. |
-| [**Offline ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso?rev=b226dee) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso.sha256?rev=b226dee) | Optional | Xfce, Firefox and the standard Arch kernel are on the USB drive. |
+| [**Lite ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso?rev=432-keys) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso.sha256?rev=432-keys) | Required | Downloads packages from Arch Linux mirrors. Choose your desktop in the installer. |
+| [**Offline ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso?rev=432-keys) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso.sha256?rev=432-keys) | Optional | Xfce, Firefox and the standard Arch kernel are on the USB drive. |
 
 [Windows downloader (.exe)](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/FurrOS-Downloader-1.0-beta.4.3.2.exe) · [All files, signatures and migration instructions](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2)
 
