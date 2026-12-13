@@ -2029,6 +2029,50 @@ def configure_cosmic_autologin(username):
         offer_skip("COSMIC", T("Не удалось настроить автовход: {0}", error))
 
 
+BUILD_USER = "furros-build"
+BUILD_SUDOERS = "/etc/sudoers.d/99-furros-build"
+
+
+def aur_build(name):
+    folder = f"/home/{BUILD_USER}/{name}"
+    limit = ["timeout", "--kill-after=10s", "900s", "runuser", "-l", BUILD_USER, "-c"]
+    run([*limit, f"git clone --depth 1 {shlex.quote(f'https://aur.archlinux.org/{name}.git')} {shlex.quote(folder)}"],
+        chroot=True, detail=True)
+    run([*limit, f"cd {shlex.quote(folder)} && makepkg --syncdeps --noconfirm --needed --nocheck"],
+        chroot=True, detail=True, env={"LC_ALL": "C"})
+    archives = [path.name for path in sorted(Path(str(MNT) + folder).glob("*.pkg.tar.*")) if path.suffix != ".sig"]
+    if not archives and not DRY:
+        raise InstallError(T("Не удалось собрать пакет: {0}", name))
+    run(["pacman", "-U", "--noconfirm", "--needed", *[f"{folder}/{archive}" for archive in archives]],
+        chroot=True, detail=True)
+
+
+def bypass_setup(plan):
+    bundles = [bundle for bundle in selected_app_bundles(plan) if bundle.get("aur")]
+    if not bundles:
+        return
+    run(["useradd", "-m", "-s", "/bin/bash", BUILD_USER], chroot=True)
+    write(BUILD_SUDOERS, f"{BUILD_USER} ALL=(root) NOPASSWD: /usr/bin/pacman\n", 0o440)
+    try:
+        for bundle in bundles:
+            for name in bundle["aur"]:
+                progress(88, "Собираю {0} из AUR", name)
+                try:
+                    aur_build(name)
+                except InstallError as error:
+                    skip_app_bundle(plan, bundle, error)
+                    break
+    finally:
+        run(["userdel", "-r", BUILD_USER], chroot=True, check=False)
+        run(["rm", "-f", BUILD_SUDOERS], chroot=True, check=False)
+    for bundle in selected_app_bundles(plan):
+        for unit in bundle.get("units", []):
+            if not DRY and not (MNT / "usr/lib/systemd/system" / unit).is_file():
+                warn("Служба не найдена: {0}", unit)
+                continue
+            run(["systemctl", "enable", unit], chroot=True, check=False)
+
+
 def extras(plan):
     step("extras")
     apps = plan.get("apps", [])
@@ -2061,6 +2105,7 @@ def extras(plan):
         # ntsync: Wine/Proton use the kernel's NT sync primitives when the device exists (fewer stutters)
         write("/etc/modules-load.d/furros-ntsync.conf", "ntsync\n")
         write("/etc/udev/rules.d/80-furros-ntsync.rules", 'KERNEL=="ntsync", MODE="0666"\n')
+    bypass_setup(plan)
     if "snapshots" in apps and plan.get("filesystem") == "btrfs":
         progress(89, "Настраиваю снимки Snapper")
         snapshot_dir = MNT / ".snapshots"

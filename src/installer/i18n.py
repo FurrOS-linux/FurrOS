@@ -1053,6 +1053,22 @@ _T = [
   "La partición de Windows cambió de forma inesperada. Se detuvo la instalación. Guarda el registro y deja las particiones intactas."),
  ("Слишком короткий: минимум {0} символов", "Too short: at least {0} characters",
   "Za krótkie: co najmniej {0} znaków", "Demasiado corta: al menos {0} caracteres"),
+ ("Обход блокировок", "Censorship bypass", "Obchodzenie blokad", "Evasión de bloqueos"),
+ ("Пакеты скачиваются и собираются из AUR во время установки, нужен интернет. Службы можно отключить в любой момент через systemctl",
+  "Packages are downloaded and built from the AUR during installation, so an internet connection is required. You can turn the services off at any time with systemctl",
+  "Pakiety są pobierane i budowane z AUR podczas instalacji, wymagane jest połączenie z internetem. Usługi można wyłączyć w dowolnej chwili przez systemctl",
+  "Los paquetes se descargan y compilan desde AUR durante la instalación, hace falta conexión a internet. Puedes desactivar los servicios en cualquier momento con systemctl"),
+ ("Обход блокировок сайтов и видео на уровне сети. Собирается из AUR при установке, служба включается сама.",
+  "Network-level bypass for blocked sites and video. Built from the AUR during installation; the service turns on by itself.",
+  "Obchodzenie blokad stron i wideo na poziomie sieci. Budowane z AUR podczas instalacji, usługa włącza się sama.",
+  "Evasión de bloqueos de sitios y vídeo a nivel de red. Se compila desde AUR durante la instalación y el servicio se activa solo."),
+ ("Локальный прокси, который ускоряет Telegram через WebSocket. Собирается из AUR, живёт в трее.",
+  "A local proxy that speeds up Telegram over WebSocket. Built from the AUR, lives in the tray.",
+  "Lokalne proxy przyspieszające Telegram przez WebSocket. Budowane z AUR, działa w zasobniku.",
+  "Un proxy local que acelera Telegram mediante WebSocket. Se compila desde AUR y vive en la bandeja."),
+ ("Собираю {0} из AUR", "Building {0} from the AUR", "Buduję {0} z AUR", "Compilando {0} desde AUR"),
+ ("Не удалось собрать пакет: {0}", "Could not build the package: {0}", "Nie udało się zbudować pakietu: {0}", "No se pudo compilar el paquete: {0}"),
+ ("Служба не найдена: {0}", "Service not found: {0}", "Nie znaleziono usługi: {0}", "Servicio no encontrado: {0}"),
 ]
 # fmt: on
 
