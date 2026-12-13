@@ -32,12 +32,14 @@ loginctl list-sessions --no-legend | grep -E 'sddm|lightdm|gdm|greeter'
 """
 
 
-def install(offline):
+def install(offline, test_aur=False):
     plan = dict(mode="whole", disk="/dev/vda", filesystem="ext4", username="furqa",
                 password=secrets.token_hex(16), hostname="furqa", desktop="xfce",
                 offline=offline, kernel="linux", apps=[], locale="en_US.UTF-8",
                 ui_lang="en", timezone="UTC", layouts=["us"], autologin=False)
-    network = 'test -z "$(ip route show default)"' if offline else "nm-online -q -t 120\nip route show default | grep default"
+    if test_aur:
+        plan["live_apps" if offline else "apps"] = ["bypass-zapret2", "bypass-tgwsproxy"]
+    network = 'test -z "$(ip route show default)"' if offline and not test_aur else "nm-online -q -t 120\nip route show default | grep default"
     return f"""
 test -d /run/archiso
 test "$(lsblk -dn -o SERIAL /dev/vda)" = FURROSQA
@@ -60,7 +62,7 @@ def boot(args, phase, script, iso=None):
            "-drive", "if=pflash,format=raw,file=vars.fd",
            "-drive", "if=none,id=target,format=qcow2,file=disk.qcow2",
            "-device", "virtio-blk-pci,drive=target,serial=FURROSQA",
-           "-nic", "none" if args.mode == "offline" else "user,model=virtio-net-pci",
+           "-nic", "none" if args.mode == "offline" and not args.test_aur else "user,model=virtio-net-pci",
            "-fw_cfg", "name=opt/furros/check,file=guest.sh"]
     if iso:
         cmd.extend(["-cdrom", str(iso), "-boot", "order=d"])
@@ -92,7 +94,11 @@ def main():
     parser.add_argument("--migrator", type=Path, help="trusted standalone guided migration script")
     parser.add_argument("--accel", choices=["kvm", "tcg"], default="kvm")
     parser.add_argument("--timeout", type=int, default=5400, help="seconds per boot")
+    parser.add_argument("--test-aur", action="store_true",
+                        help="Use networking even on Offline and check both optional AUR packages after reboot")
     args = parser.parse_args()
+    if args.test_aur and args.mode == "migration":
+        parser.error("--test-aur requires a Lite or Offline ISO")
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
     if args.mode == "migration" and not args.migrator:
@@ -122,12 +128,28 @@ bash /sys/firmware/qemu_fw_cfg/by_name/opt/furros/migrate/raw --check
         boot(args, "migration-2", migrate)
     else:
         subprocess.run(create + ["disk.qcow2", "40G"], check=True)
-        boot(args, "install", install(args.mode == "offline"), args.image)
+        boot(args, "install", install(args.mode == "offline", args.test_aur), args.image)
     checks = CHECK
     if args.mode == "offline":
         checks += "pacman -Q firefox xfce4-session\n"
     if args.mode == "migration":
         checks += "test -s /var/lib/furros-migration/4.3/guided-complete\npacman -Q furrboot\n"
+    if args.test_aur:
+        checks += """
+pacman -Q zapret2-bin tg-ws-proxy-bin
+test -x /usr/bin/tg-ws-proxy
+test -s /usr/share/applications/tg-ws-proxy.desktop
+test ! -e /etc/sudoers.d/99-furros-build
+if grep -q '^furbuild-' /etc/passwd; then exit 1; fi
+systemctl is-enabled zapret2.service
+grep -qx 'NFQWS2_ENABLE=1' /opt/zapret2/config
+for attempt in {1..60}; do
+    if systemctl is-active --quiet zapret2.service && pgrep -x nfqws2; then break; fi
+    sleep 2
+done
+systemctl is-active zapret2.service
+pgrep -x nfqws2
+"""
     boot(args, "installed", checks)
 
 

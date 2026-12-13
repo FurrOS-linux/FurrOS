@@ -23,9 +23,9 @@ from PySide6.QtWidgets import (
 )
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "drivers"))
 sys.path.insert(0, str(HERE.parent / "wallpapers"))
+sys.path.insert(0, str(HERE))
 import catalog  # noqa: E402
 from furros_wallpaper_assets import load_video_manifest  # noqa: E402
 from i18n import STRINGS  # noqa: E402
@@ -1481,7 +1481,7 @@ class AppsPage(Page):
     subtitle = "Отметь всё, что пригодится. Потом можно доставить что угодно через терминал или магазин"
     step_name = "Программы"
     mood = "hoodie"
-    tip = "Всё это можно поставить и потом командой sudo pacman -S. В «Школе Лапы» есть целый урок про это!"
+    tip = "Программы из официальных репозиториев можно поставить позже через pacman. Для пакетов AUR нужна отдельная сборка."
 
     def __init__(self, win):
         super().__init__(win)
@@ -1509,7 +1509,7 @@ class AppsPage(Page):
         self.body.addLayout(self._bundle_grid([b for b in catalog.APP_BUNDLES if not b.get("group")]))
 
         self.body.addWidget(label(tr("Обход блокировок"), "h2"))
-        self.body.addWidget(label(tr("Пакеты скачиваются и собираются из AUR во время установки, нужен интернет. Службы можно отключить в любой момент через systemctl"), "dim"))
+        self.body.addWidget(label(tr("Для сборки из AUR нужен интернет. Zapret2 запускается при загрузке системы, TG WS Proxy — из меню приложений."), "dim"))
         self.body.addLayout(self._bundle_grid([b for b in catalog.APP_BUNDLES if b.get("group") == "bypass"]))
 
         self.body.addWidget(label(tr("Ядро"), "h2"))
@@ -1579,7 +1579,7 @@ class AppsPage(Page):
             self._offline = offline
             for cb, b, _ in self.checks:
                 cb.blockSignals(True)
-                cb.setChecked(False if offline else b["default"])
+                cb.setChecked(not offline and cb.isEnabled() and b["default"])
                 cb.blockSignals(False)
             self.chromium.setChecked(False)
             if offline:
@@ -1588,8 +1588,9 @@ class AppsPage(Page):
                         button.setChecked(True)
         apps = []
         for cb, b, card in self.checks:
-            card.setSelected(cb.isChecked())
-            if cb.isChecked():
+            selected = cb.isEnabled() and cb.isChecked()
+            card.setSelected(selected)
+            if selected:
                 apps.append(b["id"])
         if offline:
             if self.chromium.isChecked():

@@ -24,9 +24,9 @@ import tomllib
 from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "drivers"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "wallpapers"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import catalog  # noqa: E402
 import furros_hw  # noqa: E402
 from furros_wallpaper_assets import fetch_video, load_video_manifest  # noqa: E402
@@ -221,7 +221,7 @@ def validate_plan(plan):
                                 or plan.get("kernel", "linux") != "linux" or plan.get("apps")):
         raise InstallError("The offline profile requires Xfce, the standard kernel and no optional app bundles")
     live_apps = plan.get("live_apps", [])
-    allowed = {b["id"] for b in catalog.APP_BUNDLES if not b.get("group") or b["id"] == "browser-chromium"}
+    allowed = {b["id"] for b in catalog.APP_BUNDLES if b.get("group") in (None, "bypass") or b["id"] == "browser-chromium"}
     if not isinstance(live_apps, list) or (live_apps and not plan.get("offline")) or any(
             not isinstance(item, str) or item not in allowed for item in live_apps):
         raise InstallError("Invalid Live app selection")
@@ -2029,48 +2029,82 @@ def configure_cosmic_autologin(username):
         offer_skip("COSMIC", T("Не удалось настроить автовход: {0}", error))
 
 
-BUILD_USER = "furros-build"
-BUILD_SUDOERS = "/etc/sudoers.d/99-furros-build"
+def aur_download(command):
+    """Retry downloads only. Never replay a package transaction or an integrity failure."""
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            return run(command, chroot=True, detail=True)
+        except InstallError as error:
+            reason = str(error).lower()
+            transient = ("could not resolve", "couldn't resolve", "timed out", "timeout",
+                         "connection reset", "failed to connect", "couldn't connect", "early eof",
+                         "http 5", "error: 5", "network is unreachable", "transfer closed",
+                         "curl: (18)", "curl: (28)", "curl: (56)", "tls connection")
+            if attempt == DOWNLOAD_ATTEMPTS or not any(marker in reason for marker in transient):
+                raise
+            out(f"AUR: {error} (retry {attempt}/{DOWNLOAD_ATTEMPTS - 1})")
+            time.sleep(2 ** attempt)
 
 
-def aur_build(name):
-    folder = f"/home/{BUILD_USER}/{name}"
-    limit = ["timeout", "--kill-after=10s", "900s", "runuser", "-l", BUILD_USER, "-c"]
-    run([*limit, f"git clone --depth 1 {shlex.quote(f'https://aur.archlinux.org/{name}.git')} {shlex.quote(folder)}"],
-        chroot=True, detail=True)
-    run([*limit, f"cd {shlex.quote(folder)} && makepkg --syncdeps --noconfirm --needed --nocheck"],
-        chroot=True, detail=True, env={"LC_ALL": "C"})
-    archives = [path.name for path in sorted(Path(str(MNT) + folder).glob("*.pkg.tar.*")) if path.suffix != ".sig"]
-    if not archives and not DRY:
+def aur_build(bundle, user):
+    name, commit, version = bundle["aur"]
+    home = f"/var/tmp/{user}"
+    folder = f"{home}/{name}"
+    prefix = ["timeout", "--kill-after=10s", "900s", "runuser", "-u", user, "--",
+              "env", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", f"HOME={home}"]
+    # Fetch into a new repository. Never evaluate an unreviewed PKGBUILD from the branch tip.
+    run([*prefix, "git", "init", "-q", folder], chroot=True, detail=True)
+    git = [*prefix, "git", "-C", folder]
+    aur_download([*git, "fetch", "--no-tags", f"https://aur.archlinux.org/{name}.git", "HEAD"])
+    run([*git, "checkout", "--detach", commit], chroot=True, detail=True)
+    # Dependencies come from the normal signed pacman transaction. No sudo access for makepkg.
+    makepkg = [*prefix, "bash", "-c", 'cd "$1" && shift && exec makepkg "$@"', "build", folder]
+    aur_download([*makepkg, "--verifysource", "--noconfirm"])
+    run([*makepkg, "--noconfirm", "--nocheck"], chroot=True, detail=True)
+    archive = f"{folder}/{name}-{version}-x86_64.pkg.tar.zst"
+    target = MNT / archive.lstrip("/")
+    if not DRY and (target.is_symlink() or not target.is_file()):
         raise InstallError(T("Не удалось собрать пакет: {0}", name))
-    run(["pacman", "-U", "--noconfirm", "--needed", *[f"{folder}/{archive}" for archive in archives]],
-        chroot=True, detail=True)
+    run(["pacman", "-U", "--noconfirm", "--needed", archive], chroot=True, detail=True)
+    run(["pacman", "-Q", name], chroot=True, detail=True)
+    run(["test", "-x", bundle["executable"]], chroot=True, detail=True)
+
+
+def enable_zapret():
+    config = MNT / "opt/zapret2/config"
+    if not DRY:
+        settings = config.read_text(encoding="utf-8")
+        if "NFQWS2_ENABLE=0" in settings.splitlines():
+            settings = re.sub(r"^NFQWS2_ENABLE=0$", "NFQWS2_ENABLE=1", settings, flags=re.MULTILINE)
+            config.write_text(settings, encoding="utf-8")
+        if "NFQWS2_ENABLE=1" not in settings.splitlines():
+            raise InstallError("Invalid NFQWS2_ENABLE in /opt/zapret2/config")
+    run(["systemctl", "enable", "zapret2.service"], chroot=True, detail=True)
+    run(["systemctl", "is-enabled", "zapret2.service"], chroot=True, detail=True)
 
 
 def bypass_setup(plan):
     bundles = [bundle for bundle in selected_app_bundles(plan) if bundle.get("aur")]
     if not bundles:
         return
-    run(["useradd", "-m", "-s", "/bin/bash", BUILD_USER], chroot=True)
-    write(BUILD_SUDOERS, f"{BUILD_USER} ALL=(root) NOPASSWD: /usr/bin/pacman\n", 0o440)
-    try:
-        for bundle in bundles:
-            for name in bundle["aur"]:
-                progress(88, "Собираю {0} из AUR", name)
-                try:
-                    aur_build(name)
-                except InstallError as error:
-                    skip_app_bundle(plan, bundle, error)
-                    break
-    finally:
-        run(["userdel", "-r", BUILD_USER], chroot=True, check=False)
-        run(["rm", "-f", BUILD_SUDOERS], chroot=True, check=False)
-    for bundle in selected_app_bundles(plan):
-        for unit in bundle.get("units", []):
-            if not DRY and not (MNT / "usr/lib/systemd/system" / unit).is_file():
-                warn("Служба не найдена: {0}", unit)
-                continue
-            run(["systemctl", "enable", unit], chroot=True, check=False)
+    for bundle in bundles:
+        user = "furbuild-" + os.urandom(6).hex()
+        progress(88, "Собираю {0} из AUR", bundle["aur"][0])
+        try:
+            run(["useradd", "--system", "--create-home", "--home-dir", f"/var/tmp/{user}",
+                 "--shell", "/usr/bin/nologin", user], chroot=True, detail=True)
+            try:
+                aur_build(bundle, user)
+            finally:
+                run(["userdel", "-r", user], chroot=True, detail=True)
+        except InstallError as error:
+            skip_app_bundle(plan, bundle, error)
+            continue
+        if bundle["id"] == "bypass-zapret2":
+            try:
+                enable_zapret()
+            except (InstallError, OSError) as error:
+                warn("Zapret2 установлен, но службу включить не удалось: {0}", error)
 
 
 def extras(plan):
