@@ -349,9 +349,7 @@ def prepare(plan):
     if plan.get("offline"):
         if not DRY and not all((OFFLINE_REPO / f"{repo}.db").is_file() for repo in ("core", "extra")):
             raise InstallError(T("В этом образе нет пакетов для установки без интернета."))
-        progress(3, "Проверяю ключи Arch Linux")
-        for flag in ("--init", "--populate"):
-            run(["pacman-key", flag], detail=True)
+        prepare_keyring()
         return
     progress(1, "Проверяю интернет и часы")
     run("timedatectl set-ntp true", check=False)
@@ -370,18 +368,33 @@ def prepare(plan):
     if wants_multilib(plan):
         run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' /etc/pacman.conf")
     # Verify a signed package even when archlinux-keyring is already up to date.
+    progress(3, "Загружаю обновления ключей Arch Linux")
     run_package_download(["pacman", "-Sy", "--noconfirm", "archlinux-keyring"], 3)
 
 
 def prepare_keyring():
     progress(3, "Проверяю ключи Arch Linux")
-    # pacstrap verifies downloads with the live keyring, even with -K.
-    # Cold keyring initialization can take several minutes in an emulated VM.
+    # Archiso owns the live keyring. Join its oneshot instead of running a second
+    # pacman-key concurrently, including when installing from local packages.
+    unit = "pacman-init.service"
     try:
-        run(["timeout", "240s", "systemctl", "start", "pacman-init.service"], detail=True)
+        run(["timeout", "15s", "systemctl", "--no-block", "start", unit], detail=True)
+        if DRY:
+            return
+        start = time.monotonic()
+        while True:
+            state = run(["timeout", "10s", "systemctl", "show", "-p", "ActiveState",
+                         "--value", unit], detail=True, quiet=True).strip()
+            if state == "active":
+                return
+            elapsed = int(time.monotonic() - start)
+            if state == "failed" or elapsed >= 240:
+                raise InstallError(f"{unit}: {state} ({elapsed}s)")
+            progress(3, "Подготовка ключей Arch Linux · {0} с", elapsed)
+            time.sleep(3)
     except InstallError as error:
-        run(["systemctl", "--no-pager", "status", "pacman-init.service", "systemd-time-wait-sync.service"], check=False)
-        raise InstallError(T("Не удалось подготовить ключи Arch Linux. Проверь дату, время и подключение к интернету.")) from error
+        run(["timeout", "10s", "journalctl", "--no-pager", "-b", "-u", unit, "-n", "25"], check=False)
+        raise InstallError(T("Не удалось подготовить ключи Arch Linux. Проверь дату и время. Подробности в журнале: {0}", error)) from error
 
 
 def release_previous_installation(_plan):

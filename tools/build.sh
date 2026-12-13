@@ -103,6 +103,14 @@ fi
 
 log "Overlay FurrOS files"
 cp -rT "$SRC/profile/airootfs" "$AIR"
+# Archiso queues this local operation behind time-sync.target even without a network.
+# Keep the keyring mount and verification intact. Only change ordering in the Live image.
+key_unit="$AIR/etc/systemd/system/pacman-init.service"
+sed -i -E '/^After=/s/(^After=|[[:space:]])time-sync\.target([[:space:]]|$)/\1\2/g' "$key_unit"
+grep -Eq '^After=.*etc-pacman\.d-gnupg\.mount' "$key_unit" || {
+    echo 'Missing archiso keyring mount dependency' >&2
+    exit 1
+}
 python3 "$SRC/src/installer/backend.py" --verify-desktop-templates "$AIR/usr/share/furros/skel"
 mkdir -p "$AIR/usr/lib/furros"
 printf '%s\n' "$BUILD_VERSION" > "$AIR/usr/share/furros/build-version"

@@ -10,6 +10,26 @@ import backend
 
 
 class PackagePreflightTests(unittest.TestCase):
+    def test_offline_keyring_joins_live_service_without_network(self):
+        with (tempfile.TemporaryDirectory() as folder, patch.object(backend, "OFFLINE_REPO", Path(folder)),
+              patch.object(backend, "DRY", False), patch.object(backend.time, "sleep"),
+              patch.object(backend, "run", side_effect=["", "activating", "active"]) as run):
+            for repo in ("core", "extra"):
+                (Path(folder) / f"{repo}.db").touch()
+            backend.prepare({"offline": True})
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(len(commands), 3)
+        self.assertTrue(all("pacman-init.service" in cmd for cmd in commands))
+        self.assertIn("--no-block", commands[0])
+
+    def test_keyring_failure_or_timeout_stops_before_disk_changes(self):
+        for state in ("failed", "activating"):
+            with (patch.object(backend, "DRY", False), patch.object(backend.time, "monotonic", side_effect=[0, 241]),
+                  patch.object(backend, "run", side_effect=["", state, "journal"]) as run):
+                with self.assertRaises(backend.InstallError):
+                    backend.prepare_keyring()
+                self.assertIn("journalctl", run.call_args.args[0])
+
     def test_iso_base_does_not_download_apps_by_default(self):
         plan = dict(offline=True, apps=[], _base_packages=["linux"])
         with (patch.object(backend, "install_base_packages") as base,
