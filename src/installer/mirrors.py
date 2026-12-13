@@ -2,6 +2,7 @@
 
 import os
 import platform
+import random
 import re
 import stat
 import subprocess
@@ -18,22 +19,22 @@ PROBE_WORKERS = 16
 SERVER_LINE = re.compile(r"\s*Server\s*=\s*(\S+)(?:\s*#.*)?\s*$")
 
 
-def probe(server):
+def probe(server, sample_bytes=SAMPLE_BYTES):
     arch = platform.machine().lower().replace("amd64", "x86_64")
     database = server.replace("$repo", "extra").replace("$arch", arch).rstrip("/") + "/extra.db"
     try:
         result = subprocess.run(
             ["curl", "-q", "--silent", "--fail", "--location", "--max-redirs", "2",
              "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "2",
-             "--max-time", str(PROBE_SECONDS), "--range", f"0-{SAMPLE_BYTES - 1}",
-             "--max-filesize", str(SAMPLE_BYTES), "--output", os.devnull,
+             "--max-time", str(PROBE_SECONDS), "--range", f"0-{sample_bytes - 1}",
+             "--max-filesize", str(sample_bytes), "--output", os.devnull,
              "--write-out", "%{http_code} %{size_download} %{time_total}", "--", database],
             capture_output=True, text=True, timeout=PROBE_SECONDS + 1,
         )
         if result.returncode:
             return None
         code, size, seconds = result.stdout.split()
-        if code == "206" and int(size) == SAMPLE_BYTES:
+        if code == "206" and int(size) == sample_bytes:
             elapsed = float(seconds)
             return elapsed if elapsed > 0 else None
     except (OSError, subprocess.TimeoutExpired, ValueError):
@@ -62,14 +63,7 @@ def rank_mirrors(candidates, report=None):
     return sorted((server for server in candidates if server in results), key=results.__getitem__)
 
 
-def prioritize_mirrorlist(mirrorlist, report=None):
-    """Test every enabled HTTPS mirror and keep unresponsive entries as fallbacks."""
-    try:
-        path = mirrorlist.resolve(strict=True)
-        original = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        return 0
-
+def mirror_candidates(original):
     lines = [(line, match[1] if (match := SERVER_LINE.fullmatch(line)) else None)
              for line in original.splitlines()]
     candidates = []
@@ -84,6 +78,34 @@ def prioritize_mirrorlist(mirrorlist, report=None):
                 or url.query or url.fragment or "$repo" not in url.path):
             continue
         candidates.append(server)
+    return lines, list(dict.fromkeys(candidates))
+
+
+def check_connection(mirrorlist):
+    """Read-only check for the wizard. Never rewrite the live mirror list here."""
+    try:
+        _, servers = mirror_candidates(mirrorlist.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError):
+        return False
+    if not servers:
+        return False
+    # Include geographically distinct fallbacks even on long country-sorted lists.
+    sample = servers[:2] + random.sample(servers[2:], min(6, len(servers[2:])))
+    pool = ThreadPoolExecutor(max_workers=8)
+    try:
+        return any(f.result() is not None for f in as_completed(pool.submit(probe, s, 1024) for s in sample))
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def prioritize_mirrorlist(mirrorlist, report=None):
+    """Test every enabled HTTPS mirror and keep unresponsive entries as fallbacks."""
+    try:
+        path = mirrorlist.resolve(strict=True)
+        original = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return 0
+    lines, candidates = mirror_candidates(original)
     ranked = rank_mirrors(candidates, report)
     if not ranked:
         return 0

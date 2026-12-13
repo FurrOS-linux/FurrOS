@@ -27,6 +27,7 @@ sys.path.insert(0, str(HERE.parent / "drivers"))
 sys.path.insert(0, str(HERE.parent / "wallpapers"))
 sys.path.insert(0, str(HERE))
 import catalog  # noqa: E402
+from mirrors import check_connection  # noqa: E402
 from furros_wallpaper_assets import load_video_manifest  # noqa: E402
 from i18n import STRINGS  # noqa: E402
 from terms import TERMS  # noqa: E402
@@ -598,6 +599,72 @@ class TermsPage(Page):
         return self.accept.isChecked()
 
 
+class NetworkCheck(QObject):
+    status = Signal(str, str)
+
+    def __init__(self, page, layout):
+        super().__init__(page)
+        self.ready = False
+        self.generation = 0
+        self.worker = Async(self)
+        self.worker.done.connect(self.result)
+        self.timer = QTimer(self, singleShot=True)
+        self.timer.timeout.connect(self.check)
+        self.actions = QWidget()
+        row = QHBoxLayout(self.actions)
+        row.setContentsMargins(0, 0, 0, 0)
+        connect = button(tr("Подключиться к сети"), "primary")
+        connect.clicked.connect(self.connect_network)
+        row.addWidget(connect)
+        self.retry = button(tr("Проверить снова"))
+        self.retry.clicked.connect(self.check)
+        row.addWidget(self.retry)
+        row.addStretch()
+        layout.addWidget(self.actions)
+        self.actions.hide()
+
+    def connect_network(self):
+        if not QProcess.startDetached("xfce4-terminal", ["--disable-server", "-x", "nmtui", "connect"])[0]:
+            QMessageBox.information(self.actions, tr("Интернет"),
+                                    tr("Открой меню сети на панели Live и выбери Wi-Fi."))
+
+    def stop(self):
+        self.generation += 1
+        self.timer.stop()
+        self.actions.hide()
+
+    def check(self):
+        self.timer.stop()
+        self.generation += 1
+        self.ready = False
+        self.retry.setEnabled(False)
+        if DRY:
+            self.result(str(self.generation), True)
+            return
+        if self.actions.isHidden():
+            self.status.emit("wait", tr("Проверяю доступ к зеркалам Arch Linux…"))
+        self.worker.run(str(self.generation), lambda: check_connection(Path("/etc/pacman.d/mirrorlist")))
+
+    def result(self, key, result):
+        if key != str(self.generation):
+            return
+        self.ready = result is True
+        self.actions.setVisible(not self.ready)
+        self.retry.setEnabled(True)
+        if self.ready:
+            self.status.emit("ok", tr("Зеркало Arch Linux доступно."))
+            if not DRY:
+                self.timer.start(30000)
+        else:
+            text = tr("Нет доступа к зеркалам Arch Linux. Подключись к Wi-Fi или по кабелю и повтори проверку.")
+            if not has_offline_packages():
+                text += " " + tr("Если подключиться не получается, скачай образ FurrOS Offline на другом устройстве.")
+            else:
+                text += " " + tr("Без интернета можно установить Xfce. Для других рабочих столов понадобится интернет.")
+            self.status.emit("bad", text)
+            self.timer.start(5000)
+
+
 class ChecksPage(Page):
     title = "Проверка готовности"
     subtitle = "Смотрю, подходит ли компьютер для FurrOS"
@@ -627,6 +694,9 @@ class ChecksPage(Page):
             h.addLayout(text, 1)
             self.rows[key] = (icon, det)
             self.body.addWidget(card)
+            if key == "net":
+                self.network = NetworkCheck(self, text)
+                self.network.status.connect(lambda level, msg: self.set("net", level, msg))
         again = button(tr("Проверить снова"))
         again.clicked.connect(self.enter)
         self.body.addWidget(again, 0, Qt.AlignLeft)
@@ -648,7 +718,7 @@ class ChecksPage(Page):
         if has_offline_packages():
             self.set("net", "ok", tr("Без интернета можно установить Xfce. Для других рабочих столов понадобится интернет."))
         else:
-            self.set("net", "warn", tr("Проверю зеркало пакетов перед изменением диска."))
+            self.network.check()
         uefi = Path("/sys/firmware/efi").exists() or (DRY and os.environ.get("FURROS_DRY_BIOS") != "1")
         self.plan["_uefi"] = uefi
         self.set("boot", "ok", tr("UEFI: современный режим, всё отлично") if uefi
@@ -683,6 +753,9 @@ class ChecksPage(Page):
         self.check_gpu()
         self.set("power", "warn" if on_battery else "ok",
                  tr("Ноутбук работает от батареи. Лучше подключить зарядку") if on_battery else tr("Всё в порядке"))
+
+    def leave(self):
+        self.network.stop()
 
     def check_gpu(self):
         """Which graphics drivers will be installed (same logic as the backend and furros-drivers)."""
@@ -1848,6 +1921,10 @@ class SummaryPage(Page):
         super().__init__(win)
         self.box = QVBoxLayout()
         self.box.setSpacing(10)
+        self.net_label = label("")
+        self.body.addWidget(self.net_label)
+        self.network = NetworkCheck(self, self.body)
+        self.network.status.connect(self.network_status)
         self.body.addLayout(self.box)
         self.danger = QFrame()
         self.danger.setObjectName("danger")
@@ -1860,7 +1937,17 @@ class SummaryPage(Page):
         self.body.addWidget(self.danger)
         self.body.addStretch()
 
+    def network_status(self, level, text):
+        self.net_label.setText(f"<b style='color:{C['danger']}'>✕ {text}</b>" if level == "bad" else text)
+        self.changed.emit()
+
+    def leave(self):
+        self.network.stop()
+
     def enter(self):
+        self.net_label.setVisible(not self.plan.get("offline"))
+        if not self.plan.get("offline"):
+            self.network.check()
         while self.box.count():
             it = self.box.takeAt(0)
             if it.widget():
@@ -1958,7 +2045,8 @@ class SummaryPage(Page):
         self.changed.emit()
 
     def valid(self):
-        return (self.confirm.isChecked() and self.win.pages[4].valid()
+        return ((self.plan.get("offline") or self.network.ready)
+                and self.confirm.isChecked() and self.win.pages[4].valid()
                 and (self.plan.get("mode") != "manual" or not self.plan.get("encrypt")
                      or self.plan.get("manual_luks_format") == [self.plan.get("root_part"), self.plan.get("boot_part")]))
 
@@ -2431,6 +2519,8 @@ class Installer(QMainWindow):
     def go(self, i):
         if not 0 <= i < len(self.pages):
             return
+        if not DRY and self.index <= 2 < i and not self.pages[2].valid():
+            return
         if i > self.max_seen + 0 and i > self.index + 1:
             return
         cur = self.stack.currentWidget()
@@ -2468,7 +2558,8 @@ class Installer(QMainWindow):
         self.next.style().polish(self.next)
         for j, b in enumerate(self.step_btns):
             set_prop(b, "state", "current" if j == i else ("done" if j < i or j <= self.max_seen else "todo"))
-            b.setEnabled(not installing and j <= self.max_seen)
+            blocked = not DRY and i <= 2 < j and not self.pages[2].valid()
+            b.setEnabled(not installing and j <= self.max_seen and not blocked)
 
     def forward(self):
         p = self.pages[self.index]

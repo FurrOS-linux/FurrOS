@@ -10,6 +10,16 @@ import backend
 
 
 class PackagePreflightTests(unittest.TestCase):
+    def test_no_mirror_stops_before_pacman(self):
+        with (patch.object(backend, "DRY", False), patch.object(backend, "run"),
+              patch.object(backend, "prioritize_mirrorlist", return_value=0),
+              patch.object(backend, "prepare_keyring") as keys,
+              patch.object(backend, "run_package_download") as download):
+            with self.assertRaises(backend.InstallError):
+                backend.prepare({"offline": False})
+            keys.assert_not_called()
+            download.assert_not_called()
+
     def test_offline_keyring_joins_live_service_without_network(self):
         with (tempfile.TemporaryDirectory() as folder, patch.object(backend, "OFFLINE_REPO", Path(folder)),
               patch.object(backend, "DRY", False), patch.object(backend.time, "sleep"),

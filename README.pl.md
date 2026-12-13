@@ -16,8 +16,8 @@ Dystrybucja oparta na Arch Linux ze standardowym jądrem Arch. Obraz live urucha
 
 | ISO | Internet podczas instalacji | Zawartość |
 | --- | --- | --- |
-| [**Lite ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso?rev=432-keys) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso.sha256?rev=432-keys) | Wymagany | Pakiety są pobierane z serwerów Arch Linux. Środowisko graficzne wybierasz w instalatorze. |
-| [**Offline ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso?rev=432-keys) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso.sha256?rev=432-keys) | Opcjonalny | Xfce, Firefox i standardowe jądro Arch są już na pendrivie. |
+| [**Lite ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso?rev=432-net) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso.sha256?rev=432-net) | Wymagany | Pakiety są pobierane z serwerów Arch Linux. Środowisko graficzne wybierasz w instalatorze. |
+| [**Offline ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso?rev=432-net) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso.sha256?rev=432-net) | Opcjonalny | Xfce, Firefox i standardowe jądro Arch są już na pendrivie. |
 
 [Program do pobierania dla Windows (.exe)](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/FurrOS-Downloader-1.0-beta.4.3.2.exe) · [Wszystkie pliki, podpisy i instrukcja migracji](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2)
 

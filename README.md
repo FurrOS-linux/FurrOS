@@ -16,8 +16,8 @@
 
 | ISO | Интернет при установке | Что установится |
 | --- | --- | --- |
-| [**Lite ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso?rev=432-keys) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso.sha256?rev=432-keys) | Нужен | Пакеты загружаются с зеркал Arch Linux. Рабочий стол выбираете вы. |
-| [**Offline ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso?rev=432-keys) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso.sha256?rev=432-keys) | Необязателен | Xfce, Firefox и стандартное ядро Arch уже на флешке. |
+| [**Lite ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso?rev=432-net) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso.sha256?rev=432-net) | Нужен | Пакеты загружаются с зеркал Arch Linux. Рабочий стол выбираете вы. |
+| [**Offline ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso?rev=432-net) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso.sha256?rev=432-net) | Необязателен | Xfce, Firefox и стандартное ядро Arch уже на флешке. |
 
 [Windows-загрузчик (.exe)](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/FurrOS-Downloader-1.0-beta.4.3.2.exe) · [Все файлы, подписи и инструкция по переходу](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2)
 
