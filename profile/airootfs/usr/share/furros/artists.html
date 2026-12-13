@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Художники FurrOS</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--shell:#180f16;--paper:#fff4ec;--pink:#ff95b9;--aqua:#89e9de;--line:#51313e}
+body{margin:0;color:var(--paper);background:var(--shell);font:17px/1.5 Nunito,"Segoe UI",sans-serif}
+main{width:min(1030px,91vw);margin:auto;padding:26px 0 42px}
+header,footer,.brand,.authors,.pair{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+.brand{font-size:26px;letter-spacing:-1px;font-weight:950;gap:6px;color:inherit;text-decoration:none}
+.brand b{color:#ff6277}
+.brand img{width:44px;height:44px;image-rendering:pixelated}
+a{color:inherit;text-decoration-color:#c98095;text-underline-offset:4px}
+.hero a:hover,.hero a:focus-visible{color:#88203c}a:hover,a:focus-visible{color:var(--aqua)}
+select{font:inherit;border:1px solid var(--line);border-radius:14px;padding:7px 12px;color:var(--paper);background:#2a1a22}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(34px,6vw,65px);letter-spacing:-.048em;line-height:1.04;margin:36px 0 13px;font-weight:950}
+h2{font-size:clamp(22px,3vw,31px);letter-spacing:-.025em;line-height:1.2}
+p{color:#dec9d0}
+.hero{margin:26px 0 34px;border-radius:26px;display:grid;grid-template-columns:1fr 32%;overflow:hidden;background:radial-gradient(circle at 87% 90%,#ffb96d,transparent 35%),repeating-linear-gradient(130deg,#ffe199 0 14px,#ffdb88 14px 28px);color:#291522;position:relative}
+.hero section{padding:clamp(24px,4vw,48px);padding-right:0;align-self:center}
+.hero h2{font-size:clamp(42px,6vw,66px);margin:3px 0 14px;letter-spacing:-.05em}
+.hero img{height:268px;width:100%;object-fit:contain;object-position:bottom;padding-top:12px;filter:drop-shadow(5px 5px 0 #57242f44)}
+small{font-size:13px;font-weight:850;letter-spacing:.08em;text-transform:uppercase}
+.authors{gap:7px 20px;margin-top:8px;font-size:clamp(17px,2.1vw,22px);font-weight:850;overflow-wrap:anywhere}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:17px 0 32px}
+article{display:flex;align-items:center;gap:19px;border-radius:21px;border:1px solid var(--line);background:#2b1a24;padding:15px}
+article img{width:102px;height:102px;border-radius:15px;object-fit:cover;background:#71303f}
+article img.wide{object-fit:contain;background:#eab0bb}
+h3{font-size:23px}
+article a,.videos a{color:var(--pink);font-weight:750}
+.videos{border:1px solid #396059;border-radius:22px;padding:25px;background:#172828}
+.videos h2{color:var(--aqua);margin-bottom:15px}
+.videos div{display:grid;grid-template-columns:minmax(135px,24%) 1fr;gap:10px;padding:12px 0;border-top:1px solid #385051}
+.videos a{color:var(--aqua);align-self:start}
+.videos p{font-size:15px;color:#dcf4ee}
+footer{padding:24px 0 0;margin-top:22px;border-top:1px solid var(--line);font-size:14px;color:#d9bdc7}
+footer p{max-width:660px}
+@media(max-width:740px){.cards{grid-template-columns:1fr}.hero{grid-template-columns:1fr 34%}.hero img{height:210px;align-self:end}.hero section{padding:22px 0 22px 20px}.hero h2{font-size:36px}.authors{display:grid;gap:2px}.videos div{grid-template-columns:1fr;gap:3px}.videos{padding:20px}small{font-size:11px}article img{width:80px;height:80px}}
+@media(max-width:400px){.hero{grid-template-columns:1fr 30%}.hero section{padding-left:14px}.hero img{height:165px}.brand{font-size:22px}select{font-size:15px}}
+</style>
+</head>
+<body>
+<main>
+<header><a class="brand" href="https://furros.ru/"><img src="furros-logo.png" alt=""><span>Furr<b>OS</b></span></a>
+<select aria-label="Язык / Language" id="lang"><option value="ru">Русский</option><option value="en">English</option><option value="pl">Polski</option><option value="es">Español</option></select></header>
+<h1 data-i="0">Художники FurrOS</h1>
+<p data-i="1">Спасибо тем, кто нарисовал наших героев и оживил рабочий стол.</p>
+<div class="hero">
+<section><small data-i="2">Маскот FurrOS</small><h2 data-i="3">Данёк</h2>
+<strong data-i="4">Иллюстрации с Даньком</strong>
+<div class="authors"><a href="https://t.me/dentolabasment">Dentola</a><span>cobac228_16982</span><span>Chromeble2S</span></div></section>
+<img src="mascot/mascot-small.png" alt="">
+</div>
+<h2 data-i="5">Персонажи и иллюстрации</h2>
+<div class="cards">
+<article><img src="avatars/furros-lapa.png" alt=""><div><h3 data-i="6">Лапа</h3><a href="https://x.com/lapalilpup">LapaLilPup</a></div></article>
+<article><img src="avatars/furros-velvet.png" alt=""><div><h3 data-i="7">Велвет</h3><a href="https://x.com/sxshely">Ash · sxshely</a></div></article>
+<article><img src="avatars/furros-mimi.png" alt=""><div><h3 data-i="8">Мими</h3><a href="https://x.com/crispytyph">Typh · crispytyph</a></div></article>
+<article><img class="wide" src="pixie/pixie-lying-small.png" alt=""><div><h3 data-i="9">Пикси</h3><span>dentola69</span></div></article>
+</div>
+<section class="videos">
+<h2 data-i="10">Живые обои</h2>
+<div><a href="https://www.youtube.com/channel/UCO86mBfqBTsfEUnPvJ4s1bg">sashley</a><p>Bloodpop · Bothered · Just Be Competent · P3T · Pitbull Terrier · Plug Me In · Two</p></div>
+<div><a href="https://www.youtube.com/channel/UCdARcqAEmGmU9ppAx8KHiVQ">Typh</a><p>Better Luck Next Time · Close Eyes · Contact · Do Not Push · I Wish We Never Met · If I Take You Home · Kismet · Kiss Me · Namida · Number · Paper Planes · Pretty Cvnt · You Got Curves</p></div>
+<div><a href="https://www.youtube.com/watch?v=dlXCt6INwe4">Oniixide</a><p>Basshunter Dota · Ch4insaww · Mommy · Nasty Dog</p></div>
+<div><strong>Witness</strong><p>Emo Boy</p></div>
+<div><a href="https://www.youtube.com/watch?v=P5X4CP_0vL0">RIGOR MORT1S</a><p>Gallery Piece</p></div>
+<p data-i="11">Авторы анимаций указаны по титрам и открытым публикациям. Некоторые совпадения ещё проверяем.</p>
+</section>
+<footer><p data-i="12">Права на работы остаются у их правообладателей. Если мы ошиблись в подписи или вы хотите убрать работу, напишите нам.</p><a href="mailto:dmca@furros.ru">dmca@furros.ru</a></footer>
+</main>
+<script>
+const texts = {
+ en:["FurrOS artists","Thank you to the artists who drew our characters and brought the desktop to life.","FurrOS mascot","Danyok","Illustrations of Danyok","Characters and illustrations","Lapa","Velvet","Mimi","Pixie","Live wallpapers","Animation credits are based on titles and public posts. Some matches are still being checked.","All rights remain with their respective holders. Please contact us about corrections or removal."],
+ pl:["Artyści FurrOS","Dziękujemy artystom, którzy narysowali nasze postacie i ożywili pulpit.","Maskotka FurrOS","Danyok","Ilustracje z Danyokiem","Postacie i ilustracje","Łapa","Velvet","Mimi","Pixie","Animowane tapety","Autorów animacji podajemy na podstawie napisów i publikacji. Niektóre przypisania jeszcze sprawdzamy.","Prawa do prac pozostają przy ich właścicielach. Napisz do nas, aby poprawić podpis lub poprosić o usunięcie pracy."],
+ es:["Artistas de FurrOS","Gracias a quienes dibujaron nuestros personajes y dieron vida al escritorio.","Mascota de FurrOS","Danyok","Ilustraciones de Danyok","Personajes e ilustraciones","Lapa","Velvet","Mimi","Pixie","Fondos animados","Los créditos de las animaciones se basan en los títulos y las publicaciones. Algunas atribuciones siguen en revisión.","Los derechos pertenecen a sus titulares. Escríbenos para corregir un crédito o solicitar que retiremos una obra."]
+};
+const nodes = [...document.querySelectorAll("[data-i]")];
+texts.ru = nodes.map(n=>n.textContent);
+const menu = document.getElementById("lang");
+function show(lang) {
+ menu.value = Object.hasOwn(texts,lang) ? lang : "ru";
+ document.documentElement.lang = menu.value;
+ nodes.forEach(n=>n.textContent=texts[menu.value][Number(n.dataset.i)]);
+ document.title=texts[menu.value][0];
+}
+show(new URLSearchParams(location.search).get("lang") || location.hash.slice(1) || navigator.language.slice(0,2));
+menu.onchange=()=>show(menu.value);
+</script>
+</body>
+</html>

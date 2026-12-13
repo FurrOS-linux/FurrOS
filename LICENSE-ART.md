@@ -18,11 +18,9 @@
 **Что входит** (в том числе):
 - **Логотип FurrOS** — лапка и надпись (`furros-logo*.png`, `furros-lockup.png`, `plymouth-logo.png`, `plymouth-wordmark.png`).
 - **Пикси:** обои «Пикси: лежит».
-- **Данёк:**
+- **Данёк** — маскот FurrOS. Иллюстрации с Даньком создавали [Dentola](https://t.me/dentolabasment), cobac228_16982 и Chromeble2S.
   - обои «Данёк», «Данёк: лимон»;
   - Данёк в Школе Лапы.
- 
-  - By: [Dentola](https://dentolabasment.t.me)
 - **Графика системы:**
   - обои «FurrOS» и «Bubblegum»;
   - заставка загрузчика;
@@ -56,11 +54,9 @@ On three conditions:
 **Covered** (among others):
 - **The FurrOS logo**, the paw and the wordmark (`furros-logo*.png`, `furros-lockup.png`, `plymouth-logo.png`, `plymouth-wordmark.png`).
 - **Pixie:** the "Pixie: lying" wallpaper.
-- **Danyok:**
+- **Danyok** is the FurrOS mascot. Illustrations of Danyok by [Dentola](https://t.me/dentolabasment), cobac228_16982 and Chromeble2S.
   - the "Danyok" and "Danyok: lemon" wallpapers;
   - Danyok in Lapa's School.
- 
-  - By: [Dentola](https://dentolabasment.t.me)
 - **System artwork:**
   - the "FurrOS" and "Bubblegum" wallpapers;
   - the boot loader splash;

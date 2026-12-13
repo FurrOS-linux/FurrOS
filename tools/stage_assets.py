@@ -1,4 +1,5 @@
 """Copy generated art into the archiso airootfs tree + make thumbnails and desktop previews."""
+import json
 import math
 import shutil
 import sys
@@ -10,6 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_art as g  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "src/installer"))
+from catalog import ANIMATED_STEMS, WALLPAPER_ARTISTS  # noqa: E402
+
 BRAND = REPO / "brand"
 ROOT = REPO / "profile/airootfs"
 SHARE = ROOT / "usr/share/furros"
@@ -34,19 +38,22 @@ for p in sorted(BRAND.glob("furros-*.png")):
     img_dir = WALLS / pkg / "contents/images"
     img_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(p, img_dir / "1920x1080.png")
-    (WALLS / pkg / "metadata.json").write_text(
-        '{"KPlugin": {"Id": "%s", "Name": "%s", "Authors": [{"Name": "FurrOS"}], "License": "Personal"}}\n'
-        % (pkg, pkg.replace("-", " ")), encoding="utf-8")
+    authors = [{"Name": "FurrOS"}]
+    if artist := WALLPAPER_ARTISTS.get(p.name):
+        authors.append({"Name": artist})
+    info = {"Id": pkg, "Name": pkg.replace("-", " "), "Authors": authors, "License": "Personal"}
+    (WALLS / pkg / "metadata.json").write_text(json.dumps({"KPlugin": info}) + "\n", encoding="utf-8")
 
 for p in (BRAND.parent / "art" / "anim-out").glob("anim-*.png"):
+    if p.stem not in ANIMATED_STEMS:
+        continue
     t = Image.open(p).convert("RGB")
     t.thumbnail((360, 203), Image.LANCZOS)
     t.save(SHARE / "thumbs" / p.name)
 
 for p in (BRAND / "lapa").glob("*.png"):
     shutil.copy2(p, SHARE / "lapa" / p.name)
-# avatars (KDE and GNOME list these in the user settings) + the mascot picture (Danyok since 25.11.2026: taroyadda
-# left the project and asked to remove her works, tools/remove_taroyadda.py)
+# Avatars for desktop settings and the Danyok mascot.
 for d in (SHARE / "avatars", SHARE / "mascot", ROOT / "usr/share/plasma/avatars", ROOT / "usr/share/pixmaps/faces"):
     d.mkdir(parents=True, exist_ok=True)
 for p in (BRAND / "avatars").glob("furros-*.png"):
