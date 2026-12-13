@@ -46,6 +46,11 @@ class NetworkTests(unittest.TestCase):
                 page.network.result(key, False)
                 self.assertEqual(page.state["net"], "bad")
                 self.assertIn("Offline", page.rows["net"][1].text())
+                app.processEvents()
+                actions = page.network.actions
+                for btn in actions.findChildren(ui.QPushButton):
+                    shadow = btn.graphicsEffect().offset().toPoint()
+                    self.assertTrue(actions.rect().contains(btn.geometry().translated(shadow)))
                 self.assertFalse(win.step_btns[3].isEnabled())
                 win.go(3)
                 self.assertEqual(win.index, 2)
