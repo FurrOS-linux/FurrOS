@@ -53,7 +53,7 @@ for p in (BRAND.parent / "art" / "anim-out").glob("anim-*.png"):
 
 for p in (BRAND / "lapa").glob("*.png"):
     shutil.copy2(p, SHARE / "lapa" / p.name)
-# Avatars for desktop settings and the Danyok mascot.
+# Avatars for desktop settings and Danyok.
 for d in (SHARE / "avatars", SHARE / "mascot", ROOT / "usr/share/plasma/avatars", ROOT / "usr/share/pixmaps/faces"):
     d.mkdir(parents=True, exist_ok=True)
 for p in (BRAND / "avatars").glob("furros-*.png"):
