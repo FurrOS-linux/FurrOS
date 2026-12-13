@@ -642,7 +642,10 @@ class ChecksPage(Page):
         self.changed.emit()
 
     def enter(self):
-        self.set("net", "warn", tr("Проверю зеркало пакетов перед изменением диска."))
+        if has_offline_packages():
+            self.set("net", "ok", tr("Без интернета можно установить Xfce. Для других рабочих столов понадобится интернет."))
+        else:
+            self.set("net", "warn", tr("Проверю зеркало пакетов перед изменением диска."))
         uefi = Path("/sys/firmware/efi").exists() or (DRY and os.environ.get("FURROS_DRY_BIOS") != "1")
         self.plan["_uefi"] = uefi
         self.set("boot", "ok", tr("UEFI: современный режим, всё отлично") if uefi
@@ -1373,7 +1376,7 @@ class DesktopPage(Page):
         super().__init__(win)
         self.cards = []
         offline_available = has_offline_packages()
-        self.offline = QCheckBox(tr("Установить без интернета (Xfce)"))
+        self.offline = QCheckBox(tr("Установить Xfce с ISO (можно без интернета)"))
         self.offline.setVisible(DRY or offline_available)
         self.offline.setChecked(offline_available)
         self.offline.toggled.connect(self.set_offline)
@@ -1479,7 +1482,12 @@ class AppsPage(Page):
 
     def __init__(self, win):
         super().__init__(win)
-        self.body.addWidget(label(tr("Браузер"), "h2"))
+        self.iso_hint = label(tr("Xfce и Firefox установятся с ISO. Выбранные дополнения скачаются из интернета до перезагрузки. Без сети оставь всё пустым."), "dim")
+        self.body.addWidget(self.iso_hint)
+        self.chromium = QCheckBox(tr("Добавить Chromium"))
+        self.body.addWidget(self.chromium)
+        self.browser_title = label(tr("Браузер"), "h2")
+        self.body.addWidget(self.browser_title)
         brow = QHBoxLayout()
         self.browser = QButtonGroup(self)
         for b in [b for b in catalog.APP_BUNDLES if b.get("group") == "browser"]:
@@ -1532,15 +1540,16 @@ class AppsPage(Page):
         self.note = label("", "dim")
         self.body.addWidget(self.note)
         self.body.addStretch()
+        self.chromium.toggled.connect(self.sync)
+        self._offline = False
         self.sync()
 
     def enter(self):
         offline = self.plan.get("offline", False)
         btrfs = self.plan.get("filesystem") == "btrfs"
-        for choice in self.browser.buttons() + self.kernel.buttons():
+        for choice in self.kernel.buttons():
             choice.setEnabled(not offline)
         for cb, b, card in self.checks:
-            card.setEnabled(not offline)
             if b.get("needs_btrfs"):
                 cb.setEnabled(btrfs)
                 if not btrfs:
@@ -1549,13 +1558,36 @@ class AppsPage(Page):
         self.sync()
 
     def sync(self, *_):
-        if self.plan.get("offline"):
-            self.plan.update(apps=[], kernel="linux")
+        offline = bool(self.plan.get("offline"))
+        self.iso_hint.setVisible(offline)
+        self.chromium.setVisible(offline)
+        for widget in [self.browser_title, *self.browser.buttons()]:
+            widget.setVisible(not offline)
+        if offline != self._offline:
+            self._offline = offline
+            for cb, b, _ in self.checks:
+                cb.blockSignals(True)
+                cb.setChecked(False if offline else b["default"])
+                cb.blockSignals(False)
+            self.chromium.setChecked(False)
+            if offline:
+                for button in self.kernel.buttons():
+                    if button.property("kid") == "linux":
+                        button.setChecked(True)
+        apps = []
+        for cb, b, card in self.checks:
+            card.setSelected(cb.isChecked())
+            if cb.isChecked():
+                apps.append(b["id"])
+        if offline:
+            if self.chromium.isChecked():
+                apps.append("browser-chromium")
+            self.plan.update(apps=[], live_apps=apps, kernel="linux")
             self.kernel_note.clear()
-            self.note.setText(tr("С ISO установятся Xfce, Firefox и обычное ядро Arch. Остальные программы можно добавить позже."))
+            self.note.setText(tr("Понадобится интернет для загрузки пакетов.") if apps else "")
             self.changed.emit()
             return
-        apps = [cb_b["id"] for cb_b in [b for cb, b, _ in self.checks if cb.isChecked()]]
+        self.plan.pop("live_apps", None)
         r = self.browser.checkedButton()
         if r:
             apps.append(r.property("bid"))
@@ -1565,8 +1597,6 @@ class AppsPage(Page):
         if hasattr(self, "kernel_note"):
             kk = next(x for x in catalog.KERNELS if x["id"] == self.plan["kernel"])
             self.kernel_note.setText(tr(kk["blurb"]))
-        for cb, b, card in self.checks:
-            card.setSelected(cb.isChecked())
         plan = dict(self.plan)
         n = len(set(catalog.BASE_PACKAGES + catalog.desktop(plan.get("desktop", "kde"))["packages"] +
                     [p for b in catalog.APP_BUNDLES if b["id"] in apps for p in b["packages"]]))
@@ -1831,7 +1861,9 @@ class SummaryPage(Page):
             return
         de = catalog.desktop(p["desktop"])
         loc = dict(catalog.LOCALES).get(p["locale"], p["locale"])
-        apps = [tr(b["name"]) for b in catalog.APP_BUNDLES if b["id"] in p.get("apps", [])]
+        apps = [tr(b["name"]) for b in catalog.APP_BUNDLES if b["id"] in (p.get("live_apps") or p.get("apps", []))]
+        if p.get("live_apps"):
+            apps.append(tr("Понадобится интернет для загрузки пакетов."))
         anim = {f"{st}.png": n for st, n, _ in catalog.ANIMATED}
         wp = tr(dict(catalog.WALLPAPERS).get(p.get("wallpaper")) or anim.get(p.get("wallpaper"), p.get("wallpaper")))
         if p.get("wallpaper_video") and not p.get("offline"):
@@ -1850,7 +1882,7 @@ class SummaryPage(Page):
                          (f"/boot {p['boot_part']} · " if p.get('encrypt') else "")
                          if p.get('mode') == 'manual' else '') +
              tr('{0} ({1}), {2}, подкачка: {3}{4}').format(p['disk'], human(p['_disk_info']['size']), p['filesystem'], swap, tr(', <b>шифрование</b>') if p.get('encrypt') else ''), 4),
-            (tr("Рабочий стол"), tr("Установить без интернета (Xfce)") if p.get("offline") else tr(de["name"]), 5),
+            (tr("Рабочий стол"), tr("Установить Xfce с ISO (можно без интернета)") if p.get("offline") else tr(de["name"]), 5),
             (tr("Программы"), (", ".join(apps) or tr("ничего лишнего")) + " · " + tr("Ядро: {0}").format(
                 tr(next((k["name"] for k in catalog.KERNELS if k["id"] == p.get("kernel", "linux")), "Обычное"))), 6),
             (tr("Загрузчик"), boot_menu_text(p), 4),

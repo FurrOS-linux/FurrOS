@@ -220,6 +220,11 @@ def validate_plan(plan):
     if plan.get("offline") and (plan.get("desktop") != catalog.OFFLINE_DESKTOP
                                 or plan.get("kernel", "linux") != "linux" or plan.get("apps")):
         raise InstallError("The offline profile requires Xfce, the standard kernel and no optional app bundles")
+    live_apps = plan.get("live_apps", [])
+    allowed = {b["id"] for b in catalog.APP_BUNDLES if not b.get("group") or b["id"] == "browser-chromium"}
+    if not isinstance(live_apps, list) or (live_apps and not plan.get("offline")) or any(
+            not isinstance(item, str) or item not in allowed for item in live_apps):
+        raise InstallError("Invalid Live app selection")
     if plan.get("ui_lang", "ru") not in ("ru", "en", "es", "pl"):
         raise InstallError("Unsupported installer language")
     if plan.get("layout_toggle", "grp:alt_shift_toggle") not in dict(catalog.LAYOUT_TOGGLES):
@@ -1286,6 +1291,28 @@ def install_packages(plan):
         run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' " + f"{MNT}/etc/pacman.conf")
     run(f"sed -i 's/^#Color/Color\\nILoveCandy/' {MNT}/etc/pacman.conf")
     run(["cp", str(MIRRORLIST), str(MNT / "etc/pacman.d/mirrorlist")])
+    if plan.get("offline") and plan.get("live_apps"):
+        install_live_apps(plan)
+
+
+def install_live_apps(plan):
+    """Keep the ISO transaction local. Download extras into the target before installing them."""
+    selection = dict(plan, apps=plan["live_apps"])
+    targets = list(dict.fromkeys(pkg for bundle in selected_app_bundles(selection)
+                                 for pkg in app_bundle_packages(selection, bundle)))
+    progress(68, "Скачиваю выбранные программы")
+    try:
+        if not DRY and not prioritize_mirrorlist(MNT / MIRRORLIST.relative_to("/")):
+            raise InstallError(T("Нет доступных зеркал Arch Linux"))
+        if wants_multilib(selection):
+            run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' /etc/pacman.conf", chroot=True)
+        run_package_download(["pacman", "-Syuw", "--needed", "--noconfirm", *targets], 68, chroot=True)
+    except InstallError as error:
+        offer_skip(T("Дополнительные программы"), error)
+        return
+    progress(68, "Устанавливаю выбранные программы")
+    run(["pacman", "-Su", "--needed", "--noconfirm", *targets], chroot=True, detail=True)
+    plan["apps"] = selection["apps"]
 
 
 def install_base_packages(plan, pkgs, groups, cache):
@@ -2009,7 +2036,7 @@ def extras(plan):
     if "aur" in apps:
         warn("Помощник AUR можно установить отдельно после первого входа.")
     # COSMIC's store pulls flatpak in on its own: without Flathub it would open empty
-    if not plan.get("offline") and ("flatpak" in apps or "gaming" in apps or (MNT / "usr/bin/flatpak").is_file()):
+    if "flatpak" in apps or "gaming" in apps or (not plan.get("offline") and (MNT / "usr/bin/flatpak").is_file()):
         progress(88, "Подключаю Flathub")
         try:
             run(["timeout", "--kill-after=5s", "45s", "flatpak", "remote-add", "--if-not-exists", "flathub",
