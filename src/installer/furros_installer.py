@@ -1372,8 +1372,10 @@ class DesktopPage(Page):
     def __init__(self, win):
         super().__init__(win)
         self.cards = []
+        offline_available = has_offline_packages()
         self.offline = QCheckBox(tr("Установить без интернета (Xfce)"))
-        self.offline.setVisible(DRY or has_offline_packages())
+        self.offline.setVisible(DRY or offline_available)
+        self.offline.setChecked(offline_available)
         self.offline.toggled.connect(self.set_offline)
         self.body.addWidget(self.offline)
         self.details = label("", "dim")
@@ -1398,7 +1400,9 @@ class DesktopPage(Page):
                 self._card(grid, i, de)
         self.warn = label("", "err")
         self.body.insertWidget(0, self.warn)
-        self.pick("kde")
+        self.set_offline(offline_available)
+        if not offline_available:
+            self.pick("kde")
 
     def _card(self, grid, i, de):
         if True:
@@ -1440,7 +1444,6 @@ class DesktopPage(Page):
             card.setEnabled(not checked or de["id"] == catalog.OFFLINE_DESKTOP)
         if checked:
             self.pick(catalog.OFFLINE_DESKTOP)
-        self.win.apps.sync()
 
     def pick(self, did):
         if self.plan.get("offline") and did != catalog.OFFLINE_DESKTOP:
@@ -2304,6 +2307,7 @@ class Installer(QMainWindow):
                       InstallPage(self), FinishPage(self)]
         self.summary = self.pages[9]
         self.apps = self.pages[6]
+        self.pages[5].offline.toggled.connect(self.apps.sync)
         self.install = self.pages[10]
         self.finish = self.pages[11]
         self.install.finished.connect(self.on_finished)
