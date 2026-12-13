@@ -52,6 +52,7 @@ pacman-contrib
 pyside6
 qt6-svg
 qt6-declarative
+qt6-webengine
 libnotify
 sudo
 gptfdisk

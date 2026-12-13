@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Lapa's School (furros-academy): the FurrOS tutorial app. The native Qt lesson reader."""
+"""Lapa's School (furros-academy): the FurrOS tutorial app. The desktop lesson reader."""
+import json
 import os
 import platform
 import shutil
@@ -99,34 +100,105 @@ def run_app(app, timer):
 
 def main():
     mode = "keys" if "--keys" in sys.argv else ("welcome" if "--welcome" in sys.argv else "")
+    url = build_url(mode)
     if "--browser" in sys.argv:
-        return 0 if webbrowser.open(build_url(mode)) else 1
+        return 0 if webbrowser.open(url) else 1
     try:
-        from PySide6.QtCore import QTimer
-        from PySide6.QtGui import QFont, QFontDatabase
-        from PySide6.QtWidgets import QApplication
-        from academy_native import School
-    except ImportError:
-        return 0 if webbrowser.open(build_url(mode)) else 1
+        from PySide6.QtCore import QIODevice, QObject, QSaveFile, QUrl, Slot, QTimer
+        from PySide6.QtGui import QIcon, QGuiApplication, QDesktopServices
+        from PySide6.QtWebChannel import QWebChannel
+        from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEngineSettings, QWebEnginePage, QWebEngineScript
+        from PySide6.QtWebEngineWidgets import QWebEngineView
+        from PySide6.QtWidgets import QApplication, QMainWindow
+    except ImportError as error:
+        print(f"furros-academy: Qt WebEngine is required ({error})", file=sys.stderr)
+        return 1
+
+    progress_path = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "furros" / "school.json"
+
+    class Bridge(QObject):
+        @Slot(str)
+        def runInTerminal(self, cmd):
+            terminal_cmd(cmd)
+
+        @Slot(str)
+        def saveProgress(self, state):
+            try:
+                progress_path.parent.mkdir(parents=True, exist_ok=True)
+                out = QSaveFile(str(progress_path))
+                if out.open(QIODevice.OpenModeFlag.WriteOnly):
+                    out.write(state.encode("utf-8"))
+                    out.commit()
+            except OSError:
+                pass
+
+        @Slot(str)
+        def copy(self, text):
+            QGuiApplication.clipboard().setText(text)
+
+    class Page(QWebEnginePage):
+        # web links open in the normal browser: inside the school there is no back button
+        def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+            if (is_main_frame and nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked
+                    and url.scheme() in ("http", "https", "mailto")):
+                QDesktopServices.openUrl(url)
+            return (is_main_frame and url.isLocalFile()
+                    and Path(url.toLocalFile()).resolve() == (WEB / "index.html").resolve())
+
+        def createWindow(self, _type):
+            return None
 
     app = QApplication(sys.argv)
     app.setApplicationName("furros-academy")
     app.setDesktopFileName("furros-academy")
-    bundled_font = SHARE.parent / "fonts" / "furros" / "Nunito.ttf"
-    font_id = QFontDatabase.addApplicationFont(str(bundled_font))
-    families = QFontDatabase.applicationFontFamilies(font_id)
-    if families:
-        app.setFont(QFont(families[0], 11))
-    data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
-    win = School(WEB, SHARE, data / "furros" / "school.json", ui_lang(), detect_desktop(), terminal_cmd, mode)
+    data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "furros-academy"
+    data.mkdir(parents=True, exist_ok=True)
+    profile = QWebEngineProfile("furros-academy", app)
+    profile.setPersistentStoragePath(str(data))
+    s = profile.settings()
+    s.setAttribute(QWebEngineSettings.LocalContentCanAccessFileUrls, True)
+    s.setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, False)
+    s.setAttribute(QWebEngineSettings.JavascriptCanAccessClipboard, False)
+
+    win = QMainWindow()
+    win.setWindowTitle("Школа Лапы · FurrOS")
+    win.setWindowIcon(QIcon(str(SHARE / "furros-logo.png")))
+    win.resize(1280, 860)
+    view = QWebEngineView()
+    page = Page(profile, view)
+    view.setPage(page)
+    try:
+        saved = json.loads(progress_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = None
+    if isinstance(saved, dict):
+        progress_script = QWebEngineScript()
+        progress_script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        progress_script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld.value)
+        progress_script.setSourceCode("window.furrosSavedProgress = JSON.parse(" + json.dumps(json.dumps(saved)) + ")")
+        page.scripts().insert(progress_script)
+    channel = QWebChannel(page)
+    bridge = Bridge()
+    channel.registerObject("furros", bridge)
+    page.setWebChannel(channel)
+    page.titleChanged.connect(lambda t: win.setWindowTitle(f"{t} · FurrOS"))
+    win.setCentralWidget(view)
     win.show()
+
     if "--screenshot" in sys.argv:
         out = sys.argv[sys.argv.index("--screenshot") + 1]
 
-        def screenshot():
-            app.exit(0 if win.grab().save(out) else 1)
+        def shot():
+            app.exit(0 if view.grab().save(out) else 1)
 
-        QTimer.singleShot(100, screenshot)
+        def after_load(ok):
+            if ok:
+                QTimer.singleShot(1800, shot)
+            else:
+                app.exit(1)
+
+        page.loadFinished.connect(after_load)
+    view.setUrl(QUrl(url))
     return run_app(app, QTimer(app))
 
 

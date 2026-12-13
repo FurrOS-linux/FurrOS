@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialo
 
 from furros_profiles import PROFILES, has_session, install_templates, verify_session
 from furros_wallpaper_assets import load_video_manifest
+from catalog import ANIMATED_STEMS
 
 ROOT = Path(os.environ.get("FURROS_ROOT", "/"))
 BG = ROOT / "usr/share/backgrounds/furros"
@@ -156,11 +157,11 @@ PACKS = [
      {"ru": "арт crispytyph", "en": "art by crispytyph", "pl": "rysunki crispytyph", "es": "arte de crispytyph"},
      "#D9A67E", "furros-mimi.png", ("mimi",)),
     ("lapa", {"ru": "Обои с Лапой", "en": "Lapa pack", "pl": "Tapety z Łapą", "es": "Fondos con Lapa"},
-     {"ru": "учительница из Школы Лапы", "en": "the teacher of Lapa's School", "pl": "nauczycielka ze Szkoły Łapy",
-      "es": "la profe de la Escuela de Lapa"}, "#7FF0F0", "furros-lapa.png", ("lapa",)),
+     {"ru": "арт LapaLilPup", "en": "art by LapaLilPup", "pl": "rysunki LapaLilPup",
+      "es": "arte de LapaLilPup"}, "#7FF0F0", "furros-lapa.png", ("lapa",)),
     ("danyok", {"ru": "Обои с Даньком", "en": "Danyok pack", "pl": "Tapety z Danyokiem", "es": "Fondos con Danyok"},
-     {"ru": "талисман FurrOS · × Chromeble2S", "en": "the FurrOS mascot · × Chromeble2S",
-      "pl": "maskotka FurrOS · × Chromeble2S", "es": "la mascota de FurrOS · × Chromeble2S"},
+     {"ru": "персонаж FurrOS", "en": "a FurrOS character",
+      "pl": "postać FurrOS", "es": "personaje de FurrOS"},
      "#FFD36B", "furros-danyok.png", ("danyok",)),
     ("furros", {"ru": "FurrOS", "en": "FurrOS", "pl": "FurrOS", "es": "FurrOS"},
      {"ru": "фирменные", "en": "the classics", "pl": "klasyka", "es": "los clásicos"}, "#E23A44", "", ()),
@@ -488,7 +489,7 @@ class Window(QMainWindow):
                 videos.setdefault(path.stem, path)
         covers = {p.stem: p for p in animated.glob("*.png") if p.is_file()}
         live = []
-        for stem in sorted(videos.keys() | covers.keys()):
+        for stem in sorted((videos.keys() | covers.keys()) & ANIMATED_STEMS):
             cover = covers.get(stem, CURRENT)
             video = videos.get(stem)
             if not video and stem + ".mp4" in self.remote_videos:
@@ -656,7 +657,7 @@ class Window(QMainWindow):
         self.status.setText(message)
 
     def packs(self, stills):
-        """The «Pictures» tab: a section per pack (Pixie, Taroyadda, Lapa…), pictures without names."""
+        """The «Pictures» tab: a section per pack (Pixie, Velvet, Lapa…), pictures without names."""
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)

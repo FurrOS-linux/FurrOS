@@ -10,6 +10,39 @@ import backend
 
 
 class PackagePreflightTests(unittest.TestCase):
+    def test_iso_base_does_not_download_apps_by_default(self):
+        plan = dict(offline=True, apps=[], _base_packages=["linux"])
+        with (patch.object(backend, "install_base_packages") as base,
+              patch.object(backend, "run"), patch.object(backend, "install_live_apps") as extras):
+            backend.install_packages(plan)
+            base.assert_called_once_with(plan, ["linux"], {}, backend.OFFLINE_REPO)
+            extras.assert_not_called()
+            plan["live_apps"] = ["office"]
+            backend.install_packages(plan)
+            extras.assert_called_once_with(plan)
+
+    def test_iso_app_download_and_install_use_target(self):
+        plan = dict(offline=True, desktop="xfce", apps=[], live_apps=["office", "chat"])
+        with (patch.object(backend, "prioritize_mirrorlist", return_value=1),
+              patch.object(backend, "run_package_download") as download, patch.object(backend, "run") as install):
+            backend.install_live_apps(plan)
+            for call in (download.call_args, install.call_args):
+                self.assertTrue(call.kwargs["chroot"])
+                self.assertIn("libreoffice-fresh", call.args[0])
+                self.assertIn("telegram-desktop", call.args[0])
+                self.assertNotIn("linux", call.args[0])
+            self.assertEqual(plan["apps"], ["office", "chat"])
+
+    def test_iso_skipped_download_leaves_base_usable(self):
+        plan = dict(offline=True, desktop="xfce", apps=[], live_apps=["chat"])
+        with (patch.object(backend, "prioritize_mirrorlist", return_value=1),
+              patch.object(backend, "run_package_download", side_effect=backend.InstallError("connection lost")),
+              patch.object(backend, "offer_skip") as skip, patch.object(backend, "run") as install):
+            backend.install_live_apps(plan)
+            skip.assert_called_once()
+            install.assert_not_called()
+            self.assertEqual(plan["apps"], [])
+
     def test_old_furros_kernel_plan_uses_standard_arch_kernel(self):
         plan = dict(mode="whole", disk="/dev/sda", username="tester", password="test-value",
                     kernel="linux-furros", offline=True, desktop="xfce", apps=[])

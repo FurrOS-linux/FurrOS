@@ -68,13 +68,19 @@
   function load() {
     let stored;
     try { stored = JSON.parse(localStorage.getItem(STORE)); } catch { /* Start with empty progress. */ }
-    const { level, lang, last, done, quiz } = record(stored);
+    const saved = record(window.furrosSavedProgress);
+    const { level, lang, last } = { ...record(stored), ...saved };
+    const done = { ...record(stored?.done), ...record(saved.done) };
+    const quiz = { ...record(stored?.quiz) };
+    for (const [chapter, answers] of Object.entries(record(saved.quiz))) {
+      quiz[chapter] = { ...record(quiz[chapter]), ...record(answers) };
+    }
     return {
       level: LEVELS.includes(level) ? level : LEVELS[0],
       lang,
       last: typeof last === "string" ? last : "home",
-      done: record(done),
-      quiz: record(quiz),
+      done,
+      quiz,
     };
   }
   function save() {
