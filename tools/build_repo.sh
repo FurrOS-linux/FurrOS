@@ -164,7 +164,7 @@ package() {
 EOF
 mkpkg furros-drivers "FurrOS: detect and install graphics drivers (furros-drivers)" python pciutils -- "${DRIVERS[@]}"
 mkpkg furros-staya "The FurrOS Pack: names of the supporters shown in About FurrOS" --  "${STAYA[@]}"
-mkpkg furros-academy "Lapa's School: the FurrOS built-in Linux textbook" python pyside6 qt6-declarative furros-staya openssh polkit ufw -- "${ACADEMY[@]}"
+mkpkg furros-academy "Lapa's School: the FurrOS built-in Linux textbook" python pyside6 qt6-webengine furros-staya openssh polkit ufw -- "${ACADEMY[@]}"
 mkpkg furros-wallpapers "FurrOS wallpapers and desktop customization" python pyside6 polkit furros-branding -- "${WALLS[@]}"
 # noto-fonts-cjk: existing installs get Japanese/Chinese/Korean fonts with the next update (tester report 22.11)
 mkpkg furros-branding "FurrOS look: themes, boot splash, login screen, fonts, settings" bash gettext noto-fonts-cjk -- "${BRANDING[@]}"
