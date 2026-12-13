@@ -612,7 +612,9 @@ class NetworkCheck(QObject):
         self.timer.timeout.connect(self.check)
         self.actions = QWidget()
         row = QHBoxLayout(self.actions)
-        row.setContentsMargins(0, 0, 0, 0)
+        # Qt clips child effects at the widget boundary. Reserve the 4 px shadow.
+        row.setContentsMargins(0, 3, 6, 6)
+        row.setSpacing(14)
         connect = button(tr("Подключиться к сети"), "primary")
         connect.clicked.connect(self.connect_network)
         row.addWidget(connect)
@@ -676,17 +678,20 @@ class ChecksPage(Page):
         super().__init__(win)
         self.rows = {}
         self.state = {}
+        self.body.setSpacing(10)
         for key, title in [("net", tr("Интернет")), ("boot", tr("Режим загрузки")), ("ram", tr("Оперативная память")),
                            ("disk", tr("Подходящий диск")), ("gpu", tr("Видеокарта")), ("power", tr("Питание"))]:
             card = QFrame()
             card.setObjectName("card")
             hard_shadow(card)
             h = QHBoxLayout(card)
+            h.setContentsMargins(9, 5, 9, 5)
             icon = QLabel("…")
             icon.setFixedWidth(40)
             icon.setAlignment(Qt.AlignCenter)
             icon.setStyleSheet("font-size: 24px; font-weight: 900;")
             text = QVBoxLayout()
+            text.setSpacing(2)
             text.addWidget(label(f"<b>{title}</b>"))
             det = label(tr("Проверяю…"), "dim")
             text.addWidget(det)
@@ -697,7 +702,7 @@ class ChecksPage(Page):
             if key == "net":
                 self.network = NetworkCheck(self, text)
                 self.network.status.connect(lambda level, msg: self.set("net", level, msg))
-        again = button(tr("Проверить снова"))
+        again = button(tr("Повторить все проверки"))
         again.clicked.connect(self.enter)
         self.body.addWidget(again, 0, Qt.AlignLeft)
         self.body.addStretch()

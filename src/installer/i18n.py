@@ -690,6 +690,7 @@ _T = [
   "Could not prepare the Arch Linux keyring. Check the date and time. See the log for details: {0}",
   "Nie udało się przygotować kluczy Arch Linux. Sprawdź datę i godzinę. Szczegóły w dzienniku: {0}",
   "No se pudieron preparar las claves de Arch Linux. Comprueba la fecha y la hora. Detalles en el registro: {0}"),
+ ("Повторить все проверки", "Run all checks again", "Powtórz wszystkie testy", "Repetir todas las comprobaciones"),
  ("Подключиться к сети", "Connect to a network", "Połącz z siecią", "Conectarse a la red"),
  ("Открой меню сети на панели Live и выбери Wi-Fi.", "Open the network menu on the live desktop and select Wi-Fi.",
   "Otwórz menu sieci na panelu Live i wybierz Wi-Fi.", "Abre el menú de red del panel Live y elige Wi-Fi."),
