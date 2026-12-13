@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=FurrOS Artists
+Name[ru]=Художники FurrOS
+Name[pl]=Artyści FurrOS
+Name[es]=Artistas de FurrOS
+Exec=python3 /usr/share/furros/artists.py
+Icon=furros
+Terminal=false
+Categories=Utility;Documentation;
+Keywords=credits;art;authors;
+Keywords[ru]=авторы;художники;иллюстрации;

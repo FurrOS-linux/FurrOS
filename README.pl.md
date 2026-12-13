@@ -18,6 +18,6 @@ W starszych instalacjach zacznij od kontroli wstępnej. Systemy z FurrBoot mogą
 
 [furros.xyz](https://furros.xyz/) · [Telegram](https://t.me/FurrOS_Linux) · [Discord](https://discord.gg/ZA3GuBYKwG)
 
-Autorzy materiałów — [LapaLilPup](https://x.com/Lapalilpup) · [Typh](https://x.com/crispytyph) · [Ash](https://x.com/sxshely).
+[Artyści FurrOS](https://furros.ru/artists.html?lang=pl) · LapaLilPup · Typh · Ash · Dentola · cobac228_16982 · Chromeble2S
 
 DMCA — [briancarter8653526@gmail.com](mailto:briancarter8653526@gmail.com) · [dmca@furros.ru](mailto:dmca@furros.ru)

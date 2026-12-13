@@ -731,6 +731,7 @@ _T = [
   "Zainstaluj bez internetu (Xfce)", "Instalar sin Internet (Xfce)"),
  ("В этом образе нет пакетов для установки без интернета.", "This image does not include offline installation packages.",
   "Ten obraz nie zawiera pakietów do instalacji bez internetu.", "Esta imagen no incluye paquetes para la instalación sin Internet."),
+ ("Художники", "Artists", "Artyści", "Artistas"),
  ("Установить Xfce с ISO (можно без интернета)", "Install Xfce from the ISO (works offline)",
   "Zainstaluj Xfce z ISO (również offline)", "Instalar Xfce desde la ISO (funciona sin Internet)"),
  ("Xfce и Firefox установятся с ISO. Выбранные дополнения скачаются из интернета до перезагрузки. Без сети оставь всё пустым.",

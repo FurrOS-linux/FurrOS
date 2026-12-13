@@ -273,6 +273,13 @@ WALLPAPERS = [
     ("furros-danyok-lemon.png", "Данёк: лимон"),
 ]
 
+WALLPAPER_ARTISTS = {
+    filename: artist
+    for filename, _ in WALLPAPERS
+    for key, artist in (("lapa", "LapaLilPup"), ("mimi", "crispytyph"), ("velvet", "sxshely"), ("pixie", "dentola69"))
+    if filename.startswith(f"furros-{key}")
+}
+
 # UI language code -> (system locale, native name, default keyboard layouts, default timezone)
 LANGUAGES = {
     "ru": ("ru_RU.UTF-8", "Русский", ["us", "ru"], "Europe/Moscow"),
@@ -310,10 +317,9 @@ ANIMATED = [
     ("anim-nasty-dog", "Nasty Dog", False),
     ("anim-mommy", "Mommy", False),
     ("anim-ch4insaww", "Ch4insaww", True),
-    ("anim-lemonade", "Lemonade", False),
-    ("anim-take-my-meds", "Take My Meds", False),
-    ("anim-trust-me", "Trust Me", False),
 ]
+ANIMATED_STEMS = frozenset(stem for stem, _, _ in ANIMATED)
+
 # desktops where the video actually moves; everywhere else a still frame is used
 # live (video) wallpapers: KDE (Smart Video Wallpaper), Wayland tilers (mpvpaper), X11 tilers (xwinwrap + mpv)
 VIDEO_DESKTOPS = {"kde", "hyprland", "sway", "niri", "cosmic", "i3", "bspwm", "awesome", "qtile"}   # COSMIC: mpvpaper

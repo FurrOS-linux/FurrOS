@@ -18,6 +18,6 @@ Para instalaciones antiguas, empieza con la comprobación previa. Puede ser nece
 
 [furros.xyz](https://furros.xyz/) · [Telegram](https://t.me/FurrOS_Linux) · [Discord](https://discord.gg/ZA3GuBYKwG)
 
-Créditos — [LapaLilPup](https://x.com/Lapalilpup) · [Typh](https://x.com/crispytyph) · [Ash](https://x.com/sxshely).
+[Artistas de FurrOS](https://furros.ru/artists.html?lang=es) · LapaLilPup · Typh · Ash · Dentola · cobac228_16982 · Chromeble2S
 
 DMCA — [briancarter8653526@gmail.com](mailto:briancarter8653526@gmail.com) · [dmca@furros.ru](mailto:dmca@furros.ru)

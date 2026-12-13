@@ -165,15 +165,19 @@ if [[ -n ${FURROS_WALLPAPERS_DIR:-} ]]; then
         done
     fi
     read -r -a wallpaper_mirrors <<< "${FURROS_WALLPAPER_MIRRORS:-$default_mirrors}"
-    PYTHONPATH="$SRC/src/wallpapers" python3 - "$FURROS_WALLPAPERS_DIR" "$backgrounds/animated/video-manifest.json" "${wallpaper_mirrors[@]}" <<'EOF'
+    PYTHONPATH="$SRC/src/wallpapers:$SRC/src/installer" python3 -B - "$FURROS_WALLPAPERS_DIR" "$backgrounds/animated/video-manifest.json" "${wallpaper_mirrors[@]}" <<'EOF'
 import hashlib
 import json
 import re
 import sys
 from pathlib import Path
 from furros_wallpaper_assets import load_video_manifest
+from catalog import ANIMATED_STEMS
 
 source, target = map(Path, sys.argv[1:3])
+for asset in source.glob("anim-*"):
+    if asset.suffix in (".png", ".mp4") and asset.stem not in ANIMATED_STEMS:
+        raise SystemExit(f"Wallpaper outside the approved catalog: {asset.name}")
 videos = {}
 for video in sorted(source.glob("anim-*.mp4")):
     if not re.fullmatch(r"anim-[a-z0-9-]+\.mp4", video.name):
@@ -353,7 +357,7 @@ log "List of FurrOS files the installer copies to the new system"
   for p in usr/lib/furros/academy usr/lib/furros/drivers usr/local/bin/furros-drivers usr/local/bin/furros-update usr/local/bin/furros-report usr/local/bin/furros-report-gui usr/share/applications/furros-report.desktop usr/local/bin/furros-brand usr/local/bin/furros-firstrun usr/local/bin/furros-wallpaper usr/local/bin/furros-set-wallpaper usr/local/bin/furros-wallpapers-app usr/local/bin/furros-customization usr/local/bin/furros-pacman-hint usr/lib/furros/wallpapers usr/local/bin/furros-academy usr/local/bin/furros-welcome usr/local/bin/furros-labwc-fix \
            usr/local/bin/furros-ssh-setup usr/lib/furros/ssh-setup usr/share/applications/furros-ssh-setup.desktop usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy \
            usr/local/bin/furros-about usr/local/bin/furros-lapa usr/share/applications/furros-about.desktop etc/xdg/autostart/furros-lapa.desktop usr/share/furros-staya \
-           usr/share/furros usr/share/backgrounds/furros usr/share/plymouth/themes/furros usr/share/grub/themes/furros \
+           usr/share/furros usr/share/applications/furros-artists.desktop usr/share/backgrounds/furros usr/share/plymouth/themes/furros usr/share/grub/themes/furros \
            usr/share/sddm/themes/furros usr/share/wayland-sessions/xfce-wayland-software.desktop usr/share/color-schemes/FurrOS.colors usr/share/konsole/FurrOS.profile \
            usr/share/konsole/FurrOS.colorscheme usr/share/fonts/furros usr/share/pixmaps/furros.png \
            usr/share/applications/furros-academy.desktop usr/share/applications/furros-welcome.desktop usr/share/applications/furros-customization.desktop \
