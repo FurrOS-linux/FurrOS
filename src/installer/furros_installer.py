@@ -388,7 +388,7 @@ def ntfs_min_bytes(text):
     return int(m.group(1)) * 1024 ** 2 if m else 0
 
 
-FURROS_MIN = 20 * 1024 ** 3   # the smallest FurrOS partition
+FURROS_MIN = catalog.FURROS_MIN
 WIN_RESERVE = 10 * 1024 ** 3  # free space left inside Windows after shrinking: updates, the page file, restore points
 
 
@@ -412,7 +412,7 @@ MSR_GUID = "e3c9e316-0b5c-4db8-817d-f92df00215ae"
 def free_space(disk):
     """Size in bytes of the biggest unpartitioned gap (where FurrOS goes when installing next to Windows)."""
     # the window runs as the live user, who can't open /dev/sdX: without root parted prints nothing and every disk
-    # looked full ("less than 20 GB free"). The live user has passwordless sudo
+    # looked full ("less than 20 GiB free"). The live user has passwordless sudo
     cmd = as_root(["parted", "-sm", disk, "unit", "B", "print", "free"])
     try:
         lines = subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout.splitlines()
@@ -542,7 +542,7 @@ class WelcomePage(Page):
             network_hint = tr("Без интернета можно установить Xfce. Для других рабочих столов понадобится интернет.")
         else:
             network_hint = tr("Понадобится интернет для загрузки пакетов.")
-        for t in (network_hint, tr("От 20 ГБ на диске, лучше 40 ГБ и больше"),
+        for t in (network_hint, tr("От 20 ГиБ на диске, лучше 40 ГБ и больше"),
                   tr("Важные файлы с выбранного диска лучше сохранить заранее")):
             il.addWidget(label(f"<span style='color:#FF8CBE'>●</span>&nbsp; {t}"))
         left.addWidget(info)
@@ -552,6 +552,9 @@ class WelcomePage(Page):
         academy.setToolTip(tr("Откроет «Школу Лапы»: уроки о том, как пользоваться FurrOS"))
         academy.clicked.connect(lambda: subprocess.Popen(["furros-academy"]) if shutil.which("furros-academy") else None)
         btns.addWidget(academy)
+        artists = button(tr("Художники"))
+        artists.clicked.connect(lambda: subprocess.Popen([sys.executable, str(SHARE / "artists.py"), LANG]))
+        btns.addWidget(artists)
         btns.addStretch()
         left.addLayout(btns)
         left.addStretch()
@@ -642,7 +645,10 @@ class ChecksPage(Page):
         self.changed.emit()
 
     def enter(self):
-        self.set("net", "warn", tr("Проверю зеркало пакетов перед изменением диска."))
+        if has_offline_packages():
+            self.set("net", "ok", tr("Без интернета можно установить Xfce. Для других рабочих столов понадобится интернет."))
+        else:
+            self.set("net", "warn", tr("Проверю зеркало пакетов перед изменением диска."))
         uefi = Path("/sys/firmware/efi").exists() or (DRY and os.environ.get("FURROS_DRY_BIOS") != "1")
         self.plan["_uefi"] = uefi
         self.set("boot", "ok", tr("UEFI: современный режим, всё отлично") if uefi
@@ -866,7 +872,7 @@ class DiskPage(Page):
             "<b>Сначала в Windows:</b><br>"
             "1. Место: если диск C: не зашифрован BitLocker, FurrOS сама возьмёт у Windows сколько скажешь. "
             "С BitLocker освободи место заранее: «Управление дисками» (Win+X) → правой кнопкой по диску C: → «Сжать том», "
-            "хотя бы 20 ГБ (лучше 50 и больше). В обоих случаях сначала сделай копию важных файлов.<br>"
+            "хотя бы 20 ГиБ (лучше 50 и больше). В обоих случаях сначала сделай копию важных файлов.<br>"
             "2. Перед изменением разделов сохрани файлы и полностью выключи Windows командой <b>shutdown /s /t 0</b>. "
             "После включения выбери флешку в меню загрузки UEFI.<br>"
             "3. <b>BitLocker</b> (часто включён на ноутбуках с Windows 11): сохрани ключ восстановления "
@@ -894,7 +900,7 @@ class DiskPage(Page):
         mb = QGridLayout(self.manual_box)
         mb.setContentsMargins(16, 12, 16, 12)
         mb.setVerticalSpacing(8)
-        mb.addWidget(label(tr("Сначала создай раздел для FurrOS (от 20 ГБ) в менеджере разделов, потом выбери его здесь. "
+        mb.addWidget(label(tr("Сначала создай раздел для FurrOS (от 20 ГиБ) в менеджере разделов, потом выбери его здесь. "
                               "Раздел EFI нужен уже существующий: загрузчик FurrOS ляжет рядом с загрузчиком другой "
                               "системы, ничего не удаляя. Нужен режим загрузки UEFI."), "dim"), 0, 0, 1, 3)
         mb.addWidget(label(tr("Раздел для FurrOS"), wrap=False), 1, 0)
@@ -1155,7 +1161,7 @@ class DiskPage(Page):
     def why_not(self, d):
         """Why this disk can't be used in the current mode ("" = it can)."""
         if self.mode() == "whole":
-            return tr("Слишком маленький: нужно хотя бы 20 ГБ") if d["size"] < 20 * 1024 ** 3 else ""
+            return tr("Слишком маленький: нужно хотя бы 20 ГиБ") if d["size"] < FURROS_MIN else ""
         if not self.plan.get("_uefi", True):
             return tr("Установка рядом с Windows работает только в режиме UEFI")
         if not d.get("parts"):
@@ -1172,7 +1178,7 @@ class DiskPage(Page):
         if any(p.get("fstype") == "BitLocker" for p in d.get("parts", [])):
             return tr("Раздел Windows зашифрован BitLocker, FurrOS не может его сжать: освободи место в Windows "
                       "(«Управление дисками» → «Сжать том», хотя бы 30 ГБ)")
-        return tr("На диске меньше 20 ГБ свободного места: освободи место в Windows («Сжать том»)")
+        return tr("На диске меньше 20 ГиБ свободного места: освободи место в Windows («Сжать том»)")
 
     def shrink_plan(self, d):
         """The partition to shrink when this disk has no free space of its own, else None."""
@@ -1330,7 +1336,7 @@ class DiskPage(Page):
         if not self.plan.get("_uefi", True):
             return tr("Установка на свои разделы работает только в режиме UEFI")
         if not self.root_combo.count():
-            return tr("Нет раздела от 20 ГБ: создай его в менеджере разделов и нажми «Обновить список»")
+            return tr("Нет раздела от 20 ГиБ: создай его в менеджере разделов и нажми «Обновить список»")
         if not self.esp_combo.count():
             return tr("Нет раздела EFI: создай раздел FAT32 с типом «EFI System» (от 300 МБ) или выбери другой режим")
         if self.enc.isChecked() and not self.root_combo.currentData():
@@ -1372,8 +1378,10 @@ class DesktopPage(Page):
     def __init__(self, win):
         super().__init__(win)
         self.cards = []
-        self.offline = QCheckBox(tr("Установить без интернета (Xfce)"))
-        self.offline.setVisible(DRY or has_offline_packages())
+        offline_available = has_offline_packages()
+        self.offline = QCheckBox(tr("Установить Xfce с ISO (можно без интернета)"))
+        self.offline.setVisible(DRY or offline_available)
+        self.offline.setChecked(offline_available)
         self.offline.toggled.connect(self.set_offline)
         self.body.addWidget(self.offline)
         self.details = label("", "dim")
@@ -1398,7 +1406,9 @@ class DesktopPage(Page):
                 self._card(grid, i, de)
         self.warn = label("", "err")
         self.body.insertWidget(0, self.warn)
-        self.pick("kde")
+        self.set_offline(offline_available)
+        if not offline_available:
+            self.pick("kde")
 
     def _card(self, grid, i, de):
         if True:
@@ -1440,7 +1450,6 @@ class DesktopPage(Page):
             card.setEnabled(not checked or de["id"] == catalog.OFFLINE_DESKTOP)
         if checked:
             self.pick(catalog.OFFLINE_DESKTOP)
-        self.win.apps.sync()
 
     def pick(self, did):
         if self.plan.get("offline") and did != catalog.OFFLINE_DESKTOP:
@@ -1476,7 +1485,12 @@ class AppsPage(Page):
 
     def __init__(self, win):
         super().__init__(win)
-        self.body.addWidget(label(tr("Браузер"), "h2"))
+        self.iso_hint = label(tr("Xfce и Firefox установятся с ISO. Выбранные дополнения скачаются из интернета до перезагрузки. Без сети оставь всё пустым."), "dim")
+        self.body.addWidget(self.iso_hint)
+        self.chromium = QCheckBox(tr("Добавить Chromium"))
+        self.body.addWidget(self.chromium)
+        self.browser_title = label(tr("Браузер"), "h2")
+        self.body.addWidget(self.browser_title)
         brow = QHBoxLayout()
         self.browser = QButtonGroup(self)
         for b in [b for b in catalog.APP_BUNDLES if b.get("group") == "browser"]:
@@ -1529,15 +1543,16 @@ class AppsPage(Page):
         self.note = label("", "dim")
         self.body.addWidget(self.note)
         self.body.addStretch()
+        self.chromium.toggled.connect(self.sync)
+        self._offline = False
         self.sync()
 
     def enter(self):
         offline = self.plan.get("offline", False)
         btrfs = self.plan.get("filesystem") == "btrfs"
-        for choice in self.browser.buttons() + self.kernel.buttons():
+        for choice in self.kernel.buttons():
             choice.setEnabled(not offline)
         for cb, b, card in self.checks:
-            card.setEnabled(not offline)
             if b.get("needs_btrfs"):
                 cb.setEnabled(btrfs)
                 if not btrfs:
@@ -1546,13 +1561,36 @@ class AppsPage(Page):
         self.sync()
 
     def sync(self, *_):
-        if self.plan.get("offline"):
-            self.plan.update(apps=[], kernel="linux")
+        offline = bool(self.plan.get("offline"))
+        self.iso_hint.setVisible(offline)
+        self.chromium.setVisible(offline)
+        for widget in [self.browser_title, *self.browser.buttons()]:
+            widget.setVisible(not offline)
+        if offline != self._offline:
+            self._offline = offline
+            for cb, b, _ in self.checks:
+                cb.blockSignals(True)
+                cb.setChecked(False if offline else b["default"])
+                cb.blockSignals(False)
+            self.chromium.setChecked(False)
+            if offline:
+                for button in self.kernel.buttons():
+                    if button.property("kid") == "linux":
+                        button.setChecked(True)
+        apps = []
+        for cb, b, card in self.checks:
+            card.setSelected(cb.isChecked())
+            if cb.isChecked():
+                apps.append(b["id"])
+        if offline:
+            if self.chromium.isChecked():
+                apps.append("browser-chromium")
+            self.plan.update(apps=[], live_apps=apps, kernel="linux")
             self.kernel_note.clear()
-            self.note.setText(tr("С ISO установятся Xfce, Firefox и обычное ядро Arch. Остальные программы можно добавить позже."))
+            self.note.setText(tr("Понадобится интернет для загрузки пакетов.") if apps else "")
             self.changed.emit()
             return
-        apps = [cb_b["id"] for cb_b in [b for cb, b, _ in self.checks if cb.isChecked()]]
+        self.plan.pop("live_apps", None)
         r = self.browser.checkedButton()
         if r:
             apps.append(r.property("bid"))
@@ -1562,8 +1600,6 @@ class AppsPage(Page):
         if hasattr(self, "kernel_note"):
             kk = next(x for x in catalog.KERNELS if x["id"] == self.plan["kernel"])
             self.kernel_note.setText(tr(kk["blurb"]))
-        for cb, b, card in self.checks:
-            card.setSelected(cb.isChecked())
         plan = dict(self.plan)
         n = len(set(catalog.BASE_PACKAGES + catalog.desktop(plan.get("desktop", "kde"))["packages"] +
                     [p for b in catalog.APP_BUNDLES if b["id"] in apps for p in b["packages"]]))
@@ -1828,7 +1864,9 @@ class SummaryPage(Page):
             return
         de = catalog.desktop(p["desktop"])
         loc = dict(catalog.LOCALES).get(p["locale"], p["locale"])
-        apps = [tr(b["name"]) for b in catalog.APP_BUNDLES if b["id"] in p.get("apps", [])]
+        apps = [tr(b["name"]) for b in catalog.APP_BUNDLES if b["id"] in (p.get("live_apps") or p.get("apps", []))]
+        if p.get("live_apps"):
+            apps.append(tr("Понадобится интернет для загрузки пакетов."))
         anim = {f"{st}.png": n for st, n, _ in catalog.ANIMATED}
         wp = tr(dict(catalog.WALLPAPERS).get(p.get("wallpaper")) or anim.get(p.get("wallpaper"), p.get("wallpaper")))
         if p.get("wallpaper_video") and not p.get("offline"):
@@ -1847,7 +1885,7 @@ class SummaryPage(Page):
                          (f"/boot {p['boot_part']} · " if p.get('encrypt') else "")
                          if p.get('mode') == 'manual' else '') +
              tr('{0} ({1}), {2}, подкачка: {3}{4}').format(p['disk'], human(p['_disk_info']['size']), p['filesystem'], swap, tr(', <b>шифрование</b>') if p.get('encrypt') else ''), 4),
-            (tr("Рабочий стол"), tr("Установить без интернета (Xfce)") if p.get("offline") else tr(de["name"]), 5),
+            (tr("Рабочий стол"), tr("Установить Xfce с ISO (можно без интернета)") if p.get("offline") else tr(de["name"]), 5),
             (tr("Программы"), (", ".join(apps) or tr("ничего лишнего")) + " · " + tr("Ядро: {0}").format(
                 tr(next((k["name"] for k in catalog.KERNELS if k["id"] == p.get("kernel", "linux")), "Обычное"))), 6),
             (tr("Загрузчик"), boot_menu_text(p), 4),
@@ -2304,6 +2342,7 @@ class Installer(QMainWindow):
                       InstallPage(self), FinishPage(self)]
         self.summary = self.pages[9]
         self.apps = self.pages[6]
+        self.pages[5].offline.toggled.connect(self.apps.sync)
         self.install = self.pages[10]
         self.finish = self.pages[11]
         self.install.finished.connect(self.on_finished)

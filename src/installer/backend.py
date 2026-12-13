@@ -101,25 +101,26 @@ def run(cmd, *, input=None, check=True, chroot=False, stream=None, env=None, det
     if chroot:
         cmd = ["arch-chroot", str(MNT)] + cmd
     shown = " ".join(shlex.quote(c) for c in cmd)
+    if "useradd" in cmd:
+        shown = "useradd …"
     out(f"$ {shown}")
     if DRY:
         time.sleep(0.15)
         return ""
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-                         env={**os.environ, **(env or {})})
-    if input is not None:
-        p.stdin.write(input)
-        p.stdin.close()
-    buf = []
-    for line in p.stdout:
-        line = line.rstrip("\n")
-        buf.append(line)
-        if not quiet:
-            out("  " + line if line.startswith("@@") else line)
-        if stream:
-            stream(line)
-    p.wait()
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                          env={**os.environ, **(env or {})}) as p:
+        if input is not None:
+            p.stdin.write(input)
+            p.stdin.close()
+        buf = []
+        for line in p.stdout:
+            line = line.rstrip("\n")
+            buf.append(line)
+            if not quiet:
+                out("  " + line if line.startswith("@@") else line)
+            if stream:
+                stream(line)
     if quiet and p.returncode != 0:
         for line in buf:
             out("  " + line if line.startswith("@@") else line)
@@ -219,6 +220,11 @@ def validate_plan(plan):
     if plan.get("offline") and (plan.get("desktop") != catalog.OFFLINE_DESKTOP
                                 or plan.get("kernel", "linux") != "linux" or plan.get("apps")):
         raise InstallError("The offline profile requires Xfce, the standard kernel and no optional app bundles")
+    live_apps = plan.get("live_apps", [])
+    allowed = {b["id"] for b in catalog.APP_BUNDLES if not b.get("group") or b["id"] == "browser-chromium"}
+    if not isinstance(live_apps, list) or (live_apps and not plan.get("offline")) or any(
+            not isinstance(item, str) or item not in allowed for item in live_apps):
+        raise InstallError("Invalid Live app selection")
     if plan.get("ui_lang", "ru") not in ("ru", "en", "es", "pl"):
         raise InstallError("Unsupported installer language")
     if plan.get("layout_toggle", "grp:alt_shift_toggle") not in dict(catalog.LAYOUT_TOGGLES):
@@ -234,8 +240,11 @@ def validate_plan(plan):
     if type(plan.get("swap_size_mb", 4096)) is not int or plan.get("swap_size_mb", 4096) < 1:
         raise InstallError("Invalid swap size")
     if mode != "manual" and not DRY:
-        if device_info(plan["disk"])["type"] != "disk" or is_live_medium(plan["disk"]):
+        disk = device_info(plan["disk"])
+        if disk["type"] != "disk" or is_live_medium(plan["disk"]):
             raise InstallError("Installation requires a disk other than the live medium")
+        if mode == "whole" and int(disk["size"]) < catalog.FURROS_MIN:
+            raise InstallError(T("Слишком маленький: нужно хотя бы 20 ГиБ"))
 
 
 def device_info(device):
@@ -367,8 +376,9 @@ def prepare(plan):
 def prepare_keyring():
     progress(3, "Проверяю ключи Arch Linux")
     # pacstrap verifies downloads with the live keyring, even with -K.
+    # Cold keyring initialization can take several minutes in an emulated VM.
     try:
-        run(["timeout", "90s", "systemctl", "start", "pacman-init.service"], detail=True)
+        run(["timeout", "240s", "systemctl", "start", "pacman-init.service"], detail=True)
     except InstallError as error:
         run(["systemctl", "--no-pager", "status", "pacman-init.service", "systemd-time-wait-sync.service"], check=False)
         raise InstallError(T("Не удалось подготовить ключи Arch Linux. Проверь дату, время и подключение к интернету.")) from error
@@ -479,7 +489,7 @@ def check_shared_esp(disk, esp):
                              ESP_MIN_FREE // 1024 ** 2))
 
 
-FURROS_MIN = 20 * 1024 ** 3   # same numbers as the installer window
+FURROS_MIN = catalog.FURROS_MIN
 WIN_RESERVE = 10 * 1024 ** 3  # left free inside Windows after shrinking
 MIB = 1024 ** 2
 
@@ -510,7 +520,7 @@ def shrink_windows(disk, shrink):
     if f"/dev/{pk}" != disk or fstype != "ntfs":
         raise InstallError(T("Не получилось сжать раздел Windows: {0} — не раздел NTFS на этом диске. Диск не тронут", p))
     if give < FURROS_MIN:
-        raise InstallError(T("На диске меньше 20 ГБ свободного места: освободи место в Windows («Сжать том»)"))
+        raise InstallError(T("На диске меньше 20 ГиБ свободного места: освободи место в Windows («Сжать том»)"))
     rc = subprocess.run(["ntfs-3g.probe", "--readwrite", p], capture_output=True).returncode
     out(f"ntfs-3g.probe {p}: {rc}")
     if rc != 0:
@@ -569,8 +579,8 @@ def partition_alongside(plan):
         shrink_windows(disk, plan["shrink"])
     first, last, ss = (2048, 2048 + 64 * 1024 ** 3 // 512, 512) if DRY else largest_free(disk)
     gib = 1024 ** 3 // ss
-    if (last - first + 1) < 20 * gib:
-        raise InstallError(T("На диске меньше 20 ГБ свободного места: освободи место в Windows («Сжать том»)"))
+    if (last - first + 1) * ss < FURROS_MIN:
+        raise InstallError(T("На диске меньше 20 ГиБ свободного места: освободи место в Windows («Сжать том»)"))
     progress(42, "Создаю разделы FurrOS в свободном месте {0}", disk)
     if boot_in_root(plan):
         run(["sgdisk", "-n", f"0:{first}:{last}", "-t", "0:8304", "-c", "0:FurrOS", disk])
@@ -636,8 +646,8 @@ def prepare_manual(plan):
     out(f"manual: root {root} {rtype} {rsize} {rpt}; esp {esp} {etype} {ept} {efs}")
     if rtype != "part" or rpt.lower() in (ESP_GUID, MSR_GUID):
         raise InstallError(T("Раздел для FurrOS не подходит: выбери обычный раздел, не EFI и не служебный раздел Windows"))
-    if int(rsize or 0) < 20 * 1024 ** 3:
-        raise InstallError(T("Раздел для FurrOS меньше 20 ГБ"))
+    if int(rsize or 0) < FURROS_MIN:
+        raise InstallError(T("Раздел для FurrOS меньше 20 ГиБ"))
     if etype != "part" or ept.lower() != ESP_GUID or efs != "vfat":
         raise InstallError(T("Выбранный раздел EFI не похож на раздел EFI (нужен тип «EFI System» и FAT32)"))
     devices = [ri, ei]
@@ -698,6 +708,8 @@ def partition(plan):
         return make_filesystems(plan, boot, root, esp)
     disk = plan["disk"]
     uefi = is_uefi()
+    if not DRY and int(device_info(disk)["size"]) < FURROS_MIN:
+        raise InstallError(T("Слишком маленький: нужно хотя бы 20 ГиБ"))
     if not DRY and is_live_medium(disk):
         raise InstallError(T("Это флешка, с которой запущена FurrOS: на неё ставить нельзя. Выбери другой диск"))
     progress(42, "Размечаю {0}", disk)
@@ -1279,6 +1291,28 @@ def install_packages(plan):
         run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' " + f"{MNT}/etc/pacman.conf")
     run(f"sed -i 's/^#Color/Color\\nILoveCandy/' {MNT}/etc/pacman.conf")
     run(["cp", str(MIRRORLIST), str(MNT / "etc/pacman.d/mirrorlist")])
+    if plan.get("offline") and plan.get("live_apps"):
+        install_live_apps(plan)
+
+
+def install_live_apps(plan):
+    """Keep the ISO transaction local. Download extras into the target before installing them."""
+    selection = dict(plan, apps=plan["live_apps"])
+    targets = list(dict.fromkeys(pkg for bundle in selected_app_bundles(selection)
+                                 for pkg in app_bundle_packages(selection, bundle)))
+    progress(68, "Скачиваю выбранные программы")
+    try:
+        if not DRY and not prioritize_mirrorlist(MNT / MIRRORLIST.relative_to("/")):
+            raise InstallError(T("Нет доступных зеркал Arch Linux"))
+        if wants_multilib(selection):
+            run(r"sed -i '/^#\[multilib\]/,+1 s/^#//' /etc/pacman.conf", chroot=True)
+        run_package_download(["pacman", "-Syuw", "--needed", "--noconfirm", *targets], 68, chroot=True)
+    except InstallError as error:
+        offer_skip(T("Дополнительные программы"), error)
+        return
+    progress(68, "Устанавливаю выбранные программы")
+    run(["pacman", "-Su", "--needed", "--noconfirm", *targets], chroot=True, detail=True)
+    plan["apps"] = selection["apps"]
 
 
 def install_base_packages(plan, pkgs, groups, cache):
@@ -1782,7 +1816,7 @@ def users(plan):
         run(["passwd", "-l", "root"], chroot=True)
     else:
         run(["chpasswd"], input=f"root:{plan['password']}\n", chroot=True)
-    # account picture: the FurrOS mascot (AccountsService for SDDM/GDM and the settings, ~/.face.icon for the rest)
+    # account picture: a FurrOS character (AccountsService for SDDM/GDM and the settings, ~/.face.icon for the rest)
     avatar = "/usr/share/furros/avatars/furros-danyok.png"
     if DRY or (MNT / avatar.lstrip("/")).exists():
         run(f"install -Dm644 {MNT}{avatar} {MNT}/var/lib/AccountsService/icons/{u}", check=False)
@@ -2002,7 +2036,7 @@ def extras(plan):
     if "aur" in apps:
         warn("Помощник AUR можно установить отдельно после первого входа.")
     # COSMIC's store pulls flatpak in on its own: without Flathub it would open empty
-    if not plan.get("offline") and ("flatpak" in apps or "gaming" in apps or (MNT / "usr/bin/flatpak").is_file()):
+    if "flatpak" in apps or "gaming" in apps or (not plan.get("offline") and (MNT / "usr/bin/flatpak").is_file()):
         progress(88, "Подключаю Flathub")
         try:
             run(["timeout", "--kill-after=5s", "45s", "flatpak", "remote-add", "--if-not-exists", "flathub",
@@ -2080,6 +2114,13 @@ def bootloader(plan):
     # the theme must sit next to the kernel on the unencrypted /boot, not on the (maybe encrypted) root
     run(f"mkdir -p {MNT}/boot/grub/themes && cp -r {MNT}/usr/share/grub/themes/furros {MNT}/boot/grub/themes/")
     write("/etc/default/grub", defaults)
+
+    def install_fallback(directory):
+        try:
+            run(["grub-install", "--target=x86_64-efi", f"--efi-directory={directory}", "--removable"], chroot=True)
+        except InstallError as error:
+            warn("Пропущено: {0} · {1}", "GRUB EFI/BOOT/BOOTX64.EFI", str(error))
+
     if shared_esp(plan):
         # the shared EFI partition: our own FurrOS entry only, Windows' files and fallback loader stay as they are;
         # os-prober (GRUB_DISABLE_OS_PROBER=false) puts "Windows Boot Manager" into the menu
@@ -2090,12 +2131,12 @@ def bootloader(plan):
         fallback = [p for d in (esp_root.iterdir() if esp_root.is_dir() else []) if d.name.lower() == "boot"
                     for p in d.iterdir() if p.name.lower() == "bootx64.efi"]
         if not fallback and not DRY:
-            run(["grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi", "--removable"], chroot=True, check=False)
+            install_fallback("/boot/efi")
     elif is_uefi() or DRY:
         efi = "/boot/efi" if boot_in_root(plan) else "/boot"
         run(["grub-install", "--target=x86_64-efi", f"--efi-directory={efi}", "--bootloader-id=FurrOS"], chroot=True)
         # also install to the fallback path so picky firmware (and VirtualBox) always finds it
-        run(["grub-install", "--target=x86_64-efi", f"--efi-directory={efi}", "--removable"], chroot=True, check=False)
+        install_fallback(efi)
     # the kernel command line FurrBoot and Limine use (furrboot-update reads /etc/kernel/cmdline; the root
     # subvolume it adds itself from fstab). The same parameters GRUB gets from /etc/default/grub.
     if plan.get("encrypt"):

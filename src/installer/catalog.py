@@ -1,5 +1,9 @@
 """What FurrOS can install: desktops, app bundles, wallpapers. Shared by the GUI and the backend."""
 
+# Automatic layouts include boot partitions in this budget. Manual mode
+# validates the selected root partition independently of the existing ESP.
+FURROS_MIN = 20 * 1024 ** 3
+
 OFFLINE_DESKTOP = "xfce"
 OFFLINE_GRAPHICS = ["mesa", "mesa-utils", "vulkan-icd-loader", "vulkan-swrast",
                     "vulkan-radeon", "vulkan-intel", "vulkan-nouveau"]
@@ -16,7 +20,7 @@ BASE_PACKAGES = [
     "git", "htop", "pciutils", "ufw", "zram-generator", "power-profiles-daemon", "pacman-contrib", "fakeroot",
     "reflector", "gvfs",  # gvfs (+ udisks2): file managers see USB sticks (tester report 24.11, Thunar)
     "fuse2", "fuse3", "fwupd", "unzip", "7zip", "wget", "which",
-    "python", "pyside6", "qt6-declarative", "qt6-svg", "libnotify",
+    "python", "pyside6", "qt6-declarative", "qt6-svg", "qt6-webengine", "libnotify",
     # laptop/multimedia keys in the tiling desktops (brightness, play/pause/next)
     "brightnessctl", "playerctl",
     "cowsay", "lolcat", "cmatrix", "sl",
@@ -206,7 +210,7 @@ def manual_luks_candidate(partition, *, boot=False):
     formats = {"", "ext2", "ext3", "ext4"}
     if not boot:
         formats.update(("btrfs", "xfs", "f2fs", "crypto_luks"))
-    minimum = MANUAL_BOOT_MIN if boot else 20 * 1024 ** 3
+    minimum = MANUAL_BOOT_MIN if boot else FURROS_MIN
     return (kind in LINUX_PARTITIONS and filesystem in formats
             and int(partition.get("size") or 0) >= minimum and partition.get("ro") not in (True, "1"))
 
@@ -269,6 +273,13 @@ WALLPAPERS = [
     ("furros-danyok-lemon.png", "Данёк: лимон"),
 ]
 
+WALLPAPER_ARTISTS = {
+    filename: artist
+    for filename, _ in WALLPAPERS
+    for key, artist in (("lapa", "LapaLilPup"), ("mimi", "crispytyph"), ("velvet", "sxshely"), ("pixie", "dentola69"))
+    if filename.startswith(f"furros-{key}")
+}
+
 # UI language code -> (system locale, native name, default keyboard layouts, default timezone)
 LANGUAGES = {
     "ru": ("ru_RU.UTF-8", "Русский", ["us", "ru"], "Europe/Moscow"),
@@ -306,10 +317,9 @@ ANIMATED = [
     ("anim-nasty-dog", "Nasty Dog", False),
     ("anim-mommy", "Mommy", False),
     ("anim-ch4insaww", "Ch4insaww", True),
-    ("anim-lemonade", "Lemonade", False),
-    ("anim-take-my-meds", "Take My Meds", False),
-    ("anim-trust-me", "Trust Me", False),
 ]
+ANIMATED_STEMS = frozenset(stem for stem, _, _ in ANIMATED)
+
 # desktops where the video actually moves; everywhere else a still frame is used
 # live (video) wallpapers: KDE (Smart Video Wallpaper), Wayland tilers (mpvpaper), X11 tilers (xwinwrap + mpv)
 VIDEO_DESKTOPS = {"kde", "hyprland", "sway", "niri", "cosmic", "i3", "bspwm", "awesome", "qtile"}   # COSMIC: mpvpaper
