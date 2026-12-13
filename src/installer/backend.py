@@ -1816,7 +1816,7 @@ def users(plan):
         run(["passwd", "-l", "root"], chroot=True)
     else:
         run(["chpasswd"], input=f"root:{plan['password']}\n", chroot=True)
-    # account picture: the FurrOS mascot (AccountsService for SDDM/GDM and the settings, ~/.face.icon for the rest)
+    # account picture: a FurrOS character (AccountsService for SDDM/GDM and the settings, ~/.face.icon for the rest)
     avatar = "/usr/share/furros/avatars/furros-danyok.png"
     if DRY or (MNT / avatar.lstrip("/")).exists():
         run(f"install -Dm644 {MNT}{avatar} {MNT}/var/lib/AccountsService/icons/{u}", check=False)
