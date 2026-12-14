@@ -16,20 +16,35 @@
 
 ## 1. Скачай образ
 
-На [странице выпуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3) выбери Windows-загрузчик (.exe) или скачай обе части нужного ISO (.part1 и .part2), его .sha256 и .sig. Lite требует сети, Offline устанавливает Xfce и Firefox без сети.
+На [странице выпуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2) выбери Windows-загрузчик (.exe) или скачай все части одного ISO (Lite — 3, Offline — 7), его .sha256 и .sig. Lite требует сети, Offline устанавливает Xfce и Firefox без сети.
 
-В Linux выбери одну строку image. Для проверки подписи получи открытый ключ ISO у команды проекта, сверь полный отпечаток по независимому каналу и сохрани проверенный ключ в формате GPG в furros-iso-signing.gpg. При ошибке остановись.
+Используй отдельную папку для каждой сборки. Если скачал цельный ISO с сайта, пропусти объединение и проверь его хеш и подпись. В Linux выбери одну строку image. Для проверки подписи получи открытый ключ ISO у команды проекта, сверь полный отпечаток по независимому каналу и сохрани проверенный ключ в формате GPG в furros-iso-signing.gpg. При ошибке остановись.
 
 ~~~bash
-image=furros-1.0-beta.4.3-x86_64.iso       # Lite
-# image=furros-offline-1.0-beta.4.3-x86_64.iso
-cat "$image.part1" "$image.part2" > "$image" &&
+image=furros-1.0-beta.4.3.2-x86_64.iso       # Lite
+# image=furros-offline-1.0-beta.4.3.2-x86_64.iso
+cat "$image".part[1-9] > "$image" &&
   sha256sum -c "$image.sha256" &&
   gpgv --keyring "$PWD/furros-iso-signing.gpg" "$image.sig" "$image"
 ~~~
 
 - macOS: `shasum -a 256 -c "$image.sha256"`
-- Windows (PowerShell): `$image = "furros-1.0-beta.4.3-x86_64.iso"` (Offline: `$image = "furros-offline-1.0-beta.4.3-x86_64.iso"`), `cmd /c "copy /b $image.part1+$image.part2 $image"`, `(Get-FileHash $image).Hash -eq ((Get-Content "$image.sha256") -split '\s+')[0]`
+- Windows (PowerShell)
+
+~~~powershell
+$image = 'furros-1.0-beta.4.3.2-x86_64.iso'
+# $image = 'furros-offline-1.0-beta.4.3.2-x86_64.iso'
+$count = if ($image -like 'furros-offline-*') { 7 } else { 3 }
+$output = [IO.File]::Open((Join-Path $PWD $image), 'CreateNew', 'Write')
+try {
+    foreach ($n in 1..$count) {
+        $part = [IO.File]::OpenRead((Join-Path $PWD "$image.part$n"))
+        try { $part.CopyTo($output) } finally { $part.Dispose() }
+    }
+} finally { $output.Dispose() }
+$expected = (Get-Content "$image.sha256" -ErrorAction Stop -Raw).Split(' ')[0]
+if ((Get-FileHash $image).Hash -ne $expected) { throw 'SHA-256 mismatch' }
+~~~
 
 ## 2. Запиши флешку
 
@@ -57,7 +72,7 @@ cat "$image.part1" "$image.part2" > "$image" &&
 4. **Регион** — часовой пояс и раскладки клавиатуры.
 5. **Диск** — **«Весь диск»** (всё на нём сотрётся), **«Рядом с Windows»** или **«Свои разделы»**: размечаешь диск сам (кнопка «Открыть менеджер разделов») и выбираешь раздел для FurrOS и существующий раздел EFI — так удобно ставить рядом с Arch или другим Linux. Тут же можно выбрать Btrfs (рекомендуем: снимки системы и откат), шифрование и подкачку.
 6. **Рабочий стол** — если сомневаешься, бери **KDE Plasma**. Xfce, MATE и Deepin пока помечены «Экспериментальная».
-7. **Программы** — браузер, наборы программ и ядро. Обычное ядро подходит всем; если выберешь Zen или LTS, обычное ядро и ядро FurrOS поставятся рядом как запасные.
+7. **Программы** — браузер, наборы программ и ядро. Обычное ядро подходит всем; если выберешь Zen или LTS, стандартное ядро Arch останется запасным.
 8. **Оформление** — обои (есть анимированные) и мелочи вроде «Школы Лапы» при первом входе.
 9. **Аккаунт** — имя, имя пользователя латиницей и пароль. Пароль нужен для входа и для `sudo`, не забудь его.
 10. **Итог** — проверь всё, особенно диск, и нажми **«Установить»**. После этого назад дороги нет.
@@ -68,10 +83,11 @@ cat "$image.part1" "$image.part2" > "$image" &&
 
 ## 6. После установки
 
+- Если приостанавливал BitLocker, загрузи Windows и проверь защиту диска в панели управления. При необходимости нажми «Возобновить защиту». Сохрани ключ восстановления и проверь загрузку обеих систем.
 - Тебя встретит Данёк, а потом Лапа покажет, где что, в **«Школе Лапы»**.
-- Обновлять систему: `furros-update` в терминале.
+- `furros-update --check` считает обновления pacman. Команда `furros-update` также обновляет AUR и Flatpak при наличии yay и Flatpak.
 - Для входа с другого устройства открой **«Настроить удалённый доступ (SSH)»** в приветствии или в меню приложений. Вставь публичный ключ клиента из файла `.pub`, укажи доверенный адрес или подсеть и подтверди запуск. Для мастера нужен активный UFW с запретом входящих соединений по умолчанию.
-- Если что-то сломалось после обновления — в меню загрузки FurrBoot можно загрузиться из снимка системы (на Btrfs).
+- Если обновление прервалось, сохрани вывод и журнал `/var/log/pacman.log`. Проверь свободное место и сеть. При сбое загрузки попробуй запасное ядро в GRUB или Live USB. Для отката нужен ранее созданный снимок Btrfs.
 
 ## Если что-то пошло не так
 
@@ -97,20 +113,35 @@ cat "$image.part1" "$image.part2" > "$image" &&
 
 ## 1. Download the image
 
-On the [release page](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3) choose the Windows downloader (.exe) or download both parts of one ISO (.part1 and .part2), its .sha256 and .sig. Lite needs a connection. Offline installs Xfce and Firefox without one.
+On the [release page](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2) choose the Windows downloader (.exe) or download all parts of one ISO (3 for Lite, 7 for Offline), its .sha256 and .sig. Lite needs a connection. Offline installs Xfce and Firefox without one.
 
-On Linux choose one image assignment. Obtain the public ISO key from the team, confirm its full fingerprint independently and save the verified GPG keyring as furros-iso-signing.gpg. Stop on any error.
+Use a fresh folder for each build. For a complete ISO from the website skip joining and verify the checksum and signature. On Linux choose one image assignment. Obtain the public ISO key from the team, confirm its full fingerprint independently and save the verified GPG keyring as furros-iso-signing.gpg. Stop on any error.
 
 ~~~bash
-image=furros-1.0-beta.4.3-x86_64.iso       # Lite
-# image=furros-offline-1.0-beta.4.3-x86_64.iso
-cat "$image.part1" "$image.part2" > "$image" &&
+image=furros-1.0-beta.4.3.2-x86_64.iso       # Lite
+# image=furros-offline-1.0-beta.4.3.2-x86_64.iso
+cat "$image".part[1-9] > "$image" &&
   sha256sum -c "$image.sha256" &&
   gpgv --keyring "$PWD/furros-iso-signing.gpg" "$image.sig" "$image"
 ~~~
 
 - macOS: `shasum -a 256 -c "$image.sha256"`
-- Windows (PowerShell): `$image = "furros-1.0-beta.4.3-x86_64.iso"` (Offline: `$image = "furros-offline-1.0-beta.4.3-x86_64.iso"`), `cmd /c "copy /b $image.part1+$image.part2 $image"`, `(Get-FileHash $image).Hash -eq ((Get-Content "$image.sha256") -split '\s+')[0]`
+- Windows (PowerShell)
+
+~~~powershell
+$image = 'furros-1.0-beta.4.3.2-x86_64.iso'
+# $image = 'furros-offline-1.0-beta.4.3.2-x86_64.iso'
+$count = if ($image -like 'furros-offline-*') { 7 } else { 3 }
+$output = [IO.File]::Open((Join-Path $PWD $image), 'CreateNew', 'Write')
+try {
+    foreach ($n in 1..$count) {
+        $part = [IO.File]::OpenRead((Join-Path $PWD "$image.part$n"))
+        try { $part.CopyTo($output) } finally { $part.Dispose() }
+    }
+} finally { $output.Dispose() }
+$expected = (Get-Content "$image.sha256" -ErrorAction Stop -Raw).Split(' ')[0]
+if ((Get-FileHash $image).Hash -ne $expected) { throw 'SHA-256 mismatch' }
+~~~
 
 ## 2. Write the USB stick
 
@@ -138,7 +169,7 @@ On the live desktop open **«Install FurrOS»**. Lapa guides you through each st
 4. **Region** — time zone and keyboard layouts.
 5. **Disk** — **«Whole disk»** (everything on it is erased), **«Next to Windows»** or **«Your own partitions»**: you partition the disk yourself (the «Open the partition manager» button) and pick a partition for FurrOS and an existing EFI partition — handy next to Arch or another Linux. Here you also choose Btrfs (recommended: system snapshots and rollback), encryption and swap.
 6. **Desktop** — if unsure, take **KDE Plasma**. Xfce, MATE and Deepin are still marked «Experimental».
-7. **Apps** — a browser, app bundles and the kernel. The standard kernel suits everyone; pick Zen or LTS and the standard and FurrOS kernels are installed next to it as spares.
+7. **Apps** — a browser, app bundles and the kernel. The standard kernel suits everyone; pick Zen or LTS and the standard Arch kernel remains available as a fallback.
 8. **Look** — wallpapers (animated ones too) and small things like opening Lapa's School at first login.
 9. **Account** — your name, a Latin-letters user name and a password. You need the password to log in and for `sudo`, don't forget it.
 10. **Summary** — check everything, especially the disk, and press **«Install»**. There's no way back after that.
@@ -149,10 +180,11 @@ Online installation downloads and verifies the base packages before partitioning
 
 ## 6. After installing
 
+- If you suspended BitLocker, boot Windows and check protection in Control Panel. Select Resume protection if needed. Keep your recovery key and verify both systems boot.
 - Danyok greets you, then Lapa shows you around in **Lapa's School**.
-- To update the system: `furros-update` in a terminal.
+- `furros-update --check` counts pacman updates. `furros-update` also updates AUR and Flatpak when yay and Flatpak are installed.
 - To connect from another device, open **Set up remote access (SSH)** from the welcome screen or the app menu. Paste the client's public key from a `.pub` file, enter a trusted address or subnet, and confirm. The wizard needs an active UFW firewall with incoming traffic denied by default.
-- If an update broke something, the FurrBoot boot menu can start the system from a snapshot (on Btrfs).
+- After an interrupted update, save the output and `/var/log/pacman.log`. Check free space and connectivity. If boot fails, try the fallback kernel in GRUB or a live USB. Btrfs rollback requires an existing snapshot.
 
 ## If something goes wrong
 
