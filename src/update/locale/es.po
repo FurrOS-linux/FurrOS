@@ -32,3 +32,9 @@ msgstr "Archivos de configuración para revisar:"
 
 msgid "Update finished."
 msgstr "Actualización finalizada."
+
+msgid "Could not check pacman updates."
+msgstr "No se pudieron consultar las actualizaciones de pacman."
+
+msgid "--check counts pacman updates only. A full update also runs yay and Flatpak when installed."
+msgstr "--check solo cuenta las actualizaciones de pacman. La actualización completa también ejecuta yay y Flatpak si están instalados."
