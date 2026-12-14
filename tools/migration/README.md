@@ -1,8 +1,24 @@
-# Переход на FurrOS 1.0 Beta 4.3
+# Переход на ветку 4.3
 
-[Мигратор 4.3](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.3/FurrOS-4.3-Migrate.sh) · [Проверка SHA-256 и команды запуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3#тест-миграции-со-старых-beta-на-43)
+Сохрани резервную копию данных и проверь загрузку с Live USB.
 
-Сделайте резервную копию и сначала запустите мигратор с `--check`. Проверка не устанавливает пакеты.
+| Исходная установка | Что делать |
+|---|---|
+| 4.3 и новее | Используй `furros-update` |
+| 4.2 и старше, штатное ядро Arch и GRUB | Проверь совместимость мигратором из [выпуска 4.3.2](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2) |
+| Старый FurrBoot на UEFI | Загрузи запись FurrBoot через меню UEFI и выполни проверку ниже |
+| Старое ядро FurrOS или CachyOS на Legacy BIOS | Остановись. Для этого профиля нет подтверждённого перехода на месте |
+
+Скачай [мигратор](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.3.2/FurrOS-4.3-Migrate-UEFI.sh) и [подпись](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.3.2/FurrOS-4.3-Migrate-UEFI.sh.sig). Подготовь проверенную связку ключей по [инструкции установки](../../INSTALL.md). В папке загрузки выполни проверку без установки пакетов.
+
+~~~bash
+file=FurrOS-4.3-Migrate-UEFI.sh
+echo "b175151fb83fc38d765ff6903ebe129356d882b4a122f9ad564fab5adb83bcb4  $file" | sha256sum -c - &&
+  gpgv --keyring "$PWD/furros-iso-signing.gpg" "$file.sig" "$file" &&
+  bash "$file" --check
+~~~
+
+Только после успешной проверки запусти `bash FurrOS-4.3-Migrate-UEFI.sh`. Если мигратор запросит перезагрузку, выбери стандартное ядро Arch и повтори запуск из той же папки. При ошибке сохрани вывод, не продолжай переход и вернись к последней рабочей загрузочной записи. После завершения проверь `uname -r`, сеть и повторный вход в рабочий стол.
 
 Мигратор параллельно проверяет скорость HTTPS-зеркал Arch и начинает с тех, которые быстрее отдали пробу. Остальные зеркала остаются резервными. Список для проверки и установки выводится в журнале. Локальные тесты упорядочивания зеркал и конфигурации Pacman запускаются командой `python3 tools/migration/test_mirrors.py`.
 
