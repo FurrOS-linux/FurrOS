@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       smoke:
-        description: Install Lite and Offline in UEFI VMs and check first boot
+        description: Check first boot, KDE login, BIOS and NTFS coexistence
         type: boolean
         default: false
       compare_rebuild:
@@ -46,6 +46,7 @@ jobs:
       - run: python -m unittest discover -s src/downloader/tests
 
   iso:
+    needs: [tests, windows-downloader]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
@@ -75,35 +76,41 @@ jobs:
           output="$RUNNER_TEMP/furros-iso"
           build "$output/lite" lite
           build "$output/offline" offline
-          if [[ '${{ inputs.compare_rebuild }}' == 'true' ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/v* || '${{ inputs.compare_rebuild }}' == 'true' ]]; then
             rebuild="$RUNNER_TEMP/furros-rebuild"
             build "$rebuild/lite" lite
             build "$rebuild/offline" offline
             bash tools/verify-release-builds.sh "$output/lite" "$rebuild/lite" "$output/offline" "$rebuild/offline"
+            sudo rm -r -- "$RUNNER_TEMP/furros-rebuild"
           fi
-      - name: Check UEFI installation and first boot
-        if: inputs.smoke
+      - name: Check installation and first boot
+        if: inputs.smoke || startsWith(github.ref, 'refs/tags/v')
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf acl
           sudo setfacl -m "u:$USER:rw" /dev/kvm
-          failed=0
-          for edition in lite offline; do
-            mkdir "$RUNNER_TEMP/qa-$edition"
-            (
-              cd "$RUNNER_TEMP/qa-$edition" || exit 1
-              python3 "$GITHUB_WORKSPACE/tools/qemu_smoke.py" "$edition" \
-                "$RUNNER_TEMP/furros-iso/$edition/"*.iso \
-                --code /usr/share/OVMF/OVMF_CODE_4M.fd --vars /usr/share/OVMF/OVMF_VARS_4M.fd
-            ) || failed=1
-          done
-          exit "$failed"
+          uefi=(--code /usr/share/OVMF/OVMF_CODE_4M.fd --vars /usr/share/OVMF/OVMF_VARS_4M.fd)
+          smoke() (
+            label=$1 edition=$2
+            shift 2
+            mkdir "$RUNNER_TEMP/qa-$label"
+            cd "$RUNNER_TEMP/qa-$label"
+            python3 "$GITHUB_WORKSPACE/tools/qemu_smoke.py" "$edition" \
+              "$RUNNER_TEMP/furros-iso/$edition/"*.iso "$@"
+            rm -- disk.qcow2
+          )
+          smoke offline offline "${uefi[@]}"
+          smoke bios offline --bios
+          smoke free offline "${uefi[@]}" --alongside free
+          smoke shrink offline "${uefi[@]}" --alongside shrink
+          smoke lite lite "${uefi[@]}"
+          smoke kde lite "${uefi[@]}" --desktop kde
       - name: Upload VM logs
-        if: always() && inputs.smoke
+        if: always() && (inputs.smoke || startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: uefi-logs
+          name: installation-logs
           path: ${{ runner.temp }}/qa-*/*.log
       - name: Upload ISO and manifests
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
