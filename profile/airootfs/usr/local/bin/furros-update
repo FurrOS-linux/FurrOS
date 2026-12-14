@@ -13,13 +13,24 @@ old_signing_key() {
     fi
 }
 
+require_current_key() {
+    if ! old_signing_key; then return 0; fi
+    gettext "A retired FurrOS signing key is still configured. Migrate from a separately trusted release before updating." >&2
+    printf "\n" >&2
+    exit 1
+}
+
 case ${1:-} in
     --check|--notify)
-        old_signing_key && exit 1
+        require_current_key
         status=0
         updates=$(checkupdates) || status=$?
         # checkupdates reports exit status 2 when no package needs updating.
-        (( status == 0 || status == 2 )) || exit "$status"
+        if (( status != 0 && status != 2 )); then
+            gettext "Could not check pacman updates." >&2
+            printf "\n" >&2
+            exit "$status"
+        fi
         if [[ ${1:-} == --check ]]; then
             if [[ -z $updates ]]; then printf "0\n"; else printf "%s\n" "$updates" | wc -l; fi
         elif [[ -n $updates ]]; then
@@ -29,16 +40,14 @@ case ${1:-} in
         exit 0 ;;
     -h|--help)
         printf "%s\n" "furros-update [--check | --notify | --help]"
+        gettext -- "--check counts pacman updates only. A full update also runs yay and Flatpak when installed."
+        printf "\n"
         exit 0 ;;
     "") ;;
     *) printf "%s\n" "furros-update [--check | --notify | --help]" >&2; exit 2 ;;
 esac
 
-if old_signing_key; then
-    gettext "A retired FurrOS signing key is still configured. Migrate from a separately trusted release before updating." >&2
-    printf "\n" >&2
-    exit 1
-fi
+require_current_key
 
 # Pacman owns its lock, verifies the downloads and falls back through the configured mirrors.
 # A single transaction keeps the sync database and installed packages consistent.
