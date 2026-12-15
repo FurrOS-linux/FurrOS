@@ -188,6 +188,27 @@ def apply(plan, amount):
             raise ValueError("Unexpected result")
 
 
+PAGEFILE = r"""
+$ErrorActionPreference='Stop'
+$v=Get-Volume -DriveLetter C
+$events=Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Microsoft-Windows-Defrag';Id=259;StartTime=(Get-Date).AddHours(-1)} -MaxEvents 16 -ErrorAction SilentlyContinue
+foreach ($e in $events) {
+    $fields=$e.Properties.Value
+    if ($fields.Count -ge 3 -and $fields[1] -eq $v.Path.TrimEnd('\')) {
+        if ($fields[2] -like '\pagefile.sys:*' -and (Get-CimInstance Win32_PageFileUsage | Where-Object Name -eq 'C:\pagefile.sys')) { 'pagefile' }
+        break
+    }
+}
+"""
+
+
+def pagefile_limit():
+    try:
+        return run(PAGEFILE, timeout=6) == "pagefile"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def choose(plan, size, lang):
     from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QPushButton, QRadioButton,
                                    QSpinBox, QVBoxLayout, QCheckBox, QMessageBox)
@@ -235,6 +256,38 @@ def choose(plan, size, lang):
     summary = label("")
     label(t("Windows уменьшает том с конца. Файл подкачки или теневые копии могут ограничить размер даже при большом объёме свободного места. Оставим Windows минимум 20 ГиБ свободными при сжатии.",
             "Windows shrinks from the end. Paging files or shadow copies can limit the amount. We reserve 20 GiB of free space for Windows when shrinking."))
+    if plan.size - plan.minimum < plan.free - RESERVE - size:
+        help_button = QPushButton(t(f"Нужно больше {limit} ГиБ?", f"Need more than {limit} GiB?"))
+        help_button.setAutoDefault(False)
+        layout.addWidget(help_button)
+
+        def explain():
+            reason = (t("По последнему отчёту Windows сжатию мешал файл подкачки на C:.",
+                        "Windows last reported a paging file on C: blocking the shrink.")
+                      if pagefile_limit() else
+                      t("Точная причина ограничения неизвестна.", "The exact cause is unknown."))
+            message = reason + t(
+                "\n\nСохрани резервную копию. Если неразмеченного места мало, загрузи FurrOS с флешки в UEFI "
+                "и выбери «Рядом с Windows». Если Live предложит уменьшить раздел, проверь доступный размер и план. "
+                "Не выбирай «Весь диск».\n\nБез флешки можно временно перенести подкачку на другой внутренний том "
+                "с достаточным местом. Запиши исходные настройки. В разделе «Дополнительно» → «Виртуальная память» "
+                "сначала задай размер по выбору системы на другом томе. Не оставляй ПК без подкачки. "
+                "После переноса перезагрузи Windows и заново открой мастер. После разметки верни настройки и перезагрузи Windows."
+                "\n\nОткрыть параметры быстродействия? Мастер закроет текущий план без изменений.",
+                "\n\nMake a backup. If unallocated space is insufficient, boot the USB in UEFI mode and choose Install alongside Windows. "
+                "If Live offers resizing, review the size and plan. Avoid the whole-disk option."
+                "\n\nWithout USB you can temporarily move paging to another internal volume with enough space. "
+                "Record your settings. Under Advanced → Virtual memory, enable system-managed paging on the other volume first. "
+                "Keep paging enabled. Restart Windows after moving and reopen the wizard. Restore settings and restart after partitioning."
+                "\n\nOpen Performance Options and discard this plan?")
+            if QMessageBox.question(dialog, "FurrOS", message, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
+                try:
+                    subprocess.Popen([str(boot.system_directory() / "SystemPropertiesPerformance.exe")])
+                except OSError:
+                    QMessageBox.warning(dialog, "FurrOS", t("Не удалось открыть параметры.", "Could not open settings."))
+                else:
+                    dialog.reject()
+        help_button.clicked.connect(explain)
     label(t("Загрузчик займёт меньше 1 МиБ в EFI/FurrOS-Live. Образ останется в C:\\FurrOS. "
             "Для запуска нужен Boot from File в UEFI. Разделы Linux создаст Live-установщик после отдельного подтверждения.",
             "The loader uses less than 1 MiB in EFI/FurrOS-Live. The ISO stays in C:\\FurrOS. "

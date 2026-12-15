@@ -114,10 +114,10 @@ TEXT = {
     "close": ("Закрыть", "Close", "Zamknij", "Cerrar"),
     "actions": ("Что сделать дальше?", "What would you like to do next?", "Co chcesz teraz zrobić?", "¿Qué quieres hacer ahora?"),
     "action_hint": (
-        "Оставь флешку подключённой. Сохрани файлы и закрой программы перед выключением или перезапуском. Если нужно освободить место для FurrOS, сделай это в Windows до перезапуска.",
-        "Leave the USB stick plugged in. Save your files and close your apps before shutting down or restarting. If you need to make space for FurrOS, do it in Windows before restarting.",
-        "Zostaw pendrive podłączony. Przed wyłączeniem lub ponownym uruchomieniem zapisz pliki i zamknij programy. Jeśli potrzebujesz miejsca dla FurrOS, przygotuj je w Windows przed restartem.",
-        "Deja conectado el USB. Guarda tus archivos y cierra las aplicaciones antes de apagar o reiniciar. Si necesitas espacio para FurrOS, prepáralo desde Windows antes de reiniciar."),
+        "Оставь флешку подключённой. Сохрани файлы и закрой программы перед выключением или перезапуском. Все три варианта завершают работу Windows без быстрого запуска. Настройки гибернации и файла подкачки сохраняются.",
+        "Leave the USB stick plugged in. Save your files and close your apps before shutting down or restarting. All three options close Windows without Fast Startup. Hibernation and paging settings stay unchanged.",
+        "Zostaw pendrive podłączony. Przed wyłączeniem lub ponownym uruchomieniem zapisz pliki i zamknij programy. Wszystkie trzy opcje zamykają Windows bez szybkiego uruchamiania. Ustawienia hibernacji i pliku stronicowania pozostają bez zmian.",
+        "Deja conectado el USB. Guarda tus archivos y cierra las aplicaciones antes de apagar o reiniciar. Las tres opciones cierran Windows sin inicio rápido. Se conservan los ajustes de hibernación y paginación."),
     "fw_unavailable": (
         "Прямой переход в UEFI доступен только при загрузке Windows в режиме UEFI. Можно полностью выключить ПК и открыть меню клавишей при включении.",
         "Restarting into UEFI requires Windows to be running in UEFI mode. You can fully shut down and use the startup key when you turn the PC on.",
