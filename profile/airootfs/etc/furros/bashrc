@@ -33,7 +33,8 @@ yay() {
 }
 
 # sourced from /etc/bash.bashrc and again from ~/.bashrc (so the prompt wins); greet only once
-if [[ -z ${FURROS_NO_FETCH-} && -z ${FURROS_FETCHED-} ]] && command -v fastfetch >/dev/null && [[ ${SHLVL:-1} -le 2 ]]; then
+if ! command grep -Fqx FASTFETCH=0 /etc/furros/settings.conf 2>/dev/null &&
+        [[ -z ${FURROS_NO_FETCH-} && -z ${FURROS_FETCHED-} ]] && command -v fastfetch >/dev/null && [[ ${SHLVL:-1} -le 2 ]]; then
     FURROS_FETCHED=1
     fastfetch
 fi

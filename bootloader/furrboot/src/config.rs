@@ -1,6 +1,6 @@
 //! Settings and boot entries.
 //!
-//! Only Windows discovery scans other disks. FurrBoot reads its configuration and
+//! EFI boot manager discovery scans readable partitions. FurrBoot reads its configuration and
 //! Boot Loader Specification entries from its own partition in
 //! `\loader\entries\*.conf` on the same partition, written by `furrboot-update`:
 //!
@@ -19,10 +19,13 @@
 //! furrboot-type      автоматический (snap-pac)
 //! ```
 
+use crate::chainload::{self, Selection, Target, Volume};
 use crate::i18n::Lang;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use uefi::fs::FileSystem;
+use uefi::proto::device_path::media::HardDrive;
+use uefi::proto::media::file::{File, FileAttribute, FileMode, FileSystemInfo, FileType};
 use uefi::proto::media::fs::SimpleFileSystem;
 use uefi::{boot, CString16, Handle};
 
@@ -89,17 +92,24 @@ pub struct Config {
     pub resolution: Option<(usize, usize)>,
     /// `season auto|on|off`: the New Year look (snow, a garland), by default 15 December .. 15 January
     pub season: u8,
-    /// the OS asked for Windows this time (LoaderEntryOneShot=auto-windows)
-    pub boot_windows: Option<crate::windows::Selection>,
+    /// external boot manager selected through the Boot Loader Interface
+    pub boot_external: Option<BootExternal>,
     pub entries: Vec<Entry>,
     /// partition holding furrboot.conf and the kernels
     pub volume: Option<Handle>,
     /// partitions holding \EFI\Microsoft\Boot\bootmgfw.efi
-    pub windows: Vec<crate::windows::Target<Handle>>,
+    pub windows: Vec<Target<Handle>>,
+    pub other_linux: Vec<Target<Handle>>,
     /// things worth showing on the F12 screen
     pub notes: Vec<String>,
     /// entries left out because their partition could not be read (the fs driver did not start)
     pub unreadable: usize,
+}
+
+#[derive(Clone, Copy)]
+pub enum BootExternal {
+    Windows(Selection),
+    Linux(usize),
 }
 
 fn path(s: &str) -> Option<CString16> { CString16::try_from(s.replace('/', "\\").as_str()).ok() }
@@ -113,9 +123,50 @@ fn read_text(fs: &mut FileSystem, p: &str) -> Option<String> {
     fs.read_to_string(p.as_ref()).ok()
 }
 
-fn exists(h: Handle, p: &str) -> bool {
-    let (Some(mut fs), Some(p)) = (open_fs(h), path(p)) else { return false };
-    fs.metadata(p.as_ref()).is_ok_and(|f| !f.is_directory() && f.file_size() > 0)
+fn probe_volume(h: Handle) -> Option<Volume> {
+    use uefi::boot::{OpenProtocolAttributes, OpenProtocolParams};
+
+    // Keep firmware and filesystem drivers attached while reading the ESP.
+    let mut protocol = unsafe {
+        boot::open_protocol::<SimpleFileSystem>(
+            OpenProtocolParams { handle: h, agent: boot::image_handle(), controller: None },
+            OpenProtocolAttributes::GetProtocol,
+        )
+    }.ok()?;
+    let mut root = protocol.open_volume().ok()?;
+    let mut fs = FileSystem::new(protocol);
+    let dirs = fs.read_dir(path(r"\EFI")?.as_ref()).ok().into_iter()
+        .flatten()
+        .map_while(Result::ok)
+        .filter(|f| f.is_directory())
+        .map(|f| f.file_name().to_string())
+        .collect::<Vec<_>>();
+    let programs = chainload::programs(&dirs, |filename| {
+        let Some(p) = path(filename) else { return false };
+        let Ok(file) = root.open(p.as_ref(), FileMode::Read, FileAttribute::empty()) else { return false };
+        let Ok(FileType::Regular(mut file)) = file.into_type() else { return false };
+        chainload::is_efi_application(|pos, buffer| {
+            file.set_position(pos).is_ok() && file.read(buffer).is_ok_and(|n| n == buffer.len())
+        })
+    });
+    if programs.is_empty() {
+        return None;
+    }
+    let dp = device_path(h)?;
+    let partition_number = dp.node_iter()
+        .find_map(|node| <&HardDrive>::try_from(node).ok())
+        .map(HardDrive::partition_number)
+        .filter(|number| *number > 0);
+    let volume_label = root.get_boxed_info::<FileSystemInfo>().ok()
+        .map(|info| info.volume_label().to_string());
+    let text = dp.to_string();
+    let disk = text.split("/HD(").next().unwrap_or(&text);
+    let short = disk.rsplitn(3, '/').take(2).collect::<Vec<_>>();
+    let device = short.into_iter().rev().collect::<Vec<_>>().join("/");
+    Some(Volume {
+        path: dp.as_bytes().to_vec(), partition: part_guid(h), partition_number, volume_label,
+        device, programs,
+    })
 }
 
 fn parse_stamp(s: &str) -> Option<Stamp> {
@@ -174,23 +225,16 @@ fn parse_entry(file: &str, text: &str) -> Option<Entry> {
 
 pub fn load() -> Config {
     let mut cfg = Config {
-        timeout: 10, default: String::new(), lang: Lang::Ru, theme: "comic".into(), tz_offset: 0, instant: false, boot_windows: None, resolution: None, season: 0,
-        entries: Vec::new(), volume: None, windows: Vec::new(), notes: Vec::new(), unreadable: 0,
+        timeout: 10, default: String::new(), lang: Lang::Ru, theme: "comic".into(), tz_offset: 0, instant: false, boot_external: None, resolution: None, season: 0,
+        entries: Vec::new(), volume: None, windows: Vec::new(), other_linux: Vec::new(), notes: Vec::new(), unreadable: 0,
     };
     let handles = boot::find_handles::<SimpleFileSystem>().unwrap_or_default();
     // Load menu configuration from the volume that supplied this EFI program.
     let own = boot::open_protocol_exclusive::<uefi::proto::loaded_image::LoadedImage>(boot::image_handle())
         .ok().and_then(|li| li.device());
-    cfg.windows = crate::windows::discover(own, &handles, |h| {
-        if !exists(h, crate::windows::PATH) { return None; }
-        let dp = device_path(h)?;
-        // Show the controller/port nearest the partition, e.g. Pci(...)/Sata(...).
-        let text = dp.to_string();
-        let disk = text.split("/HD(").next().unwrap_or(&text);
-        let short = disk.rsplitn(3, '/').take(2).collect::<Vec<_>>();
-        let device = short.into_iter().rev().collect::<Vec<_>>().join("/");
-        Some((dp.as_bytes().to_vec(), part_guid(h), device))
-    });
+    (cfg.windows, cfg.other_linux) = chainload::discover(own, &handles, probe_volume)
+        .into_iter()
+        .partition(|target| target.program.kind == chainload::Kind::Windows);
     for h in own.into_iter() {
         let Some(mut fs) = open_fs(h) else { continue };
         let Some(text) = read_text(&mut fs, "\\loader\\furrboot.conf") else { continue };
@@ -211,7 +255,7 @@ pub fn load() -> Config {
         // entries
         if let Some(p) = path("\\loader\\entries") {
             if let Ok(dir) = fs.read_dir(p.as_ref()) {
-                for info in dir.flatten() {
+                for info in dir.map_while(Result::ok) {
                     let name = info.file_name().to_string();
                     if !name.ends_with(".conf") || info.is_directory() { continue; }
                     if let Some(text) = read_text(&mut fs, &alloc::format!("\\loader\\entries\\{name}")) {

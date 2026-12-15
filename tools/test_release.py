@@ -26,6 +26,14 @@ class DownloadTests(unittest.TestCase):
         files = [self.part(i) for i in range(1, 13)]
         self.assertEqual(downloads.parts(self.folder, self.name), files)
 
+    def test_preview_parts_cannot_mix_with_public_parts(self):
+        preview = self.folder / (self.name + ".preview.part1")
+        preview.write_bytes(b"preview")
+        self.assertEqual(downloads.parts(self.folder, self.name, preview=True), [preview])
+        self.part(1)
+        with self.assertRaises(ValueError):
+            downloads.parts(self.folder, self.name, preview=True)
+
     def test_missing_and_empty(self):
         self.part(1)
         self.part(3)
@@ -58,6 +66,22 @@ class GuestPlanTests(unittest.TestCase):
         subprocess.run(["bash", "-n"], input=script, text=True, check=True)
         return json.loads(script.split("<<'PLAN'\n")[1].split("\nPLAN")[0]), script
 
+    def test_fixed_iso_boot(self):
+        stage = qemu_smoke.stage_fixed_iso(4909891584)
+        subprocess.run(["bash", "-n"], input=stage, text=True, check=True)
+        self.assertLess(stage.index("FURROSQA"), stage.index("sgdisk"))
+        self.assertLess(stage.index("wipefs -n"), stage.index("sgdisk"))
+        self.assertIn("copytoram=y", stage)
+        self.assertIn("count=4909891584", stage)
+        plan, script = self.plan(True, alongside="free", fixed_iso=True)
+        self.assertNotIn("shrink", plan)
+        self.assertNotIn("mkfs.ntfs", script)
+        self.assertNotIn("sgdisk", script)
+        self.assertLess(script.index("RAM_BOOT_OK"), script.index("submit_plan"))
+        self.assertIn("NTFS_OK", script)
+        with self.assertRaises(ValueError):
+            qemu_smoke.install(True, alongside="shrink", fixed_iso=True)
+
     def test_kde_session(self):
         plan, script = self.plan(False, desktop="kde")
         self.assertTrue(plan["autologin"])
@@ -72,6 +96,7 @@ class GuestPlanTests(unittest.TestCase):
             self.assertEqual("shrink" in plan, mode == "shrink")
             self.assertLess(script.index("FURROSQA"), script.index("sgdisk"))
             self.assertLess(script.index("wipefs -n"), script.index("sgdisk"))
+            self.assertIn('= vda\ntest -z "$(wipefs -n /dev/vda)"', script)
             self.assertGreater(script.index("NTFS_OK"), script.index("backend.py"))
             self.assertNotIn("RELEASE_BYTES", script)
             self.assertNotIn("NTFS_END", script)

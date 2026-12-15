@@ -1,0 +1,80 @@
+import hashlib
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import furros_dl_core as core
+import furros_dl_preview as preview
+
+VERSION = "1.0-beta.4.3.2.1"
+
+
+def fixture():
+    files = []
+    for prefix in ("furros", "furros-offline"):
+        for suffix in (".preview.part1", ".preview.part2", ".sha256"):
+            name = f"{prefix}-{VERSION}-x86_64.iso{suffix}"
+            files.append(dict(name=name, state="uploaded", size=16, browser_download_url="https://example.invalid/"+name))
+    return dict(tag_name="v"+VERSION, prerelease=True, draft=False, assets=files)
+
+
+class PreviewChannelTests(unittest.TestCase):
+    def test_branch_then_exact_tag(self):
+        data = fixture()
+        digest = hashlib.sha256(b"example").hexdigest()
+        replies = [io.BytesIO(VERSION.encode()), io.BytesIO(json.dumps(data).encode()), io.BytesIO(digest.encode())]
+        with patch.object(core, "_request", side_effect=replies) as request:
+            build = preview.find_preview()
+            self.assertEqual(request.call_args_list[0].args[0], preview.VERSION_URL)
+            self.assertTrue(request.call_args_list[1].args[0].endswith("/releases/tags/v"+VERSION))
+            self.assertEqual(build.iso_sha256(), digest)
+        for edition in (build, build.select_variant(True)):
+            self.assertFalse(edition.project_mirrors)
+            self.assertEqual(len(edition.pieces), 2)
+            self.assertTrue(edition.url(edition.pieces[1])[0].endswith(".iso.preview.part2"))
+
+    def test_assemble_both_variants_and_reject_corruption(self):
+        for offline in (False, True):
+            for corrupt in (False, True):
+                with self.subTest(offline=offline, corrupt=corrupt), tempfile.TemporaryDirectory() as folder:
+                    build = preview.select_release(VERSION, fixture()).select_variant(offline)
+                    body = b"A"*16 + b"B"*16
+                    expected = hashlib.sha256(body).hexdigest()
+
+                    def transfer(name, dest, done):
+                        data = body[:16] if name.endswith("part1") else body[16:]
+                        Path(dest).write_bytes(b"X"*16 if corrupt else data)
+
+                    job = core.Job(build, folder, expected_sha256=expected)
+                    with patch.object(job, "_download", side_effect=transfer):
+                        if corrupt:
+                            with self.assertRaises(core.DLError):
+                                job.run()
+                            self.assertFalse(Path(job.iso).exists())
+                        else:
+                            self.assertEqual(Path(job.run()).read_bytes(), body)
+                            self.assertEqual(job.verified_sha256, expected)
+
+    def test_no_stable_fallback(self):
+        for version in (b"1.0-beta.4.3.2", b"no release", b"1.0-beta.4.3.2.1/other"):
+            with patch.object(core, "_request", return_value=io.BytesIO(version)) as request:
+                with self.assertRaises(core.DLError):
+                    preview.find_preview()
+                self.assertEqual(request.call_count, 1)
+
+    def test_incomplete_or_wrong_release(self):
+        for change in (dict(prerelease=False), dict(draft=True), dict(tag_name="v1.0-beta.4.3.2"),
+                       dict(assets=fixture()["assets"][1:]), dict(assets=fixture()["assets"][:-1])):
+            with self.assertRaises(core.DLError):
+                preview.select_release(VERSION, dict(fixture(), **change))
+
+    def test_old_downloader_does_not_select_preview(self):
+        release = fixture()
+        self.assertFalse(any(core.ISO_NAME.fullmatch(a["name"]) for a in release["assets"]))
+        with self.assertRaises(core.DLError):
+            core.Build(release, None)

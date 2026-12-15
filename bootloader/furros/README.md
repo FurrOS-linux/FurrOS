@@ -12,9 +12,10 @@ The menu is written by `furrboot-update` from what is installed:
 - **Other kernel**: every other kernel in `/boot`;
 - **System snapshots**: the 12 newest snapper snapshots that carry their own kernel. They boot read-only, and
   changes are gone after a reboot;
-- **Windows** and **UEFI settings**: found by FurrBoot itself.
+- **Windows**, **Other Linux** and **UEFI settings**: found by FurrBoot itself.
 
-On UEFI, FurrBoot checks every readable filesystem for `\EFI\Microsoft\Boot\bootmgfw.efi`.
+On x86-64 UEFI, FurrBoot checks readable filesystems for an EFI application at
+`\EFI\Microsoft\Boot\bootmgfw.efi`.
 With one Windows Boot Manager, selecting **Windows** starts it immediately. With several, select
 the desired EFI partition by device path and partition ID. The FurrBoot label marks the partition
 that started this menu. If installations share a single BCD store, the Windows menu controls
@@ -23,6 +24,11 @@ the final choice. FurrBoot does not edit BCD.
 The Boot Loader Interface ID `auto-windows` follows the same selection rules. Each loader also
 has a direct ID shown in the chooser, derived from its UEFI device path. Moving a drive to another
 port may change that ID.
+
+**Other Linux** shows boot managers in vendor directories under `\EFI`. It detects GRUB, including an
+installed shim and GRUB pair, and systemd-boot. The chosen boot manager then handles its own menu and
+kernel parameters. An installation hidden behind a shared GRUB or systemd-boot menu appears there.
+For a custom EFI path or a BIOS-only installation, use the computer's firmware boot menu.
 
 The pacman hook (`95-furrboot.hook`) and the snapper plugin rerun it after kernel updates and snapshots.
 

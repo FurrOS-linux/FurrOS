@@ -1,7 +1,8 @@
 """Verify signed FurrOS archives using the release key pinned in the ISO."""
 
-import re
 import subprocess
+
+import planner
 
 
 class RepositorySignatureError(ValueError):
@@ -14,26 +15,20 @@ class RepositoryVerifier:
             encoding="ascii",
         ).strip().upper()
         self.revoked = {line.strip().upper() for line in revoked.read_text(encoding="ascii").splitlines()}
-        if not re.fullmatch("[0-9A-F]{40}", self.fingerprint) or self.fingerprint in self.revoked:
-            raise RepositorySignatureError("Invalid FurrOS repository signing key")
         self.command = [
             "gpg", "--no-options", "--homedir", str(gpg_home), "--batch",
             "--no-autostart", "--no-auto-key-retrieve",
         ]
         certificate = str(embedded / "furros.gpg")
         records = self._run("--with-colons", "--show-keys", "--", certificate)
-        primary = []
-        public = False
-        for record in records.splitlines():
-            fields = record.split(":")
-            if fields[0] in {"pub", "sub"}:
-                public = fields[0] == "pub"
-            elif fields[0] == "fpr" and public:
-                primary.append(fields[9])
-                public = False
-        if primary != [self.fingerprint]:
-            raise RepositorySignatureError("The FurrOS repository certificate does not match the pinned key")
+        self._check("--repo-certificate", records=records)
         self._run("--import", "--", certificate)
+
+    def _check(self, operation, **fields):
+        try:
+            planner.call(operation, dict(fingerprint=self.fingerprint, revoked=sorted(self.revoked), **fields))
+        except planner.PlanningError as error:
+            raise RepositorySignatureError(str(error)) from error
 
     def _run(self, *args):
         return subprocess.check_output(
@@ -44,8 +39,4 @@ class RepositoryVerifier:
     def verify(self, artifact, signature):
         status = self._run("--assert-signer", self.fingerprint, "--status-fd", "1",
                            "--verify", str(signature), str(artifact))
-        valid = [line.split() for line in status.splitlines() if line.startswith("[GNUPG:] VALIDSIG ")]
-        if (not valid or any(len(fields) < 4 or fields[-1] != self.fingerprint or fields[2] in self.revoked
-                             for fields in valid)
-                or re.search(r"(?m)^\[GNUPG:\] (?:EXPSIG|EXPKEYSIG|REVKEYSIG) ", status)):
-            raise RepositorySignatureError("Invalid, expired or revoked FurrOS repository signature")
+        self._check("--repo-signature", status=status)

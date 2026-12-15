@@ -29,9 +29,18 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0
+          sudo apt-get install -y --no-install-recommends python3-fonttools libegl1 libgl1 libxkbcommon0 libarchive-tools
           python3 -m venv "$RUNNER_TEMP/qa"
           "$RUNNER_TEMP/qa/bin/pip" install PySide6-Essentials==6.10.2
+      - run: cargo test --locked --manifest-path src/installer/rust/Cargo.toml
+      - run: cargo test --locked --manifest-path src/installer/ui/Cargo.toml
+      - run: cargo build --locked --manifest-path src/installer/rust/Cargo.toml
+      - name: Test FurrBoot discovery and build its EFI application
+        run: |
+          rustc --edition 2024 --test bootloader/furrboot/src/chainload.rs -o "$RUNNER_TEMP/test-furrboot"
+          "$RUNNER_TEMP/test-furrboot"
+          rustup target add x86_64-unknown-uefi
+          cargo build --locked --release --target x86_64-unknown-uefi --manifest-path bootloader/furrboot/Cargo.toml
       - run: '"$RUNNER_TEMP/qa/bin/python" -m unittest discover -s tools'
       - run: '"$RUNNER_TEMP/qa/bin/python" -m unittest discover -s tools/migration'
       - run: '"$RUNNER_TEMP/qa/bin/python" -m unittest discover -s src/downloader/tests'
@@ -69,7 +78,7 @@ jobs:
                 printf "Server = https://archive.archlinux.org/repos/%s/\$repo/os/\$arch\n" "$FURROS_ARCH_SNAPSHOT" > /etc/pacman.d/mirrorlist
                 pacman-key --init
                 pacman-key --populate archlinux
-                pacman -Syyuu --needed --noconfirm archiso git gettext python
+                pacman -Syyuu --needed --noconfirm archiso git gettext python python-fonttools rust
                 bash /src/tools/build.sh /src /out
               '
           }
@@ -83,6 +92,16 @@ jobs:
             bash tools/verify-release-builds.sh "$output/lite" "$rebuild/lite" "$output/offline" "$rebuild/offline"
             sudo rm -r -- "$RUNNER_TEMP/furros-rebuild"
           fi
+      - name: Inspect the built ISO payloads
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xorriso squashfs-tools gettext
+          version=$(tr -d '\r\n' < VERSION)
+          for edition in lite offline; do
+            directory="$RUNNER_TEMP/furros-iso/$edition"
+            python3 tools/verify_release_payload.py --iso "$directory/"*.iso --version "$version" \
+              --repository source --against-checkout > "$directory/release-payload.json"
+          done
       - name: Check installation and first boot
         if: inputs.smoke || startsWith(github.ref, 'refs/tags/v')
         run: |

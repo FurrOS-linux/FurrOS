@@ -30,6 +30,15 @@ class DiskPreviewTests(unittest.TestCase):
         next(button for button in self.page.mode_group.buttons()
              if button.property("code") == "alongside").setChecked(True)
 
+    def test_bios_shows_both_boot_partitions(self):
+        self.plan["_uefi"] = False
+        next(button for button in self.page.mode_group.buttons()
+             if button.property("code") == "whole").setChecked(True)
+        self.page.enter()
+        preview = self.page.layout_preview.text()
+        self.assertIn("BIOS boot 1 MB", preview)
+        self.assertIn("EFI 1 GB (FAT32)", preview)
+
     def test_existing_free_space_does_not_change_windows(self):
         self.page.enter()
         self.assertNotIn("shrink", self.plan)

@@ -4,6 +4,8 @@ code next to each other (T(ru, en)). Anything missing here is shown in English."
 LANGS = [("ru", "Русский"), ("en", "English"), ("pl", "Polski"), ("es", "Español")]
 
 TR = {
+    "USB boot instructions": ("Jak uruchomić komputer z USB", "Cómo arrancar desde USB"),
+    "Open the guide before restarting.": ("Przed restartem otwórz instrukcję.", "Abre la guía antes de reiniciar."),
     "The image is ready! 🎉": ("Obraz jest gotowy! 🎉", "¡La imagen está lista! 🎉"),
     "To install, plug in a USB stick and select Write to a USB stick.":
         ("Aby zainstalować system, podłącz pendrive i wybierz opcję zapisu na USB.",

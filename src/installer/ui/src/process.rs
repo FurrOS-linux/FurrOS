@@ -1,0 +1,235 @@
+use super::*;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{channel, Receiver, Sender};
+
+const BACKEND: &str = "/usr/lib/furros/installer/furros-installer-backend";
+#[derive(Default)]
+pub struct Inventory {
+    pub disks: Vec<Value>,
+    pub zones: Vec<String>,
+    pub network: bool,
+    pub gpu: Value,
+    pub ram: u64,
+    pub battery: bool,
+    pub secure: bool,
+    pub error: String,
+}
+impl Inventory {
+    pub fn suitable(&self) -> impl Iterator<Item = &Value> {
+        self.disks
+            .iter()
+            .filter(|d| d["size"].as_u64().unwrap_or(0) >= 20 * GIB)
+    }
+}
+fn read(path: &str) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+fn list(path: &str) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|d| d.path())
+        .collect()
+}
+pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
+    let (send, recv) = channel();
+    std::thread::spawn(move || {
+        let mut v = Inventory::default();
+        for row in read("/usr/share/zoneinfo/zone.tab")
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+        {
+            if let Some(zone) = row.split('\t').nth(2) {
+                v.zones.push(zone.to_owned());
+            }
+        }
+        let fallback = v.zones.is_empty();
+        if fallback {
+            v.zones.extend(
+                [
+                    "Europe/Moscow",
+                    "Europe/Kaliningrad",
+                    "Europe/Samara",
+                    "Asia/Yekaterinburg",
+                    "Asia/Omsk",
+                    "Asia/Novosibirsk",
+                    "Asia/Krasnoyarsk",
+                    "Asia/Irkutsk",
+                    "Asia/Yakutsk",
+                    "Asia/Vladivostok",
+                    "Asia/Magadan",
+                    "Asia/Kamchatka",
+                    "Europe/Kyiv",
+                    "Europe/Minsk",
+                    "Asia/Almaty",
+                    "Europe/Berlin",
+                    "Europe/London",
+                    "America/New_York",
+                ]
+                .map(String::from),
+            );
+        }
+        v.zones.push("UTC".into());
+        v.zones.extend(
+            cat()["languages"]
+                .as_object()
+                .unwrap()
+                .values()
+                .map(|l| s(&l[3]).to_owned()),
+        );
+        if !fallback {
+            v.zones.sort();
+        }
+        let mut known = std::collections::HashSet::new();
+        v.zones.retain(|z| known.insert(z.clone()));
+        if dry {
+            v.disks = demo();
+            v.ram = 8192;
+            v.network = true;
+            v.gpu = json!([[
+                "ok",
+                "{0}: драйвер NVIDIA (открытые модули)",
+                ["NVIDIA GeForce RTX 3060"]
+            ]]);
+        } else {
+            v.ram = read("/proc/meminfo")
+                .lines()
+                .find(|l| l.starts_with("MemTotal:"))
+                .and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+                .unwrap_or_default()
+                / 1024;
+            let probe = |mode: &str| {
+                let attempt = || {
+                    Command::new("timeout")
+                        .args([
+                            "15",
+                            "/usr/bin/python3",
+                            "-I",
+                            "/usr/lib/furros/installer/backend.py",
+                            mode,
+                        ])
+                        .output()
+                        .ok()
+                };
+                let mut result = attempt()?;
+                // Cold reads from compressed Live media can time out during startup.
+                if mode == "--gpu-notes" && result.status.code() == Some(124) {
+                    result = attempt()?;
+                }
+                result.status.success().then_some(result)
+            };
+            let mirrors = std::thread::spawn(move || probe("--check-mirrors").is_some());
+            v.gpu = probe("--gpu-notes")
+                .and_then(|o| serde_json::from_slice(&o.stdout).ok())
+                .unwrap_or_default();
+            v.battery = list("/sys/class/power_supply").iter().any(|dir| {
+                std::fs::read_to_string(dir.join("status")).is_ok_and(|s| s.trim() == "Discharging")
+            });
+            v.secure = list("/sys/firmware/efi/efivars").iter().any(|p| {
+                p.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .starts_with("SecureBoot-")
+                    && std::fs::read(p).is_ok_and(|b| b.get(4) == Some(&1))
+            });
+            let scan = (|| -> Result<Vec<Value>, String> {
+                let mut child = Command::new("sudo")
+                    .args(["-n", BACKEND, "--scan"])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+                child
+                    .stdin
+                    .take()
+                    .unwrap()
+                    .write_all(b"{}")
+                    .map_err(|e| e.to_string())?;
+                let out = child.wait_with_output().map_err(|e| e.to_string())?;
+                if !out.status.success() {
+                    return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+                }
+                serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
+            })();
+            v.network = mirrors.join().unwrap_or(false);
+            match scan {
+                Ok(ds) => v.disks = ds,
+                Err(e) => v.error = e,
+            }
+        }
+        let _ = send.send(v);
+        ctx.request_repaint();
+    });
+    recv
+}
+
+pub enum Event {
+    Line(String),
+    Done(Result<(), String>),
+}
+pub struct Job {
+    pub events: Receiver<Event>,
+    pub reply: Sender<bool>,
+}
+pub fn install(ctx: egui::Context, plan: Value, dry: bool) -> Job {
+    let (tx, events) = channel();
+    let (reply, rx) = channel();
+    std::thread::spawn(move || {
+        let run = || -> Result<(), String> {
+            if dry && !Path::new(BACKEND).is_file() {
+                for (i, step) in rows(&cat()["steps"]).iter().enumerate() {
+                    let _ = tx.send(Event::Line(format!("@@S {}", s(&step[0]))));
+                    let _ = tx.send(Event::Line(format!("@@P {} Demo", i * 10)));
+                    ctx.request_repaint();
+                    std::thread::sleep(std::time::Duration::from_millis(1100));
+                }
+                return Ok(());
+            }
+            let mut cmd = if dry {
+                let mut c = Command::new(BACKEND);
+                c.args(["--interactive", "--dry-run"]);
+                c
+            } else {
+                let mut c = Command::new("sudo");
+                c.args(["-n", BACKEND, "--interactive"]);
+                c
+            };
+            let mut child = cmd
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            let mut input = child.stdin.take().unwrap();
+            let lines = BufReader::new(child.stdout.take().unwrap());
+            let sent = writeln!(input, "{plan}").is_ok();
+            for raw in lines.split(b'\n') {
+                let Ok(bytes) = raw else { break };
+                let line = String::from_utf8_lossy(&bytes).into_owned();
+                let question = line.starts_with("@@C ");
+                let _ = tx.send(Event::Line(line));
+                ctx.request_repaint();
+                if question {
+                    let answer = if rx.recv().unwrap_or(false) {
+                        "skip"
+                    } else {
+                        "abort"
+                    };
+                    let _ = writeln!(input, "{answer}");
+                }
+            }
+            drop(input);
+            match child.wait() {
+                Ok(status) if status.success() && sent => Ok(()),
+                Ok(status) => Err(status.to_string()),
+                Err(e) => Err(e.to_string()),
+            }
+        };
+        let result = run();
+        let _ = tx.send(Event::Done(result));
+        ctx.request_repaint();
+    });
+    Job { events, reply }
+}

@@ -9,11 +9,14 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def parts(directory, image):
+def parts(directory, image, preview=False):
     numbered = {}
-    for path in directory.glob(image + ".part*"):
+    prefix = image + (".preview" if preview else "")
+    if preview and ((directory / image).exists() or any(directory.glob(image + ".part*"))):
+        raise ValueError(f"Public ISO files in preview directory: {image}")
+    for path in directory.glob(prefix + ".part*"):
         match = re.fullmatch(r"\.part([1-9]\d*)", path.suffix)
-        if not match or not path.is_file() or not path.stat().st_size:
+        if not match or path.name != prefix + path.suffix or not path.is_file() or not path.stat().st_size:
             raise ValueError(f"Invalid ISO part: {path.name}")
         numbered[int(match[1])] = path
     if not numbered or sorted(numbered) != list(range(1, len(numbered) + 1)):
@@ -21,8 +24,8 @@ def parts(directory, image):
     return [numbered[i] for i in sorted(numbered)]
 
 
-def verify(directory, image, keyring):
-    paths = parts(directory, image)
+def verify(directory, image, keyring, preview=False):
+    paths = parts(directory, image, preview)
     checksum = directory / (image + ".sha256")
     signature = directory / (image + ".sig")
     expected, name = checksum.read_text(encoding="ascii").split()
@@ -43,12 +46,12 @@ def verify(directory, image, keyring):
     return paths + [checksum, signature]
 
 
-def table(directory, version, keyring):
+def table(directory, version, keyring, preview=False):
     url = f"https://github.com/FurrOS-linux/FurrOS/releases/download/v{version}/"
     rows = ["| ISO | Файлы |", "|---|---|"]
     for edition, prefix in [("Lite", "furros"), ("Offline", "furros-offline")]:
         image = f"{prefix}-{version}-x86_64.iso"
-        files = verify(directory, image, keyring)
+        files = verify(directory, image, keyring, preview)
         links = [f"[{path.suffix[1:]}]({url}{path.name})" for path in files]
         rows.append(f"| {edition} | {' · '.join(links)} |")
     return "\n".join(rows)
@@ -58,9 +61,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--keyring", type=Path, required=True, help="Independently verified ISO keyring")
+    parser.add_argument("--preview", action="store_true", help="Verify .iso.preview.partN downloads")
     args = parser.parse_args()
     keyring = args.keyring.resolve(strict=True)
     if os.name == "nt":
         # MSYS gpgv interprets the colon in a drive letter as a URL scheme.
         keyring = "./" + Path(os.path.relpath(keyring)).as_posix()
-    print(table(args.directory, (ROOT / "VERSION").read_text().strip(), keyring))
+    print(table(args.directory, (ROOT / "VERSION").read_text().strip(), keyring, preview=args.preview))

@@ -8,7 +8,8 @@
 //! `auto-windows`.
 
 use crate::config::Config;
-use crate::windows::{ALIAS, select};
+use crate::chainload::{WINDOWS_ALIAS, select_windows};
+use crate::config::BootExternal;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -86,14 +87,18 @@ fn apply_timeout_word(cfg: &mut Config, w: &str) {
 }
 
 fn pick(cfg: &mut Config, id: &str, one_shot: bool) {
-    if let Some(target) = select(&cfg.windows, id) {
-        cfg.boot_windows = Some(target);
+    if let Some(target) = select_windows(&cfg.windows, id) {
+        cfg.boot_external = Some(BootExternal::Windows(target));
+        return;
+    }
+    if let Some(index) = cfg.other_linux.iter().position(|target| target.id == id) {
+        cfg.boot_external = Some(BootExternal::Linux(index));
         return;
     }
     let id = id.trim_end_matches(".conf");
     if cfg.entries.iter().any(|e| e.id == id) {
         cfg.default = id.into();
-        if one_shot { cfg.boot_windows = None; }
+        if one_shot { cfg.boot_external = None; }
     }
 }
 
@@ -103,8 +108,8 @@ pub fn publish(cfg: &Config, per_ms: f32) {
     let _ = runtime::set_variable(cstr16!("LoaderFeatures"), &VENDOR, volatile(), &FEATURES.to_le_bytes());
     let mut list = Vec::new();
     for e in &cfg.entries { list.extend_from_slice(&utf16(&entry_id(&e.id))); }
-    if !cfg.windows.is_empty() { list.extend_from_slice(&utf16(ALIAS)); }
-    for target in &cfg.windows { list.extend_from_slice(&utf16(&target.id)); }
+    if !cfg.windows.is_empty() { list.extend_from_slice(&utf16(WINDOWS_ALIAS)); }
+    for target in cfg.windows.iter().chain(&cfg.other_linux) { list.extend_from_slice(&utf16(&target.id)); }
     let _ = runtime::set_variable(cstr16!("LoaderEntries"), &VENDOR, volatile(), &list);
     if let Some(u) = usec(START_TSC.load(Ordering::Relaxed), per_ms) { set_str(cstr16!("LoaderTimeInitUSec"), &alloc::format!("{u}")); }
     if let Some(g) = own_partition_uuid() { set_str(cstr16!("LoaderDevicePartUUID"), &g); }

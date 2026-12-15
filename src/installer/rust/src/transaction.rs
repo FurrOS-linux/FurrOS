@@ -1,0 +1,147 @@
+//! Install only the local pacman transaction that passed preflight. The process
+//! becomes pacstrap so its output, exit code and signals reach the same caller.
+use super::{json, strings, Result, Value};
+use std::path::Path;
+
+const ROOT: &str = "/mnt/furros";
+
+fn package_args(p: &Value) -> Result<Vec<&str>> {
+    let config = p["config"]
+        .as_str()
+        .ok_or("missing package configuration")?;
+    let path = Path::new(config);
+    if !config.starts_with('/')
+        || path.file_name().and_then(|n| n.to_str()) != Some("pacman-local.conf")
+    {
+        return Err("invalid package configuration path");
+    }
+    let packages = strings(&p["packages"])?;
+    if packages.is_empty()
+        || packages.iter().any(|name| {
+            name.is_empty()
+                || name.starts_with('-')
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.+@:=<>".contains(&b))
+        })
+    {
+        return Err("invalid package target");
+    }
+    let mut args = vec!["-oL", "/usr/bin/pacstrap", "-K", "-c", "-C", config, ROOT];
+    args.extend(packages);
+    Ok(args)
+}
+
+#[cfg(target_os = "linux")]
+pub fn install(p: &Value) -> Result<Value> {
+    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+    let args = package_args(p)?;
+    let config = Path::new(args[5]);
+    for path in [config, config.parent().ok_or("missing package directory")?] {
+        let meta = path
+            .symlink_metadata()
+            .map_err(|_| "missing local package configuration")?;
+        if meta.uid() != 0
+            || meta.mode() & 0o022 != 0
+            || meta.is_symlink()
+            || (path == config && !meta.is_file())
+        {
+            return Err("untrusted package configuration");
+        }
+    }
+    let raw = Command::new("/usr/bin/findmnt")
+        .args(["-nro", "SOURCE", "--mountpoint", ROOT])
+        .output()
+        .map_err(|_| "cannot inspect installation mount")?;
+    let source = std::str::from_utf8(&raw.stdout)
+        .map_err(|_| "invalid mount source")?
+        .trim();
+    if !raw.status.success() || source.is_empty() || source.lines().count() != 1 {
+        return Err("installation root not mounted");
+    }
+    let actual = Path::new(source.split('[').next().ok_or("missing source")?)
+        .canonicalize()
+        .map_err(|_| "mount source unavailable")?;
+    let expected = Path::new(p["target"].as_str().ok_or("missing target")?)
+        .canonicalize()
+        .map_err(|_| "installation device unavailable")?;
+    if !expected.starts_with("/dev") || expected != actual {
+        return Err("installation mount changed");
+    }
+    let error = Command::new("/usr/bin/stdbuf")
+        .args(args)
+        .env("LC_ALL", "C")
+        .exec();
+    eprintln!("{error}");
+    Err("cannot launch pacstrap")
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn install(p: &Value) -> Result<Value> {
+    package_args(p)?;
+    Err("Linux required")
+}
+
+fn audit(root: &Path, p: &Value) -> Result<Value> {
+    let kernel = p["kernel"].as_str().ok_or("missing kernel")?;
+    if !matches!(kernel, "linux" | "linux-zen" | "linux-lts") {
+        return Err("unexpected kernel");
+    }
+    let mut paths = vec!["etc/fstab".to_owned(), "etc/kernel/cmdline".to_owned()];
+    if p["grub"] == true {
+        paths.push("boot/grub/grub.cfg".to_string());
+    }
+    for k in ["linux", kernel]
+        .into_iter()
+        .take(if kernel == "linux" { 1 } else { 2 })
+    {
+        paths.extend([
+            format!("boot/vmlinuz-{k}"),
+            format!("boot/initramfs-{k}.img"),
+        ]);
+    }
+    let missing: Vec<_> = paths
+        .into_iter()
+        .filter(|s| {
+            !root
+                .join(s)
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.len() > 0)
+        })
+        .collect();
+    Ok(json!(missing))
+}
+
+pub fn verify(p: &Value) -> Result<Value> {
+    audit(Path::new(ROOT), p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_transaction() {
+        let mut p =
+            json!({"config":"/tmp/test/pacman-local.conf","packages":["base","linux","qt6-base"]});
+        let args = package_args(&p).unwrap();
+        assert_eq!(&args[6..], &[ROOT, "base", "linux", "qt6-base"]);
+        p["packages"] = json!(["--root"]);
+        assert!(package_args(&p).is_err());
+    }
+    #[test]
+    fn secondary_kernel() {
+        let dir = std::env::temp_dir().join(format!("furros-target-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let p = json!({"kernel":"linux-lts","grub":true});
+        let r = audit(&dir, &p).unwrap();
+        assert!(r.as_array().unwrap().contains(&json!("boot/vmlinuz-linux")));
+        assert!(r
+            .as_array()
+            .unwrap()
+            .contains(&json!("boot/initramfs-linux-lts.img")));
+        assert!(r.as_array().unwrap().contains(&json!("boot/grub/grub.cfg")));
+        std::fs::remove_dir(dir).unwrap();
+    }
+}

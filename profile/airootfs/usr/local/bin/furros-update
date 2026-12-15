@@ -1,34 +1,83 @@
 #!/usr/bin/env bash
-# Update system packages first; the user timer calls --notify.
+# Update system packages first. The user timer calls --notify.
 set -euo pipefail
 export TEXTDOMAIN=furros-update
 export TEXTDOMAINDIR=/usr/share/locale
 
-old_signing_key() {
-    local revoked=/usr/share/furros/revoked-signers trusted=/usr/share/pacman/keyrings/furros-trusted
-    if [[ -r $trusted ]]; then
-        [[ ! -s $revoked ]] || grep -qiFf "$revoked" "$trusted"
-    else
-        pacman-conf --repo-list | grep -Fxq furros
+error() {
+    gettext "$1" >&2
+    printf '\n' >&2
+}
+
+has_furros_repo() {
+    [[ $'\n'$repositories$'\n' == *$'\nfurros\n'* ]]
+}
+
+read_configuration() {
+    if ! repositories=$(pacman-conf --repo-list); then
+        error "Could not read the pacman configuration."
+        exit 1
     fi
 }
 
 require_current_key() {
-    if ! old_signing_key; then return 0; fi
-    gettext "A retired FurrOS signing key is still configured. Migrate from a separately trusted release before updating." >&2
-    printf "\n" >&2
+    local revoked=/usr/share/furros/revoked-signers trusted=/usr/share/pacman/keyrings/furros-trusted
+    if [[ -r $trusted && -s $trusted ]]; then
+        # The keyring has fingerprint:trust: records. Compare only full fingerprints.
+        if [[ ! -s $revoked ]] || ! awk -F: 'length($1) == 40 && $1 ~ /^[[:xdigit:]]+$/ {print $1}' "$trusted" |
+                grep -Fxi -f "$revoked" >/dev/null; then
+            return
+        fi
+    elif ! has_furros_repo; then
+        return
+    fi
+    error "A retired FurrOS signing key is still configured. Migrate from a separately trusted release before updating."
     exit 1
+}
+
+require_repo_signatures() {
+    if ! has_furros_repo; then return; fi
+
+    local signatures setting
+    if ! signatures=$(pacman-conf --repo furros SigLevel); then
+        error "Could not read the pacman configuration."
+        exit 1
+    fi
+    if [[ -z $signatures ]] && ! signatures=$(pacman-conf SigLevel); then
+        error "Could not read the pacman configuration."
+        exit 1
+    fi
+    for setting in PackageRequired PackageTrustedOnly DatabaseRequired DatabaseTrustedOnly; do
+        if [[ $'\n'$signatures$'\n' != *$'\n'"$setting"$'\n'* ]]; then
+            error "The FurrOS repository requires trusted signatures for its packages and database. Check SigLevel in pacman.conf."
+            exit 1
+        fi
+    done
+}
+
+require_boot_mounts() {
+    local targets path
+    # Some installs have no separate boot filesystem. Only check targets from fstab.
+    targets=$(findmnt --fstab --noheadings --raw --output TARGET) || return 0
+    for path in /boot /boot/efi /efi; do
+        if [[ $'\n'$targets$'\n' == *$'\n'"$path"$'\n'* ]] && ! mountpoint -q "$path"; then
+            error "Mount the boot filesystem listed in fstab before updating."
+            printf '%s\n' "$path" >&2
+            exit 1
+        fi
+    done
 }
 
 case ${1:-} in
     --check|--notify)
+        read_configuration
         require_current_key
+        require_repo_signatures
         status=0
         updates=$(checkupdates) || status=$?
         # checkupdates reports exit status 2 when no package needs updating.
         if (( status != 0 && status != 2 )); then
-            gettext "Could not check pacman updates." >&2
-            printf "\n" >&2
+            error "Could not check pacman updates."
             exit "$status"
         fi
         if [[ ${1:-} == --check ]]; then
@@ -47,13 +96,20 @@ case ${1:-} in
     *) printf "%s\n" "furros-update [--check | --notify | --help]" >&2; exit 2 ;;
 esac
 
+if [[ -d /run/archiso ]]; then
+    error "Reboot into your installed system before updating."
+    exit 1
+fi
+
+read_configuration
 require_current_key
+require_repo_signatures
+require_boot_mounts
 
 # Pacman owns its lock, verifies the downloads and falls back through the configured mirrors.
-# A single transaction keeps the sync database and installed packages consistent.
+# Refresh and upgrade together to avoid a partial system upgrade.
 missing=()
-if [[ ! -d /run/archiso ]] && pacman -Qq furros-wallpapers >/dev/null 2>&1 &&
-        pacman-conf --repo-list | grep -Fx furros >/dev/null; then
+if has_furros_repo && pacman -Qq furros-wallpapers >/dev/null 2>&1; then
     desk=$(furros-desktop 2>/dev/null || true)
     players=()
     case ${desk,,} in
@@ -76,24 +132,51 @@ if (( ${#missing[@]} )); then
     repair=(--asdeps "${missing[@]}")
 fi
 
+uid=$(id -u)
+pacman_cmd=(pacman)
+if (( uid != 0 )); then pacman_cmd=(sudo pacman); fi
+
 printf "%s\n" "$(gettext "Updating system packages…")"
-if ! sudo pacman -Syu "${repair[@]}"; then
-    printf "%s\n" "$(gettext "System update failed. Read the pacman output before retrying.")" >&2
-    exit 1
-fi
+"${pacman_cmd[@]}" -Syu "${repair[@]}" || {
+    status=$?
+    error "System update failed. Read the pacman output before retrying."
+    exit "$status"
+}
+
+post_status=0
+post_failure() {
+    local status=$1
+    error "$2"
+    # Stop on interrupt instead of starting another interactive updater.
+    if (( status >= 128 )); then exit "$status"; fi
+    if (( post_status == 0 )); then post_status=$status; fi
+}
 
 if command -v yay >/dev/null; then
-    printf "%s\n" "$(gettext "Updating AUR packages…")"
-    yay -Sua
+    if (( uid == 0 )); then
+        printf '%s\n' "$(gettext "AUR updates require an ordinary user. Run yay -Sua as that user.")"
+    else
+        printf "%s\n" "$(gettext "Updating AUR packages…")"
+        yay -Sua || post_failure "$?" "AUR update failed. Read the yay output before retrying."
+    fi
 fi
 if command -v flatpak >/dev/null; then
     printf "%s\n" "$(gettext "Updating Flatpak applications…")"
-    flatpak update
+    flatpak_args=(update)
+    if (( uid == 0 )); then flatpak_args+=(--system); fi
+    flatpak "${flatpak_args[@]}" || post_failure "$?" "Flatpak update failed. Read the Flatpak output before retrying."
 fi
 if command -v pacdiff >/dev/null; then
-    pacnew=$(pacdiff -o)
-    if [[ -n $pacnew ]]; then
-        printf "%s\n%s\n" "$(gettext "Configuration files to review:")" "$pacnew"
+    if pacnew=$(pacdiff -o); then
+        if [[ -n $pacnew ]]; then
+            printf "%s\n%s\n" "$(gettext "Configuration files to review:")" "$pacnew"
+        fi
+    else
+        post_failure "$?" "Could not check for new configuration files."
     fi
+fi
+if (( post_status != 0 )); then
+    error "System packages were updated. One or more later steps failed."
+    exit "$post_status"
 fi
 printf "%s\n" "$(gettext "Update finished.")"

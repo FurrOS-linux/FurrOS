@@ -65,8 +65,82 @@ echo NTFS_OK
 """
 
 
-def install(offline, test_aur=False, desktop="xfce", alongside=None):
-    plan = dict(mode="whole", disk="/dev/vda", filesystem="ext4", username="furqa",
+# Match the disk identity captured by the graphical wizard. Reject any unexpected
+# device before the privileged worker runs, even in a disposable guest.
+CONFIRM_TARGET = """
+import json
+import subprocess
+import sys
+
+plan = json.load(sys.stdin)
+if sys.argv[1] != "python":
+    output = subprocess.check_output([sys.argv[1], "--scan"], input=b"{}")
+    disk, = json.loads(output)
+    if disk["path"] != "/dev/vda" or plan["disk"] != disk["path"]:
+        raise SystemExit("Unexpected guest disk")
+    expected = {plan["disk"]}
+    if plan["mode"] == "alongside":
+        expected.add(plan["esp"])
+        if plan.get("shrink"):
+            expected.add(plan["shrink"]["part"])
+    devices = {d["path"]: [disk["seq"], d.get("partuuid"), d["size"]]
+               for d in [disk, *disk["parts"]] if d["path"] in expected}
+    if set(devices) != expected:
+        raise SystemExit("Missing guest partition")
+    plan["confirmed_devices"] = devices
+print(json.dumps(plan))
+"""
+
+
+def stage_fixed_iso(size):
+    """Populate only a new QEMU guest. The following two boots have no optical drive."""
+    return """
+test -d /run/archiso
+test "$(lsblk -dn -o SERIAL /dev/vda)" = FURROSQA
+test "$(lsblk -nr -o NAME /dev/vda)" = vda
+test -z "$(wipefs -n /dev/vda)"
+test "$(findmnt -no SOURCE /run/archiso/bootmnt)" = /dev/sr0
+""" + NTFS_SETUP.replace("NTFS_END", "+14G") + """
+mount /dev/vda1 /run/qa-data
+cd /run/qa-data
+mkdir -p EFI/BOOT EFI/FurrOS-Test loader/entries
+cp /run/archiso/bootmnt/EFI/BOOT/BOOTx64.EFI EFI/BOOT/
+cp /run/archiso/bootmnt/arch/boot/x86_64/{vmlinuz-linux,initramfs-linux.img} EFI/FurrOS-Test/
+echo 'timeout 1' >loader/loader.conf
+cat >loader/entries/test.conf <<END
+title FurrOS fixed disk test
+linux /EFI/FurrOS-Test/vmlinuz-linux
+initrd /EFI/FurrOS-Test/initramfs-linux.img
+options archisobasedir=arch img_dev=/dev/disk/by-partuuid/$uuid img_loop=FurrOS/live.iso copytoram=y furros_keep_windows=$uuid
+END
+cd /
+umount /run/qa-data
+ntfs-3g /dev/vda3 /run/qa-data
+mkdir /run/qa-data/FurrOS
+dd if=/dev/sr0 of=/run/qa-data/FurrOS/live.iso bs=1M count=ISO_BYTES iflag=count_bytes,fullblock conv=fsync
+test "$(stat -c %s /run/qa-data/FurrOS/live.iso)" = ISO_BYTES
+umount /run/qa-data
+""".replace("ISO_BYTES", str(size))
+
+
+FIXED_SOURCE = """
+test ! -b /dev/sr0 || ! blkid /dev/sr0
+test "$(findmnt -nro FSTYPE --mountpoint /run/archiso/copytoram)" = tmpfs
+losetup -lnO BACK-FILE | grep -Fx /run/archiso/copytoram/airootfs.sfs
+if mountpoint -q /run/archiso/img_dev || mountpoint -q /run/archiso/bootmnt || findmnt -rn -S /dev/vda3; then
+    echo "Installation source still in use"
+    exit 1
+fi
+uuid=$(blkid -s PARTUUID -o value /dev/vda3)
+before=$(blockdev --getsize64 /dev/vda3)
+mkdir -p /run/qa-data
+echo RAM_BOOT_OK
+"""
+
+
+def install(offline, test_aur=False, desktop="xfce", alongside=None, *, filesystem="ext4", sector_size=512,
+            fixed_iso=False):
+    plan = dict(mode="whole", disk="/dev/vda", filesystem=filesystem, username="furqa",
                 password=secrets.token_hex(16), hostname="furqa", desktop=desktop,
                 offline=offline, kernel="linux", apps=[], locale="en_US.UTF-8",
                 ui_lang="en", timezone="UTC", layouts=["us"], autologin=desktop == "kde")
@@ -81,14 +155,34 @@ def install(offline, test_aur=False, desktop="xfce", alongside=None):
     if test_aur:
         plan["live_apps" if offline else "apps"] = ["bypass-zapret2", "bypass-tgwsproxy"]
     network = 'test -z "$(ip route show default)"' if offline and not test_aur else "nm-online -q -t 120\nip route show default | grep default"
+    guard = 'test "$(lsblk -nr -o NAME /dev/vda)" = vda\ntest -z "$(wipefs -n /dev/vda)"'
+    if fixed_iso:
+        if not offline or alongside != "free" or test_aur:
+            raise ValueError("fixed ISO tests require an offline installation in free space")
+        guard = FIXED_SOURCE + Path(__file__).with_name("check-windows-live.sh").read_text(encoding="utf-8")
+        setup = ""
     return f"""
 test -d /run/archiso
+installer=(python /usr/lib/furros/installer/backend.py)
+case "$(cat /usr/share/furros/build-version)" in
+    1.0-beta.4.3.2.*)
+        test -x /usr/lib/furros/installer/furros-installer
+        test -x /usr/local/bin/furros-installer
+        grep -q '^exec /usr/lib/furros/installer/furros-installer ' /usr/local/bin/furros-installer
+        installer=(/usr/lib/furros/installer/furros-installer-backend --install)
+        /usr/lib/furros/installer/furros-installer-backend --version | grep -F 'protocol=1'
+        ;;
+esac
 test "$(lsblk -dn -o SERIAL /dev/vda)" = FURROSQA
-test "$(lsblk -nr -o NAME /dev/vda)" = vda
-test -z "$(wipefs -n /dev/vda)"
+test "$(blockdev --getss /dev/vda)" = {sector_size}
+{guard}
 {network}
 {setup}
-python /usr/lib/furros/installer/backend.py <<'PLAN'
+set -o pipefail
+submit_plan() {{
+    python -c '{CONFIRM_TARGET}' "${{installer[0]}}" | "${{installer[@]}}"
+}}
+submit_plan <<'PLAN'
 {json.dumps(plan)}
 PLAN
 {verify}
@@ -101,11 +195,15 @@ def boot(args, phase, script, iso=None):
     firmware = "test ! -d" if bios else "test -d"
     guest = HEADER + firmware + " /sys/firmware/efi\n" + script
     Path("guest.sh").write_text(guest + "\necho QA_OK\nsystemctl poweroff\n", newline="\n")
+    device = "virtio-blk-pci,drive=target,serial=FURROSQA"
+    if getattr(args, "sector_size", 512) == 4096:
+        device += ",logical_block_size=4096,physical_block_size=4096"
     cmd = ["qemu-system-x86_64", "-machine", "q35", "-accel", args.accel,
-           "-cpu", "max" if args.accel == "tcg" else "host", "-smp", "2", "-m", "4096",
+           "-cpu", "max" if args.accel == "tcg" else "host", "-smp", "2", "-m",
+           "7168" if getattr(args, "fixed_iso", False) and phase == "install" else "4096",
            "-display", "none", "-no-reboot", "-serial", "file:" + str(log),
            "-drive", "if=none,id=target,format=qcow2,file=disk.qcow2",
-           "-device", "virtio-blk-pci,drive=target,serial=FURROSQA",
+           "-device", device,
            "-nic", "none" if args.mode == "offline" and not args.test_aur else "user,model=virtio-net-pci",
            "-fw_cfg", "name=opt/furros/check,file=guest.sh"]
     if not bios:
@@ -138,16 +236,26 @@ def main():
     parser.add_argument("image", type=Path, help="release ISO or installed legacy FurrBoot qcow2")
     parser.add_argument("--alongside", choices=["free", "shrink"],
                         help="Install beside a synthetic NTFS volume on the disposable UEFI disk")
+    parser.add_argument("--fixed-iso", action="store_true",
+                        help="Stage the Offline ISO on synthetic NTFS, then boot it into RAM without a CD")
     parser.add_argument("--bios", action="store_true", help="Use QEMU's default SeaBIOS")
     parser.add_argument("--desktop", choices=["xfce", "kde"], default="xfce")
     parser.add_argument("--code", type=Path, help="OVMF code")
     parser.add_argument("--vars", type=Path, help="matching template or legacy VM NVRAM")
     parser.add_argument("--migrator", type=Path, help="trusted standalone guided migration script")
+    parser.add_argument("--sector-size", type=int, choices=[512, 4096], default=512)
+    parser.add_argument("--filesystem", choices=["ext4", "btrfs"], default="ext4")
     parser.add_argument("--accel", choices=["kvm", "tcg"], default="kvm")
     parser.add_argument("--timeout", type=int, default=5400, help="seconds per boot")
     parser.add_argument("--test-aur", action="store_true",
                         help="Use networking even on Offline and check both optional AUR packages after reboot")
     args = parser.parse_args()
+    if args.fixed_iso:
+        if args.mode != "offline" or args.bios or args.test_aur or args.alongside == "shrink":
+            parser.error("--fixed-iso requires offline UEFI, no network and free space")
+        args.alongside = "free"
+    if args.mode == "migration" and (args.sector_size != 512 or args.filesystem != "ext4"):
+        parser.error("disk layout options require an ISO")
     if args.alongside and (args.bios or args.mode == "migration"):
         parser.error("--alongside requires a UEFI ISO installation")
     if args.bios:
@@ -189,8 +297,11 @@ bash /sys/firmware/qemu_fw_cfg/by_name/opt/furros/migrate/raw --check
         boot(args, "migration-2", migrate)
     else:
         subprocess.run(create + ["disk.qcow2", "40G"], check=True)
-        script = install(args.mode == "offline", args.test_aur, args.desktop, args.alongside)
-        boot(args, "install", script, args.image)
+        script = install(args.mode == "offline", args.test_aur, args.desktop, args.alongside,
+                         filesystem=args.filesystem, sector_size=args.sector_size, fixed_iso=args.fixed_iso)
+        if args.fixed_iso:
+            boot(args, "stage", stage_fixed_iso(args.image.stat().st_size), args.image)
+        boot(args, "install", script, None if args.fixed_iso else args.image)
     checks = SYSTEM_CHECK + GREETER
     if args.desktop == "kde":
         # Autologin skips the greeter. Require a working session for the test user.
@@ -204,6 +315,10 @@ systemctl is-active display-manager
 pgrep -u furqa -x plasmashell
 pgrep -u furqa -x kwin_wayland
 """
+    if args.mode != "migration":
+        checks += f'test "$(findmnt -no FSTYPE /)" = {args.filesystem}\n'
+        checks += f'test "$(blockdev --getss /dev/vda)" = {args.sector_size}\n'
+        checks += "test ! -e /etc/sudoers.d/99-furros-install\n"
     if args.mode == "offline":
         checks += "pacman -Q firefox xfce4-session\n"
     if args.mode == "migration":

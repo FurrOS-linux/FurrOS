@@ -9,7 +9,6 @@ Protocol on stdout (one per line):
 """
 import configparser
 import fcntl
-import hashlib
 import json
 import os
 import re
@@ -28,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "drivers"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "wallpapers"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import catalog  # noqa: E402
+import planner  # noqa: E402
 import furros_hw  # noqa: E402
 from furros_wallpaper_assets import fetch_video, load_video_manifest  # noqa: E402
 from repo_urls import mirrorlist_text, read_mirrorlist  # noqa: E402
@@ -36,7 +36,7 @@ from mirrors import deprioritize_mirrors, prioritize_mirrorlist, unavailable_pac
 from nvidia_repo import DRIVER_PACKAGES, NvidiaRepoError, driver_repository  # noqa: E402
 from repository_signatures import RepositoryVerifier  # noqa: E402
 from package_progress import PackageProgress  # noqa: E402
-from profile_config import awesome_config  # noqa: E402
+from profile_config import terminal_settings, awesome_config  # noqa: E402
 
 MNT = Path("/mnt/furros")
 SHARE = Path("/usr/share/furros")
@@ -191,66 +191,74 @@ def is_uefi():
     return Path("/sys/firmware/efi").exists()
 
 
+def windows_installation_source():
+    try:
+        return planner.call("--keep-windows", {})
+    except planner.PlanningError as error:
+        raise InstallError(str(error)) from error
+
+
+def verify_windows_installation_source(plan):
+    protected = plan.get("_keep_windows")
+    if protected and windows_installation_source() != protected:
+        raise InstallError("The protected Windows ISO partition changed. Restart the installer.")
+
+
 def validate_plan(plan):
-    mode = plan.get("mode")
-    if mode not in ("whole", "alongside", "manual"):
-        raise InstallError("Invalid installation mode")
-    if any(not re.fullmatch(r"/dev/[a-zA-Z0-9._-]+", device) for device in installation_devices(plan)):
-        raise InstallError("Invalid device path")
+    if not isinstance(plan, dict) or any(k.startswith("_") for k in plan):
+        raise InstallError("Invalid installation plan")
+    try:
+        protected = None if DRY else windows_installation_source()
+        if protected:
+            checked = planner.validate(plan, is_uefi(), protected)
+        else:
+            checked = planner.validate(plan, DRY or is_uefi())
+        if "username" not in plan:
+            raise InstallError("Missing username")
+        planner.account(plan)
+    except planner.PlanningError as error:
+        raise InstallError(str(error)) from error
+    if sorted(checked["targets"]) != sorted(installation_devices(plan)):
+        raise InstallError("Installation device selection changed")
+    mode = plan["mode"]
     if mode == "manual" and plan.get("encrypt"):
         validate_manual_luks_selection(plan)
     if plan.get("encrypt"):
         passphrase = plan.get("encrypt_password")
         if not isinstance(passphrase, str) or len(passphrase) < 6 or not all(" " <= c <= "~" for c in passphrase):
             raise InstallError(T("Пароль шифрования должен содержать не менее шести символов из раскладки США."))
-    username = plan.get("username", "")
-    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", username) or username == "root":
-        raise InstallError("Invalid username")
     password = plan.get("password", "")
     if not isinstance(password, str) or len(password) < catalog.MIN_PASSWORD_LENGTH or any(c in password for c in "\r\n\0"):
         raise InstallError(f"Password must have at least {catalog.MIN_PASSWORD_LENGTH} characters and no line breaks or NUL")
-    if plan.get("filesystem", "ext4") not in ("btrfs", "ext4"):
-        raise InstallError("Unsupported filesystem")
-    # Older plans may still request the kernel removed from installation media.
-    if plan.get("kernel") == "linux-furros":
-        plan["kernel"] = "linux"
-    kernel = plan.get("kernel", "linux")
-    if not isinstance(kernel, str) or kernel not in catalog.KERNEL_IDS:
-        raise InstallError("Unsupported installation kernel")
-    if plan.get("offline") and (plan.get("desktop") != catalog.OFFLINE_DESKTOP
-                                or plan.get("kernel", "linux") != "linux" or plan.get("apps")):
-        raise InstallError("The offline profile requires Xfce, the standard kernel and no optional app bundles")
-    live_apps = plan.get("live_apps", [])
-    allowed = {b["id"] for b in catalog.APP_BUNDLES if b.get("group") in (None, "bypass") or b["id"] == "browser-chromium"}
-    if not isinstance(live_apps, list) or (live_apps and not plan.get("offline")) or any(
-            not isinstance(item, str) or item not in allowed for item in live_apps):
-        raise InstallError("Invalid Live app selection")
-    if plan.get("ui_lang", "ru") not in ("ru", "en", "es", "pl"):
-        raise InstallError("Unsupported installer language")
+    plan["kernel"] = checked["kernel"]
     if plan.get("layout_toggle", "grp:alt_shift_toggle") not in dict(catalog.LAYOUT_TOGGLES):
         raise InstallError("Invalid keyboard layout shortcut")
-    for key in ("wallpaper", "wallpaper_video", "locale", "kernel", "hostname"):
-        if plan.get(key) and not re.fullmatch(r"[a-zA-Z0-9_.@-]+", plan[key]):
+    for key in ("wallpaper", "wallpaper_video", "locale"):
+        if plan.get(key) and (not isinstance(plan[key], str) or not re.fullmatch(r"[a-zA-Z0-9_.@-]+", plan[key])):
             raise InstallError(f"Invalid installation option: {key}")
-    if plan.get("timezone") not in (None, ""):
+    if "hostname" in plan and (not isinstance(plan["hostname"], str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9-]{0,62}", plan["hostname"])):
+        raise InstallError("Invalid hostname")
+    if "timezone" in plan:
         timezone = plan["timezone"]
-        if not re.fullmatch(r"[a-zA-Z0-9_+/-]+", timezone) or (not DRY and not (
+        if not isinstance(timezone, str) or not re.fullmatch(r"[a-zA-Z0-9_+-]+(?:/[a-zA-Z0-9_+-]+)*", timezone) or (not DRY and not (
                 Path("/usr/share/zoneinfo") / timezone.lstrip("/")).is_file()):
             raise InstallError("Invalid time zone")
-    if type(plan.get("swap_size_mb", 4096)) is not int or plan.get("swap_size_mb", 4096) < 1:
-        raise InstallError("Invalid swap size")
     if mode != "manual" and not DRY:
         disk = device_info(plan["disk"])
-        if disk["type"] != "disk" or is_live_medium(plan["disk"]):
+        if disk["type"] != "disk" or disk.get("ro") in (True, "1") or is_live_medium(plan["disk"]):
             raise InstallError("Installation requires a disk other than the live medium")
         if mode == "whole" and int(disk["size"]) < catalog.FURROS_MIN:
             raise InstallError(T("Слишком маленький: нужно хотя бы 20 ГиБ"))
+    if protected:
+        plan["_keep_windows"] = protected
 
 
 def device_info(device):
-    result = subprocess.run(["lsblk", "-Jbd", "-o", "TYPE,SIZE,PARTTYPE,FSTYPE,PKNAME,RO,MAJ:MIN,PARTUUID", device],
-                            capture_output=True, text=True, check=True)
-    return json.loads(result.stdout)["blockdevices"][0]
+    try:
+        return planner.call("--device-info", device)
+    except planner.PlanningError as error:
+        raise InstallError(f"Cannot inspect {device}: {error}") from error
 
 
 def installation_devices(plan):
@@ -286,6 +294,13 @@ def capture_installation_devices(plan):
     if not DRY:
         plan["_target_identities"] = {device: installation_device_identity(device)
                                       for device in installation_devices(plan)}
+        if "confirmed_devices" in plan:
+            expected = plan["confirmed_devices"]
+            if not isinstance(expected, dict) or set(expected) != set(plan["_target_identities"]):
+                raise InstallError("Device confirmation is incomplete")
+            for path, (seq, _, uuid, size, _) in plan["_target_identities"].items():
+                if expected[path] != [str(seq), uuid, size]:
+                    raise changed_installation_device(path)
 
 
 def verify_installation_devices(plan):
@@ -407,20 +422,9 @@ def release_previous_installation(_plan):
 
 def largest_free(disk):
     """(first sector, last sector, sector size) of the biggest unallocated region, aligned to 1 MiB."""
-    ss = int(subprocess.run(["blockdev", "--getss", disk], capture_output=True, text=True).stdout.strip() or 512)
-    best = (0, -1)
-    lines = subprocess.run(["parted", "-sm", disk, "unit", "s", "print", "free"], capture_output=True,
-                           text=True).stdout.splitlines()
-    for line in lines:
-        f = line.rstrip(";").split(":")
-        if len(f) >= 5 and f[4] == "free":
-            a, b = int(f[1].rstrip("s")), int(f[2].rstrip("s"))
-            if b - a > best[1] - best[0]:
-                best = (a, b)
-    align = 1024 * 1024 // ss
-    first = -(-best[0] // align) * align
-    last = (best[1] + 1) // align * align - 1
-    return first, last, ss
+    result = planner.call("--free-space", disk)
+    first, last = result["range"] or (0, -1)
+    return first, last, result["unit"]
 
 
 def boot_in_root(plan):
@@ -439,19 +443,20 @@ def shared_esp(plan):
     return plan.get("mode") in ("alongside", "manual")
 
 
-def check_windows_shut_down(disk):
+def check_windows_shut_down(disk, *, skip=None):
     """Refuse to go next to a Windows that is hibernated or has Fast Startup on: it is not really off, and writing
     to the shared EFI partition (or Windows waking up over our changes) can damage it. Nothing is touched yet."""
     if DRY:
         return
-    if not shutil.which("ntfs-3g.probe"):
-        out("! ntfs-3g.probe is missing: can't check that Windows is fully shut down")
-        return
-    out_ = subprocess.run(["lsblk", "-lnpo", "PATH,FSTYPE", disk], capture_output=True, text=True).stdout
+    out_ = run(["lsblk", "-lnpo", "PATH,FSTYPE", disk], detail=True, quiet=True)
     for line in out_.splitlines():
         f = line.split()
+        if f and f[0] == skip:
+            continue
         if len(f) == 2 and f[1] == "ntfs":
             # ntfs-3g.probe exit codes: 14 = hibernated (Fast Startup or hibernation), 15 = not cleanly unmounted
+            if not shutil.which("ntfs-3g.probe"):
+                raise InstallError("Cannot verify Windows state without ntfs-3g.probe")
             rc = subprocess.run(["ntfs-3g.probe", "--readwrite", f[0]], capture_output=True).returncode
             out(f"ntfs-3g.probe {f[0]}: {rc}")
             if rc in (14, 15):
@@ -459,6 +464,8 @@ def check_windows_shut_down(disk):
                                      "Загрузи Windows, выполни в командной строке от администратора powercfg /h off, "
                                      "выключи компьютер через «Завершение работы» и запусти установку снова. "
                                      "Диск не тронут"))
+            if rc != 0:
+                raise InstallError(f"Cannot verify NTFS state on {f[0]} (ntfs-3g.probe: {rc})")
         elif len(f) == 2 and f[1] == "BitLocker":
             # an encrypted volume can't be probed: the window's help text asks for powercfg /h off instead
             out(f"{f[0]}: BitLocker, Fast Startup can't be checked from here")
@@ -519,6 +526,17 @@ def ntfs_min_bytes(text):
     return int(m.group(1)) * 1024 ** 2 if m else 0
 
 
+def check_shrink_gap(start, current_bytes, new_bytes, sector_size):
+    """Count only space guaranteed to be released, even on an unaligned partition."""
+    if sector_size not in (512, 1024, 2048, 4096) or start < 0 or not 0 < new_bytes < current_bytes:
+        raise InstallError("Invalid NTFS partition geometry")
+    first = start + new_bytes // sector_size
+    last = start + current_bytes // sector_size - 1
+    first, last = planner.largest_gap([(first, last)], sector_size)
+    if (last - first + 1) * sector_size < FURROS_MIN:
+        raise InstallError(T("На диске меньше 20 ГиБ свободного места: освободи место в Windows («Сжать том»)"))
+
+
 def shrink_windows(disk, shrink):
     """Make room next to Windows by shrinking its NTFS partition at the end (its start never moves).
     ntfsresize(8): it never touches the partition table, so the filesystem is shrunk first and then the partition,
@@ -542,7 +560,9 @@ def shrink_windows(disk, shrink):
                              "выключи компьютер через «Завершение работы» и запусти установку снова. "
                              "Диск не тронут"))
     table = disk_layout(disk)
-    ss = int(table.get("sectorsize", 512))
+    ss = int(table.get("sectorsize", 0))
+    if ss not in (512, 1024, 2048, 4096) or table.get("label") != "gpt" or table.get("device") != disk:
+        raise InstallError("Cannot verify NTFS disk geometry")
     old = next(x for x in table["partitions"] if x["node"] == p)
     num = int(Path(f"/sys/class/block/{name}/partition").read_text())
     cur = int(old["size"]) * ss
@@ -555,6 +575,11 @@ def shrink_windows(disk, shrink):
     if new < smallest + WIN_RESERVE:
         raise InstallError(T("Windows занимает слишком много места, столько не отдать: у Windows должно остаться "
                              "хотя бы {0} ГБ свободно. Выбери меньше. Диск не тронут", WIN_RESERVE // 1024 ** 3))
+    if planner.enabled():
+        approved = planner.call("--shrink", {"size": cur, "min": smallest, "bytes": give})
+        if approved["new"] != new:
+            raise InstallError("Partition size changed during planning")
+    check_shrink_gap(int(old["start"]), cur, new, ss)
     # dry run: ntfsresize opens the volume read-only and says whether the real resize would work
     run(["ntfsresize", "--force", "--no-action", "--size", str(new), p])
     run(["sfdisk", "-N", str(num), "--no-act", disk], input=f",{new // ss}\n")
@@ -569,7 +594,8 @@ def shrink_windows(disk, shrink):
             T("Файловая система NTFS уменьшена, но обновление таблицы разделов завершилось ошибкой. "
               "Сохрани журнал и проверь состояние раздела перед повторной установкой. {0}", error)
         ) from error
-    run(f"partprobe {disk}; udevadm settle", check=False)
+    run(["partprobe", disk], detail=True)
+    run(["udevadm", "settle"], detail=True)
     after = next(x for x in disk_layout(disk)["partitions"] if x["node"] == p)
     out(f"after: {after}")
     same = all(after.get(k) == old.get(k) for k in ("start", "type", "uuid", "name", "attrs"))
@@ -586,38 +612,41 @@ def partition_alongside(plan):
     disk = plan["disk"]
     if not is_uefi() and not DRY:
         raise InstallError(T("Установка рядом с Windows работает только в режиме UEFI"))
+    protected = plan.get("_keep_windows")
+    verify_windows_installation_source(plan)
+    if protected:
+        require_unused_device(plan["esp"])
     check_shared_esp(disk, plan.get("esp", ""))
-    check_windows_shut_down(disk)
+    if protected:
+        # The Windows staging path requires a full shutdown. Do not open its NTFS read-write.
+        check_windows_shut_down(disk, skip=protected["source"])
+    else:
+        check_windows_shut_down(disk)
     if plan.get("shrink") and not DRY:
         shrink_windows(disk, plan["shrink"])
-    first, last, ss = (2048, 2048 + 64 * 1024 ** 3 // 512, 512) if DRY else largest_free(disk)
-    gib = 1024 ** 3 // ss
+    first, last, ss = (2048, 2048 + 64 * 1024 ** 3 // 512 - 1, 512) if DRY else largest_free(disk)
     if (last - first + 1) * ss < FURROS_MIN:
         raise InstallError(T("На диске меньше 20 ГиБ свободного места: освободи место в Windows («Сжать том»)"))
     progress(42, "Создаю разделы FurrOS в свободном месте {0}", disk)
-    if boot_in_root(plan):
-        run(["sgdisk", "-n", f"0:{first}:{last}", "-t", "0:8304", "-c", "0:FurrOS", disk])
-    else:
-        boot_last = first + gib - 1
-        run(["sgdisk", "-n", f"0:{first}:{boot_last}", "-t", "0:8300", "-c", "0:FurrOS boot",
-             "-n", f"0:{boot_last + 1}:{last}", "-t", "0:8304", "-c", "0:FurrOS", disk])
-    run(f"partprobe {disk}; udevadm settle", check=False)
+    request = dict(disk=disk, first=first, last=last, unit=ss, inside=boot_in_root(plan))
+    if protected:
+        verify_installation_devices(plan)
+        verify_windows_installation_source(plan)
+        request.update(preserve=disk_layout(disk), windows_uuid=protected["partuuid"],
+                       windows_node=protected["source"], esp=plan["esp"])
+    run(planner.call("--alongside", request)["cmd"], detail=True)
+    run(["partprobe", disk], detail=True)
+    run(["udevadm", "settle"], detail=True)
     if DRY:
         return (None, part(disk, 3), plan["esp"]) if boot_in_root(plan) else (
             part(disk, 3), part(disk, 4), plan["esp"]
         )
-    # sfdisk reports logical sectors, matching parted and sgdisk on 4Kn disks as well as 512-byte disks.
-    layout = disk_layout(disk)
-    if int(layout.get("sectorsize", 0)) != ss:
-        raise InstallError(f"Unexpected logical sector size after changing {disk}")
-    partitions = {entry["start"]: entry for entry in layout["partitions"]}
-    expected = ((first, last),) if boot_in_root(plan) else ((first, boot_last), (boot_last + 1, last))
-    devices = []
-    for start, end in expected:
-        entry = partitions.get(start)
-        if not entry or int(entry["size"]) != end - start + 1:
-            raise InstallError(f"Could not verify the new partition on {disk} at sector {start}")
-        devices.append(entry["node"])
+    verify_windows_installation_source(plan)
+    devices = planner.call("--alongside", dict(request, table=disk_layout(disk)))["devices"]
+    for node in devices:
+        info = device_info(node)
+        if info["type"] != "part" or info["pkname"] != Path(disk).name or info["ro"]:
+            raise InstallError(f"Unexpected partition on {disk}: {node}")
     return (devices[0] if len(devices) == 2 else None), devices[-1], plan["esp"]
 
 
@@ -679,9 +708,13 @@ def prepare_manual(plan):
     parents = {info.get("pkname") for info in devices}
     if None in parents or "" in parents or any(is_live_medium(f"/dev/{parent}") for parent in sorted(parents)):
         raise InstallError(T("Это флешка, с которой запущена FurrOS: на неё ставить нельзя. Выбери другой диск"))
+    for parent in sorted(parents):
+        check_windows_shut_down(f"/dev/{parent}")
+    if any(info.get("ro") in (True, "1") for info in devices):
+        raise InstallError("A selected partition is read-only")
+    if len({info.get("maj:min") for info in devices}) != len(devices):
+        raise InstallError("Selected partitions overlap")
     if boot:
-        for parent in sorted(parents):
-            check_windows_shut_down(f"/dev/{parent}")
         if Path("/dev/mapper/cryptroot").exists():
             raise InstallError(T("Уже открыт зашифрованный том cryptroot. Закрой его перед установкой."))
         for device in (root, boot, esp):
@@ -713,6 +746,10 @@ def prepare_manual(plan):
 def partition(plan):
     step("disk")
     verify_installation_devices(plan)
+    if not DRY and plan.get("encrypt") and Path("/dev/mapper/cryptroot").exists():
+        raise InstallError(T("Уже открыт зашифрованный том cryptroot. Закрой его перед установкой."))
+    if plan.get("_keep_windows") and (plan.get("mode") != "alongside" or plan.get("shrink") is not None):
+        raise InstallError("Installation started from Windows requires unallocated space")
     if plan.get("mode") == "alongside":
         boot, root, esp = partition_alongside(plan)
         return make_filesystems(plan, boot, root, esp)
@@ -725,92 +762,54 @@ def partition(plan):
         raise InstallError(T("Слишком маленький: нужно хотя бы 20 ГиБ"))
     if not DRY and is_live_medium(disk):
         raise InstallError(T("Это флешка, с которой запущена FurrOS: на неё ставить нельзя. Выбери другой диск"))
+    table = planner.call("--whole", dict(disk=disk, uefi=uefi))
+    layout = table["layout"]
     progress(42, "Размечаю {0}", disk)
     release_disk(disk)
+    verify_installation_devices(plan)
     run(["wipefs", "-af", disk], detail=True)
-    run(f"sgdisk --zap-all {disk}", check=False)
-    if uefi:
-        layout = "label: gpt\nsize=1G, type=uefi, name=EFI\ntype=linux, name=FurrOS\n"
-    else:
-        # BIOS: Limine's stage 2 goes into the "BIOS boot" partition, its menu and the kernels onto a FAT partition
-        # (Limine reads only FAT; USAGE.md "BIOS/GPT"). It gets the EFI type so the tools find it the same way
-        # (bootctl, furrboot-update) and the disk would also boot in UEFI mode later.
-        layout = ("label: gpt\nsize=1M, type=21686148-6449-6E6F-744E-656564454649, name=BIOS\n"
-                  "size=1G, type=uefi, name=FurrOS-boot\ntype=linux, name=FurrOS\n")
+    run(["sgdisk", "--zap-all", disk], check=False)
     # --wipe-partitions: old file system signatures inside the new partitions go too (sfdisk(8))
     try:
         run(["sfdisk", "--wipe", "always", "--wipe-partitions", "always", disk], input=layout)
     except InstallError:
         # the kernel couldn't re-read the table because something still held the disk (tester report 25.11):
         # free it once more and repeat
+        verify_installation_devices(plan)
         release_disk(disk)
         time.sleep(2)
+        verify_installation_devices(plan)
         run(["sfdisk", "--wipe", "always", "--wipe-partitions", "always", disk], input=layout)
-    run(f"partprobe {disk}; udevadm settle", check=False)
-    if uefi:
-        boot, root = part(disk, 1), part(disk, 2)
-    else:
-        boot, root = part(disk, 2), part(disk, 3)
-        # the new "BIOS boot" partition can start right where an old file system did (an EFI partition at 1 MiB
-        # is the usual layout): Limine refuses to put its stage 2 over a recognised file system, so clear it
-        run(f"dd if=/dev/zero of={part(disk, 1)} bs=1M count=1 conv=fsync status=none")
-    return make_filesystems(plan, boot, root, None)
+    run(["partprobe", disk], detail=True)
+    run(["udevadm", "settle"], detail=True)
+    if not DRY:
+        verify_installation_devices(plan)
+        planner.call("--whole", dict(disk=disk, uefi=uefi, table=disk_layout(disk)))
+    if table["bios"]:
+        run(["dd", "if=/dev/zero", "of=" + table["bios"], "bs=1M", "count=1", "conv=fsync", "status=none"])
+    return make_filesystems(plan, table["boot"], table["root"], None)
 
 
 def make_filesystems(plan, boot, root, esp):
-    """boot: partition for /boot (whole disk: the new EFI partition itself; dual boot: a new ext4 /boot),
-    esp: the existing EFI partition to share (dual boot only, never formatted)."""
+    recipe = planner.call("--filesystems", dict(mode=plan["mode"], filesystem=plan.get("filesystem", "ext4"),
+                          encrypt=plan.get("encrypt", False), swap=plan.get("swap", "zram"),
+                          boot=boot, root=root, esp=esp))
     require_unused_device(root)
     if boot:
         require_unused_device(boot)
-    target = root
     if plan.get("encrypt"):
         progress(43, "Шифрую диск (LUKS2)")
-        run(["cryptsetup", "-q", "luksFormat", "--type", "luks2", root, "-"], input=plan["encrypt_password"])
-        run(["cryptsetup", "open", root, "cryptroot", "-"], input=plan["encrypt_password"])
-        target = "/dev/mapper/cryptroot"
-        plan["_crypt_open"] = True
-
-    progress(44, "Создаю файловые системы")
-    fs = plan.get("filesystem", "ext4")
-    if fs == "btrfs":
-        run(["mkfs.btrfs", "-f", "-L", "FurrOS", target], detail=True)
-        run(["udevadm", "settle"], detail=True)
-        # the swap file gets its own top-level @swap: nested inside @ it would be missing from every snapshot,
-        # so booting a snapshot or rolling back would leave a failed swap unit behind (Arch wiki, Btrfs#Swap file)
-        subs = ["@", "@home", "@log", "@pkg", "@snapshots"] + (["@swap"] if plan.get("swap") == "file" else [])
-        run(["mount", "--mkdir", "-t", "btrfs", target, str(MNT)])
-        plan["_mounted_target"] = target
-        for sub in subs:
-            run(["btrfs", "subvolume", "create", str(MNT / sub)])
-        run(["umount", str(MNT)])
-        plan["_mounted_target"] = None
-        opts = "noatime,compress=zstd:1,space_cache=v2"
-        run(f"mkdir -p {MNT} && mount -t btrfs -o {opts},subvol=@ {target} {MNT}")
-        plan["_mounted_target"] = target
-        for sub, where in [("@home", "home"), ("@log", "var/log"), ("@pkg", "var/cache/pacman/pkg"),
-                           ("@snapshots", ".snapshots"), ("@swap", "swap")]:
-            if sub not in subs:
-                continue
-            run(f"mount --mkdir -t btrfs -o {opts},subvol={sub} {target} {MNT}/{where}")
-    else:
-        run(["mkfs.ext4", "-F", "-L", "FurrOS", target], detail=True)
-        run(["udevadm", "settle"], detail=True)
-        run(f"mkdir -p {MNT} && mount -t ext4 {target} {MNT}")
-        plan["_mounted_target"] = target
-    if esp:
-        if boot:
-            run(["mkfs.ext4", "-F", "-L", "FurrOS-boot", boot], detail=True)
-            run(["udevadm", "settle"], detail=True)
-            run(f"mount --mkdir -t ext4 {boot} {MNT}/boot")
-        run(f"mount --mkdir -t vfat {esp} {MNT}/boot/efi")
-    elif boot:
-        # not "EFI": a volume label equal to the EFI directory name makes some firmware miss the directory (Arch wiki,
-        # EFI system partition#Firmware does not see the EFI directory)
-        run(["mkfs.fat", "-F32", "-n", "FURROS", boot], detail=True)
-        run(["udevadm", "settle"], detail=True)
-        # with /boot inside the Btrfs root the EFI partition only holds GRUB's loader
-        run(f"mount --mkdir -t vfat {boot} {MNT}/{'boot/efi' if boot_in_root(plan) else 'boot'}")
+    target = recipe["target"]
+    for action in recipe["steps"]:
+        cmd = action["cmd"]
+        if cmd[0] in ("mkfs.ext4", "mkfs.btrfs") and cmd[-1] == target:
+            progress(44, "Создаю файловые системы")
+        secret = action.get("input") == "luks"
+        run(cmd, input=plan["encrypt_password"] if secret else None, detail=not secret)
+        if action.get("crypt"):
+            plan["_crypt_open"] = True
+        if "mount" in action:
+            plan["_mounted_target"] = target if action["mount"] else None
     plan["_root_part"] = root
     plan["_target"] = target
 
@@ -825,54 +824,13 @@ def skip_app_bundle(plan, bundle, error):
 
 
 def app_bundle_packages(plan, bundle):
-    packages = [name for name in bundle["packages"] if not name.startswith("firefox-i18n-")]
-    if "firefox" in packages:
-        ff = {"ru": "firefox-i18n-ru", "pl": "firefox-i18n-pl", "es": "firefox-i18n-es-es"}.get(plan.get("ui_lang", "ru"))
-        if ff:
-            packages.append(ff)
-    if "flatpak" in packages:
-        packages += {"kde": ["discover"], "gnome": ["gnome-software"]}.get(plan["desktop"], [])
-    return packages
+    return planner.call("--bundle", dict(desktop=plan.get("desktop", ""), ui_lang=plan.get("ui_lang", "ru"),
+                                         packages=bundle["packages"]))
 
 
 def packages_for(plan, include_apps=True):
-    de = catalog.desktop(plan["desktop"])
-    pk = list(catalog.BASE_PACKAGES) + list(de["packages"])
-    kernel = plan.get("kernel", "linux")
-    # Always keep the stock Arch kernel, even when Zen or LTS is selected.
-    if kernel in ("linux-zen", "linux-lts"):
-        pk.insert(pk.index("linux") + 1, kernel)
-    if de["x11"]:
-        pk += catalog.X11_PACKAGES
-    if include_apps:
-        for bundle in selected_app_bundles(plan):
-            pk += app_bundle_packages(plan, bundle)
-    pk += gpu_packages(plan)
-    if plan.get("offline"):
-        # Firmware updates can wait for a connection, and Nano is available for offline editing.
-        pk = [package for package in pk if package not in ("fwupd", "vim")]
-        pk.append("firefox")
-    if de["id"] in catalog.VIDEO_DESKTOPS:
-        # always, not only when a live wallpaper is picked in the installer: it can be picked later in the
-        # wallpapers app (tester report 22.11: KDE, still wallpaper at install, live one later never moved).
-        # mpvpaper / xwinwrap are AUR-only: shipped prebuilt and added in desktop_setup()
-        pk += ["qt6-multimedia", "qt6-multimedia-ffmpeg"] if de["id"] == "kde" else ["mpv"]
-    im = catalog.system_language(plan.get("locale", ""))[3]
-    if im in catalog.INPUT_METHODS and de["id"] != "console":
-        # CJK/Vietnamese: fonts for the script + the input method (configured in input_method())
-        m = catalog.INPUT_METHODS[im]
-        pk += m["fonts"]
-        pk += ["ibus", m["ibus"][0]] if de["id"] == "gnome" else ["fcitx5", "fcitx5-configtool", "fcitx5-gtk", "fcitx5-qt", *m["fcitx5"]]
-    if plan.get("encrypt"):
-        pk.append("cryptsetup")
-    if not is_uefi() and not DRY:
-        pk.append("limine")  # the boot menu of PCs without UEFI (bootloader())
-    seen, res = set(), []
-    for p in pk:
-        if p not in seen:
-            seen.add(p)
-            res.append(p)
-    return res
+    bundles = selected_app_bundles(plan) if include_apps else []
+    return planner.packages(plan, gpu_packages(plan), bundles, not DRY and not is_uefi())
 
 
 def wants_multilib(plan):
@@ -900,8 +858,8 @@ def gpu_packages(plan):
 
 
 def missing_targets(targets, installed, groups):
-    return sorted({package for target in targets if target not in installed
-                   for package in groups.get(target, {target}) - installed})
+    return planner.call("--missing", dict(targets=list(targets), installed=sorted(installed),
+                        groups={key: sorted(items) for key, items in groups.items() if key in targets}))
 
 
 def verify_installed(targets, groups=None):
@@ -985,20 +943,19 @@ def resolve_package_plan(plan, pacman):
 
 
 def signed_dependencies(archives):
-    names = set()
-    dependencies = []
-    for archive in archives:
-        for line in run(["bsdtar", "-xOf", str(archive), ".PKGINFO"], detail=True, quiet=True).splitlines():
-            field, _, value = line.partition(" = ")
-            if field == "pkgname":
-                names.add(value)
-            elif field == "depend":
-                dependencies.append(value)
-    return list(dict.fromkeys(dep for dep in dependencies if re.split(r"[<=>]", dep, maxsplit=1)[0] not in names))
+    metadata = [run(["bsdtar", "-xOf", str(archive), ".PKGINFO"], detail=True, quiet=True)
+                for archive in archives]
+    try:
+        return planner.call("--dependencies", metadata)
+    except planner.PlanningError as error:
+        raise InstallError(str(error)) from error
 
 
 def pin_project_mirrors(mirrorlist):
-    version_file = SHARE / "build-version"
+    # Installer previews can use a separate, already published package snapshot.
+    version_file = SHARE / "repository-version"
+    if not version_file.is_file():
+        version_file = SHARE / "build-version"
     version = version_file.read_text().strip() if version_file.is_file() else None
     original = read_mirrorlist(mirrorlist)
     pinned = read_mirrorlist(mirrorlist, project_version=version)
@@ -1015,7 +972,9 @@ def check_additional_packages(plan, targets, check_packages):
         with tempfile.TemporaryDirectory(prefix="furros-signatures-", dir=work) as directory:
             try:
                 verifier = RepositoryVerifier(repo, revoked, Path(directory))
-                archives = [signed_archive(repo, name) for name in ["furros-keyring", *FURROS_PACKAGES]]
+                verifier.verify(repo / "furros.db", repo / "furros.db.sig")
+                names = required_furros_packages(repo, include_furrboot=not plan.get("_keep_windows"))
+                archives = [signed_archive(repo, name) for name in names]
                 for archive in archives:
                     verifier.verify(archive, archive.with_name(archive.name + ".sig"))
             except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -1085,55 +1044,33 @@ def package_manifest(pacman, targets):
     prefix = "FURROS-PACKAGE "
     manifest = run([*pacman, "-Sp", "--print-format", prefix + "%f %h", "--noconfirm", *targets],
                    env={"LC_ALL": "C"}, detail=True, quiet=True)
-    entries = [line.removeprefix(prefix) for line in manifest.splitlines() if line.startswith(prefix)]
-    if not entries:
-        raise InstallError("Empty base package transaction")
-    packages = {}
-    for line in entries:
-        name, _, expected = line.partition(" ")
-        if (not re.fullmatch(r"[a-zA-Z0-9._+@:-]+\.pkg\.tar(?:\.[a-z0-9]+)?", name)
-                or not re.fullmatch(r"[0-9a-f]{64}", expected)):
-            raise InstallError(f"Invalid package manifest entry: {line}")
-        if packages.setdefault(name, expected) != expected:
-            raise InstallError(f"Conflicting checksums for package: {name}")
-    return packages
-
-
-def package_checksum(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def package_matches(path, expected):
     try:
-        return path.is_file() and package_checksum(path) == expected
-    except OSError:
-        return False
+        return planner.call("--manifest", manifest)
+    except planner.PlanningError as error:
+        raise InstallError(str(error)) from error
 
 
 def prepare_package_cache(pacman, targets, cache):
     if not OFFLINE_REPO.is_dir() and not any(cache.iterdir()):
         return
-    reused = removed = 0
-    for name, expected in package_manifest(pacman, targets).items():
-        source = OFFLINE_REPO / name
+    files = package_manifest(pacman, targets)
+    result = planner.call("--check-cache", dict(directory=str(cache), offline=str(OFFLINE_REPO), files=files))
+    removed = 0
+    for name in result["invalid"]:
         target = cache / name
+        if target.is_file() or target.is_symlink():
+            target.unlink()
+            removed += 1
+        (cache / (name + ".sig")).unlink(missing_ok=True)
+    for name in result["reuse"]:
+        target = cache / name
+        if not target.is_symlink():
+            target.symlink_to(OFFLINE_REPO / name)
         source_sig = OFFLINE_REPO / (name + ".sig")
         target_sig = cache / source_sig.name
-        if target.is_symlink() or target.is_file():
-            if not package_matches(target, expected):
-                target.unlink()
-                target_sig.unlink(missing_ok=True)
-                removed += 1
-            elif not (target.is_symlink() and target.readlink() == source):
-                continue
-        if not target.is_symlink():
-            if not package_matches(source, expected):
-                continue
-            target.symlink_to(source)
         if source_sig.is_file() and not (target_sig.exists() or target_sig.is_symlink()):
             target_sig.symlink_to(source_sig)
-        reused += 1
+    reused = len(result["reuse"])
     if removed:
         out(f"Removed {removed} cached archives that failed SHA-256 verification before downloading.")
     if reused:
@@ -1141,23 +1078,20 @@ def prepare_package_cache(pacman, targets, cache):
 
 
 def verify_package_cache(pacman, targets, cache):
-    for name, expected in package_manifest(pacman, targets).items():
-        try:
-            actual = package_checksum(cache / name)
-        except OSError as error:
-            raise InstallError(f"Cannot read cached package {name}: {error}") from error
-        if actual != expected:
-            raise InstallError(f"Cached package checksum mismatch: {name}")
+    files = package_manifest(pacman, targets)
+    status = planner.call("--check-cache", dict(directory=str(cache), files=files))
+    if status["invalid"]:
+        raise InstallError("Missing or corrupt cached packages: " + ", ".join(status["invalid"][:5]))
 
 
 def pending_package_bytes(pacman, targets):
     prefix = "FURROS-DOWNLOAD-SIZE "
     manifest = run([*pacman, "-Sp", "--print-format", prefix + "%s", "--noconfirm", *targets],
                    env={"LC_ALL": "C"}, detail=True, quiet=True)
-    sizes = [line.removeprefix(prefix) for line in manifest.splitlines() if line.startswith(prefix)]
-    if not sizes or any(not re.fullmatch(r"[0-9]+", size) for size in sizes):
-        raise InstallError("Invalid package download size")
-    return sum(map(int, sizes))
+    try:
+        return planner.call("--download-size", manifest)
+    except planner.PlanningError as error:
+        raise InstallError(str(error)) from error
 
 
 def mirror_package_plan(pacman, targets, cache):
@@ -1169,15 +1103,8 @@ def mirror_package_plan(pacman, targets, cache):
         command[command.index("--cachedir") + 1] = directory
         output = run([*command, "-Sp", "--print-format", prefix + "%r %f %s", "--noconfirm", *targets],
                      env={"LC_ALL": "C"}, detail=True, quiet=True)
-    packages = {}
-    for entry in (line.removeprefix(prefix) for line in output.splitlines() if line.startswith(prefix)):
-        fields = entry.split()
-        if len(fields) != 3 or not fields[2].isdigit():
-            raise InstallError(f"Invalid package mirror manifest: {entry}")
-        repo, name, size = fields
-        if not (cache / name).is_file():
-            packages[name] = (repo, int(size))
-    return packages
+    return {name: tuple(entry) for name, entry in planner.call("--mirrors", output).items()
+            if not (cache / name).is_file()}
 
 
 def verify_package_availability(pacman, targets, cache):
@@ -1332,13 +1259,10 @@ def install_base_packages(plan, pkgs, groups, cache):
     step("packages")
     start = 55 if plan.get("_download_on_target") else 44
     progress(start, "Готовлю установку пакетов")
-    cmd = ["stdbuf", "-oL", "pacstrap", "-K"]
-    config = plan.get("_package_config")
-    if config is not None:
-        cmd += ["-c", "-C", str(config)]
+    request = dict(config=str(plan.get("_package_config", "")), packages=pkgs, target=plan.get("_mounted_target"))
     with package_progress(cache, install=(start, 68)) as status:
         try:
-            run([*cmd, str(MNT), *pkgs], stream=status.on_line, env={"LC_ALL": "C"}, detail=True)
+            run([str(planner.BINARY), "--install-base"], input=json.dumps(request), stream=status.on_line, detail=True)
             verify_installed(pkgs, groups)
         except InstallError as error:
             raise InstallError(T("Не удалось установить базовую систему: {0}", error)) from error
@@ -1386,6 +1310,18 @@ FURROS_PACKAGES = ["furros-mirrorlist", "furros-branding", "furros-wallpapers", 
                    "furros-drivers"]
 
 
+def bundles_furrboot(repo):
+    # A leftover signature is still evidence of an incomplete repository.
+    return any(repo.glob("furrboot-[0-9r]*.pkg.tar.zst")) or any(repo.glob("furrboot-[0-9r]*.pkg.tar.zst.sig"))
+
+
+def required_furros_packages(repo, *, include_furrboot=True):
+    names = ["furros-keyring", *FURROS_PACKAGES]
+    if include_furrboot and bundles_furrboot(repo):
+        names.append("furrboot")
+    return names
+
+
 def wallpaper_player(desktop):
     if desktop == "kde":
         return "plasma6-wallpapers-smart-video-wallpaper-reborn"
@@ -1398,7 +1334,8 @@ def wallpaper_player(desktop):
 
 def signed_archive(repo, name):
     candidates = list(repo.glob(f"{name}-[0-9r]*.pkg.tar.zst"))
-    if len(candidates) != 1 or not candidates[0].with_name(candidates[0].name + ".sig").is_file():
+    if (len(candidates) != 1 or not candidates[0].is_file()
+            or not candidates[0].with_name(candidates[0].name + ".sig").is_file()):
         raise InstallError(T("В ISO отсутствует пакет или его подпись: {0}", name))
     return candidates[0]
 
@@ -1413,11 +1350,7 @@ def install_signed_archives(repo, names, staging, *, overwrite_skel=False):
                 shutil.copyfile(source, staging / source.name)
         archives.append(f"{inside}/{archive.name}")
     original = (MNT / "etc/pacman.conf").read_text()
-    signature_conf = re.sub(r"(?m)^[ \t]*LocalFileSigLevel[ \t]*=.*\n?", "", original)
-    signature_conf, count = re.subn(r"(?m)^\[options\][ \t]*$", "[options]\nLocalFileSigLevel = Required",
-                                    signature_conf, count=1)
-    if not count:
-        raise InstallError("Missing [options] in pacman.conf")
+    signature_conf = planner.call("--local-signatures", original)
     (staging / "pacman.conf").write_text(signature_conf)
     overwrite = ["--overwrite", "/etc/skel/*", "--overwrite", "/etc/xdg/*",
                  "--overwrite", "/etc/dconf/*"] if overwrite_skel else []
@@ -1426,14 +1359,16 @@ def install_signed_archives(repo, names, staging, *, overwrite_skel=False):
     verify_installed(names)
 
 
-def install_furros_repo(repo, player):
+def install_furros_repo(repo, player, *, include_furrboot=True):
     """Install signed packages and the trust anchor carried by the installation medium."""
     fingerprint = (repo / "furros.fingerprint").read_text().strip().upper()
     revoked = (SHARE / "revoked-signers").read_text().splitlines()
-    if not re.fullmatch(r"[A-F0-9]{40}", fingerprint) or fingerprint in revoked:
-        raise InstallError("Invalid FurrOS repository signing key")
+    try:
+        fingerprint = planner.call("--repo-key", dict(fingerprint=fingerprint, revoked=revoked))
+    except planner.PlanningError as error:
+        raise InstallError(str(error)) from error
 
-    names = ["furros-keyring", *FURROS_PACKAGES]
+    names = required_furros_packages(repo, include_furrboot=include_furrboot)
     with tempfile.TemporaryDirectory(prefix="furros-repo-", dir=MNT / "var/tmp") as tmp:
         staging = Path(tmp)
         inside = "/" + staging.relative_to(MNT).as_posix()
@@ -1449,6 +1384,26 @@ def install_furros_repo(repo, player):
                 offer_skip(player, error)
 
 
+def seed_repository_database():
+    """Publish a verified database only after all package transactions have finished."""
+    repo = SHARE / "repo"
+    sync = MNT / "var/lib/pacman/sync"
+    sync.mkdir(parents=True, exist_ok=True)
+    names = ("furros.db.sig", "furros.db")
+    if any((sync / name).exists() or (sync / name).is_symlink() for name in names):
+        return
+    with tempfile.TemporaryDirectory(prefix=".furros-", dir=sync) as tmp:
+        staging = Path(tmp)
+        for name in names:
+            shutil.copyfile(repo / name, staging / name)
+            (staging / name).chmod(0o644)
+        with tempfile.TemporaryDirectory(prefix="furros-signatures-") as home:
+            verifier = RepositoryVerifier(repo, SHARE / "revoked-signers", Path(home))
+            verifier.verify(staging / "furros.db", staging / "furros.db.sig")
+        for name in names:
+            (staging / name).replace(sync / name)
+
+
 def enable_furros_repository():
     # Register only after the package transactions: a new target has no FurrOS sync database yet.
     mirrorlist = MNT / "etc/pacman.d/furros-mirrorlist"
@@ -1457,6 +1412,7 @@ def enable_furros_repository():
     except (OSError, ValueError):
         out("FurrOS packages were installed from the ISO. No online repository was enabled.")
         return
+    seed_repository_database()
     conf = MNT / "etc/pacman.conf"
     original = conf.read_text()
     if not re.search(r"(?m)^\s*\[furros\]\s*$", original):
@@ -1469,7 +1425,10 @@ def copy_furros_files(plan):
     repo = SHARE / "repo"
     de = catalog.desktop(plan["desktop"])
     if not DRY and (repo / "furros.fingerprint").is_file():
-        install_furros_repo(repo, plan.get("_wallpaper_player"))
+        if plan.get("_keep_windows"):
+            install_furros_repo(repo, plan.get("_wallpaper_player"), include_furrboot=False)
+        else:
+            install_furros_repo(repo, plan.get("_wallpaper_player"))
         plan["_furros_repo_installed"] = True
         files = []
     else:  # an ISO without the repository: copy the files like before
@@ -1518,6 +1477,13 @@ def copy_furros_files(plan):
           f"FASTFETCH={'1' if plan.get('fastfetch', True) else '0'}\nUI_LANG={plan.get('ui_lang', 'ru')}\n"
           # the kernel picked in the installer: the default entry of the boot menu (furrboot-update)
           f"KERNEL={plan.get('kernel', 'linux')}\n")
+    if not DRY:
+        shell = MNT / "etc/furros/bashrc"
+        if shell.is_file():
+            original = shell.read_text()
+            updated = terminal_settings(original)
+            if updated != original:
+                shell.write_text(updated)
     # desktop-specific dotfiles go to /etc/skel before the user is created
     skel = SHARE / "skel" / de["id"]
     if skel.exists() and not DRY:
@@ -1638,20 +1604,11 @@ def broadcom_driver(plan):
 def configure(plan):
     step("system")
     progress(74, "Настраиваю язык, время и имя компьютера")
-    run(f"genfstab -U {MNT} >> {MNT}/etc/fstab")
-    if shared_esp(plan) and not DRY:
-        # Windows' EFI partition is mounted only while something reads it (os-prober, grub-install) and let go after a
-        # minute: if Windows hibernates (or Fast Startup comes back after an update) the two systems don't keep it
-        # mounted at the same time (Arch wiki, EFI system partition#Hibernation and multi boot systems)
-        fstab = Path(f"{MNT}/etc/fstab")
-        lines = []
-        for line in fstab.read_text().splitlines():
-            f = line.split()
-            if len(f) >= 4 and not line.startswith("#") and f[1] == "/boot/efi":
-                f[3] += ",noauto,x-systemd.automount,x-systemd.idle-timeout=1min"
-                line = "\t".join(f)
-            lines.append(line)
-        fstab.write_text("\n".join(lines) + "\n")
+    generated = run(["genfstab", "-U", str(MNT)], quiet=True, detail=True, env={"LC_ALL": "C"})
+    if not DRY:
+        fstab = MNT / "etc/fstab"
+        existing = fstab.read_text() if fstab.exists() else ""
+        write("/etc/fstab", planner.call("--fstab", dict(text=existing + "\n" + generated, shared=shared_esp(plan))))
     # file managers mount Windows disks through udisks, which prefers the ntfs3 kernel driver: it has no guard against a
     # hibernated Windows (Fast Startup), writing there can corrupt it. "ntfs" goes through mount.ntfs = ntfs-3g, which
     # refuses to write to a hibernated Windows (Arch wiki, Dual boot with Windows#Fast Startup and hibernation; udisks)
@@ -1667,55 +1624,16 @@ def configure(plan):
     loc = plan.get("locale", "ru_RU.UTF-8")
     if loc not in dict(catalog.LOCALES):
         loc = "en_US.UTF-8"
-    # locale.gen lines are "<name> <charset>" exactly as in glibc's SUPPORTED: "ru_RU.UTF-8 UTF-8", but "hi_IN UTF-8"
-    gens = {loc, "en_US.UTF-8"}
-    gen_lines = "".join(f"{g} UTF-8\n" for g in sorted(gens))
-    write("/etc/locale.gen", gen_lines)
-    run(["locale-gen"], chroot=True)
-    write("/etc/locale.conf", f"LANG={loc}\n")
-    # layouts as "layout" or "layout(variant)" (catalog.KEYBOARDS); XKB wants two parallel lists
-    layouts = [l for l in plan.get("layouts", ["us", "ru"]) if l in catalog.KEYBOARD_CODES] or ["us"]
-    kb, var = catalog.xkb_split(layouts)
-    base = kb.split(",")
-    cyr = any(l in ("ru", "ua", "by", "kz", "bg", "mk", "rs", "kg", "tj", "mn") for l in base)
-    # the text console (vconsole.conf) has its own keymaps: the first non-US Latin layout, else US
-    console_maps = {"latam": "la-latin1", "pl": "pl2", "de": "de-latin1", "fr": "fr-latin1", "it": "it", "pt": "pt-latin1",
-                    "br": "br-abnt2", "gb": "uk", "tr": "trq", "cz": "cz", "sk": "sk-qwertz", "hu": "hu", "ro": "ro",
-                    "fi": "fi", "se": "sv-latin1", "no": "no", "dk": "dk", "nl": "nl", "be": "be-latin1", "ch": "sg",
-                    "ca": "cf", "hr": "croat", "si": "slovene", "ee": "et", "lt": "lt", "lv": "lv", "es": "es"}
-    console_map = next((console_maps[l] for l in base if l in console_maps), "us")
-    vc_font = "cyr-sun16" if cyr else "lat2-16"
-    write("/etc/vconsole.conf", f"KEYMAP={console_map}\nFONT={vc_font}\n")
+    layouts = plan.get("layouts", ["us", "ru"])
     toggle = plan.get("layout_toggle", "grp:alt_shift_toggle")
-    has_var = any(var.split(","))
-    # systemd-localed reads this file too (GNOME, Cinnamon and others take their layouts from it)
-    write("/etc/X11/xorg.conf.d/00-keyboard.conf",
-          'Section "InputClass"\n    Identifier "system-keyboard"\n    MatchIsKeyboard "on"\n'
-          f'    Option "XkbLayout" "{kb}"\n' + (f'    Option "XkbVariant" "{var}"\n' if has_var else "") +
-          f'    Option "XkbOptions" "{toggle}"\nEndSection\n')
-    write("/etc/xdg/kxkbrc", f"[Layout]\nLayoutList={kb}\n" + (f"VariantList={var}\n" if has_var else "") +
-          f"Options={toggle}\nResetOldOptions=true\nUse=true\n")
-    write("/etc/furros/keyboard.conf", f"LAYOUTS={kb}\nVARIANTS={var}\nTOGGLE={toggle}\n")
-    if plan["desktop"] == "deepin" and toggle == "grp:win_space_toggle" and len(base) > 1:
-        write("/etc/skel/.config/furros/deepin-layouts",
-              "".join(f"{layout};{variant}\n" for layout, variant in zip(base, var.split(","))))
-    # wayland compositors don't read xorg.conf.d: give them the layouts directly
-    # Hyprland 0.57+ only reads Lua (hyprland.lua requires this file)
-    write("/etc/skel/.config/furros/keyboard-hypr.lua",
-          f'hl.config({{ input = {{ kb_layout = "{kb}", kb_variant = "{var}", kb_options = "{toggle}" }} }})\n')
-    write("/etc/skel/.config/furros/keyboard-sway.conf",
-          f'input type:keyboard {{\n    xkb_layout "{kb}"\n' + (f'    xkb_variant "{var}"\n' if has_var else "") +
-          f'    xkb_options "{toggle}"\n}}\n')
+    settings = planner.call("--locale", dict(layouts=layouts, toggle=toggle, locale=loc, desktop=plan["desktop"]))
+    write("/etc/locale.gen", settings["generate"])
+    run(["locale-gen"], chroot=True)
+    for path, content in settings["files"].items():
+        write(path, content)
     niri = MNT / "etc/skel/.config/niri/config.kdl"
     if niri.exists():
-        # GNU sed: \n in the replacement is a new line, \1 the indentation of the layout line
-        variant_line = f'\\n\\1variant "{var}"' if has_var else ""
-        run(["sed", "-i", f's/^\\( *\\)layout "us,ru"/\\1layout "{kb}"{variant_line}/; '
-                          f's/^\\( *\\)options "grp:alt_shift_toggle"/\\1options "{toggle}"/', str(niri)])
-    # Qtile's keyboard widget: "layout variant" entries, comma separated
-    qtile_kbs = ",".join(f"{l} {v}".strip() for l, v in zip(base, var.split(",")))
-    run(f"printf 'export FURROS_LAYOUTS=\"%s\"\nexport FURROS_KBS=\"%s\"\n' {shlex.quote(' '.join(base))} "
-        f"{shlex.quote(qtile_kbs)} > {MNT}/etc/profile.d/furros-keyboard.sh")
+        run(["sed", "-i", settings["niri"], str(niri)])
     if plan["desktop"] == "awesome" and not DRY:
         stock_awesome = (MNT / "etc/xdg/awesome/rc.lua").read_text(encoding="utf-8")
         write("/etc/skel/.config/awesome/rc.lua", awesome_config(stock_awesome))
@@ -1753,28 +1671,18 @@ def configure(plan):
           "[Service]\nManagedOOMMemoryPressure=kill\nManagedOOMMemoryPressureLimit=50%\n")
     write("/etc/systemd/system/-.slice.d/80-furros-oomd.conf", "[Slice]\nManagedOOMSwap=kill\n")
 
-    # swap
-    swap = plan.get("swap", "zram")
-    if swap == "zram":
-        write("/etc/systemd/zram-generator.conf", "[zram0]\nzram-size = min(ram / 2, 8192)\ncompression-algorithm = zstd\n")
-        # compressed RAM swap is cheap: use it eagerly, and read it page by page (values from the Arch wiki)
-        write("/etc/sysctl.d/80-furros-zram.conf",
-              "vm.swappiness = 180\nvm.watermark_boost_factor = 0\nvm.watermark_scale_factor = 125\nvm.page-cluster = 0\n")
-    elif swap == "file":
-        size = plan.get("swap_size_mb", 4096)
-        if plan.get("filesystem") == "btrfs":
-            run(f"btrfs filesystem mkswapfile --size {size}m {MNT}/swap/swapfile")  # /swap is the @swap subvolume
-            run(f"echo '/swap/swapfile none swap defaults 0 0' >> {MNT}/etc/fstab")
-        else:
-            run(f"dd if=/dev/zero of={MNT}/swapfile bs=1M count={size} status=none && chmod 600 {MNT}/swapfile && mkswap {MNT}/swapfile")
-            run(f"echo '/swapfile none swap defaults 0 0' >> {MNT}/etc/fstab")
+    swap = planner.call("--swap", dict(swap=plan.get("swap", "zram"), size=plan.get("swap_size_mb", 4096),
+                                       filesystem=plan.get("filesystem", "ext4")))
+    for path, content in swap["files"].items():
+        write(path, content)
+    for command in swap["steps"]:
+        run(command, detail=True)
+    if swap["entry"] and not DRY:
+        with (MNT / "etc/fstab").open("a") as f:
+            f.write(swap["entry"])
 
     progress(77, "Собираю initramfs с заставкой Лапы")
-    hooks = ["base", "systemd", "plymouth", "autodetect", "microcode", "modconf", "kms", "keyboard",
-             "sd-vconsole", "block"]
     gpu = plan.get("_gpu") or {}
-    if gpu.get("drop_kms"):
-        hooks.remove("kms")  # it would put nouveau into the initramfs next to the NVIDIA driver
     for name, text in (gpu.get("modprobe") or {}).items():
         write(f"/etc/modprobe.d/{name}", text)  # before mkinitcpio: the modconf hook copies them in
     if gpu.get("early_kms"):
@@ -1785,14 +1693,11 @@ def configure(plan):
         write("/etc/modprobe.d/80-furros-nvidia-sleep.conf", "options nvidia NVreg_PreserveVideoMemoryAllocations=1\n")
         for unit in ("nvidia-suspend", "nvidia-hibernate", "nvidia-resume"):
             run(["systemctl", "enable", f"{unit}.service"], chroot=True, check=False)
-    if plan.get("encrypt"):
-        hooks.append("sd-encrypt")
-    hooks += ["filesystems", "fsck"]
     if snapshots_on(plan):
-        # snapshots are read-only: boot them with a writable overlay (see SD_VOLATILE_HOOK)
         write("/etc/initcpio/install/sd-volatile", SD_VOLATILE_HOOK, 0o644)
-        hooks.append("sd-volatile")
-    write("/etc/mkinitcpio.conf.d/furros.conf", f"HOOKS=({' '.join(hooks)})\n")
+    hooks = planner.call("--hooks", dict(drop_kms=bool(gpu.get("drop_kms")), encrypt=plan.get("encrypt", False),
+                                         snapshots=snapshots_on(plan)))
+    write("/etc/mkinitcpio.conf.d/furros.conf", hooks)
     run(["mkinitcpio", "-P"], chroot=True)
 
 
@@ -1819,27 +1724,20 @@ def snapshots_on(plan):
 def users(plan):
     step("user")
     progress(80, "Создаю пользователя")
-    u = plan["username"]
-    run(["useradd", "-m", "-G", "wheel,audio,video,input,storage", "-s", "/bin/bash", "-c", plan.get("fullname", u), u],
-        chroot=True)
+    account = planner.account(plan)
+    run(account["create"], chroot=True)
     if not DRY:
-        check_desktop_templates(MNT / "home" / u, plan["desktop"], installed=True)
-    run(["chpasswd"], input=f"{u}:{plan['password']}\n", chroot=True)
-    if plan.get("lock_root", True):
+        check_desktop_templates(MNT / "home" / plan["username"], plan["desktop"], installed=True)
+    for user in account["passwords"]:
+        run(["chpasswd"], input=f"{user}:{plan['password']}\n", chroot=True)
+    if account["lock"]:
         run(["passwd", "-l", "root"], chroot=True)
-    else:
-        run(["chpasswd"], input=f"root:{plan['password']}\n", chroot=True)
-    # account picture: a FurrOS character (AccountsService for SDDM/GDM and the settings, ~/.face.icon for the rest)
-    avatar = "/usr/share/furros/avatars/furros-danyok.png"
-    if DRY or (MNT / avatar.lstrip("/")).exists():
-        run(f"install -Dm644 {MNT}{avatar} {MNT}/var/lib/AccountsService/icons/{u}", check=False)
-        write(f"/var/lib/AccountsService/users/{u}", f"[User]\nIcon=/var/lib/AccountsService/icons/{u}\n")
-        run(["install", "-Dm644", "-o", u, "-g", u, avatar, f"/home/{u}/.face.icon"], chroot=True, check=False)
-        # SDDM (sddm.conf(5)): FacesDir holds <user>.face.icon; ~/.face.icon is behind the 700 home directory
-        run(f"install -Dm644 {MNT}{avatar} {MNT}/usr/share/sddm/faces/{u}.face.icon", check=False)
-    write("/etc/sudoers.d/10-furros", "%wheel ALL=(ALL:ALL) ALL\nDefaults pwfeedback\nDefaults insults\n", 0o440)
-    run(["sudo", "-u", u, "xdg-user-dirs-update"], chroot=True, check=False)
-
+    if DRY or (MNT / account["avatar"].lstrip("/")).exists():
+        for command in account["icons"]:
+            run(command, chroot=True, check=False)
+        write(*account["profile"])
+    write("/etc/sudoers.d/10-furros", account["sudoers"], 0o440)
+    run(account["dirs"], chroot=True, check=False)
 
 
 def input_method(plan, im, layouts):
@@ -1919,38 +1817,17 @@ def desktop_setup(plan):
     if de["id"] == "deepin" and not DRY:
         repair_deepin_lock_path()
     run(["systemctl", "--root", str(MNT), "disable", "sshd.service"])
-    services = ["NetworkManager", "fstrim.timer", "systemd-timesyncd", "paccache.timer", "systemd-oomd",
-                "power-profiles-daemon", "reflector.timer"]
-    if de["dm"]:
-        services.append(de["dm"])
-    apps = plan.get("apps", [])
-    if "bluetooth" in apps:
-        services.append("bluetooth")
-    if "printing" in apps:
-        services.append("cups.socket")
     # "--vm": a VM, not a container; it prints "none" on real hardware, which is a non-empty string
     virt = "" if DRY else subprocess.run(["systemd-detect-virt", "--vm"], capture_output=True, text=True).stdout.strip()
     virt = "" if virt == "none" else virt
-    if virt == "oracle":
-        services.append("vboxservice")
-    elif virt in ("kvm", "qemu"):
-        services.append("qemu-guest-agent")
-    elif virt == "vmware":
-        services.append("vmtoolsd")
-    elif virt == "microsoft":
-        services += ["hv_kvp_daemon", "hv_vss_daemon"]
-    services.append("ufw")
-    required = {"NetworkManager", "ufw", de["dm"]}
-    for service in services:
-        run(["systemctl", "enable", service], chroot=True, check=service in required)
-    # firewall on from the first boot: incoming blocked, outgoing allowed (ufw's defaults);
-    # inactive ufw only edits its rule files, so this is safe inside the chroot
-    if "kdeconnect" in de["packages"]:
-        # KDE Connect only from local networks (home Wi-Fi, LAN), never straight from the internet
-        for net in ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "fe80::/10", "fc00::/7"):
-            for proto in ("tcp", "udp"):
-                run(["ufw", "allow", "from", net, "to", "any", "port", "1714:1764", "proto", proto],
-                    chroot=True, check=False)
+    config = planner.call("--desktop", dict(dm=de["dm"], desktop=de["id"], session=session,
+                          default_session=de["session"], apps=plan.get("apps", []), virt=virt,
+                          username=plan["username"], autologin=plan.get("autologin", False),
+                          kdeconnect="kdeconnect" in de["packages"]))
+    for service, required in config["units"]:
+        run(["systemctl", "enable", service], chroot=True, check=required)
+    for rule in config["rules"]:
+        run(rule, chroot=True, check=False)
     run(["sed", "-i", "s/^ENABLED=.*/ENABLED=yes/", "/etc/ufw/ufw.conf"], chroot=True)
     run(["grep", "-qx", "ENABLED=yes", "/etc/ufw/ufw.conf"], chroot=True)
 
@@ -1973,23 +1850,12 @@ def desktop_setup(plan):
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
             warn("Проигрыватель живых обоев недоступен. Будет показан статический кадр.")
 
-    u = plan["username"]
-    if de["dm"] == "sddm":
-        session_name = Path(session).name if session else de["session"]
-        auto = f"[Autologin]\nUser={u}\nSession={session_name}\n\n" if plan.get("autologin") else ""
-        display_server = "DisplayServer=x11\n" if de["id"] == "deepin" else ""
-        write("/etc/sddm.conf.d/furros.conf",
-              f"{auto}[Theme]\nCurrent=furros\nCursorTheme=Breeze_Light\nCursorSize=24\n\n"
-              f"[General]\n{display_server}Numlock=on\n")
-        # preselect the right session on the login screen: SDDM lists Wayland sessions first, so Xfce got
-        # "Xfce (Wayland)" (no compositor installed -> black screen after typing the password)
-        if session:
-            write("/var/lib/sddm/state.conf", f"[Last]\nUser={u}\nSession={session}\n")
-            run(["chown", "sddm:sddm", "/var/lib/sddm", "/var/lib/sddm/state.conf"], chroot=True, detail=True)
-    elif de["dm"] == "gdm" and plan.get("autologin"):
-        write("/etc/gdm/custom.conf", f"[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin={u}\n")
-    elif de["dm"] == "cosmic-greeter" and plan.get("autologin"):
-        configure_cosmic_autologin(u)
+    for path, content in config["files"].items():
+        write(path, content)
+    if "/var/lib/sddm/state.conf" in config["files"]:
+        run(["chown", "sddm:sddm", "/var/lib/sddm", "/var/lib/sddm/state.conf"], chroot=True, detail=True)
+    if config["cosmic"]:
+        configure_cosmic_autologin(plan["username"])
     if de["id"] == "gnome":
         run("dconf update", chroot=True, check=False)
     if de["dm"] is None:
@@ -2184,66 +2050,53 @@ def extras(plan):
 def bootloader(plan):
     step("boot")
     progress(92, "Ставлю загрузчик GRUB с темой FurrOS")
-    cmd = "loglevel=3 quiet splash"
-    linux = ""
-    if plan.get("encrypt"):
-        uuid = "DRYRUN" if DRY else subprocess.run(["blkid", "-s", "UUID", "-o", "value", plan["_root_part"]],
-                                                    capture_output=True, text=True, check=True).stdout.strip()
-        linux = f"rd.luks.name={uuid}=cryptroot root=/dev/mapper/cryptroot"
-    defaults = (
-        'GRUB_DEFAULT=0\nGRUB_TIMEOUT=5\nGRUB_DISTRIBUTOR="FurrOS"\n'
-        f'GRUB_CMDLINE_LINUX_DEFAULT="{cmd}"\nGRUB_CMDLINE_LINUX="{linux}"\n'
-        'GRUB_PRELOAD_MODULES="part_gpt part_msdos"\nGRUB_TIMEOUT_STYLE=menu\nGRUB_TERMINAL_INPUT=console\n'
-        'GRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_OS_PROBER=false\n'
-        # no "UiApp / VBOX HARDDISK / FurrOS (EFI BootNext)" entries: they pushed the snapshots out of sight
-        'GRUB_DISABLE_BOOTNEXT=true\n'
-        'GRUB_THEME="/boot/grub/themes/furros/theme.txt"\n'
-    )
-    chosen = plan.get("kernel", "linux")
-    if chosen in ("linux-zen", "linux-lts"):
-        # the chosen kernel first; the stock Arch kernel is available under "Advanced options"
-        defaults += f'GRUB_TOP_LEVEL="/boot/vmlinuz-{chosen}"\n'
-    # the theme must sit next to the kernel on the unencrypted /boot, not on the (maybe encrypted) root
-    run(f"mkdir -p {MNT}/boot/grub/themes && cp -r {MNT}/usr/share/grub/themes/furros {MNT}/boot/grub/themes/")
-    write("/etc/default/grub", defaults)
-
-    def install_fallback(directory):
-        try:
-            run(["grub-install", "--target=x86_64-efi", f"--efi-directory={directory}", "--removable"], chroot=True)
-        except InstallError as error:
-            warn("Пропущено: {0} · {1}", "GRUB EFI/BOOT/BOOTX64.EFI", str(error))
-
-    if shared_esp(plan):
-        # the shared EFI partition: our own FurrOS entry only, Windows' files and fallback loader stay as they are;
-        # os-prober (GRUB_DISABLE_OS_PROBER=false) puts "Windows Boot Manager" into the menu
-        run(["grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi", "--bootloader-id=FurrOS"], chroot=True)
-        # some boards only boot \EFI\BOOT\BOOTX64.EFI (Arch wiki, GRUB#Default/fallback boot path). Windows usually keeps
-        # a copy of its own loader there, which is never overwritten; only when that path is empty does GRUB go there too
-        esp_root = Path(f"{MNT}/boot/efi/EFI")
-        fallback = [p for d in (esp_root.iterdir() if esp_root.is_dir() else []) if d.name.lower() == "boot"
-                    for p in d.iterdir() if p.name.lower() == "bootx64.efi"]
-        if not fallback and not DRY:
-            install_fallback("/boot/efi")
-    elif is_uefi() or DRY:
-        efi = "/boot/efi" if boot_in_root(plan) else "/boot"
-        run(["grub-install", "--target=x86_64-efi", f"--efi-directory={efi}", "--bootloader-id=FurrOS"], chroot=True)
-        # also install to the fallback path so picky firmware (and VirtualBox) always finds it
-        install_fallback(efi)
-    # the kernel command line FurrBoot and Limine use (furrboot-update reads /etc/kernel/cmdline; the root
-    # subvolume it adds itself from fstab). The same parameters GRUB gets from /etc/default/grub.
-    if plan.get("encrypt"):
-        kcmd = f"{linux} rw {cmd}"
-    else:
-        fsuuid = "DRYRUN" if DRY else subprocess.run(["blkid", "-s", "UUID", "-o", "value", plan["_target"]],
-                                                      capture_output=True, text=True, check=True).stdout.strip()
-        kcmd = f"root=UUID={fsuuid} rw {cmd}"
-    write("/etc/kernel/cmdline", kcmd + "\n")
+    encrypted = plan.get("encrypt", False)
+    device = plan["_root_part"] if encrypted else plan["_target"]
+    uuid = "DRYRUN" if DRY else run(["blkid", "-s", "UUID", "-o", "value", device]).strip()
     bios = not is_uefi() and not DRY
+    shared = shared_esp(plan)
+    protected = bool(plan.get("_keep_windows"))
+    fallback = True
+    windows_efi_uuid = None
+    if protected:
+        verify_installation_devices(plan)
+        verify_windows_installation_source(plan)
+        # Identify this exact ESP without mounting NTFS for os-prober.
+        expected = device_info(plan["esp"])["maj:min"]
+        esp = MNT / "boot/efi"
+        mounted = run(["findmnt", "-nro", "MAJ:MIN", "--mountpoint", str(esp)], quiet=True).strip()
+        if mounted != expected:
+            raise InstallError("The EFI system partition changed before installing GRUB")
+        loader = esp / "EFI/Microsoft/Boot/bootmgfw.efi"
+        if loader.is_file() and loader.stat().st_size:
+            windows_efi_uuid = run(["blkid", "-s", "UUID", "-o", "value", plan["esp"]], quiet=True).strip()
+    if shared and not protected and not DRY:
+        efi = MNT / "boot/efi/EFI"
+        fallback = any(p.name.lower() == "bootx64.efi"
+                       for d in (efi.iterdir() if efi.is_dir() else []) if d.name.lower() == "boot"
+                       for p in d.iterdir())
+    config = planner.call("--boot", dict(uuid=uuid, encrypt=encrypted, kernel=plan.get("kernel", "linux"),
+                          shared=shared, inside=boot_in_root(plan), uefi=not bios, fallback_exists=fallback,
+                          keep_windows=protected, windows_efi_uuid=windows_efi_uuid))
+    run(["mkdir", "-p", str(MNT / "boot/grub/themes")])
+    run(["cp", "-r", str(MNT / "usr/share/grub/themes/furros"), str(MNT / "boot/grub/themes")])
+    write("/etc/default/grub", config["defaults"])
+    if config.get("windows_menu"):
+        write("/etc/grub.d/30_furros_windows", config["windows_menu"], mode=0o755)
+    for command in config["efi"]:
+        try:
+            run(command, chroot=True)
+        except InstallError as error:
+            if "--removable" not in command:
+                raise
+            warn("Пропущено: {0} · {1}", "GRUB EFI/BOOT/BOOTX64.EFI", str(error))
+    write("/etc/kernel/cmdline", config["cmdline"])
     limine = bios and (MNT / "usr/bin/furrboot-install").is_file()
+    plan["_grub"] = not limine
     if limine:
         # PCs without UEFI: Limine in FurrOS colours (FurrBoot is a UEFI program). GRUB isn't installed there.
         progress(92, "Ставлю загрузчик Limine с темой FurrOS")
-        esp = "/boot/efi" if boot_in_root(plan) else "/boot"
+        esp = config["directory"]
         run(["furrboot-install", "--bios", plan["disk"], "--esp", esp], chroot=True)
     else:
         if bios:
@@ -2260,6 +2113,9 @@ def bootloader(plan):
             run(["grub-mkconfig", "-o", "/boot/grub/grub.cfg"], chroot=True)  # list the new snapshot in the menu
     if limine:
         run(["furrboot-update"], chroot=True, check=False)  # the new snapshot into Limine's menu
+    elif protected:
+        # FurrBoot can refresh its own EFI/BOOT/BOOTX64.EFI. Leave all fallback files alone.
+        verify_windows_installation_source(plan)
     elif not bios:
         furrboot(plan)
 
@@ -2297,15 +2153,19 @@ def furrboot(plan):
         out(f"! furrboot: {e}; GRUB stays the boot menu")
 
 
+def verify_target_files(plan):
+    missing = planner.call("--verify-target", dict(kernel=plan.get("kernel", "linux"), grub=plan.get("_grub", True)))
+    if missing:
+        raise InstallError("Missing or empty installation files: " + ", ".join(missing))
+
+
 def finish(plan):
     step("finish")
     progress(98, "Убираю за собой")
     verify_installed(plan.get("_base_packages", []), plan.get("_package_groups", {}))
     run(["pacman", "-Dk"], chroot=True, env={"LC_ALL": "C"}, detail=True, quiet=True)
-    for kernel in {"linux", plan.get("kernel", "linux")}:
-        run(["test", "-s", f"/boot/vmlinuz-{kernel}"], chroot=True)
-        run(["test", "-s", f"/boot/initramfs-{kernel}.img"], chroot=True)
     if not DRY:
+        verify_target_files(plan)
         if plan.get("_furros_repo_installed"):
             enable_furros_repository()
         (MNT / "etc/sudoers.d/99-furros-install").unlink(missing_ok=True)
@@ -2327,9 +2187,14 @@ def offline_package_targets(embedded=None):
     for method in catalog.INPUT_METHODS.values():
         packages.update([*method["fonts"], *method["fcitx5"], "fcitx5", "fcitx5-configtool",
                          "fcitx5-gtk", "fcitx5-qt"])
-    if embedded is not None and any(embedded.glob("nvidia-580xx-*.pkg.tar.zst")):
-        archives = [signed_archive(embedded, name) for name in sorted(DRIVER_PACKAGES)]
-        packages.add("linux-headers")
+    archives = []
+    if embedded is not None:
+        if bundles_furrboot(embedded):
+            archives.append(signed_archive(embedded, "furrboot"))
+        if any(embedded.glob("nvidia-580xx-*.pkg.tar.zst")):
+            archives.extend(signed_archive(embedded, name) for name in sorted(DRIVER_PACKAGES))
+            packages.add("linux-headers")
+    if archives:
         # Keep the package list on stdout and send command logging to stderr.
         with redirect_stdout(sys.stderr):
             packages.update(signed_dependencies(archives))
@@ -2339,12 +2204,21 @@ def offline_package_targets(embedded=None):
 def main():
     global DRY, INTERACTIVE, LANG
     args = sys.argv[1:]
+    worker = "--worker" in args
+    if worker:
+        args.remove("--worker")
     if "--dry-run" in args:
         DRY = True
         args.remove("--dry-run")
     if "--interactive" in args:
         INTERACTIVE = True
         args.remove("--interactive")
+    if args == ["--gpu-notes"]:
+        print(json.dumps(furros_hw.plan()["notes"]))
+        return 0
+    if args == ["--check-mirrors"]:
+        from mirrors import check_connection
+        return 0 if check_connection(Path("/etc/pacman.d/mirrorlist")) else 1
     if "--list-packages" in args:
         args.remove("--list-packages")
         plan = json.loads(Path(args[0]).read_text())
@@ -2375,10 +2249,12 @@ def main():
         out("@@E " + T("Установщику нужны права root"))
         return 1
     try:
-        if INTERACTIVE:
+        if INTERACTIVE or worker:
             plan = json.loads(sys.stdin.readline())
         else:
             plan = json.loads(Path(args[0]).read_text(encoding="utf-8")) if DRY and args else json.load(sys.stdin)
+        if not planner.enabled():
+            raise InstallError("Build furros-installer-backend before installing")
         validate_plan(plan)
         LANG = plan.get("ui_lang", "ru")
         with installation_lock(), tempfile.TemporaryDirectory(prefix="furros-install-") as directory:
@@ -2387,7 +2263,13 @@ def main():
             plan["_crypt_open"] = False
             try:
                 for fn in STEPS:
+                    if worker:
+                        out(f"@@READY {fn.__name__}")
+                        if sys.stdin.readline().rstrip("\n") != f"run {fn.__name__}":
+                            raise InstallError("Installer supervisor disconnected")
                     fn(plan)
+                if worker:
+                    out("@@COMPLETE")
             except (Exception, KeyboardInterrupt):
                 if not DRY:
                     try:
@@ -2395,7 +2277,7 @@ def main():
                     except (InstallError, OSError) as error:
                         warn("Не удалось освободить ресурсы установки: {0}", str(error))
                 raise
-    except InstallError as e:
+    except (InstallError, planner.PlanningError) as e:
         out(f"@@E {e}")
         return 2
     except Exception as e:  # noqa: BLE001

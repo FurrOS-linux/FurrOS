@@ -2,12 +2,12 @@
 # --target x86_64-unknown-uefi) and put it next to this file; the Rust UEFI target isn't in Arch's toolchain.
 pkgname=furrboot
 pkgver=0.2.0
-pkgrel=9
+pkgrel=10
 pkgdesc="FurrBoot: the FurrOS boot menu (UEFI; Limine in FurrOS colours on BIOS) and the tools that keep it up to date"
 arch=(x86_64)
 url="https://furros.xyz"
 license=(GPL-3.0-or-later)  # btrfs_x64.efi: efifs 1.13, GPL-3.0 (https://github.com/pbatard/efifs)
-depends=(bash efibootmgr systemd coreutils util-linux)
+depends=(bash efibootmgr systemd coreutils diffutils gawk util-linux)
 optdepends=('snapper: snapshots in the boot menu' 'btrfs-progs: snapshots in the boot menu'
             'limine: boot menu on PCs without UEFI (furrboot-install --bios)')
 options=(!strip !debug)

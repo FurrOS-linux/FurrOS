@@ -170,10 +170,57 @@ mkpkg furros-wallpapers "FurrOS wallpapers and desktop customization" python pys
 mkpkg furros-branding "FurrOS look: themes, boot splash, login screen, fonts, settings" bash gettext noto-fonts-cjk pyside6 qt6-webengine -- "${BRANDING[@]}"
 
 # ---------------------------------------------------------------- build, sign, index
+build_package() {
+    local d=$1
+    chown -R "$builder": "$d"
+    (cd "$d" && runuser -u "$builder" -- env -u GNUPGHOME PKGDEST="$d" \
+        makepkg --nosign --nodeps --noconfirm >/dev/null)
+}
+
+stage_furrboot() {
+    local source=$2 d=$3 efi description archive file
+    efi=$(realpath -e -- "$1") && [[ -f $efi ]] || {
+        echo 'FURROS_FURRBOOT_EFI must point to the built EFI file.' >&2
+        return 1
+    }
+    description=$(LC_ALL=C file -b -- "$efi")
+    if [[ $description != PE32+* || $description != *x86-64* ||
+          ( $description != *'EFI (application)'* && $description != *'EFI application'* ) ]]; then
+        echo 'FURROS_FURRBOOT_EFI must be an x86-64 UEFI application.' >&2
+        return 1
+    fi
+    mkdir -- "$d"
+    for file in PKGBUILD README.md furrboot.install furrboot-update furrboot-install furrboot-theme \
+        95-furrboot.hook 96-furrboot-limine.hook 50-furrboot.snapper-plugin furrboot-update.service \
+        btrfs_x64.efi efifs-LICENSE limine-furros.png; do
+        install -m 0644 -- "$source/$file" "$d/$file"
+    done
+    install -m 0644 -- "$efi" "$d/furrboot.efi"
+    build_package "$d"
+    local archives=("$d"/furrboot-[0-9]*-x86_64.pkg.tar.zst)
+    [[ ${#archives[@]} -eq 1 && -f ${archives[0]} && ! -L ${archives[0]} ]] || {
+        echo 'Expected exactly one newly built x86-64 FurrBoot package.' >&2
+        return 1
+    }
+    archive=${archives[0]}
+    [[ $(pacman -Qqp -- "$archive") == furrboot ]] || {
+        echo 'The generated package metadata does not identify FurrBoot.' >&2
+        return 1
+    }
+    bsdtar -xOf "$archive" usr/lib/furrboot/furrboot.efi | cmp -s -- "$efi" - || {
+        echo 'The FurrBoot package does not contain the requested EFI binary.' >&2
+        return 1
+    }
+    install -m 0644 -- "$archive" "$OUT/"
+    printf 'Prepared optional FurrBoot package %s\n' "${archive##*/}"
+}
+
+if [[ -n ${FURROS_FURRBOOT_EFI:-} ]]; then
+    stage_furrboot "$FURROS_FURRBOOT_EFI" "$(dirname "$0")/../bootloader/furros" "$B/furrboot"
+fi
 for d in "$B"/furros-*/; do
     [[ -f $d/PKGBUILD ]] || continue
-    chown -R "$builder": "$d"
-    (cd "$d" && runuser -u "$builder" -- env -u GNUPGHOME makepkg --nodeps --noconfirm >/dev/null)
+    build_package "$d"
     cp "$d"/*.pkg.tar.zst "$OUT/"
 done
 if [[ -n ${FURROS_NVIDIA_580_DIR:-} ]]; then

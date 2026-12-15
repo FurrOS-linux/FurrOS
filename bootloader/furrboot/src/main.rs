@@ -22,7 +22,7 @@ mod text;
 mod theme;
 mod ui;
 mod wc;
-mod windows;
+mod chainload;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -376,14 +376,10 @@ fn perform(app: &mut App, a: Action) -> Option<String> {
                 None => Err(Status::NOT_FOUND.into()),
             }
         }
-        Action::Windows(i) => match cfg.windows.get(i) {
-            Some(target) => {
-                let id = if cfg.windows.len() == 1 { windows::ALIAS } else { &target.id };
-                bli::before_launch(id, clock::per_ms());
-                launch::windows(target.volume)
-            }
-            None => Err(Status::NOT_FOUND.into()),
-        },
+        Action::Windows(i) => cfg.windows.get(i).ok_or(Status::NOT_FOUND.into())
+            .and_then(|target| launch_external(target, cfg.windows.len() == 1)),
+        Action::OtherLinux(i) => cfg.other_linux.get(i).ok_or(Status::NOT_FOUND.into())
+            .and_then(|target| launch_external(target, false)),
         Action::FirmwareUi => launch::firmware_ui(),
         Action::Reboot => launch::reboot(),
         Action::PowerOff => launch::poweroff(),
@@ -391,7 +387,26 @@ fn perform(app: &mut App, a: Action) -> Option<String> {
     r.err().map(|e| launch::describe(&e))
 }
 
+fn launch_external(target: &chainload::Target<uefi::Handle>, single_windows: bool) -> uefi::Result {
+    let id = if single_windows { chainload::WINDOWS_ALIAS } else { &target.id };
+    bli::before_launch(id, clock::per_ms());
+    launch::chainload(target.volume, &target.program.path)
+}
+
 fn fallback_boot(cfg: &config::Config) -> Status {
+    match cfg.boot_external {
+        Some(config::BootExternal::Windows(chainload::Selection::Boot(index))) => {
+            if let Some(target) = cfg.windows.get(index) {
+                let _ = launch_external(target, cfg.windows.len() == 1);
+            }
+        }
+        Some(config::BootExternal::Linux(index)) => {
+            if let Some(target) = cfg.other_linux.get(index) {
+                let _ = launch_external(target, false);
+            }
+        }
+        _ => {}
+    }
     if let Some((e, v)) = cfg.main_entry().and_then(|e| e.volume.or(cfg.volume).map(|v| (e, v))) {
         let mut e = e.clone();
         // the counter lives in the entry's file name: that is on the partition with \loader\entries
@@ -410,8 +425,9 @@ fn diagnostics(gop: &GraphicsOutput, app: &App) -> Vec<String> {
     v.push(alloc::format!("firmware: {} {}.{} (UEFI {})", fw, rev >> 16, rev & 0xFFFF, system::uefi_revision()));
     let (w, h) = gop.current_mode_info().resolution();
     v.push(alloc::format!("screen: {w}×{h}, {} modes, format {:?}", gop.modes().count(), gop.current_mode_info().pixel_format()));
-    v.push(alloc::format!("entries: {} · boot volume {} · Windows {}", app.cfg.entries.len(),
-        if app.cfg.volume.is_some() { "found" } else { "NOT FOUND" }, app.cfg.windows.len()));
+    v.push(alloc::format!("entries: {} · boot volume {} · Windows {} · other Linux {}", app.cfg.entries.len(),
+        if app.cfg.volume.is_some() { "found" } else { "NOT FOUND" }, app.cfg.windows.len(),
+        app.cfg.other_linux.len()));
     v.push(alloc::format!("firmware settings button: {}", if launch::firmware_ui_supported() { "yes" } else { "no" }));
     v.extend(bli::status_lines());
     v

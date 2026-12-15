@@ -87,43 +87,94 @@ find_ci() { # dir name -> existing entry with that name in any case, or the name
 }
 EFIDIR="$ESP/$(find_ci "$ESP" EFI)"
 OURS="$EFIDIR/$(find_ci "$EFIDIR" FurrOS)"
+install_efi() {
+    local source=$1 destination=$2 temp
+    if [ "$DRY" = 1 ]; then
+        run install -m644 "$source" "$destination"
+        return
+    fi
+    temp=$(mktemp "${destination%/*}/.furrboot.XXXXXX") || return
+    if install -m644 -- "$source" "$temp" && mv -fT -- "$temp" "$destination"; then
+        return 0
+    fi
+    rm -f -- "$temp"
+    return 1
+}
+
+FB="$EFIDIR/$(find_ci "$EFIDIR" BOOT)"
+FBF="$FB/$(find_ci "$FB" BOOTX64.EFI)"
+# An older FurrBoot may have created the fallback and another OS may have
+# replaced it since. Compare to the old primary image before refreshing either.
+if [ ! -e "$FBF" ] || cmp -s "$FBF" "$EFI_SRC" || cmp -s "$FBF" "$OURS/furrboot.efi"; then
+    run mkdir -p "$FB"
+    install_efi "$EFI_SRC" "$FBF"
+    log "fallback path $FBF -> FurrBoot"
+else
+    log "fallback path $FBF belongs to another loader, left alone"
+fi
+
 run mkdir -p "$OURS"
-run install -m644 "$EFI_SRC" "$OURS/furrboot.efi"
+install_efi "$EFI_SRC" "$OURS/furrboot.efi"
 log "installed $OURS/furrboot.efi"
 # file-system drivers FurrBoot loads at start (efifs Btrfs: kernels are read from the FurrOS partition itself)
 DRV_SRC=${FURRBOOT_DRIVERS:-/usr/lib/furrboot/drivers}
 for d in "$DRV_SRC"/*.efi; do
     [ -f "$d" ] || continue
     run mkdir -p "$OURS/drivers"
-    run install -m644 "$d" "$OURS/drivers/${d##*/}"
+    install_efi "$d" "$OURS/drivers/${d##*/}"
     log "installed driver $OURS/drivers/${d##*/}"
 done
 
-FB="$EFIDIR/$(find_ci "$EFIDIR" BOOT)"
-FBF="$FB/$(find_ci "$FB" BOOTX64.EFI)"
-if [ ! -e "$FBF" ] || cmp -s "$FBF" "$EFI_SRC" || [ -f "$OURS/.fallback-is-ours" ]; then
-    run mkdir -p "$FB"
-    run install -m644 "$EFI_SRC" "$FBF"
-    run touch "$OURS/.fallback-is-ours"   # so later updates refresh it, and only it
-    log "fallback path $FBF -> FurrBoot"
-else
-    log "fallback path $FBF belongs to another loader, left alone"
-fi
+# Compare the full loader name and the HD() node for the ESP. A FurrBoot
+# firmware entry on another disk does not cover this installation.
+entry_matches_esp() {
+    local part=$1 uuid=${2,,} signature
+    if [[ $uuid =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]; then
+        signature="hd($part,gpt,$uuid,"
+    elif [[ $uuid =~ ^([[:xdigit:]]{8})-[[:xdigit:]]{2}$ ]]; then
+        signature="hd($part,mbr,0x${BASH_REMATCH[1]},"
+    else
+        return 1
+    fi
+    awk -v part="$signature" '
+        /^Boot[[:xdigit:]]{4}[*]/ {
+            line = tolower($0)
+            offset = index(line, part)
+            if (!offset) next
+            # efibootmgr prints either HD(...)/File(\EFI\...) or HD(...)/\EFI\...
+            path = substr(line, offset)
+            sub(/^[^)]*\)\//, "", path)
+            sub(/[[:space:]].*$/, "", path)
+            loader = "\\efi\\furros\\furrboot.efi"
+            if (path == loader || path == "file(" loader ")") found = 1
+        }
+        END { exit !found }
+    '
+}
 
 firmware_entry() {
     [ -d /sys/firmware/efi ] || { log "not booted in UEFI mode: no firmware boot entry (the fallback path still works)"; return; }
-    # already there? efibootmgr -v prints the loader path of every entry
-    if efibootmgr -v 2>/dev/null | grep -qiF 'furrboot.efi'; then log "firmware boot entry already exists"; return; fi
-    local src dev disk part
+    local src dev disk part uuid
     # an automounted ESP (x-systemd.automount, as FurrOS sets up a shared Windows ESP) is listed twice by findmnt:
     # the autofs trigger "systemd-1" and the real partition. Take the block device.
-    src=$(findmnt -no SOURCE --target "$ESP" | grep '^/dev/' | tail -1)
+    src=$(findmnt -no SOURCE --target "$ESP" | grep '^/dev/' | tail -1 || true)
+    [ -z "$src" ] || src=$(readlink -f -- "$src" || true)
     dev=${src##*/}
     if [ ! -b "$src" ] || [ ! -r "/sys/class/block/$dev/partition" ]; then
         log "$ESP is not on a disk partition ($src): no firmware boot entry"; return
     fi
-    disk=/dev/$(lsblk -no PKNAME "$src" | head -1)
+    disk=$(lsblk -dno PKNAME "$src" || true)
+    [ -n "$disk" ] && [ -b "/dev/$disk" ] || { log "parent disk of $src was not found"; return; }
+    disk="/dev/$disk"
     part=$(cat "/sys/class/block/$dev/partition")
+    uuid=$(lsblk -dno PARTUUID "$src" || true)
+    if [ -z "$uuid" ]; then
+        uuid=$(blkid -p -s PART_ENTRY_UUID -o value "$src" 2>/dev/null || true)
+    fi
+    if efibootmgr -v 2>/dev/null | entry_matches_esp "$part" "$uuid"; then
+        log "firmware boot entry already exists for $src"
+        return
+    fi
     # -c creates the entry and puts it first in BootOrder (efibootmgr(8)). Its own name, so a GRUB entry
     # ("FurrOS", \EFI\FurrOS\grubx64.efi) stays next to it in the firmware's boot menu as a way back.
     run efibootmgr -q -c -d "$disk" -p "$part" -L "FurrBoot" -l '\EFI\FurrOS\furrboot.efi'

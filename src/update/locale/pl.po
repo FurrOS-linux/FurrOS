@@ -38,3 +38,30 @@ msgstr "Nie udało się sprawdzić aktualizacji pacmana."
 
 msgid "--check counts pacman updates only. A full update also runs yay and Flatpak when installed."
 msgstr "--check zlicza tylko aktualizacje pacmana. Pełna aktualizacja uruchamia również yay i Flatpak, jeśli są zainstalowane."
+
+msgid "Could not read the pacman configuration."
+msgstr "Nie można odczytać konfiguracji pacmana."
+
+msgid "The FurrOS repository requires trusted signatures for its packages and database. Check SigLevel in pacman.conf."
+msgstr "Repozytorium FurrOS wymaga zaufanych podpisów pakietów i bazy. Sprawdź SigLevel w pacman.conf."
+
+msgid "Mount the boot filesystem listed in fstab before updating."
+msgstr "Przed aktualizacją zamontuj system plików używany do rozruchu wskazany w fstab."
+
+msgid "Reboot into your installed system before updating."
+msgstr "Przed aktualizacją uruchom ponownie zainstalowany system."
+
+msgid "AUR updates require an ordinary user. Run yay -Sua as that user."
+msgstr "Aktualizacje AUR wymagają zwykłego konta użytkownika. Uruchom z niego yay -Sua."
+
+msgid "AUR update failed. Read the yay output before retrying."
+msgstr "Aktualizacja AUR nie powiodła się. Przed ponowieniem sprawdź komunikaty yay."
+
+msgid "Flatpak update failed. Read the Flatpak output before retrying."
+msgstr "Aktualizacja Flatpak nie powiodła się. Przed ponowieniem sprawdź komunikaty Flatpak."
+
+msgid "Could not check for new configuration files."
+msgstr "Nie udało się sprawdzić, czy są nowe pliki konfiguracyjne."
+
+msgid "System packages were updated. One or more later steps failed."
+msgstr "Pakiety systemowe zaktualizowano. Co najmniej jeden z kolejnych kroków zakończył się błędem."

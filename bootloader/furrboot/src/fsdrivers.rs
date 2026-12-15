@@ -62,7 +62,7 @@ pub fn load() -> Vec<String> {
         let mut fs = FileSystem::new(sfs);
         let Ok(dir) = CString16::try_from("\\EFI\\FurrOS\\drivers") else { return diag };
         match fs.read_dir(dir.as_ref()) {
-            Ok(it) => it.flatten()
+            Ok(it) => it.map_while(Result::ok)
                 .filter(|i| !i.is_directory())
                 .map(|i| i.file_name().to_string())
                 .filter(|n| n.to_ascii_lowercase().ends_with("x64.efi"))

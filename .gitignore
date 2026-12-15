@@ -13,3 +13,5 @@ __pycache__/
 *.pyc
 bootloader/furrboot/target/
 *.efi
+src/installer/rust/target/
+src/installer/ui/target/
