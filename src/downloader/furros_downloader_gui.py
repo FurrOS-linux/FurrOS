@@ -1996,7 +1996,7 @@ def main(preview=False):
     args = ap.parse_args()
     args.preview = preview
     if preview and (args.repo != core.REPO or args.tag or args.sha256):
-        ap.error("Preview channel is fixed to rust-installer")
+        ap.error("Preview channel is fixed to main")
     app = QApplication(sys.argv)
     from PySide6.QtCore import QLocale
     LANG = QLocale.system().name()[:2] if QLocale.system().name()[:2] in dict(I18N.LANGS) else "en"
@@ -2006,7 +2006,7 @@ def main(preview=False):
     app.setStyleSheet(QSS)
     w = Window(args)
     if preview:
-        w.setWindowTitle("FurrOS Downloader · Rust Installer Beta")
+        w.setWindowTitle("FurrOS Downloader · FurrOS Beta")
     w.show()
     sys.exit(app.exec())
 
