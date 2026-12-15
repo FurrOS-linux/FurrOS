@@ -4,6 +4,23 @@ code next to each other (T(ru, en)). Anything missing here is shown in English."
 LANGS = [("ru", "Русский"), ("en", "English"), ("pl", "Polski"), ("es", "Español")]
 
 TR = {
+    "Back up important files. You need Boot from File in UEFI. If unavailable, use USB. "
+    "The wizard will check the disk and ISO again and ask before copying files. "
+    "Installation requires a separate confirmation in the live installer. Continue?":
+        ("Utwórz kopię ważnych plików. Potrzebujesz Boot from File w UEFI. Jeśli tej opcji brak, użyj USB. "
+         "Kreator ponownie sprawdzi dysk i ISO, a przed kopiowaniem zapyta o zgodę. Instalacja wymaga oddzielnego potwierdzenia w Live. Kontynuować?",
+         "Guarda una copia de los archivos importantes. Necesitas Boot from File en UEFI. Si no está disponible, usa USB. "
+         "Se comprobarán el disco y la ISO y se pedirá permiso antes de copiar. La instalación requiere otra confirmación en Live. ¿Continuar?"),
+    r"In UEFI select Boot from File → EFI → FurrOS-Live → live.efi. Install in unallocated space alongside Windows.":
+        ("W UEFI wybierz Boot from File → EFI → FurrOS-Live → live.efi. Zainstaluj na nieprzydzielonym miejscu obok Windows.",
+         "En UEFI elige Boot from File → EFI → FurrOS-Live → live.efi. Instala en el espacio sin asignar junto a Windows."),
+    "The image is ready!": ("Obraz jest gotowy!", "¡La imagen está lista!"),
+    "Install on this PC alongside Windows": ("Zainstaluj na tym komputerze obok Windows", "Instalar en este PC junto a Windows"),
+    "Install on this PC or write a USB stick.": ("Zainstaluj na tym komputerze lub zapisz na pendrivie.", "Instala en este PC o graba una memoria USB."),
+    "Checking the image and preparing files…": ("Sprawdzam obraz i przygotowuję pliki…", "Verificando la imagen y preparando archivos…"),
+    "Could not prepare startup. Use a USB stick.": ("Nie udało się przygotować rozruchu. Użyj pendrive’a.", "No se pudo preparar el arranque. Usa una memoria USB."),
+    "Open UEFI manually.": ("Otwórz UEFI ręcznie.", "Abre UEFI manualmente."),
+    "Save your work. Restart into UEFI now?": ("Zapisz pracę. Uruchomić ponownie w UEFI?", "Guarda tu trabajo. ¿Reiniciar en UEFI ahora?"),
     "Offline · Install without internet": ("Offline · Instalacja bez internetu", "Offline · Instalar sin internet"),
     "Offline · Xfce and Firefox are included. No internet required for installation.":
         ("Offline · Obraz zawiera Xfce i Firefox. Internet nie jest wymagany.", "Offline · Incluye Xfce y Firefox. No se requiere internet."),

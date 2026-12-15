@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory)][string]$Output,
     [string]$LocalIso,
     [string]$ExpectedIsoSha256,
+    [string]$LiveEfiTemplate,
     [switch]$PublicChannel
 )
 $ErrorActionPreference = 'Stop'
@@ -75,6 +76,23 @@ $arguments = @('--onefile', '--windowed', '--noupx', '--name', $name, '--distpat
     '--version-file', $metadata,
     '--specpath', $work, '--workpath', $work, '--paths', $src, '--hidden-import', 'certifi',
     '--add-data', "$(Join-Path $src 'assets');assets")
+if ($LiveEfiTemplate) {
+    if ($PublicChannel -or $version -ne '1.0-beta.4.3.2.1') { throw 'Live template requires R4 Preview' }
+    if ((Get-FileHash -LiteralPath $LiveEfiTemplate).Hash -ne '25cf3a34971f7136c46e9a414e00c09d767350067d3c2d29bf5ea83c20171387') {
+        throw 'Unexpected R4 Live template'
+    }
+    $header = Join-Path $work 'r4-live.header'
+    $stream = [IO.File]::OpenRead((Get-Item -LiteralPath $LiveEfiTemplate).FullName)
+    try {
+        $bytes = [byte[]]::new(135168)
+        if ($stream.Read($bytes, 0, $bytes.Length) -ne $bytes.Length) { throw 'Incomplete header' }
+        [IO.File]::WriteAllBytes($header, $bytes)
+    } finally { $stream.Dispose() }
+    if ((Get-FileHash $header).Hash -ne '330b3d97d3778ca47df2daa719b5e5cac578fcde02f0726c65126a8d225a2222') {
+        throw 'R4 Live header mismatch'
+    }
+    $arguments += @('--add-data', "$header;.")
+}
 if ($local) { $arguments += @('--exclude-module', 'furros_dl_preview') }
 if ($PublicChannel) {
     $icon = Join-Path $work 'paw.ico'

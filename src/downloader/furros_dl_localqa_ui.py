@@ -52,11 +52,6 @@ class LocalSelectPage(gui.Page):
         self.pick.setObjectName("go")
         self.pick.clicked.connect(self.choose_iso)
         layout.addWidget(self.pick, 0, Qt.AlignmentFlag.AlignLeft)
-        if gui.WINDOWS:
-            from furros_dl_nousb_ui import preflight_button
-
-            self.no_usb = preflight_button(self, gui.LANG, lambda: self.win.identity.size)
-            layout.addWidget(self.no_usb, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addStretch()
 
     def enter(self, message=""):
@@ -114,6 +109,7 @@ class LocalWindow(gui.Window):
         if self.worker and self.worker.isRunning():
             return
         self.iso = self.iso_sha256 = None
+        self.pages["done"].check_live(self.identity.size)
         self.show_page("download")
         self.worker = gui.JobWorker(lambda progress, _note: LocalCheck(self.identity, path, progress))
         self.worker.progress.connect(self.pages["download"].on_progress)
