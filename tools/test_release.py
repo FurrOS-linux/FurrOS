@@ -22,6 +22,14 @@ class DownloadTests(unittest.TestCase):
         path.write_bytes(bytes([number]))
         return path
 
+    def test_r4_download_links(self):
+        version = "1.0-beta.4.3.2.1"
+        with patch.object(downloads, "verify", return_value=[self.folder / "test.iso.preview.part1"]) as verify:
+            table = downloads.table(self.folder, version, "keyring", preview=True)
+            verify.assert_called_once_with(self.folder, f"furros-offline-{version}-x86_64.iso", "keyring", True)
+            self.assertIn(f"/download/v{version}-r4/", table)
+            self.assertNotIn("Lite", table)
+
     def test_numeric_order(self):
         files = [self.part(i) for i in range(1, 13)]
         self.assertEqual(downloads.parts(self.folder, self.name), files)

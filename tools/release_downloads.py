@@ -47,9 +47,13 @@ def verify(directory, image, keyring, preview=False):
 
 
 def table(directory, version, keyring, preview=False):
-    url = f"https://github.com/FurrOS-linux/FurrOS/releases/download/v{version}/"
+    r4 = preview and version == "1.0-beta.4.3.2.1"
+    tag = f"v{version}-r4" if r4 else f"v{version}"
+    url = f"https://github.com/FurrOS-linux/FurrOS/releases/download/{tag}/"
     rows = ["| ISO | Файлы |", "|---|---|"]
     for edition, prefix in [("Lite", "furros"), ("Offline", "furros-offline")]:
+        if r4 and edition == "Lite":
+            continue
         image = f"{prefix}-{version}-x86_64.iso"
         files = verify(directory, image, keyring, preview)
         links = [f"[{path.suffix[1:]}]({url}{path.name})" for path in files]
