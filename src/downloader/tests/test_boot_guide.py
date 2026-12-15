@@ -118,6 +118,23 @@ class GuideTests(unittest.TestCase):
             QTest.qWait(20)
         self.fail("Guide did not reach the expected state")
 
+    def test_tooltip_has_contrasting_pixels(self):
+        from PySide6.QtWidgets import QToolTip
+        from PySide6.QtCore import QPoint, Qt
+        self.app.processEvents()
+        QToolTip.showText(QPoint(50, 50), "UEFI Windows Boot Manager", self.host)
+        try:
+            self.app.processEvents()
+            tip = next(w for w in self.app.topLevelWidgets()
+                       if w.isVisible() and w.windowType() == Qt.ToolTip)
+            image = tip.grab().toImage()
+            pixels = [image.pixelColor(x, y).lightness()
+                      for x in range(3, image.width()-3) for y in range(3, image.height()-3)]
+            self.assertLess(sum(pixels)/len(pixels), 110)
+            self.assertGreater(max(pixels), 220)
+        finally:
+            QToolTip.hideText()
+
     def test_message_boxes_use_dark_background_with_light_text(self):
         from PySide6.QtWidgets import QLabel
 

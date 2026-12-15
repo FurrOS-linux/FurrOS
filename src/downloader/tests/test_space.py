@@ -15,6 +15,17 @@ PLAN = space.Layout(0, GUID, GUID, 200*G, 132*G, 100*G, 0, 1048576,
 
 
 class SpaceTests(unittest.TestCase):
+    def test_pagefile_hint_cannot_override_windows_limit(self):
+        plan = replace(PLAN, minimum=156*G)
+        for result in ("pagefile", ""):
+            with patch.object(space, "run", return_value=result):
+                self.assertEqual(space.pagefile_limit(), bool(result))
+                self.assertEqual(plan.limit(5*G), 44)
+                with self.assertRaises(ValueError):
+                    plan.validate(45, 5*G)
+        with patch.object(space, "run", side_effect=OSError):
+            self.assertFalse(space.pagefile_limit())
+
     def test_limit(self):
         self.assertEqual(PLAN.limit(5*G), 68)
         self.assertEqual(replace(PLAN, free=51*G).limit(5*G), 26)

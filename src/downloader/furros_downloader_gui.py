@@ -60,6 +60,8 @@ def pix(name):
 
 QSS = f"""
 * {{ font-family: Nunito; color: {C['text']}; }}
+QToolTip {{ background-color: #26161E; color: #FFF4F7; border: 1px solid #FF96C6;
+            padding: 5px 8px; font-size: 15px; opacity: 255; }}
 QMessageBox, QMessageBox QDialogButtonBox {{ background-color: {C['surface']}; }}
 QMessageBox QLabel {{ color: {C['text']}; background-color: transparent; font-size: 15px; }}
 QLabel#title {{ font-size: 36px; font-weight: 900; }}
