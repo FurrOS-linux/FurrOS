@@ -2,6 +2,12 @@ name: Build FurrOS ISO
 
 on:
   push:
+    tags-ignore: ['downloader/**', 'packages/**', 'installer/**', 'furrboot/**']
+    branches: ['**']
+    paths-ignore:
+      - 'src/downloader/**'
+      - 'tools/build-preview.ps1'
+      - '.github/workflows/downloader.yml'
   pull_request:
   workflow_dispatch:
     inputs:
@@ -138,3 +144,10 @@ jobs:
           path: ${{ runner.temp }}/furros-iso/
           if-no-files-found: error
           compression-level: 0
+
+  beta-downloader:
+    if: github.ref == 'refs/heads/rust-installer' && github.event_name != 'pull_request'
+    needs: iso
+    uses: ./.github/workflows/downloader.yml
+    with:
+      beta_iso: true

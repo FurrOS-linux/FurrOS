@@ -36,7 +36,7 @@ from mirrors import deprioritize_mirrors, prioritize_mirrorlist, unavailable_pac
 from nvidia_repo import DRIVER_PACKAGES, NvidiaRepoError, driver_repository  # noqa: E402
 from repository_signatures import RepositoryVerifier  # noqa: E402
 from package_progress import PackageProgress  # noqa: E402
-from profile_config import terminal_settings, awesome_config  # noqa: E402
+from profile_config import terminal_settings  # noqa: E402
 
 MNT = Path("/mnt/furros")
 SHARE = Path("/usr/share/furros")
@@ -413,11 +413,15 @@ def prepare_keyring():
 
 
 def release_previous_installation(_plan):
+    if not DRY and (MNT.is_symlink() or MNT.parent.is_symlink()):
+        raise InstallError("Unsafe installation mount point")
     if not DRY and os.path.ismount(MNT):
         source = run(["findmnt", "-nro", "SOURCE", "--mountpoint", str(MNT)]).split("[", 1)[0].strip()
         unmount_installation()
         if source == "/dev/mapper/cryptroot":
             run(["cryptsetup", "close", "cryptroot"], detail=True)
+    if not DRY:
+        planner.call("--prepare-mountpoint", {})
 
 
 def largest_free(disk):
@@ -629,11 +633,14 @@ def partition_alongside(plan):
         raise InstallError(T("На диске меньше 20 ГиБ свободного места: освободи место в Windows («Сжать том»)"))
     progress(42, "Создаю разделы FurrOS в свободном месте {0}", disk)
     request = dict(disk=disk, first=first, last=last, unit=ss, inside=boot_in_root(plan))
-    if protected:
+    if not DRY:
         verify_installation_devices(plan)
+        # Snapshot after any requested NTFS shrink. Only new partitions may
+        # appear between this point and formatting, even on a USB boot.
+        request.update(preserve=disk_layout(disk), esp=plan["esp"])
+    if protected:
         verify_windows_installation_source(plan)
-        request.update(preserve=disk_layout(disk), windows_uuid=protected["partuuid"],
-                       windows_node=protected["source"], esp=plan["esp"])
+        request.update(windows_uuid=protected["partuuid"], windows_node=protected["source"])
     run(planner.call("--alongside", request)["cmd"], detail=True)
     run(["partprobe", disk], detail=True)
     run(["udevadm", "settle"], detail=True)
@@ -641,6 +648,7 @@ def partition_alongside(plan):
         return (None, part(disk, 3), plan["esp"]) if boot_in_root(plan) else (
             part(disk, 3), part(disk, 4), plan["esp"]
         )
+    verify_installation_devices(plan)
     verify_windows_installation_source(plan)
     devices = planner.call("--alongside", dict(request, table=disk_layout(disk)))["devices"]
     for node in devices:
@@ -763,23 +771,14 @@ def partition(plan):
     if not DRY and is_live_medium(disk):
         raise InstallError(T("Это флешка, с которой запущена FurrOS: на неё ставить нельзя. Выбери другой диск"))
     table = planner.call("--whole", dict(disk=disk, uefi=uefi))
-    layout = table["layout"]
     progress(42, "Размечаю {0}", disk)
     release_disk(disk)
     verify_installation_devices(plan)
-    run(["wipefs", "-af", disk], detail=True)
-    run(["sgdisk", "--zap-all", disk], check=False)
-    # --wipe-partitions: old file system signatures inside the new partitions go too (sfdisk(8))
-    try:
-        run(["sfdisk", "--wipe", "always", "--wipe-partitions", "always", disk], input=layout)
-    except InstallError:
-        # the kernel couldn't re-read the table because something still held the disk (tester report 25.11):
-        # free it once more and repeat
-        verify_installation_devices(plan)
-        release_disk(disk)
-        time.sleep(2)
-        verify_installation_devices(plan)
-        run(["sfdisk", "--wipe", "always", "--wipe-partitions", "always", disk], input=layout)
+    request = dict(disk=disk, mode=plan["mode"], uefi=uefi, dry_run=DRY)
+    if not DRY:
+        sequence, number, _, size, _ = plan["_target_identities"][disk]
+        request.update(sequence=sequence, number=number, size=size)
+    run([str(planner.BINARY), "--partition-whole"], input=json.dumps(request), detail=True)
     run(["partprobe", disk], detail=True)
     run(["udevadm", "settle"], detail=True)
     if not DRY:
@@ -812,6 +811,8 @@ def make_filesystems(plan, boot, root, esp):
             plan["_mounted_target"] = target if action["mount"] else None
     plan["_root_part"] = root
     plan["_target"] = target
+    plan["_boot_device"] = boot if esp or not boot_in_root(plan) else None
+    plan["_esp_device"] = esp or boot
 
 
 def selected_app_bundles(plan):
@@ -1282,29 +1283,6 @@ def release_disk(disk):
     require_unused_device(disk)
 
 
-# These stock app-menu shortcuts share the key used by the XKB layout switch.
-SUPER_SPACE_BINDS = {
-    "niri/config.kdl": r"/^\s*Mod+Space {/d",
-    "hypr/hyprland.lua": r'/^hl\.bind(mod \.\. " + Space"/d',
-    "sway/config": r"/^bindsym \$mod+space exec/d",
-    "i3/config": r"/^bindsym \$mod+space exec/d",
-    "qtile/config.py": r'/Key(\[mod\], "space"/d',
-    "sxhkd/sxhkdrc": r"s/^super + {d,space}$/super + d/",
-}
-
-
-def free_super_space():
-    """The user switches layouts with Super+Space: the compositor would grab that key for the app menu first,
-    so the layout never changes. Drop those bindings (the menu is still on Super+D); in Awesome Super+Space picks
-    the next window layout, which moves to Super+Alt+Space."""
-    for rel, expr in SUPER_SPACE_BINDS.items():
-        conf = MNT / "etc/skel/.config" / rel
-        if conf.exists():
-            run(["sed", "-i", expr, str(conf)])
-    rc = MNT / "etc/skel/.config/awesome/rc.lua"
-    if rc.exists():
-        run(["sed", "-i", r'/awful\.layout\.inc( *1)/ s/{ *modkey, *}, *"space"/{ modkey, "Mod1" }, "space"/', str(rc)])
-
 
 FURROS_PACKAGES = ["furros-mirrorlist", "furros-branding", "furros-wallpapers", "furros-staya", "furros-academy",
                    "furros-drivers"]
@@ -1604,117 +1582,33 @@ def broadcom_driver(plan):
 def configure(plan):
     step("system")
     progress(74, "Настраиваю язык, время и имя компьютера")
-    generated = run(["genfstab", "-U", str(MNT)], quiet=True, detail=True, env={"LC_ALL": "C"})
-    if not DRY:
-        fstab = MNT / "etc/fstab"
-        existing = fstab.read_text() if fstab.exists() else ""
-        write("/etc/fstab", planner.call("--fstab", dict(text=existing + "\n" + generated, shared=shared_esp(plan))))
-    # file managers mount Windows disks through udisks, which prefers the ntfs3 kernel driver: it has no guard against a
-    # hibernated Windows (Fast Startup), writing there can corrupt it. "ntfs" goes through mount.ntfs = ntfs-3g, which
-    # refuses to write to a hibernated Windows (Arch wiki, Dual boot with Windows#Fast Startup and hibernation; udisks)
-    write("/etc/udisks2/mount_options.conf", "[defaults]\nntfs_drivers=ntfs\n")
-    tz = plan.get("timezone", "Europe/Moscow")
-    run(["ln", "-sf", f"/usr/share/zoneinfo/{tz}", "/etc/localtime"], chroot=True)
-    if plan.get("mode") == "alongside" or windows_on_any_disk():
-        # Windows keeps the hardware clock in local time: do the same, or the clock jumps after every switch.
-        # Also when Windows sits on another disk and FurrOS took a whole disk of its own (Arch wiki, System time)
-        run(["hwclock", "--systohc", "--localtime"], chroot=True, check=False)
-    else:
-        run(["hwclock", "--systohc"], chroot=True, check=False)
     loc = plan.get("locale", "ru_RU.UTF-8")
     if loc not in dict(catalog.LOCALES):
         loc = "en_US.UTF-8"
-    layouts = plan.get("layouts", ["us", "ru"])
     toggle = plan.get("layout_toggle", "grp:alt_shift_toggle")
-    settings = planner.call("--locale", dict(layouts=layouts, toggle=toggle, locale=loc, desktop=plan["desktop"]))
-    write("/etc/locale.gen", settings["generate"])
-    run(["locale-gen"], chroot=True)
-    for path, content in settings["files"].items():
-        write(path, content)
-    niri = MNT / "etc/skel/.config/niri/config.kdl"
-    if niri.exists():
-        run(["sed", "-i", settings["niri"], str(niri)])
-    if plan["desktop"] == "awesome" and not DRY:
-        stock_awesome = (MNT / "etc/xdg/awesome/rc.lua").read_text(encoding="utf-8")
-        write("/etc/skel/.config/awesome/rc.lua", awesome_config(stock_awesome))
-    input_method(plan, catalog.system_language(loc)[3], layouts)
-    if toggle == "grp:win_space_toggle":
-        free_super_space()
-    host = plan.get("hostname", "furros")
-    write("/etc/hostname", host + "\n")
-    write("/etc/hosts", f"127.0.0.1 localhost\n::1 localhost\n127.0.1.1 {host}.localdomain {host}\n")
-
-    # everyday responsiveness (the same knobs Fedora and CachyOS ship)
-    # - small dirty-page limits: copying to a slow USB stick no longer freezes the whole desktop
-    write("/etc/sysctl.d/80-furros-desktop.conf",
-          "vm.dirty_bytes = 268435456\nvm.dirty_background_bytes = 67108864\n")
-    # - BFQ keeps a spinning disk responsive under load; SSD/NVMe keep the kernel default
-    write("/etc/udev/rules.d/60-furros-ioscheduler.rules",
-          'ACTION=="add|change", KERNEL=="sd[a-z]*|mmcblk[0-9]*", ATTR{queue/rotational}=="1", '
-          'ATTR{queue/scheduler}="bfq"\n')
-    # - hardening from the Lynis audit that costs a desktop nothing (Ubuntu/Fedora do the same):
-    #   rare network protocols with a history of kernel holes are never loaded,
-    #   ICMP redirects and source routing are ignored (route spoofing on foreign Wi-Fi), kernel addresses hidden
-    write("/etc/modprobe.d/80-furros-hardening.conf",
-          "".join(f"install {m} /bin/false\n" for m in ("dccp", "sctp", "rds", "tipc")))
-    write("/etc/sysctl.d/80-furros-hardening.conf",
-          "kernel.kptr_restrict = 2\n"
-          "net.ipv4.conf.all.accept_redirects = 0\nnet.ipv4.conf.default.accept_redirects = 0\n"
-          "net.ipv6.conf.all.accept_redirects = 0\nnet.ipv6.conf.default.accept_redirects = 0\n"
-          "net.ipv4.conf.all.send_redirects = 0\nnet.ipv4.conf.default.send_redirects = 0\n"
-          "net.ipv4.conf.all.accept_source_route = 0\nnet.ipv6.conf.all.accept_source_route = 0\n")
-    # - the journal never eats more than 200 MB of disk
-    write("/etc/systemd/journald.conf.d/80-furros.conf", "[Journal]\nSystemMaxUse=200M\n")
-    # - systemd-oomd: when memory runs out, close the runaway app instead of freezing the whole system
-    #   (Fedora's defaults: memory pressure in the user session, swap almost full system-wide)
-    write("/etc/systemd/system/user@.service.d/80-furros-oomd.conf",
-          "[Service]\nManagedOOMMemoryPressure=kill\nManagedOOMMemoryPressureLimit=50%\n")
-    write("/etc/systemd/system/-.slice.d/80-furros-oomd.conf", "[Slice]\nManagedOOMSwap=kill\n")
-
-    swap = planner.call("--swap", dict(swap=plan.get("swap", "zram"), size=plan.get("swap_size_mb", 4096),
-                                       filesystem=plan.get("filesystem", "ext4")))
-    for path, content in swap["files"].items():
-        write(path, content)
-    for command in swap["steps"]:
-        run(command, detail=True)
-    if swap["entry"] and not DRY:
-        with (MNT / "etc/fstab").open("a") as f:
-            f.write(swap["entry"])
+    method = catalog.INPUT_METHODS.get(catalog.system_language(loc)[3])
+    target = plan.get("_mounted_target")
+    system = dict(
+        timezone=plan.get("timezone", "Europe/Moscow"),
+        rtc_local=plan.get("mode") == "alongside" or windows_on_any_disk(),
+        shared=shared_esp(plan), locale=loc, layouts=plan.get("layouts", ["us", "ru"]), toggle=toggle,
+        desktop=plan["desktop"], engine=method["ibus"][1] if method else None,
+        x11=catalog.desktop(plan["desktop"]).get("x11", False),
+        swap=plan.get("swap", "zram"), size=plan.get("swap_size_mb", 4096),
+        filesystem=plan.get("filesystem", "ext4"),
+    )
+    run([str(planner.BINARY), "--configure-system"], input=json.dumps(dict(
+        hostname=plan.get("hostname", "furros"), target=target, dry_run=DRY, system=system,
+    )), detail=True)
 
     progress(77, "Собираю initramfs с заставкой Лапы")
     gpu = plan.get("_gpu") or {}
-    for name, text in (gpu.get("modprobe") or {}).items():
-        write(f"/etc/modprobe.d/{name}", text)  # before mkinitcpio: the modconf hook copies them in
-    if gpu.get("early_kms"):
-        # proprietary NVIDIA: load it from the initramfs so the boot splash and the login screen work
-        write("/etc/mkinitcpio.conf.d/furros-nvidia.conf", f"MODULES=({' '.join(gpu['early_kms'])})\n")
-        # sleep/resume: the classic "black screen after waking up" on NVIDIA. The Arch wiki fix: keep the video memory
-        # across suspend and run NVIDIA's own suspend/hibernate/resume helpers (harmless if the package enabled them)
-        write("/etc/modprobe.d/80-furros-nvidia-sleep.conf", "options nvidia NVreg_PreserveVideoMemoryAllocations=1\n")
-        for unit in ("nvidia-suspend", "nvidia-hibernate", "nvidia-resume"):
-            run(["systemctl", "enable", f"{unit}.service"], chroot=True, check=False)
-    if snapshots_on(plan):
-        write("/etc/initcpio/install/sd-volatile", SD_VOLATILE_HOOK, 0o644)
-    hooks = planner.call("--hooks", dict(drop_kms=bool(gpu.get("drop_kms")), encrypt=plan.get("encrypt", False),
-                                         snapshots=snapshots_on(plan)))
-    write("/etc/mkinitcpio.conf.d/furros.conf", hooks)
-    run(["mkinitcpio", "-P"], chroot=True)
-
-
-SD_VOLATILE_HOOK = """#!/bin/bash
-# FurrOS: lets systemd.volatile=overlay work in a systemd initramfs, so a read-only Btrfs snapshot picked in the
-# boot menu gets a writable tmpfs layer on top (changes are gone after a reboot). grub-btrfs-overlayfs is a
-# busybox runtime hook and never runs with the systemd hook.
-build() {
-    add_module overlay
-    add_binary /usr/lib/systemd/systemd-volatile-root
-    add_systemd_unit systemd-volatile-root.service
-}
-
-help() {
-    echo "Boot read-only snapshots with a writable overlay (systemd.volatile=overlay)."
-}
-"""
+    run([str(planner.BINARY), "--build-initramfs"], input=json.dumps(dict(
+        target=target, boot=plan.get("_boot_device"), dry_run=DRY, encrypt=plan.get("encrypt", False),
+        drop_kms=bool(gpu.get("drop_kms")), snapshots=snapshots_on(plan),
+        early_nvidia=bool(gpu.get("early_kms")),
+        legacy_amdgpu="20-furros-amdgpu.conf" in (gpu.get("modprobe") or {}),
+    )), detail=True)
 
 
 def snapshots_on(plan):
@@ -1724,72 +1618,13 @@ def snapshots_on(plan):
 def users(plan):
     step("user")
     progress(80, "Создаю пользователя")
-    account = planner.account(plan)
-    run(account["create"], chroot=True)
-    if not DRY:
-        check_desktop_templates(MNT / "home" / plan["username"], plan["desktop"], installed=True)
-    for user in account["passwords"]:
-        run(["chpasswd"], input=f"{user}:{plan['password']}\n", chroot=True)
-    if account["lock"]:
-        run(["passwd", "-l", "root"], chroot=True)
-    if DRY or (MNT / account["avatar"].lstrip("/")).exists():
-        for command in account["icons"]:
-            run(command, chroot=True, check=False)
-        write(*account["profile"])
-    write("/etc/sudoers.d/10-furros", account["sudoers"], 0o440)
-    run(account["dirs"], chroot=True, check=False)
+    request = dict(
+        username=plan["username"], fullname=plan.get("fullname", plan["username"]),
+        lock_root=plan.get("lock_root", True), password=plan["password"], desktop=plan["desktop"],
+        target=plan.get("_mounted_target"), dry_run=DRY,
+    )
+    run([str(planner.BINARY), "--create-users"], input=json.dumps(request), detail=True)
 
-
-def input_method(plan, im, layouts):
-    """Chinese, Japanese, Korean, Vietnamese: an input method on top of the keyboard layouts. Fcitx 5 with the
-    environment fcitx-im.org recommends per session type ("Using Fcitx 5 on Wayland"): X11 sets the GTK/Qt/SDL
-    modules; Wayland only XMODIFIERS (+ Qt's), KDE starts it as its virtual keyboard. GNOME uses IBus, which
-    GNOME Shell has built in. The packages come from packages_for()."""
-    if im not in catalog.INPUT_METHODS:
-        return
-    de = catalog.desktop(plan["desktop"])
-    if de["id"] == "console":
-        return
-    if de["id"] == "gnome":
-        engine = catalog.INPUT_METHODS[im]["ibus"][1]
-        kb, var = catalog.xkb_split(layouts)
-        src = [f"('xkb', '{l}{'+' + v if v else ''}')" for l, v in zip(kb.split(","), var.split(","))]
-        src.append(f"('ibus', '{engine}')")
-        if not (MNT / "etc/dconf/profile/user").exists():
-            write("/etc/dconf/profile/user", "user-db:user\nsystem-db:local\n")
-        write("/etc/dconf/db/local.d/20-furros-input-sources",
-              f"[org/gnome/desktop/input-sources]\nsources=[{', '.join(src)}]\n")
-        return   # desktop_setup() runs `dconf update` for GNOME
-    env = ["XMODIFIERS=@im=fcitx"]
-    if de["id"] == "kde":
-        run(["kwriteconfig6", "--file", "/etc/xdg/kwinrc", "--group", "Wayland", "--key", "InputMethod",
-             "/usr/share/applications/org.fcitx.Fcitx5.desktop"], chroot=True, check=False)
-    elif de["x11"]:
-        env += ["GTK_IM_MODULE=fcitx", "QT_IM_MODULE=fcitx", "SDL_IM_MODULE=fcitx"]
-    else:
-        env += ["QT_IM_MODULE=fcitx", "QT_IM_MODULES=wayland;fcitx"]
-    run(f"printf '%s\n' {' '.join(shlex.quote(e) for e in env)} >> {MNT}/etc/environment")
-    # the full desktops start it through /etc/xdg/autostart (fcitx5 ships that file); tiling ones don't read it
-    start = {
-        "sway": (".config/furros/keyboard-sway.conf", "exec fcitx5 -d --replace"),
-        "hyprland": (".config/furros/keyboard-hypr.lua",
-                     'hl.on("hyprland.start", function() hl.exec_cmd("fcitx5 -d --replace") end)'),
-        "niri": (".config/niri/config.kdl", 'spawn-at-startup "fcitx5" "-d" "--replace"'),
-        "i3": (".config/i3/config", "exec --no-startup-id fcitx5 -d --replace"),
-        "bspwm": (".config/bspwm/bspwmrc", "fcitx5 -d --replace &"),
-        "awesome": (".config/awesome/rc.lua", 'awful.spawn.once("fcitx5 -d --replace")'),
-        "qtile": (".config/qtile/config.py",
-                  "@hook.subscribe.startup_once\ndef furros_input_method():\n"
-                  "    subprocess.Popen(\"fcitx5 -d --replace\", shell=True)"),
-    }.get(de["id"])
-    if start:
-        f = MNT / "etc/skel" / start[0]
-        if f.exists() or DRY:
-            out(f"# input method autostart -> {f}")
-            if not DRY:
-                with f.open("a") as fh:
-                    fh.write(f"\n# input method (FurrOS installer)\n{start[1]}\n" if not f.name.endswith(".lua")
-                             else f"\n-- input method (FurrOS installer)\n{start[1]}\n")
 
 def repair_deepin_lock_path():
     wrapper = MNT / "usr/bin/dde-lock"
@@ -2141,14 +1976,12 @@ def furrboot(plan):
             out("furrboot: root and EFI are on different disks, GRUB stays the boot menu")
             return
     progress(96, "Ставлю загрузчик FurrBoot")
-    esp = "/boot/efi" if (shared_esp(plan) or boot_in_root(plan)) else "/boot"
-    # first the files and the menu, without a firmware entry: only a FurrBoot that has a menu becomes the default
     try:
-        run(["furrboot-install", "--esp", esp, "--no-nvram"], chroot=True)
-        entries = DRY or any((MNT / esp.lstrip("/") / "loader/entries").glob("furros*.conf"))
-        if not entries:
-            raise InstallError("furrboot: no menu entries were written")
-        run(["furrboot-install", "--esp", esp], chroot=True)
+        run([str(planner.BINARY), "--install-furrboot"], input=json.dumps(dict(
+            target=plan.get("_mounted_target"), esp=plan.get("_esp_device"),
+            nested=bool(shared_esp(plan) or boot_in_root(plan)),
+            kernel=plan.get("kernel", "linux"), dry_run=DRY,
+        )), detail=True)
     except InstallError as e:
         out(f"! furrboot: {e}; GRUB stays the boot menu")
 

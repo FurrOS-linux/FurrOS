@@ -1,0 +1,70 @@
+name: Windows downloader
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      beta_iso:
+        type: boolean
+        default: false
+  push:
+    branches: ['**']
+    tags: ['downloader/v*']
+    paths:
+      - 'src/downloader/**'
+      - 'tools/build-preview.ps1'
+      - '.github/workflows/downloader.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - run: 'python -m pip install --only-binary=:all: -r src/downloader/requirements-build.txt'
+      - run: python -m unittest discover -s src/downloader/tests
+      - name: Fetch the ISO from this same run
+        if: inputs.beta_iso
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: furros-source-iso
+          path: images
+      - name: Build Windows executable
+        shell: pwsh
+        run: |
+          if ('${{ inputs.beta_iso }}' -eq 'true') {
+            $version = (Get-Content VERSION -Raw).Trim()
+            $iso = Get-Item -LiteralPath "images/offline/furros-offline-$version-x86_64.iso"
+            $hash = ((Get-Content -LiteralPath "$($iso.FullName).sha256" -Raw) -split '\s+')[0]
+            ./tools/build-preview.ps1 -Output dist -LocalIso $iso.FullName -ExpectedIsoSha256 $hash
+            Copy-Item -LiteralPath "$($iso.FullName).sha256" -Destination dist
+            'artifact=beta-local-qa' >> $env:GITHUB_ENV
+          } else {
+            $version = (Get-Content src/downloader/VERSION -Raw).Trim()
+            if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "downloader/v$version") {
+              throw "Downloader tag and component version disagree"
+            }
+            ./tools/build-preview.ps1 -Output dist -PublicChannel
+            'artifact=windows-downloader' >> $env:GITHUB_ENV
+          }
+          $exe = @(Get-ChildItem dist/*.exe)
+          if ($exe.Count -ne 1) { throw 'Expected one EXE' }
+          $process = Start-Process -FilePath $exe[0].FullName -ArgumentList '--help' -WindowStyle Hidden -PassThru
+          if (!$process.WaitForExit(30000) -or $process.ExitCode -ne 0) { throw 'Windows executable smoke test failed' }
+          git rev-parse HEAD | Set-Content -Encoding ascii dist/commit.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ env.artifact }}
+          if-no-files-found: error
+          path: |
+            dist/*.exe
+            dist/*.sha256
+            dist/commit.txt

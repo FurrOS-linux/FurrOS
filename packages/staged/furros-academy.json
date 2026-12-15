@@ -1,0 +1,29 @@
+{
+  "pkgver": "1.0.r202612150306",
+  "pkgrel": 2,
+  "description": "Lapa's School: the FurrOS built-in Linux textbook",
+  "dependencies": [
+    "python",
+    "pyside6",
+    "qt6-webengine",
+    "furros-staya",
+    "openssh",
+    "polkit",
+    "ufw"
+  ],
+  "paths": [
+    "usr/lib/furros/academy",
+    "usr/local/bin/furros-academy",
+    "usr/share/applications/furros-academy.desktop",
+    "usr/local/bin/furros-welcome",
+    "usr/share/applications/furros-welcome.desktop",
+    "usr/local/bin/furros-ssh-setup",
+    "usr/lib/furros/ssh-setup",
+    "usr/share/applications/furros-ssh-setup.desktop",
+    "usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy",
+    "usr/local/bin/furros-about",
+    "usr/local/bin/furros-lapa",
+    "usr/share/applications/furros-about.desktop",
+    "etc/xdg/autostart/furros-lapa.desktop"
+  ]
+}

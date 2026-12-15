@@ -1,0 +1,7 @@
+{
+  "pkgver": "1.0.r202612150306",
+  "pkgrel": 2,
+  "description": "Where pacman downloads FurrOS packages from",
+  "dependencies": [],
+  "paths": []
+}

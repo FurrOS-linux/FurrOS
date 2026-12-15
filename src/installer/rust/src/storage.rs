@@ -2,6 +2,64 @@ use super::{json, plan::device, Result, Value};
 
 const MNT: &str = "/mnt/furros";
 
+// Check the fixed path before partitioning. mount --mkdir can fail after mkfs
+// when /mnt belongs to a read-only live medium or a shared folder.
+#[cfg(any(test, target_os = "linux"))]
+fn ensure_empty_dir(path: &std::path::Path) -> Result<()> {
+    use std::{fs, io::ErrorKind};
+    let parent = path.parent().ok_or("missing installation directory")?;
+    if !parent.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return Err("invalid installation directory parent");
+    }
+    match fs::create_dir(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        Err(_) => return Err("cannot create installation mount point before partitioning"),
+    }
+    if !path.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return Err("installation mount point must be a directory, not a link");
+    }
+    if fs::read_dir(path)
+        .map_err(|_| "cannot inspect installation mount point")?
+        .next()
+        .is_some()
+    {
+        return Err("installation mount point is not empty");
+    }
+    Ok(())
+}
+
+pub fn prepare_mountpoint() -> Result<Value> {
+    #[cfg(target_os = "linux")]
+    {
+        ensure_empty_dir(std::path::Path::new(MNT))?;
+        Ok(json!(MNT))
+    }
+    #[cfg(not(target_os = "linux"))]
+    Err("Linux required")
+}
+
+#[test]
+fn requires_empty_mountpoint_before_partitioning() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("furros-mount-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let target = root.join("target");
+    ensure_empty_dir(&target).unwrap();
+    ensure_empty_dir(&target).unwrap();
+    fs::write(target.join("keep"), "original").unwrap();
+    assert!(ensure_empty_dir(&target).is_err());
+    assert!(ensure_empty_dir(&target.join("keep")).is_err());
+    assert_eq!(fs::read_to_string(target.join("keep")).unwrap(), "original");
+    #[cfg(unix)]
+    {
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(ensure_empty_dir(&link).is_err());
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
 pub fn whole(input: &Value) -> Result<Value> {
     let disk = device(&input["disk"])?;
     let uefi = input["uefi"].as_bool().ok_or("missing firmware mode")?;

@@ -8,6 +8,11 @@ OUT=$(realpath -m "${2:-./out}")
 BUILD_VERSION=${FURROS_BUILD_VERSION:-$(tr -d '\r' < "$SRC/VERSION")}
 REPOSITORY_VERSION=${FURROS_REPOSITORY_VERSION:-$BUILD_VERSION}
 ISO_EDITION=${FURROS_ISO_EDITION:-lite}
+STAGE_PACKAGES=${FURROS_STAGE_PACKAGES:-0}
+case "$STAGE_PACKAGES" in
+    0|1) ;;
+    *) echo 'FURROS_STAGE_PACKAGES must be 0 or 1.' >&2; exit 1 ;;
+esac
 case "$ISO_EDITION" in
     lite|offline) ;;
     *) echo 'Use lite or offline for FURROS_ISO_EDITION.' >&2; exit 1 ;;
@@ -133,16 +138,9 @@ fi
 bash "$AIR/usr/local/bin/furros-brand" --write-os-release \
     "$AIR/usr/share/furros/build-version" "$AIR/etc/os-release"
 installer="$AIR/usr/lib/furros/installer"
-mkdir -p "$installer"
-for module in "$SRC"/src/installer/*.py; do
-    [[ $module == */furros_installer.py ]] && continue
-    install -m 0644 "$module" "$installer/"
-done
-cargo build --locked --release --manifest-path "$SRC/src/installer/ui/Cargo.toml" --target-dir "$WORK/rust"
-install -m 0755 "$WORK/rust/release/furros-installer" "$installer/"
-cargo build --locked --release --manifest-path "$SRC/src/installer/rust/Cargo.toml" --target-dir "$WORK/rust"
-install -m 0755 "$WORK/rust/release/furros-installer-backend" "$installer/"
-"$installer/furros-installer-backend" --version
+installer_options=()
+if [[ $STAGE_PACKAGES = 1 ]]; then installer_options+=(--python-only); fi
+bash "$SRC/tools/build-installer.sh" "$installer" "$WORK/rust" "${installer_options[@]}"
 cp -r "$SRC/src/academy" "$AIR/usr/lib/furros/academy"
 cp -r "$SRC/src/drivers" "$AIR/usr/lib/furros/drivers"
 cp -r "$SRC/src/wallpapers" "$AIR/usr/lib/furros/wallpapers"
@@ -413,6 +411,13 @@ log "List of FurrOS files the installer copies to the new system"
 ) > "$AIR/usr/share/furros/files.list"
 wc -l "$AIR/usr/share/furros/files.list"
 
+if [[ $STAGE_PACKAGES = 1 ]]; then
+    python3 "$SRC/tools/staged_packages.py" --validate "$AIR"
+    cp -a -- "$AIR" "$OUT/airootfs"
+    log "Staged package inputs: $OUT/airootfs"
+    exit 0
+fi
+
 if [[ -n ${FURROS_REPO_PUBLIC_KEY:-} ]]; then
     log 'Preparing unsigned FurrOS packages'
     chmod 0711 "$WORK"
@@ -422,6 +427,10 @@ elif [[ -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
     log 'Verifying and staging the signed FurrOS package repository'
     bash "$SRC/tools/repository.sh" stage "$FURROS_SIGNED_REPO_DIR" "$FURROS_REPO_SIGNER" \
         "$AIR/usr/share/furros/revoked-signers" "$AIR/usr/share/furros/repo"
+    if [[ -n ${FURROS_PREVIOUS_REPO_DIR:-} ]]; then
+        python3 "$SRC/tools/staged_packages.py" --verify-revisions \
+            "$FURROS_PREVIOUS_REPO_DIR" "$AIR/usr/share/furros/repo"
+    fi
     wallpaper_package=("$AIR"/usr/share/furros/repo/furros-wallpapers-[0-9]*.pkg.tar.zst)
     if [[ ${#wallpaper_package[@]} -ne 1 || ! -f ${wallpaper_package[0]} ]]; then
         echo 'Expected one signed furros-wallpapers package.' >&2

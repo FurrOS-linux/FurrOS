@@ -1,5 +1,7 @@
 # Сборка FurrOS из исходников
 
+[Отдельная сборка установщика, загрузчика для Windows и пакетов](docs/component-releases.md)
+
 На Arch Linux x86‑64 понадобятся `archiso`, `python`, `gettext` и `git`. Запускайте сборку из доверенного checkout в отдельной сборочной среде. Каталог для ISO должен быть пустым.
 
 ```bash
@@ -96,6 +98,8 @@ Arch-пакет собирается из текущего checkout через `
 Для AppImage задайте `FURROS_APPIMAGE_CHROOT` с путём к подготовленному Ubuntu 22.04 chroot, `APPIMAGETOOL_PATH` и независимо проверенный `APPIMAGETOOL_SHA256`. Загрузчик и его виртуальное окружение внутри chroot ожидаются в `/root/dl` и `/root/venv`.
 
 ## Подписи выпуска
+
+Версии пакетов, подготовка airootfs без ISO и пересборка одного пакета описаны в [инструкции по пакетам](packages/README.md). Для проверки нового набора относительно предыдущего используйте `FURROS_PREVIOUS_REPO_DIR` или `tools/staged_packages.py --verify-revisions`.
 
 ### Сборка с ключами на Windows
 

@@ -1,130 +1,122 @@
 #!/usr/bin/env bash
-# Build FurrOS packages from the staged image using an explicitly provisioned signing key.
-# Usage: build_repo.sh <airootfs> <new-output-dir> [public-certificate-for-unsigned-build]
+# Build FurrOS packages from a staged image.
+# Usage: build_repo.sh [--package NAME] <airootfs> <new-output-dir> [public-certificate]
 set -euo pipefail
+only=
+if [[ ${1:-} == --package ]]; then
+    only=${2:?Set a package name}
+    [[ $only == furrboot || $only =~ ^furros-[a-z0-9][a-z0-9-]*$ ]] || {
+        echo "Invalid staged package name: $only" >&2
+        exit 1
+    }
+    shift 2
+fi
+[[ $# -ge 2 && $# -le 3 ]] || { sed -n '3p' "$0" >&2; exit 2; }
+tool_dir=$(dirname "$(realpath "$0")")
 AIR=$(realpath "$1")
 OUT=$(realpath -m "$2")
-KEY=${FURROS_REPO_SIGNER^^}
 public_certificate=${3:-}
 keyring_revoked=$AIR/usr/share/furros/revoked-signers
-[[ $KEY =~ ^[A-F0-9]{40}$ && -s $keyring_revoked ]] || { echo 'Missing or invalid signing fingerprint' >&2; exit 1; }
-if grep -Fxiq -- "$KEY" "$keyring_revoked"; then
-    echo 'The selected repository signing key is retired' >&2
+: "${SOURCE_DATE_EPOCH:?Set the build epoch}"
+[[ $SOURCE_DATE_EPOCH =~ ^[0-9]+$ ]] || { echo 'Invalid SOURCE_DATE_EPOCH' >&2; exit 1; }
+if (( EUID == 0 )); then
+    # Keep the working directory in .BUILDINFO stable for repository builds.
+    B=/var/tmp/furros-packages
+    exec {build_lock}>/run/furros-package-build.lock
+    flock "$build_lock"
+    mkdir -m 0711 -- "$B"
+else
+    [[ -n $only ]] || { echo 'Building the full repository requires root.' >&2; exit 1; }
+    scratch=$(realpath -e -- "${TMPDIR:-/tmp}")
+    B=$(mktemp -d "$scratch/furros-packages.XXXXXXXX")
+    [[ $(realpath -e -- "$B") == "$scratch"/furros-packages.* ]] || exit 1
+fi
+trap 'rm -rf -- "$B"' EXIT
+builder=${FURROS_BUILD_USER:-builder}
+if (( EUID == 0 )); then
+    [[ $(id -u "$builder") != 0 ]] || exit 1
+fi
+python3 "$tool_dir/staged_packages.py" --prepare "$AIR" "$B/plan"
+if [[ -n $only && $only != furrboot ]] && ! grep -Fxq -- "$only" "$B/plan/packages"; then
+    echo "Unknown staged package: $only" >&2
     exit 1
 fi
-if [[ -z $public_certificate ]]; then
-    : "${FURROS_REPO_SIGNING_HOME:?Set the repository signing GnuPG home}"
-    export GNUPGHOME="$FURROS_REPO_SIGNING_HOME"
-    gpg --batch --list-secret-keys "$KEY" >/dev/null
+if [[ $only == furrboot && -z ${FURROS_FURRBOOT_EFI:-} ]]; then
+    echo 'Set FURROS_FURRBOOT_EFI to build the FurrBoot package.' >&2
+    exit 1
 fi
-VER=1.0.r$(date -u -d "@${SOURCE_DATE_EPOCH:?Set the build epoch}" +%Y%m%d%H%M)
-# makepkg records its working directory in .BUILDINFO, so keep it stable between builds.
-B=/var/tmp/furros-packages
-exec {build_lock}>/run/furros-package-build.lock
-flock "$build_lock"
-mkdir -m 0711 -- "$B"
-trap 'rm -rf -- "$B"' EXIT
+if [[ $only == furros-keyring && -z $public_certificate ]]; then
+    echo 'Supply the package-signing public certificate and FURROS_REPO_SIGNER for furros-keyring.' >&2
+    exit 1
+fi
 mkdir -- "$OUT"
-builder=${FURROS_BUILD_USER:-builder}
-[[ $(id -u "$builder") != 0 ]] || exit 1
 
-# ---------------------------------------------------------------- what goes where
-# every path the installer used to copy (build.sh writes usr/share/furros/files.list)
-mapfile -t ALL < <(sed 's|^/||' "$AIR/usr/share/furros/files.list")
-DRIVERS=(usr/lib/furros/drivers usr/local/bin/furros-drivers)
-# names of the Pack (Boosty supporters) for «About FurrOS»: tiny, so it can be rebuilt on its own
-STAYA=(usr/share/furros-staya)
-ACADEMY=(usr/lib/furros/academy usr/local/bin/furros-academy usr/share/applications/furros-academy.desktop
-         usr/local/bin/furros-welcome usr/share/applications/furros-welcome.desktop
-         usr/local/bin/furros-ssh-setup usr/lib/furros/ssh-setup usr/share/applications/furros-ssh-setup.desktop
-         usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy
-         usr/local/bin/furros-about usr/local/bin/furros-lapa usr/share/applications/furros-about.desktop
-         etc/xdg/autostart/furros-lapa.desktop)
-# the «FurrOS Wallpapers» picker ships with the wallpapers it shows
-WALLS=(usr/share/backgrounds/furros usr/lib/furros/wallpapers usr/local/bin/furros-set-wallpaper usr/local/bin/furros-wallpapers-app
-       usr/local/bin/furros-customization usr/share/applications/furros-customization.desktop)
-BRANDING=()
-for p in "${ALL[@]}"; do
-    case "$p" in
-        usr/lib/furros/drivers*|usr/local/bin/furros-drivers|usr/lib/furros/academy*|usr/local/bin/furros-academy|\
-        usr/local/bin/furros-welcome|usr/share/applications/furros-academy.desktop|usr/share/applications/furros-welcome.desktop|usr/share/backgrounds/furros*|\
-        usr/local/bin/furros-ssh-setup|usr/lib/furros/ssh-setup|usr/share/applications/furros-ssh-setup.desktop|usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy|\
-        usr/local/bin/furros-about|usr/local/bin/furros-lapa|usr/share/applications/furros-about.desktop|etc/xdg/autostart/furros-lapa.desktop|usr/share/furros-staya*|\
-        usr/lib/furros/wallpapers*|usr/local/bin/furros-set-wallpaper|usr/local/bin/furros-wallpapers-app|usr/local/bin/furros-customization|usr/share/applications/furros-customization.desktop) ;;
-        usr/share/wallpapers/FurrOS*) WALLS+=("$p") ;;
-        *) BRANDING+=("$p") ;;
-    esac
-done
-
-# ---------------------------------------------------------------- keyring + mirrorlist files
-KR=$B/keyring-files
-mkdir -p "$KR"
-if [[ -n $public_certificate ]]; then
-    bash "$(dirname "$0")/repository.sh" export "$public_certificate" "$KEY" "$keyring_revoked" > "$KR/furros.gpg"
-else
-    gpg --batch --export "$KEY" > "$KR/furros.gpg"
-fi
-[[ -s $KR/furros.gpg ]]
-printf '%s\n' "$KEY" > "$OUT/furros.fingerprint"
-cp "$KR/furros.gpg" "$OUT/furros.gpg"
-echo "$KEY:4:" > "$KR/furros-trusted"
-cp "$keyring_revoked" "$KR/furros-revoked"
-case ${FURROS_REPO_OFFLINE:-0} in
-    1) printf '# Packages were installed from the signed ISO repository.\n' > "$B/mirrorlist.txt" ;;
-    0)
-        : "${FURROS_REPO_URL:?Set the primary HTTPS repository URL or FURROS_REPO_OFFLINE=1}"
-        read -r -a mirrors <<< "${FURROS_REPO_MIRRORS:-}"
-        PYTHONPATH="$(dirname "$0")/../src/installer" python3 -c \
-            'import sys; from repo_urls import mirrorlist_text; sys.stdout.write(mirrorlist_text(sys.argv[1:]))' \
-            "$FURROS_REPO_URL" "${mirrors[@]}" > "$B/mirrorlist.txt"
-        ;;
-    *) echo 'FURROS_REPO_OFFLINE must be 0 or 1.' >&2; exit 1 ;;
-esac
-
-# ---------------------------------------------------------------- PKGBUILDs
-# copy <paths...> from the airootfs into $pkgdir, keeping directories, links and modes
-mkpkg() {  # name desc depends... -- paths...
-    local name=$1 desc=$2; shift 2
-    local deps=() paths=()
-    while [[ $# -gt 0 && $1 != -- ]]; do deps+=("'$1'"); shift; done
-    [[ ${1:-} == -- ]] && shift
-    paths=("$@")
-    local d=$B/$name
-    mkdir -p "$d"
+# Package scripts are generated from the same manifest for full and single builds.
+mkpkg() {
+    local name=$1 d=$B/$1
+    mkdir -- "$d"
     ln -s "$AIR" "$d/input"
-    printf '%s\n' "${paths[@]}" > "$d/paths"
-    cat > "$d/PKGBUILD" <<EOF
-pkgname=$name
-pkgver=$VER
-pkgrel=1
-pkgdesc="$desc"
-arch=(any)
-url="https://furros.xyz"
-license=(GPL-3.0-or-later)
-depends=(${deps[*]})
+    cp -- "$B/plan/$name/paths" "$d/paths"
+    generated_metadata "$name" > "$d/PKGBUILD"
+    cat >> "$d/PKGBUILD" <<'EOF'
 options=(!strip !debug)
 package() {
-    while read -r p; do
-        [[ -z \$p ]] && continue
-        mkdir -p "\$pkgdir/\$(dirname "\$p")"
-        cp -a "\$startdir/input/\$p" "\$pkgdir/\$p"
-    done < "\$startdir/paths"
-    # executables (Windows checkouts lose the x bit)
-    find "\$pkgdir" \( -path '*/usr/local/bin/*' -o -path '*/usr/lib/furros/ssh-setup' \
+    while IFS= read -r p; do
+        mkdir -p "$pkgdir/$(dirname "$p")"
+        cp -a "$startdir/input/$p" "$pkgdir/$p"
+    done < "$startdir/paths"
+    # Executables can lose their mode in a Windows checkout.
+    find "$pkgdir" \( -path '*/usr/local/bin/*' -o -path '*/usr/lib/furros/ssh-setup' \
         -o -path '*/usr/lib/systemd/user-environment-generators/*' \
         -o -path '*/etc/grub.d/11_furros_safe_graphics' -o -path '*/etc/grub.d/45_furros_power' \) -type f -exec chmod 755 {} +
-    find "\$pkgdir" -name '*.py' -type f -exec sh -c 'head -c2 "\$1" | grep -q "#!" && chmod 755 "\$1"' _ {} \;
-    find "\$pkgdir" -name __pycache__ -prune -exec rm -rf {} +
-    rm -f "\$pkgdir/usr/share/backgrounds/furros/current.png"   # the installer points it at the chosen wallpaper
-    rm -rf "\$pkgdir/usr/share/furros/pkgs" "\$pkgdir/usr/share/furros/repo" "\$pkgdir/usr/share/furros/files.list"
+    find "$pkgdir" -name '*.py' -type f -exec sh -c 'head -c2 "$1" | grep -q "#!" && chmod 755 "$1"' _ {} \;
+    find "$pkgdir" -name __pycache__ -prune -exec rm -rf {} +
+    rm -f "$pkgdir/usr/share/backgrounds/furros/current.png"
+    rm -rf "$pkgdir/usr/share/furros/pkgs" "$pkgdir/usr/share/furros/repo" "$pkgdir/usr/share/furros/files.list"
 }
 EOF
 }
 
-# keyring (its own PKGBUILD: files come from $KR, populated after install)
-mkdir -p "$B/furros-keyring"
-ln -s ../keyring-files "$B/furros-keyring/input"
-cat > "$B/furros-keyring/furros-keyring.install" <<'EOF'
+generated_metadata() {
+    local name=$1 dep
+    local -a info
+    mapfile -t info < "$B/plan/$name/metadata"
+    printf 'pkgname=%s\npkgver=%s\npkgrel=%s\npkgdesc=%q\n' \
+        "$name" "${info[0]}" "${info[1]}" "${info[2]}"
+    printf 'arch=(any)\nurl="https://furros.xyz"\nlicense=(GPL-3.0-or-later)\n'
+    printf 'depends=('
+    for dep in "${info[@]:3}"; do printf ' %q' "$dep"; done
+    printf ')\n'
+}
+
+if [[ -z $only || $only == furros-keyring ]]; then
+    KEY=${FURROS_REPO_SIGNER:-}
+    KEY=${KEY^^}
+    [[ $KEY =~ ^[A-F0-9]{40}$ && -s $keyring_revoked ]] || { echo 'Missing or invalid signing fingerprint' >&2; exit 1; }
+    if grep -Fxiq -- "$KEY" "$keyring_revoked"; then
+        echo 'The selected repository signing key is retired' >&2
+        exit 1
+    fi
+    KR=$B/keyring-files
+    mkdir -- "$KR"
+    if [[ -n $public_certificate ]]; then
+        bash "$tool_dir/repository.sh" export "$public_certificate" "$KEY" "$keyring_revoked" > "$KR/furros.gpg"
+    else
+        : "${FURROS_REPO_SIGNING_HOME:?Set the repository signing GnuPG home}"
+        export GNUPGHOME="$FURROS_REPO_SIGNING_HOME"
+        gpg --batch --list-secret-keys "$KEY" >/dev/null
+        gpg --batch --export "$KEY" > "$KR/furros.gpg"
+    fi
+    [[ -s $KR/furros.gpg ]]
+    if [[ -z $only ]]; then
+        printf '%s\n' "$KEY" > "$OUT/furros.fingerprint"
+        cp "$KR/furros.gpg" "$OUT/furros.gpg"
+    fi
+    printf '%s:4:\n' "$KEY" > "$KR/furros-trusted"
+    cp "$keyring_revoked" "$KR/furros-revoked"
+    mkdir -- "$B/furros-keyring"
+    ln -s ../keyring-files "$B/furros-keyring/input"
+    cat > "$B/furros-keyring/furros-keyring.install" <<'EOF'
 post_install() {
     if usr/bin/pacman-key -l >/dev/null 2>&1; then
         usr/bin/pacman-key --populate furros
@@ -132,49 +124,56 @@ post_install() {
 }
 post_upgrade() { post_install; }
 EOF
-cat > "$B/furros-keyring/PKGBUILD" <<EOF
-pkgname=furros-keyring
-pkgver=$VER
-pkgrel=1
-pkgdesc="FurrOS package signing key"
-arch=(any)
-url="https://furros.xyz"
-license=(GPL-3.0-or-later)
+    generated_metadata furros-keyring > "$B/furros-keyring/PKGBUILD"
+    cat >> "$B/furros-keyring/PKGBUILD" <<'EOF'
 install=furros-keyring.install
 package() {
-    install -Dm644 "\$startdir/input/furros.gpg" "\$pkgdir/usr/share/pacman/keyrings/furros.gpg"
-    install -Dm644 "\$startdir/input/furros-trusted" "\$pkgdir/usr/share/pacman/keyrings/furros-trusted"
-    install -Dm644 "\$startdir/input/furros-revoked" "\$pkgdir/usr/share/pacman/keyrings/furros-revoked"
+    install -Dm644 "$startdir/input/furros.gpg" "$pkgdir/usr/share/pacman/keyrings/furros.gpg"
+    install -Dm644 "$startdir/input/furros-trusted" "$pkgdir/usr/share/pacman/keyrings/furros-trusted"
+    install -Dm644 "$startdir/input/furros-revoked" "$pkgdir/usr/share/pacman/keyrings/furros-revoked"
 }
 EOF
-mkdir -p "$B/furros-mirrorlist"
-ln -s ../mirrorlist.txt "$B/furros-mirrorlist/input"
-cat > "$B/furros-mirrorlist/PKGBUILD" <<EOF
-pkgname=furros-mirrorlist
-pkgver=$VER
-pkgrel=1
-pkgdesc="Where pacman downloads FurrOS packages from"
-arch=(any)
-url="https://furros.xyz"
-license=(GPL-3.0-or-later)
+fi
+
+if [[ -z $only || $only == furros-mirrorlist ]]; then
+    case ${FURROS_REPO_OFFLINE:-0} in
+        1) printf '# Packages were installed from the signed ISO repository.\n' > "$B/mirrorlist.txt" ;;
+        0)
+            : "${FURROS_REPO_URL:?Set the primary HTTPS repository URL or FURROS_REPO_OFFLINE=1}"
+            read -r -a mirrors <<< "${FURROS_REPO_MIRRORS:-}"
+            PYTHONPATH="$tool_dir/../src/installer" python3 -c \
+                'import sys; from repo_urls import mirrorlist_text; sys.stdout.write(mirrorlist_text(sys.argv[1:]))' \
+                "$FURROS_REPO_URL" "${mirrors[@]}" > "$B/mirrorlist.txt"
+            ;;
+        *) echo 'FURROS_REPO_OFFLINE must be 0 or 1.' >&2; exit 1 ;;
+    esac
+    mkdir -- "$B/furros-mirrorlist"
+    ln -s ../mirrorlist.txt "$B/furros-mirrorlist/input"
+    generated_metadata furros-mirrorlist > "$B/furros-mirrorlist/PKGBUILD"
+    cat >> "$B/furros-mirrorlist/PKGBUILD" <<'EOF'
 backup=(etc/pacman.d/furros-mirrorlist)
 package() {
-    install -Dm644 "\$startdir/input" "\$pkgdir/etc/pacman.d/furros-mirrorlist"
+    install -Dm644 "$startdir/input" "$pkgdir/etc/pacman.d/furros-mirrorlist"
 }
 EOF
-mkpkg furros-drivers "FurrOS: detect and install graphics drivers (furros-drivers)" python pciutils -- "${DRIVERS[@]}"
-mkpkg furros-staya "The FurrOS Pack: names of the supporters shown in About FurrOS" --  "${STAYA[@]}"
-mkpkg furros-academy "Lapa's School: the FurrOS built-in Linux textbook" python pyside6 qt6-webengine furros-staya openssh polkit ufw -- "${ACADEMY[@]}"
-mkpkg furros-wallpapers "FurrOS wallpapers and desktop customization" python pyside6 polkit furros-branding -- "${WALLS[@]}"
-# noto-fonts-cjk: existing installs get Japanese/Chinese/Korean fonts with the next update (tester report 22.11)
-mkpkg furros-branding "FurrOS look: themes, boot splash, login screen, fonts, settings" bash gettext noto-fonts-cjk pyside6 qt6-webengine -- "${BRANDING[@]}"
+fi
+
+while IFS= read -r name; do
+    case "$name" in furros-keyring|furros-mirrorlist) continue ;; esac
+    [[ -z $only || $name == "$only" ]] || continue
+    mkpkg "$name"
+done < "$B/plan/packages"
 
 # ---------------------------------------------------------------- build, sign, index
 build_package() {
     local d=$1
-    chown -R "$builder": "$d"
-    (cd "$d" && runuser -u "$builder" -- env -u GNUPGHOME PKGDEST="$d" \
-        makepkg --nosign --nodeps --noconfirm >/dev/null)
+    if (( EUID == 0 )); then
+        chown -R "$builder": "$d"
+        (cd "$d" && runuser -u "$builder" -- env -u GNUPGHOME PKGDEST="$d" \
+            makepkg --nosign --nodeps --noconfirm >/dev/null)
+    else
+        (cd "$d" && env -u GNUPGHOME PKGDEST="$d" makepkg --nosign --nodeps --noconfirm >/dev/null)
+    fi
 }
 
 stage_furrboot() {
@@ -215,14 +214,33 @@ stage_furrboot() {
     printf 'Prepared optional FurrBoot package %s\n' "${archive##*/}"
 }
 
-if [[ -n ${FURROS_FURRBOOT_EFI:-} ]]; then
-    stage_furrboot "$FURROS_FURRBOOT_EFI" "$(dirname "$0")/../bootloader/furros" "$B/furrboot"
+if [[ -n ${FURROS_FURRBOOT_EFI:-} && ( -z $only || $only == furrboot ) ]]; then
+    stage_furrboot "$FURROS_FURRBOOT_EFI" "$tool_dir/../bootloader/furros" "$B/furrboot"
 fi
-for d in "$B"/furros-*/; do
+while IFS= read -r name; do
+    d=$B/$name
     [[ -f $d/PKGBUILD ]] || continue
     build_package "$d"
-    cp "$d"/*.pkg.tar.zst "$OUT/"
-done
+    mapfile -t details < "$B/plan/$name/metadata"
+    expected_version=${details[0]}-${details[1]}
+    archive=$d/$name-$expected_version-any.pkg.tar.zst
+    if [[ ! -f $archive || -L $archive || $(pacman -Qp -- "$archive") != "$name $expected_version" ]]; then
+        echo "Expected newly built archive for $name $expected_version" >&2
+        exit 1
+    fi
+    install -m 0644 -- "$archive" "$OUT/"
+done < "$B/plan/packages"
+
+verify_revisions() {
+    if [[ -n ${FURROS_PREVIOUS_REPO_DIR:-} ]]; then
+        python3 "$tool_dir/staged_packages.py" --verify-revisions "$FURROS_PREVIOUS_REPO_DIR" "$OUT"
+    fi
+}
+if [[ -n $only ]]; then
+    verify_revisions
+    printf 'Unsigned %s package ready at %s\n' "$only" "$OUT"
+    exit 0
+fi
 if [[ -n ${FURROS_NVIDIA_580_DIR:-} ]]; then
     nvidia_version=
     for name in nvidia-580xx-utils nvidia-580xx-dkms lib32-nvidia-580xx-utils; do
@@ -256,6 +274,7 @@ if [[ -n ${FURROS_WALLPAPER_PLAYERS_DIR:-} ]]; then
         install -m 0644 "${archives[0]}" "$OUT/"
     done
 fi
+verify_revisions
 if [[ -n $public_certificate ]]; then
     printf 'Unsigned packages ready at %s\n' "$OUT"
     exit 0

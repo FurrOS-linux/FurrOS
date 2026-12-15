@@ -3,6 +3,7 @@
 
 import argparse
 import codecs
+from contextlib import contextmanager
 import fcntl
 import json
 import logging
@@ -16,6 +17,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import uuid
 from mirrors import rank_mirrors
 from repo_urls import mirrorlist_text, repository_urls
 
@@ -24,12 +26,15 @@ CONF = Path("/etc/pacman.conf")
 KEYRINGS = Path("/usr/share/pacman/keyrings")
 MIRRORLIST = Path("/etc/pacman.d/furros-mirrorlist")
 STATE = Path("/var/lib/furros-migration/4.3")
+LOCAL_DB = Path("/var/lib/pacman/local")
+PACKAGE_CACHE = Path("/var/cache/pacman/pkg")
 TARGET_VERSION = "1.0-beta.4.3"
 BUILD_VERSION = "usr/share/furros/build-version"
 PREVIOUS_BOOT_STATE = Path("/var/lib/furros-migration/4.2/legacy-boot")
 LOG_DIR = Path("/var/log/furros-migration")
 FURROS_SETTINGS = Path("/etc/furros/settings.conf")
 EFI = Path("/sys/firmware/efi")
+SECURE_BOOT_VARIABLE = "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 LOG = logging.getLogger("furros.migration")
 REVOKED = "6D7CF8FE1B59637ACAA90BF66FA5E284DD02E46E"
 PACKAGES = (
@@ -53,6 +58,14 @@ NVIDIA_RUNTIME_PACKAGE = re.compile(r"(?:lib32-)?nvidia(?:-[a-z0-9]+)*-utils")
 DESKTOP_PREFERENCES = {"etc/xdg/kcminputrc", "etc/xdg/konsolerc", "etc/xdg/ksplashrc"}
 FIREFOX_POLICIES = "etc/firefox/policies/policies.json"
 SECTION = re.compile(r"(?m)^[ \t]*\[([^\]\n]+)\][ \t]*(?:\#.*)?$")
+PACKAGE_NAME = re.compile(r"[A-Za-z0-9@+_.-]+")
+PACKAGE_VERSION = re.compile(r"[A-Za-z0-9+_.:-]+")
+TRANSACTION_LINE = re.compile(r"([a-z0-9_-]+)/([A-Za-z0-9@+_.-]+) ([A-Za-z0-9+_.:-]+)")
+EFI_PARTITION_PATH = re.compile(r"(?i)\bHD\(\d+,GPT,([0-9a-f-]{36}),[0-9a-fx]+,[0-9a-fx]+\)")
+FURRBOOT_PATH = re.compile(
+    r"(?i)^/(?:File\(\\EFI\\FurrOS\\furrboot\.efi\)|\\EFI\\FurrOS\\furrboot\.efi)"
+    r"(?=$|\s|RC$|[0-9a-f]{8})"
+)
 
 
 class MigrationError(Exception):
@@ -101,12 +114,15 @@ def guided_backup():
             raise MigrationError("Создайте резервную копию и повторите запуск.")
 
 
-def apply_packages(config, operation, *packages, total=0):
+def apply_packages(config, operation, *packages, total=0, keyring=None):
+    command = ["pacman", "--config", str(config)]
+    if keyring is not None:
+        command.extend(("--gpgdir", str(keyring), "--cachedir", str(PACKAGE_CACHE)))
     if GUIDED:
-        run("env", "LC_ALL=C", "pacman", "--config", str(config), "--noconfirm",
+        run("env", "LC_ALL=C", *command, "--noconfirm",
             operation, *packages, capture=False, package_total=total)
     else:
-        run("pacman", "--config", str(config), operation, *packages, capture=False)
+        run(*command, operation, *packages, capture=False)
 
 
 def run(*args, capture=True, package_total=0):
@@ -144,7 +160,8 @@ def run(*args, capture=True, package_total=0):
             code = process.wait()
         LOG.info("Exit %d: %s", code, args[0])
         if code:
-            raise MigrationError(f"{args[0]} failed ({code}). See the migration log.")
+            program = "pacman" if args[:3] == ("env", "LC_ALL=C", "pacman") else args[0]
+            raise MigrationError(f"{program} failed ({code}). See the migration log.")
         return ""
     result = subprocess.run(args, encoding="utf-8", errors="replace", stdout=subprocess.PIPE if capture else None,
                             stderr=subprocess.PIPE if capture else None, check=False)
@@ -175,8 +192,12 @@ def fetch(url, target):
 def verify(gnupg, fingerprint, target):
     status = run("gpg", "--no-options", "--batch", "--homedir", str(gnupg), "--no-auto-key-retrieve",
                  "--assert-signer", fingerprint, "--status-fd", "1", "--verify", str(target) + ".sig", str(target))
-    records = {line.split()[1] for line in status.splitlines() if line.startswith("[GNUPG:] ")}
-    if "VALIDSIG" not in records or {"EXPSIG", "EXPKEYSIG", "REVKEYSIG"} & records:
+    records = [line.split()[1:] for line in status.splitlines() if line.startswith("[GNUPG:] ") and line.split()[1:]]
+    failures = {"BADSIG", "ERRSIG", "NO_PUBKEY", "EXPSIG", "EXPKEYSIG", "REVKEYSIG",
+                "KEYEXPIRED", "SIGEXPIRED", "KEYREVOKED"}
+    matching = any(row[0] == "VALIDSIG" and len(row) >= 10 and
+                   (row[1] == fingerprint or len(row) >= 11 and row[10] == fingerprint) for row in records)
+    if not matching or any(row[0] in failures for row in records):
         raise MigrationError(f"Expired, revoked or invalid signature for {target.name}.")
 
 
@@ -221,6 +242,68 @@ def arch_mirror_config(config, ranked, fallback):
         body = config[section.end():end].strip("\n")
         config = config[:section.end()] + "\n" + preferred + body + "\n" + remaining + config[end:]
     return config
+
+
+def frozen_transaction_config(base, source_config, database, stage, repositories, package_repo=None):
+    """Make the apply run use exactly the databases used for the printed plan."""
+    snapshot = stage / "checked-sync"
+    snapshot.mkdir(mode=0o755)
+    # The standalone launcher uses umask 077. Pacman's DownloadUser must
+    # traverse both levels to read the public databases via file://.
+    snapshot.chmod(0o711)
+    sections = list(SECTION.finditer(base))
+    options = next((base[match.start():sections[index + 1].start() if index + 1 < len(sections) else len(base)]
+                    for index, match in enumerate(sections) if match[1] == "options"), "")
+    if not options:
+        raise MigrationError("Missing [options] in the Pacman transaction configuration.")
+    content = [options.rstrip()]
+    for repository in repositories:
+        directory = snapshot / repository
+        directory.mkdir(mode=0o755)
+        directory.chmod(0o711)
+        name = f"{repository}.db"
+        origin = database / "sync" / name
+        if origin.is_symlink() or not origin.is_file() or not origin.stat().st_size:
+            raise MigrationError(f"No checked database for [{repository}].")
+        for suffix in ("", ".sig"):
+            source = origin.with_name(name + suffix)
+            if source.is_symlink():
+                raise MigrationError(f"Unexpected symlink for the [{repository}] database.")
+            if source.is_file():
+                destination = directory / source.name
+                shutil.copyfile(source, destination)
+                destination.chmod(0o644)
+        prefix = ("pacman-conf", "--config", str(source_config), "--repo", repository)
+        siglevel = run(*prefix, "SigLevel").split()
+        usage = run(*prefix, "Usage").split()
+        entries = [f"[{repository}]", f"Server = {directory.as_uri()}"]
+        if siglevel:
+            entries.append("SigLevel = " + " ".join(siglevel))
+        if usage:
+            entries.append("Usage = " + " ".join(usage))
+        content.append("\n".join(entries))
+    if package_repo is not None:
+        content.append(repo_block(package_repo.as_uri()).strip())
+    config = stage / "checked.conf"
+    config.write_text("\n\n".join(content) + "\n", encoding="utf-8")
+    prefix = ("pacman-conf", "--config", str(config))
+    names = [*repositories, *(["furros"] if package_repo is not None else [])]
+    if run(*prefix, "--repo-list").splitlines() != names:
+        raise MigrationError("Unexpected repository in the checked transaction.")
+    for repository in names:
+        repo_args = (*prefix, "--repo", repository)
+        directory = package_repo if repository == "furros" else snapshot / repository
+        if run(*repo_args, "Server").splitlines() != [directory.as_uri()]:
+            raise MigrationError(f"Unexpected database source for [{repository}].")
+        if run(*repo_args, "CacheServer").splitlines():
+            raise MigrationError(f"Unexpected remote package cache for [{repository}].")
+    return config
+
+
+def cache_transaction(config, database, keyring, operation, packages):
+    """Download only the checked versions before touching the installed packages."""
+    run("pacman", "--config", str(config), "--dbpath", str(database), "--gpgdir", str(keyring),
+        "--cachedir", str(PACKAGE_CACHE), operation, "--downloadonly", "--noconfirm", *packages, capture=False)
 
 
 def migration_profile(installed, repositories, pending, force_legacy=False):
@@ -279,13 +362,38 @@ def verify_nvidia_kernel(installed, rebuild=False):
     return rebuilt
 
 
-def machine(from_legacy=False):
-    release = Path("/etc/os-release").read_text(encoding="utf-8")
+def check_source_version(release, branded=None, *, allow_target=False):
+    observed = [value.strip('"') for key, _, value in (line.partition("=") for line in release.splitlines())
+                if key == "VERSION_ID" and value]
+    if branded is not None:
+        observed.append(branded)
+    if not observed:
+        raise MigrationError("Could not identify the installed FurrOS version.")
+    for version in observed:
+        match = re.fullmatch(r"1\.0-beta\.(\d+)\.(\d+)((?:\.\d+)*)", version)
+        if match:
+            branch, extra = (int(match[1]), int(match[2])), match[3]
+            if branch < (4, 3) or (branch == (4, 3) and not extra and allow_target):
+                continue
+        elif version == "1.0" and re.search(r'(?m)^BUILD_ID=(?:"rolling"|rolling)$', release):
+            continue
+        elif re.fullmatch(r"\d+(?:\.\d+)+(?:[A-Za-z0-9.+-]*)", version):
+            raise MigrationError(f"FurrOS {version} is outside this migration's source versions. Use furros-update.")
+        else:
+            raise MigrationError(f"Unrecognized installed FurrOS version {version!r}.")
+        raise MigrationError(f"FurrOS {version} does not need migration to 4.3. Use furros-update.")
+
+
+def machine(from_legacy=False, recovering=False, allow_target=False):
+    release = migration_identity(recovering)
     for line in release.splitlines():
         if line.partition("=")[0] in {"ID", "VERSION", "VERSION_ID", "BUILD_ID", "IMAGE_VERSION"}:
             LOG.info("Installed release: %s", line)
     if os.uname().machine != "x86_64" or not re.search(r'(?m)^ID=(?:"furros"|furros)$', release):
         raise MigrationError("Only installed FurrOS on x86_64 is supported.")
+    build = Path("/") / BUILD_VERSION
+    check_source_version(release, build.read_text(encoding="utf-8").strip() if build.is_file() else None,
+                         allow_target=allow_target)
     if Path("/run/archiso").exists() or Path("/var/lib/pacman/db.lck").exists():
         raise MigrationError("Use the installed system and close other Pacman processes first.")
     if PREVIOUS_BOOT_STATE.is_file() and PREVIOUS_BOOT_STATE.read_text(encoding="utf-8").strip() != "complete":
@@ -305,7 +413,7 @@ def machine(from_legacy=False):
         raise MigrationError("Untested bootloader, kernel, desktop or driver: " + ", ".join(sorted(set(unsupported))))
     if not legacy_profile and not {"linux", "grub"} <= set(installed):
         raise MigrationError("This migration requires the stock Arch linux kernel and GRUB.")
-    if nvidia_kernel_packages(installed):
+    if nvidia_kernel_packages(installed) and not recovering:
         if uses_nvidia_dkms(installed):
             for command in ("dkms", "modinfo"):
                 if not shutil.which(command):
@@ -313,7 +421,7 @@ def machine(from_legacy=False):
             LOG.info("NVIDIA DKMS detected. The plan includes Arch linux-headers and verifies the module before reboot.")
         else:
             verify_nvidia_kernel(installed)
-    elif Path("/sys/module/nvidia").is_dir():
+    elif not nvidia_kernel_packages(installed) and Path("/sys/module/nvidia").is_dir():
         raise MigrationError("The NVIDIA kernel module is loaded without a supported driver package.")
     elif nvidia:
         LOG.info("Keeping NVIDIA userspace packages with no active NVIDIA kernel driver: %s", ", ".join(sorted(nvidia)))
@@ -322,11 +430,65 @@ def machine(from_legacy=False):
     return installed, legacy_profile
 
 
-def verify_stock_boot(boot_hint="Select Standard kernel in the FurrBoot menu and run migration again."):
+def stock_entry(esp, *, main_only=False):
+    """Match the normal boot pair, never a snapshot or safe-graphics rescue entry."""
+    entries = []
+    for path in sorted((esp / "loader/entries").glob("*.conf")):
+        if path.is_symlink() or not path.is_file() or re.search(r"\+0(?:-\d+)?\.conf$", path.name):
+            continue
+        fields = {}
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            parts = line.split(maxsplit=1)
+            if len(parts) == 2:
+                fields.setdefault(parts[0], []).append(parts[1].strip())
+        kind = fields.get("furrboot-kind")
+        if kind != ["main"] and (main_only or kind != ["kernel"]):
+            continue
+        kernels = fields.get("linux", [])
+        if len(kernels) != 1:
+            continue
+        kernel = kernels[0]
+        if ".." in PurePosixPath(kernel).parts:
+            continue
+        if kernel == "/furrboot/kernels/linux/vmlinuz":
+            initrd = "/furrboot/kernels/linux/initramfs.img"
+        elif kernel.startswith("/") and kernel.endswith("/vmlinuz-linux"):
+            initrd = kernel.removesuffix("vmlinuz-linux") + "initramfs-linux.img"
+        else:
+            continue
+        if fields.get("initrd") != [initrd]:
+            continue
+        LOG.info("Stock linux entry %s (%s): %s, %s", path.name, kind[0], kernel, initrd)
+        entries.append(kind[0])
+    if "main" in entries:
+        return "main"
+    if "kernel" in entries:
+        return "kernel"
+    raise MigrationError(
+        "В FurrBoot не найдена ожидаемая запись для linux с соответствующим initramfs. "
+        "Сохраните отчёт. Не удаляйте рабочее ядро и не продолжайте переход."
+        if GUIDED else "FurrBoot has no matching normal stock linux entry. Keep the working kernel and save the report."
+    )
+
+
+def reboot_hint(kind):
+    if GUIDED:
+        item = ("на главном экране FurrBoot выберите «FurrOS» с подписью «Стандартное ядро»"
+                if kind == "main" else "в списке ядер FurrBoot выберите «Стандартное ядро» (linux)")
+        return f"Перезагрузитесь, {item} и повторите запуск мигратора. Не выбирайте linux-furros или Zen."
+    item = ("the FurrOS tile marked Standard kernel on the main screen"
+            if kind == "main" else "Standard kernel (linux) in the FurrBoot kernel list")
+    return f"Reboot, select {item} and rerun the same migration command. Do not select linux-furros or Zen."
+
+
+def verify_stock_boot():
     kernel = os.uname().release
     pkgbase = Path("/usr/lib/modules") / kernel / "pkgbase"
     if not pkgbase.is_file() or pkgbase.read_text(encoding="utf-8").strip() != "linux":
-        raise MigrationError(boot_hint)
+        LOG.warning("Wrong running kernel %s after phase 1", kernel)
+        hint = reboot_hint(stock_entry(legacy_esp()))
+        prefix = "Сейчас загружено ядро" if GUIDED else "Running kernel"
+        raise MigrationError(f"{prefix} {kernel}. {hint}")
     if run("pacman", "-Qqo", str(pkgbase)).strip() != "linux":
         raise MigrationError("The running kernel's files do not belong to Arch's linux package.")
     LOG.info("Verified running stock linux kernel %s", kernel)
@@ -361,22 +523,37 @@ def firmware_boot_records():
                              "See the migration log.") from error
 
 
+def check_secure_boot():
+    if not EFI.is_dir():
+        return
+    variable = EFI / "efivars" / SECURE_BOOT_VARIABLE
+    try:
+        data = variable.read_bytes()
+    except FileNotFoundError:
+        LOG.info("The Secure Boot firmware variable is unavailable.")
+        return
+    if len(data) != 5 or data[4] not in {0, 1}:
+        raise MigrationError("Unexpected Secure Boot firmware variable. Leave the existing boot path unchanged.")
+    if data[4] == 1:
+        raise MigrationError("This migration does not support a Secure Boot signing setup. Keep the existing boot path.")
+
+
 def legacy_esp():
     records = firmware_boot_records()
     current = re.search(r"(?m)^BootCurrent:\s*([0-9A-Fa-f]{4})\s*$", records)
     if not current:
         raise MigrationError("UEFI variables are readable, but the firmware did not report BootCurrent. "
                              "Boot the installed system from its FurrBoot UEFI entry.")
-    entry = re.search(rf"(?im)^Boot{current[1]}\*?\s+([^\n]+)", records)
-    if not entry or not re.search(r"(?i)\\EFI\\FurrOS\\furrboot\.efi(?=\)|\s|RC$|[0-9a-f]{8}|$)", entry[1]):
+    entries = re.findall(rf"(?im)^Boot{current[1]}\*?[ \t]+([^\n]+)", records)
+    partition = EFI_PARTITION_PATH.search(entries[0]) if len(entries) == 1 else None
+    if not partition or not FURRBOOT_PATH.match(entries[0][partition.end():]):
         raise MigrationError("Boot from your existing FurrBoot entry before running legacy migration.")
-    partition = re.search(r"(?i)HD\(\d+,GPT,([0-9a-f-]{36}),", entry[1])
     esp = run("bootctl", "--print-esp-path").strip()
     if esp not in {"/boot", "/boot/efi", "/efi"}:
         raise MigrationError("Mount the existing FurrBoot EFI partition before migrating.")
     mount = run("findmnt", "-rn", "--mountpoint", esp, "--output", "FSTYPE,PARTUUID,OPTIONS").splitlines()
     fat = [line.split() for line in mount if line.split() and line.split()[0] == "vfat"]
-    if (not partition or len(fat) != 1 or len(fat[0]) != 3
+    if (len(fat) != 1 or len(fat[0]) != 3
             or fat[0][1].lower() != partition[1].lower() or "rw" not in fat[0][2].split(",")):
         raise MigrationError("The writable FurrBoot ESP must match BootCurrent by GPT PARTUUID.")
     if not (Path(esp) / "EFI/FurrOS/furrboot.efi").is_file() or not shutil.which("furrboot-update"):
@@ -387,10 +564,103 @@ def legacy_esp():
     return Path(esp)
 
 
+def grub_esp():
+    if not EFI.is_dir():
+        return None
+    esp = run("bootctl", "--print-esp-path").strip()
+    if esp not in {"/boot", "/boot/efi", "/efi"}:
+        raise MigrationError("Mount the existing EFI system partition before migrating.")
+    records = firmware_boot_records()
+    current = re.search(r"(?m)^BootCurrent:[ \t]*([0-9A-Fa-f]{4})[ \t]*$", records)
+    paths = re.findall(rf"(?im)^Boot{current[1]}\*?[ \t]+([^\n]+)", records) if current else []
+    partition = EFI_PARTITION_PATH.search(paths[0]) if len(paths) == 1 else None
+    mount = run("findmnt", "-rn", "--mountpoint", esp, "--output", "FSTYPE,PARTUUID,OPTIONS").split()
+    if (not partition or len(mount) != 3 or mount[0] != "vfat" or mount[1].lower() != partition[1].lower()
+            or "rw" not in mount[2].split(",")):
+        raise MigrationError("The writable EFI system partition must match BootCurrent by GPT PARTUUID.")
+    return Path(esp)
+
+
+def mounted_filesystem(target):
+    mounts = json.loads(run("findmnt", "--json", "--list", "--target", target, "--output",
+                            "TARGET,SOURCE,FSTYPE,UUID,PARTUUID,OPTIONS"))["filesystems"]
+    if len(mounts or []) != 1:
+        raise MigrationError(f"Could not identify the mounted filesystem for {target}.")
+    return mounts[0]
+
+
+def filesystem_identity(mount):
+    if not mount.get("uuid") and not mount.get("partuuid"):
+        raise MigrationError(f"No stable filesystem identifier at {mount.get('target')}.")
+    source = mount.get("source") or ""
+    subvolume = source.partition("[")[2]
+    return [mount.get(key) for key in ("target", "fstype", "uuid", "partuuid")] + [subvolume]
+
+
+def read_boot_scope(path):
+    if path.is_symlink() or path.exists() and not path.is_file():
+        raise MigrationError("Unexpected boot backup identity file.")
+    if not path.is_file():
+        return None
+    result = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(result, dict):
+        raise MigrationError("Invalid boot backup identity file.")
+    return result
+
+
+def migration_identity(recovering):
+    release = Path("/etc/os-release").read_text(encoding="utf-8")
+    if recovering and re.search(r'(?m)^ID=(?:"arch"|arch)$', release):
+        identity = STATE / "os-release.before"
+        scope = read_boot_scope(STATE / "boot-scope.json")
+        if (identity.is_file() and not identity.is_symlink() and scope is not None
+                and scope.get("root") == filesystem_identity(mounted_filesystem("/"))):
+            LOG.warning("Recovered the FurrOS identity from the backup after an interrupted filesystem package update")
+            return identity.read_text(encoding="utf-8")
+    return release
+
+
+def verify_boot_scope(esp, *, save=False):
+    """Make sure updates reach the mounted /boot and the same ESP as the backup."""
+    fstab = json.loads(run("findmnt", "--fstab", "--evaluate", "--json", "--list",
+                           "--output", "TARGET,SOURCE,FSTYPE"))["filesystems"]
+    expected = [entry for entry in fstab or [] if entry.get("target") == "/boot"]
+    if len(expected) > 1:
+        raise MigrationError("More than one /boot mount in /etc/fstab.")
+    actual = mounted_filesystem("/boot")
+    if "rw" not in (actual.get("options") or "").split(","):
+        raise MigrationError("/boot is not on a writable mounted filesystem.")
+    source = (actual.get("source") or "").split("[", 1)[0]
+    if expected and (actual.get("target") != "/boot" or os.path.realpath(source) != os.path.realpath(expected[0]["source"])):
+        raise MigrationError("Mount the /boot filesystem from /etc/fstab before applying the migration.")
+    # Keep persistent identifiers, avoiding the unstable /dev/sdX spelling.
+    scopes = {"boot": filesystem_identity(actual), "esp": None,
+              "root": filesystem_identity(mounted_filesystem("/"))}
+    if esp is not None:
+        mounted = run("findmnt", "-rn", "--mountpoint", str(esp), "--output", "PARTUUID").strip()
+        if not re.fullmatch(r"[a-fA-F0-9-]{36}", mounted):
+            raise MigrationError("The mounted EFI system partition has no valid GPT PARTUUID.")
+        scopes["esp"] = [str(esp), mounted.lower()]
+    path = STATE / "boot-scope.json"
+    previous = read_boot_scope(path)
+    if previous is not None:
+        if previous.get("root") is None:
+            legacy_scope = {"boot": scopes["boot"][:-1], "esp": scopes["esp"]}
+            if previous == legacy_scope:
+                if save:
+                    atomic_text(path, json.dumps(scopes, sort_keys=True) + "\n")
+                return
+        if previous != scopes:
+            raise MigrationError("The /boot or EFI filesystem changed since the migration backup was made.")
+    elif save:
+        atomic_text(path, json.dumps(scopes, sort_keys=True) + "\n")
+
+
 def backup_boot(esp):
     backup = STATE / "boot-recovery"
     backup.mkdir(mode=0o700, exist_ok=True)
-    if (backup / "ready").is_file():
+    if (backup / "ready").exists() or (backup / "ready").is_symlink():
+        verify_boot_backup(esp)
         return
     atomic_text(backup / "mounts.txt", run(
         "findmnt", "-rn", "--output", "TARGET,SOURCE,FSTYPE,UUID,PARTUUID"
@@ -410,7 +680,23 @@ def backup_boot(esp):
     atomic_text(backup / "ready", "complete\n")
 
 
-def legacy_resume():
+def verify_boot_backup(esp):
+    backup = STATE / "boot-recovery"
+    ready = backup / "ready"
+    if backup.is_symlink() or ready.is_symlink() or not ready.is_file() or ready.read_text(encoding="utf-8").strip() != "complete":
+        raise MigrationError("The boot recovery backup is missing or incomplete.")
+    names = ("boot", "esp") if esp is not None and esp != Path("/boot") else ("boot",)
+    for name in names:
+        archive, checksum = backup / f"{name}.tar", backup / f"{name}.sha256"
+        if any(path.is_symlink() or not path.is_file() for path in (archive, checksum)):
+            raise MigrationError(f"The {name} recovery archive or checksum is missing.")
+        expected = checksum.read_text(encoding="utf-8").split(maxsplit=1)
+        if (not expected or not re.fullmatch(r"[a-f0-9]{64}", expected[0])
+                or run("sha256sum", str(archive)).split(maxsplit=1)[0] != expected[0]):
+            raise MigrationError(f"The {name} recovery archive checksum does not match.")
+
+
+def legacy_resume(release_journal=None):
     if STATE.is_symlink() or STATE.exists() and (STATE.stat().st_uid != 0 or STATE.stat().st_mode & 0o077):
         raise MigrationError(f"Expected a private root-owned backup directory: {STATE}.")
     marker = STATE / "legacy-boot"
@@ -424,27 +710,40 @@ def legacy_resume():
         return marker, boot_id, "complete"
     if phase == "arch-installed":
         return marker, boot_id, "arch-installed"
+    if phase == "arch-installing":
+        return marker, boot_id, "arch-installing"
+    try:
+        if str(uuid.UUID(phase)) != phase:
+            raise ValueError(phase)
+    except ValueError as error:
+        raise MigrationError("Invalid legacy migration state. Keep the backup and consult the migration log.") from error
     if phase == boot_id:
-        raise MigrationError("Reboot into Standard kernel in FurrBoot, then run migration again.")
-    verify_stock_boot()
+        raise MigrationError(reboot_hint(stock_entry(legacy_esp())))
+    if not (release_journal is not None and release_journal.get("legacy") is True
+            and release_journal.get("boot_id") == boot_id and release_journal.get("kernel") == os.uname().release):
+        verify_stock_boot()
+    else:
+        LOG.info("Retrying the release transaction in the verified stock-kernel boot session")
     return marker, boot_id, True
 
 
 def update_furrboot(esp, make_default=False):
+    previous = None
     if make_default:
-        settings = FURROS_SETTINGS.read_text(encoding="utf-8") if FURROS_SETTINGS.exists() else ""
-        settings = [line for line in settings.splitlines() if not line.startswith("KERNEL=")]
+        previous = FURROS_SETTINGS.read_text(encoding="utf-8") if FURROS_SETTINGS.exists() else None
+        settings = [line for line in (previous or "").splitlines() if not re.match(r"\s*KERNEL\s*=", line)]
         atomic_text(FURROS_SETTINGS, "\n".join([*settings, "KERNEL=linux", ""]))
-    run("furrboot-update", "--boot", str(esp), capture=False)
-    for entry in (esp / "loader/entries").glob("*.conf"):
-        text = entry.read_text(encoding="utf-8")
-        if (not make_default or re.search(r"(?m)^furrboot-kind main$", text)) and re.search(
-            r"(?m)^linux\s+(?:\S*/vmlinuz-linux|/furrboot/kernels/linux/vmlinuz)\s*$", text
-        ) and re.search(
-            r"(?m)^initrd\s+(?:\S*/initramfs-linux\.img|/furrboot/kernels/linux/initramfs\.img)\s*$", text
-        ):
-            return
-    raise MigrationError("FurrBoot did not generate the expected entry for the stock Arch kernel.")
+    try:
+        run("furrboot-update", "--boot", str(esp), capture=False)
+        return stock_entry(esp, main_only=make_default)
+    except (MigrationError, OSError):
+        if make_default:
+            if previous is None:
+                FURROS_SETTINGS.unlink(missing_ok=True)
+                sync_directory(FURROS_SETTINGS.parent)
+            else:
+                atomic_text(FURROS_SETTINGS, previous)
+        raise
 
 
 def local_package_signature_options(config):
@@ -496,6 +795,8 @@ def legacy_arch_packages(pacman, repositories, installed):
 
 def release_bundle(bundle, stage):
     manifest = json.loads((bundle / "repository.json").read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("fingerprint"), str):
+        raise MigrationError("Invalid repository manifest in the release bundle.")
     mirrors = manifest.get("mirrors", [manifest.get("url")])
     try:
         if not isinstance(mirrors, list):
@@ -512,11 +813,12 @@ def release_bundle(bundle, stage):
     gnupg.mkdir(mode=0o700)
     records = run("gpg", "--no-options", "--homedir", str(gnupg), "--with-colons", "--show-keys", str(key))
     rows = [line.split(":") for line in records.splitlines()]
-    fingerprints = [row[9] for row in rows if row[0] == "fpr"]
-    primary = [row for row in rows if row[0] == "pub"]
-    if len(primary) != 1 or not fingerprints or fingerprints[0] != fingerprint:
+    primary = [index for index, row in enumerate(rows) if row[0] == "pub"]
+    if (len(primary) != 1 or primary[0] + 1 >= len(rows)
+            or rows[primary[0] + 1][0] != "fpr" or len(rows[primary[0] + 1]) <= 9
+            or rows[primary[0] + 1][9] != fingerprint):
         raise MigrationError("Repository key does not match the fingerprint in the release bundle.")
-    if primary[0][1] in {"r", "e", "d", "i"}:
+    if len(rows[primary[0]]) < 2 or rows[primary[0]][1] in {"r", "e", "d", "i"}:
         raise MigrationError("Repository certificate is revoked, expired or unusable.")
     run("gpg", "--no-options", "--batch", "--no-autostart", "--homedir", str(gnupg), "--import", str(key))
     return urls, fingerprint, key, gnupg
@@ -575,7 +877,7 @@ def download_repository(urls, stage, gnupg, fingerprint):
 
 def owners():
     found = {}
-    for manifest in Path("/var/lib/pacman/local").glob("*/files"):
+    for manifest in LOCAL_DB.glob("*/files"):
         owner = manifest.parent.name.rsplit("-", 2)[0]
         parts = manifest.read_text(encoding="utf-8").split("\n\n")
         for part in parts:
@@ -631,6 +933,7 @@ def copy_once(path, relative):
     backup.parent.mkdir(parents=True, exist_ok=True)
     if path.is_symlink():
         backup.symlink_to(os.readlink(path))
+        sync_directory(backup.parent)
         return
     with tempfile.NamedTemporaryFile(dir=backup.parent, delete=False) as out:
         temporary = Path(out.name)
@@ -641,8 +944,18 @@ def copy_once(path, relative):
             os.fsync(target.fileno())
         shutil.copystat(path, temporary)
         temporary.replace(backup)
+        sync_directory(backup.parent)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def sync_directory(path):
+    if os.name == "posix":
+        descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
 
 
 def atomic_text(path, text):
@@ -660,8 +973,104 @@ def atomic_text(path, text):
     try:
         temporary.chmod(permissions)
         temporary.replace(path)
+        sync_directory(path.parent)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def validate_state():
+    if STATE.is_symlink() or STATE.exists() and (
+        not STATE.is_dir() or STATE.stat().st_uid != 0 or STATE.stat().st_mode & 0o077
+    ):
+        raise MigrationError(f"Expected a private root-owned backup directory: {STATE}.")
+
+
+def read_transaction(name):
+    path = STATE / f"{name}-transaction.json"
+    if path.is_symlink() or path.exists() and not path.is_file():
+        raise MigrationError(f"Unexpected migration journal: {path}.")
+    if not path.exists():
+        return None
+    journal = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(journal, dict) or journal.get("format") != 1
+            or journal.get("target") != TARGET_VERSION or journal.get("phase") != name
+            or type(journal.get("finished")) is not bool
+            or not isinstance(journal.get("packages"), dict) or not journal["packages"]
+            or any(not PACKAGE_NAME.fullmatch(pkg) or not isinstance(entry, dict)
+                   or not isinstance(entry.get("version"), str) or not PACKAGE_VERSION.fullmatch(entry["version"])
+                   or ("before" not in entry) or (entry["before"] is not None and
+                   (not isinstance(entry["before"], list) or len(entry["before"]) != 4
+                    or any(type(value) is not int for value in entry["before"])))
+                   for pkg, entry in journal["packages"].items())):
+        raise MigrationError(f"Invalid migration journal: {path}. Keep the backup and migration log.")
+    return journal
+
+
+def package_stamp(name, version):
+    if version is None:
+        return None
+    try:
+        desc = (LOCAL_DB / f"{name}-{version}" / "desc").lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(desc.st_mode):
+        raise MigrationError(f"Unexpected Pacman database entry for {name}.")
+    return [desc.st_ino, desc.st_ctime_ns, desc.st_mtime_ns, desc.st_size]
+
+
+def transaction_applied(journal, installed):
+    if journal is None:
+        return False
+    for name, entry in journal["packages"].items():
+        version = installed.get(name)
+        if version != entry["version"]:
+            return False
+        if not journal["finished"]:
+            stamp = package_stamp(name, version)
+            if stamp is None or stamp == entry["before"]:
+                return False
+    return True
+
+
+def record_transaction(phase, planned, installed, **context):
+    journal = {
+        "format": 1, "target": TARGET_VERSION, "phase": phase, "finished": False,
+        "packages": {name: {"version": version, "before": package_stamp(name, installed.get(name))}
+                     for name, (_, version) in planned.items()},
+        **context,
+    }
+    write_transaction(journal)
+    return journal
+
+
+def write_transaction(journal):
+    atomic_text(STATE / f'{journal["phase"]}-transaction.json',
+                json.dumps(journal, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def mark_applied(journal, installed):
+    if any(installed.get(name) != entry["version"] for name, entry in journal["packages"].items()):
+        raise MigrationError("Installed package versions differ from the approved transaction.")
+    journal["finished"] = True
+    write_transaction(journal)
+
+
+def parse_transaction(text, allowed):
+    plan = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        match = TRANSACTION_LINE.fullmatch(line)
+        if not match or match[1] not in allowed or match[2] in plan:
+            raise MigrationError("Pacman returned an unexpected or duplicate planned package.")
+        plan[match[2]] = (match[1], match[3])
+    if not plan:
+        raise MigrationError("Pacman did not return the expected package plan.")
+    return plan
+
+
+def installed_versions():
+    return dict(line.split(maxsplit=1) for line in run("pacman", "-Q").splitlines())
 
 
 def preserve_preferences(configs):
@@ -696,41 +1105,119 @@ def preserve_preferences(configs):
         atomic_text(path, json.dumps(merged, ensure_ascii=False, indent=2) + "\n")
 
 
+def finish_arch_phase(esp, marker, boot_id, installed, config):
+    verify_boot_scope(esp, save=True)
+    verify_boot_backup(esp)
+    verify_nvidia_kernel(installed, rebuild=True)
+    run("mkinitcpio", "-p", "linux", capture=False)
+    kind = update_furrboot(esp)
+    atomic_text(CONF, config)
+    atomic_text(marker, boot_id + "\n")
+    progress("Загрузка", 100, "Штатное ядро добавлено в меню")
+    print("🐾 Этап 1 завершён." if GUIDED else "Phase 1 complete.", reboot_hint(kind))
+
+
+def finish_release(esp, from_legacy, installed, journal):
+    config = journal.get("config")
+    configs = journal.get("preferences")
+    urls = journal.get("mirrors")
+    if not isinstance(config, str) or not isinstance(configs, list) or not isinstance(urls, list):
+        raise MigrationError("Invalid pending release configuration in the migration journal.")
+    if journal.get("legacy") is not from_legacy:
+        raise MigrationError("Pending package transaction is for a different boot profile.")
+    if not set(PACKAGES) <= journal["packages"].keys() or any(
+        installed.get(name) != journal["packages"][name]["version"] for name in PACKAGES
+    ):
+        raise MigrationError("Pacman did not install the verified package versions.")
+    if (Path("/") / BUILD_VERSION).read_text(encoding="utf-8").strip() != TARGET_VERSION:
+        raise MigrationError(f"The installed build version is not {TARGET_VERSION}.")
+    verify_boot_scope(esp, save=True)
+    verify_boot_backup(esp)
+    run("pacman", "-Qk", *PACKAGES)
+    installed_release = Path("/etc/os-release").read_text(encoding="utf-8")
+    expected_release = rf'(?m)^VERSION_ID=(?:"{re.escape(TARGET_VERSION)}"|{re.escape(TARGET_VERSION)})$'
+    if not re.search(expected_release, installed_release):
+        run("/usr/local/bin/furros-brand")
+        if not re.search(expected_release, Path("/etc/os-release").read_text(encoding="utf-8")):
+            raise MigrationError("The installed FurrOS release identity was not restored.")
+    verify_nvidia_kernel(installed, rebuild=True)
+    run("mkinitcpio", "-p", "linux", capture=False)
+    if from_legacy:
+        update_furrboot(esp, make_default=True)
+    else:
+        for path in ("/boot/vmlinuz-linux", "/boot/initramfs-linux.img", "/boot/grub/grub.cfg"):
+            artifact = Path(path)
+            if not artifact.is_file() or not artifact.stat().st_size:
+                raise MigrationError(f"Missing stock GRUB boot file: {path}. Keep the current boot entry.")
+        run("grub-script-check", "/boot/grub/grub.cfg")
+    progress("Загрузка", 0, "Проверяю версии и сохраняю настройки")
+    preserve_preferences(set(configs) & (DESKTOP_PREFERENCES | {FIREFOX_POLICIES}))
+    if has_system_key(REVOKED):
+        run("pacman-key", "--delete", REVOKED)
+    atomic_text(MIRRORLIST, mirrorlist_text(repository_urls(urls)))
+    atomic_text(CONF, config + "\n[furros]\nSigLevel = PackageRequired DatabaseRequired TrustedOnly\n"
+                "Include = /etc/pacman.d/furros-mirrorlist\n")
+    if from_legacy:
+        atomic_text(STATE / "legacy-boot", "complete\n")
+    atomic_text(STATE / "guided-complete", "4.3\n")
+    if GUIDED:
+        progress("Загрузка", 100, "FurrOS 4.3 готова")
+        print("🐾 Миграция завершена. Перезагрузитесь обычным способом.")
+        print(f"   Резервные копии: {STATE}")
+    else:
+        print(f"Migration complete. Backups: {STATE}. Reboot before using furros-update.")
+
+
 def migrate(bundle, check, from_legacy=False):
     LOG.info("Checking the installed system")
     progress("Проверка", 0, "Определяю систему")
-    if GUIDED and (STATE / "guided-complete").is_file():
-        print("🐾 Миграция 4.3 уже завершена.")
+    validate_state()
+    complete = STATE / "guided-complete"
+    if complete.is_symlink() or complete.exists() and not complete.is_file():
+        raise MigrationError("Unexpected migration completion marker.")
+    if complete.is_file():
+        if complete.read_text(encoding="utf-8").strip() != "4.3":
+            raise MigrationError("Invalid migration completion marker.")
+        print("🐾 Миграция 4.3 уже завершена." if GUIDED else "FurrOS 4.3 migration already completed.")
         return
-    installed, from_legacy = machine(from_legacy)
-    esp = None
+    release_journal = read_transaction("release")
+    arch_journal = read_transaction("arch")
+    installed, from_legacy = machine(from_legacy, recovering=bool(release_journal or arch_journal),
+                                    allow_target=release_journal is not None)
     if CONF.is_symlink() or MIRRORLIST.is_symlink():
         raise MigrationError("Pacman config and the FurrOS mirrorlist must not be symbolic links.")
+    check_secure_boot()
+    esp = legacy_esp() if from_legacy else grub_esp()
+    verify_boot_scope(esp)
+    if release_journal is not None and release_journal.get("legacy") is not from_legacy:
+        raise MigrationError("Pending package transaction is for a different boot profile.")
+    if transaction_applied(release_journal, installed):
+        if check:
+            print("Verified package transaction completed. Configuration and boot checks still need the apply run.")
+            return
+        mark_applied(release_journal, installed)
+        finish_release(esp, from_legacy, installed, release_journal)
+        return
     if from_legacy:
-        marker, boot_id, resume = legacy_resume()
+        marker, boot_id, resume = legacy_resume(release_journal)
         if resume == "complete":
             print("FurrOS 4.3 migration already completed.")
             return
-        esp = legacy_esp()
+        if resume == "arch-installing":
+            if arch_journal is None:
+                raise MigrationError("Missing recovery journal for the interrupted Arch transaction.")
+            resume = "arch-installed" if transaction_applied(arch_journal, installed) else False
         if resume == "arch-installed":
             print("Phase 1 packages installed. FurrBoot menu generation still pending.")
             if not check:
-                verify_nvidia_kernel(installed, rebuild=True)
-                run("mkinitcpio", "-p", "linux", capture=False)
-                update_furrboot(esp)
-                atomic_text(CONF, legacy_arch_config(
+                config = arch_journal.get("config") if arch_journal else legacy_arch_config(
                     CONF.read_text(encoding="utf-8"), STATE / "pacman.conf.before"
-                ))
-                atomic_text(marker, boot_id + "\n")
-                print("Reboot into Standard kernel in FurrBoot, then rerun the same command.")
+                )
+                if not isinstance(config, str):
+                    raise MigrationError("Invalid saved Pacman configuration in the Arch migration journal.")
+                atomic_text(marker, "arch-installed\n")
+                finish_arch_phase(esp, marker, boot_id, installed, config)
             return
-    if esp is None and Path("/sys/firmware/efi/efivars").is_dir():
-        mounted = Path(run("bootctl", "--print-esp-path").strip())
-        if not mounted.is_absolute() or run(
-            "findmnt", "-rn", "--mountpoint", str(mounted), "--output", "FSTYPE"
-        ).splitlines().count("vfat") != 1:
-            raise MigrationError("Mount the EFI system partition before migrating.")
-        esp = mounted
     original = CONF.read_text(encoding="utf-8")
     saved_config = (legacy_arch_config(original, STATE / "pacman.conf.before" if resume else None)
                     if from_legacy else clean_config(original))
@@ -742,14 +1229,17 @@ def migrate(bundle, check, from_legacy=False):
         urls, fingerprint, key, gnupg = release_bundle(bundle, stage)
         config = stage / "pacman.conf"
         config.write_text(base, encoding="utf-8")
-        repos = set(run("pacman-conf", "--config", str(config), "--repo-list").splitlines())
-        if not {"core", "extra"} <= repos <= ARCH_REPOS:
+        repositories = run("pacman-conf", "--config", str(config), "--repo-list").splitlines()
+        repos = set(repositories)
+        if not {"core", "extra"} <= repos <= ARCH_REPOS or len(repositories) != len(repos):
             raise MigrationError("Unsupported effective Pacman configuration: " + ", ".join(sorted(repos)))
         expected_paths = {"RootDir": "/", "DBPath": "/var/lib/pacman", "GPGDir": "/etc/pacman.d/gnupg"}
         for option, expected in expected_paths.items():
             path = run("pacman-conf", "--config", str(config), option).strip()
             if not path or Path(path) != Path(expected):
                 raise MigrationError(f"Unexpected Pacman {option}: {path}")
+        if run("pacman-conf", "--config", str(config), "XferCommand").strip():
+            raise MigrationError("This migration does not support a custom Pacman download command.")
         default_siglevel = set(run("pacman-conf", "--config", str(config), "SigLevel").split())
         for repository in sorted(repos):
             siglevel = set(run("pacman-conf", "--config", str(config), "--repo", repository, "SigLevel").split())
@@ -782,7 +1272,7 @@ def migrate(bundle, check, from_legacy=False):
         database = stage / "plan-db"
         sync_database = database / "sync"
         sync_database.mkdir(parents=True)
-        shutil.copytree(Path("/var/lib/pacman/local"), database / "local", symlinks=True)
+        shutil.copytree(LOCAL_DB, database / "local", symlinks=True)
         (database / "local").chmod(0o700)
         # Pacman creates its own writable download directory beneath sync for DownloadUser.
         stage.chmod(0o711)
@@ -804,28 +1294,34 @@ def migrate(bundle, check, from_legacy=False):
         finally:
             run("gpgconf", "--homedir", str(plan_keyring), "--kill", "gpg-agent")
         plan = ("pacman", "--config", str(plan_conf), "--dbpath", str(database),
-                "--gpgdir", str(plan_keyring))
+                "--gpgdir", str(plan_keyring), "--logfile", str(stage / "pacman-plan.log"))
         progress("Проверка", 50, "Проверяю зависимости Pacman")
         run(*plan, "-Sy")
         arch_packages = legacy_arch_packages(plan, repos, installed) if from_legacy and not resume else []
         dkms_targets = ["linux-headers"] if uses_nvidia_dkms(installed) else []
         updater_tools = [name for name in ("pacman-contrib", "fakeroot") if name not in installed]
-        install_targets = [*PACKAGES, *dkms_targets, *updater_tools]
+        install_targets = [*(f"furros/{package}" for package in PACKAGES), *dkms_targets, *updater_tools]
         if arch_packages:
             arch_packages = sorted(set(arch_packages + dkms_targets))
             config.write_text(base, encoding="utf-8")
             transaction = run("pacman", "--config", str(config), "--dbpath", str(database),
-                "--gpgdir", str(plan_keyring), "-Suu",
+                "--gpgdir", str(plan_keyring), "--logfile", str(stage / "pacman-plan.log"), "-Suu",
                 "--print", "--print-format", "%r/%n %v", *arch_packages)
         else:
             transaction = run(*plan, "-Su", "--print", "--print-format", "%r/%n %v", *install_targets)
-        planned = {match[2]: match[1] for match in re.finditer(
-            r"(?m)^([a-z0-9_-]+)/([^ \n]+) [^ \n]+$", transaction
-        )}
+        planned = parse_transaction(transaction, ARCH_REPOS if arch_packages else ARCH_REPOS | {"furros"})
+        if arch_packages and ("linux" not in planned or not set(arch_packages) <= planned.keys()):
+            raise MigrationError("The Arch transaction would skip required replacement packages.")
+        if not arch_packages and any(
+            planned.get(package) != ("furros", targets[package][0]) for package in PACKAGES
+        ):
+            raise MigrationError("The Pacman plan does not contain the verified FurrOS package versions.")
+        checked = frozen_transaction_config(base, config if arch_packages else plan_conf, database, stage,
+                                            repositories, None if arch_packages else repo)
         if dkms_targets and "linux" in planned and "linux-headers" not in planned:
             raise MigrationError("Pacman plans to update linux without matching linux-headers for DKMS.")
         if "nvidia-open" in installed:
-            if any(repository not in ARCH_REPOS for name, repository in planned.items()
+            if any(repository not in ARCH_REPOS for name, (repository, _) in planned.items()
                    if name == "linux" or NVIDIA_PACKAGES.match(name)):
                 raise MigrationError("The kernel and NVIDIA packages must come from the official Arch repositories.")
             if "linux" in planned and "nvidia-open" not in planned:
@@ -849,11 +1345,18 @@ def migrate(bundle, check, from_legacy=False):
             if answer.strip().lower() not in {"д", "да", "y", "yes"}:
                 print("🐾 Обновление отменено.")
                 return
+        progress("Пакеты", 100, "Загружаю пакеты из подтверждённого плана")
+        cache_transaction(config if arch_packages else plan_conf, database, plan_keyring,
+                          "-Suu" if arch_packages else "-Su", arch_packages or install_targets)
+        if installed_versions() != installed or Path("/var/lib/pacman/db.lck").exists():
+            raise MigrationError("The installed package database changed during preflight. Run the migration again.")
 
         LOG.info("Backing up %d configuration files and %d unowned conflicts", len(configs), len(overwrites))
         STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
-        if STATE.is_symlink() or STATE.stat().st_uid != 0 or STATE.stat().st_mode & 0o077:
-            raise MigrationError(f"Expected a private root-owned backup directory: {STATE}.")
+        validate_state()
+        verify_boot_scope(esp, save=True)
+        if not (STATE / "os-release.before").exists():
+            atomic_text(STATE / "os-release.before", migration_identity(False))
         progress("Копия", 0, "Сохраняю файлы загрузки")
         if GUIDED:
             guided_backup()
@@ -867,66 +1370,39 @@ def migrate(bundle, check, from_legacy=False):
                 copy_once(entry, Path("furrboot/entries") / entry.name)
             copy_once(esp / "loader/furrboot.conf", "furrboot/furrboot.conf")
         if arch_packages:
+            journal = record_transaction("arch", planned, installed, config=saved_config)
+            atomic_text(marker, "arch-installing\n")
             progress("Установка", 0, "Pacman загружает и устанавливает пакеты")
-            apply_packages(config, "-Syyuu", *arch_packages, total=total)
+            apply_packages(checked, "-Syyuu", *arch_packages, total=total, keyring=plan_keyring)
+            refreshed = installed_versions()
+            mark_applied(journal, refreshed)
             progress("Установка", 100, "Пакеты Arch установлены")
             progress("Загрузка", 0, "Готовлю штатное ядро и FurrBoot")
             atomic_text(marker, "arch-installed\n")
-            verify_nvidia_kernel(installed, rebuild=True)
-            run("mkinitcpio", "-p", "linux", capture=False)
-            update_furrboot(esp)
-            atomic_text(CONF, saved_config)
-            atomic_text(marker, boot_id + "\n")
-            progress("Загрузка", 100, "Штатное ядро добавлено в меню")
-            if GUIDED:
-                print("🐾 Этап 1 завершён. Перезагрузитесь, выберите «Стандартное ядро» "
-                      "и снова запустите этот же .sh.")
-            else:
-                print("Phase 1 complete. Reboot, select Standard kernel in FurrBoot, and rerun with --from-legacy.")
+            finish_arch_phase(esp, marker, boot_id, refreshed, saved_config)
             return
         for path in configs:
             copy_once(Path("/") / path, path)
         for path in overwrites:
             copy_once(Path("/") / path, Path("unowned") / path)
 
-        if has_system_key(REVOKED):
-            run("pacman-key", "--delete", REVOKED)
         for name in ("furros.gpg", "furros-trusted", "furros-revoked"):
             path = KEYRINGS / name
             if path.exists() or path.is_symlink():
-                # Keep the new keyring intact when retrying after a successful package transaction.
                 if installed.get("furros-keyring") != targets["furros-keyring"][0]:
                     copy_once(path, "old-keyring" / Path(name))
-                    path.unlink()
         run("pacman-key", "--add", str(key))
         run("pacman-key", "--lsign-key", fingerprint)
-        config.write_text(base + repo_block(repo.as_uri()), encoding="utf-8")
         arguments = [item for path in sorted(overwrites) for item in ("--overwrite", path)]
+        journal = record_transaction("release", planned, installed, legacy=from_legacy,
+                                     config=saved_config, mirrors=urls, preferences=sorted(configs),
+                                     boot_id=boot_id if from_legacy else None, kernel=os.uname().release)
         progress("Установка", 0, "Pacman загружает и устанавливает пакеты")
-        apply_packages(config, "-Syyu", *arguments, *install_targets, total=total)
-        if verify_nvidia_kernel(installed, rebuild=True):
-            run("mkinitcpio", "-p", "linux", capture=False)
+        apply_packages(checked, "-Syyu", *arguments, *install_targets, total=total, keyring=plan_keyring)
+        refreshed = installed_versions()
+        mark_applied(journal, refreshed)
         progress("Установка", 100, "Пакеты FurrOS установлены")
-        progress("Загрузка", 0, "Проверяю версии и сохраняю настройки")
-        refreshed = dict(line.split(maxsplit=1) for line in run("pacman", "-Q", *PACKAGES).splitlines())
-        if any(refreshed.get(name) != targets[name][0] for name in PACKAGES):
-            raise MigrationError("Pacman did not install the verified package versions.")
-        if (Path("/") / BUILD_VERSION).read_text(encoding="utf-8").strip() != TARGET_VERSION:
-            raise MigrationError(f"The installed build version is not {TARGET_VERSION}.")
-        preserve_preferences(configs)
-        atomic_text(MIRRORLIST, mirrorlist_text(urls))
-        atomic_text(CONF, saved_config + "\n[furros]\nSigLevel = PackageRequired DatabaseRequired TrustedOnly\n"
-                    "Include = /etc/pacman.d/furros-mirrorlist\n")
-        if from_legacy:
-            update_furrboot(esp, make_default=True)
-            atomic_text(marker, "complete\n")
-        if GUIDED:
-            atomic_text(STATE / "guided-complete", "4.3\n")
-            progress("Загрузка", 100, "FurrOS 4.3 готова")
-            print("🐾 Миграция завершена. Перезагрузитесь обычным способом.")
-            print(f"   Резервные копии: {STATE}")
-        else:
-            print(f"Migration complete. Backups: {STATE}. Reboot before using furros-update.")
+        finish_release(esp, from_legacy, refreshed, journal)
 
 
 def create_log():
@@ -942,6 +1418,47 @@ def create_log():
     LOG.setLevel(logging.DEBUG)
     LOG.addHandler(handler)
     return stream, handler
+
+
+@contextmanager
+def migration_lock(exclusive):
+    path = "/run/lock/furros-migration.lock"
+    descriptor = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise MigrationError("Unexpected migration lock file.")
+        try:
+            fcntl.flock(descriptor, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise MigrationError("Another FurrOS migration is already running.") from error
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def inspect_migration(force_legacy):
+    validate_state()
+    release = read_transaction("release")
+    installed, from_legacy = machine(force_legacy, recovering=bool(release or read_transaction("arch")),
+                                    allow_target=release is not None)
+    check_secure_boot()
+    if transaction_applied(release, installed):
+        verify_boot_scope(legacy_esp() if from_legacy else grub_esp())
+        print("Current phase: finish the verified package transaction")
+        return
+    if from_legacy:
+        _, _, resume = legacy_resume(release)
+        if resume != "complete":
+            verify_boot_scope(legacy_esp())
+        phases = {"complete": "complete", "arch-installed": "regenerate the FurrBoot menu",
+                  "arch-installing": "verify the interrupted Arch transaction", True: "finish FurrOS upgrade",
+                  False: "prepare Arch base and stock kernel"}
+        print("Current phase:", phases[resume])
+    else:
+        verify_boot_scope(grub_esp())
+        print("Current profile: Arch and GRUB")
+    print("Basic compatibility check passed. Run --check with a verified release bundle next.")
 
 
 def offer_report(log_path):
@@ -1008,24 +1525,11 @@ def main():
     operation = "inspection" if args.inspect else "preflight" if args.check else "migration"
     LOG.info("Started %s on %s (%s)", operation, os.uname().release, os.uname().machine)
     try:
-        if args.inspect:
-            _, from_legacy = machine(args.from_legacy)
-            if from_legacy:
-                _, _, resume = legacy_resume()
-                if resume != "complete":
-                    legacy_esp()
-                print("Current phase:", "complete" if resume == "complete" else
-                      "regenerate the FurrBoot menu" if resume == "arch-installed" else
-                      "finish FurrOS upgrade" if resume else "prepare Arch base and stock kernel")
+        with migration_lock(exclusive=not (args.inspect or args.check)):
+            if args.inspect:
+                inspect_migration(args.from_legacy)
             else:
-                print("Current profile: Arch and GRUB")
-            print("Basic compatibility check passed. Run --check with a verified release bundle next.")
-        elif args.check:
-            migrate(Path(__file__).resolve().parent, True, args.from_legacy)
-        else:
-            with open("/run/lock/furros-migration.lock", "w", encoding="utf-8") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                migrate(Path(__file__).resolve().parent, False, args.from_legacy)
+                migrate(Path(__file__).resolve().parent, args.check, args.from_legacy)
         LOG.info("Finished successfully")
         return 0
     except (MigrationError, OSError, ValueError, KeyError, EOFError) as error:
