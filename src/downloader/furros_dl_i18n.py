@@ -4,6 +4,18 @@ code next to each other (T(ru, en)). Anything missing here is shown in English."
 LANGS = [("ru", "Русский"), ("en", "English"), ("pl", "Polski"), ("es", "Español")]
 
 TR = {
+    "Offline · Install without internet": ("Offline · Instalacja bez internetu", "Offline · Instalar sin internet"),
+    "Offline · Xfce and Firefox are included. No internet required for installation.":
+        ("Offline · Obraz zawiera Xfce i Firefox. Internet nie jest wymagany.", "Offline · Incluye Xfce y Firefox. No se requiere internet."),
+    "Short on USB space? Uncheck for Lite. Packages download during installation.":
+        ("Za mały pendrive? Odznacz, by pobrać Lite. Pakiety pobiorą się podczas instalacji.",
+         "¿Falta espacio en el USB? Desmarca para Lite. Los paquetes se descargarán al instalar."),
+    "Lite · Internet required to download packages during installation.":
+        ("Lite · Instalacja wymaga internetu do pobrania pakietów.", "Lite · Necesitas internet para descargar paquetes al instalar."),
+    "Repair FurrBoot": ("Napraw FurrBoot", "Reparar FurrBoot"),
+    "FurrOS missing after a Windows update? Check the UEFI boot order.":
+        ("Po aktualizacji Windows zniknął FurrOS? Sprawdź kolejność rozruchu UEFI.",
+         "¿Falta FurrOS tras actualizar Windows? Comprueba el orden de arranque UEFI."),
     "USB boot instructions": ("Jak uruchomić komputer z USB", "Cómo arrancar desde USB"),
     "Open the guide before restarting.": ("Przed restartem otwórz instrukcję.", "Abre la guía antes de reiniciar."),
     "The image is ready! 🎉": ("Obraz jest gotowy! 🎉", "¡La imagen está lista! 🎉"),

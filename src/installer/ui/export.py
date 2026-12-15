@@ -40,6 +40,14 @@ labels = {
     "Все данные на диске будут удалены": ["All data on this disk will be erased", "Wszystkie dane na dysku zostaną usunięte", "Se borrarán todos los datos del disco"],
     "Уменьшить NTFS на": ["Shrink NTFS by", "Zmniejsz NTFS o", "Reducir NTFS en"],
     "Оставить резервную копию данных перед изменением разделов": ["Back up your data before changing partitions", "Wykonaj kopię danych przed zmianą partycji", "Haz una copia de seguridad antes de modificar las particiones"],
+    "Подключись к Wi-Fi или вставь кабель Ethernet. Можно продолжить без сети и установить Xfce.": [
+        "Connect to Wi-Fi or plug in Ethernet. You can continue offline and install Xfce.",
+        "Połącz się z Wi-Fi lub podłącz kabel Ethernet. Możesz zainstalować Xfce bez sieci.",
+        "Conéctate a Wi-Fi o enchufa el cable Ethernet. Puedes instalar Xfce sin conexión."],
+    "Для загрузки пакетов подключись к Wi-Fi или вставь кабель Ethernet и повтори проверку.": [
+        "Connect to Wi-Fi or plug in Ethernet and check again to download packages.",
+        "Aby pobrać pakiety, połącz się z Wi-Fi lub podłącz kabel Ethernet i ponów test.",
+        "Para descargar paquetes, conéctate a Wi-Fi o enchufa el cable Ethernet y repite la prueba."],
     "Локальная установка без сети": ["Offline installation", "Instalacja offline", "Instalación sin conexión"],
     "Дополнения требуют сети": ["Extras require a connection", "Dodatki wymagają połączenia", "Los extras requieren conexión"],
     "Доступно": ["Available", "Dostępne", "Disponible"],

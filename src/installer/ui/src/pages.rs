@@ -115,6 +115,16 @@ enum Status {
     Bad,
     Wait,
 }
+fn network_check(offline: bool, connected: bool) -> (Status, &'static str) {
+    if connected {
+        (Status::Ok, "Зеркало Arch Linux доступно.")
+    } else if offline {
+        (Status::Warn, "Подключись к Wi-Fi или вставь кабель Ethernet. Можно продолжить без сети и установить Xfce.")
+    } else {
+        (Status::Bad, "Для загрузки пакетов подключись к Wi-Fi или вставь кабель Ethernet и повтори проверку.")
+    }
+}
+
 fn mark(ui: &mut egui::Ui, status: Status) {
     let (r, _) = ui.allocate_exact_size(egui::vec2(36., 32.), egui::Sense::hover());
     let p = ui.painter();
@@ -245,28 +255,102 @@ impl Wizard {
                     )
                     .into();
                 }
-                let offline = self.f.offline;
+                let (network, message) = network_check(self.f.offline, inv.network);
                 ui.spacing_mut().item_spacing.y = 10.5;
-                for (title,state,detail) in [
-                    ("Интернет",if offline||inv.network{Ok}else{Bad},tr(l,if offline{"Без интернета можно установить Xfce. Для других рабочих столов понадобится интернет."}else if inv.network{"Зеркало Arch Linux доступно."}else{"Зеркала Arch Linux недоступны"}).to_owned()),
-                    ("Режим загрузки",if inv.secure{Bad}else{Ok},tr(l,if inv.secure{"Отключи Secure Boot"}else if self.uefi{"UEFI: современный режим, всё отлично"}else{"Legacy BIOS: установлю совместимый загрузчик"}).to_owned()),
-                    ("Оперативная память",ram,tr(l,msg).replace("{0}",&format!("{:.1} GiB",inv.ram as f64/1024.))),
-                    ("Подходящий диск",if disks.is_empty()||!inv.error.is_empty(){Bad}else{Ok},disk_msg),
-                    ("Видеокарта",if !inv.gpu.is_array()||notes.iter().any(|r|r[0]=="warn"){Warn}else{Ok},gpu),
-                    ("Питание",if inv.battery{Warn}else{Ok},tr(l,if inv.battery{"Ноутбук работает от батареи. Лучше подключить зарядку"}else{"Всё в порядке"}).to_owned())
-                ]{
-                    egui::Frame::NONE.fill(classic::SURFACE).corner_radius(16).inner_margin(egui::Margin::symmetric(9,5))
-                        .stroke(egui::Stroke::new(3_f32,SIDE)).shadow(egui::Shadow{offset:[4,4],blur:0,spread:0,color:SIDE}).show(ui,|ui|{
-                        ui.set_min_width(ui.available_width());
-                        ui.horizontal(|ui|{
-                            mark(ui,if busy{Wait}else{state});
-                            ui.vertical(|ui|{
-                                ui.spacing_mut().item_spacing.y=1.;
-                                ui.label(Text::new(tr(l,title)).font(bold(15.)));
-                                ui.label(Text::new(if busy{tr(l,"Проверяю…")}else{&detail}).font(normal(13.)).color(DIM));
+                for (title, state, detail) in [
+                    ("Интернет", network, tr(l, message).to_owned()),
+                    (
+                        "Режим загрузки",
+                        if inv.secure { Bad } else { Ok },
+                        tr(
+                            l,
+                            if inv.secure {
+                                "Отключи Secure Boot"
+                            } else if self.uefi {
+                                "UEFI: современный режим, всё отлично"
+                            } else {
+                                "Legacy BIOS: установлю совместимый загрузчик"
+                            },
+                        )
+                        .to_owned(),
+                    ),
+                    (
+                        "Оперативная память",
+                        ram,
+                        tr(l, msg).replace("{0}", &format!("{:.1} GiB", inv.ram as f64 / 1024.)),
+                    ),
+                    (
+                        "Подходящий диск",
+                        if disks.is_empty() || !inv.error.is_empty() {
+                            Bad
+                        } else {
+                            Ok
+                        },
+                        disk_msg,
+                    ),
+                    (
+                        "Видеокарта",
+                        if !inv.gpu.is_array() || notes.iter().any(|r| r[0] == "warn") {
+                            Warn
+                        } else {
+                            Ok
+                        },
+                        gpu,
+                    ),
+                    (
+                        "Питание",
+                        if inv.battery { Warn } else { Ok },
+                        tr(
+                            l,
+                            if inv.battery {
+                                "Ноутбук работает от батареи. Лучше подключить зарядку"
+                            } else {
+                                "Всё в порядке"
+                            },
+                        )
+                        .to_owned(),
+                    ),
+                ] {
+                    egui::Frame::NONE
+                        .fill(classic::SURFACE)
+                        .corner_radius(16)
+                        .inner_margin(egui::Margin::symmetric(9, 5))
+                        .stroke(egui::Stroke::new(3_f32, SIDE))
+                        .shadow(egui::Shadow {
+                            offset: [4, 4],
+                            blur: 0,
+                            spread: 0,
+                            color: SIDE,
+                        })
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                mark(ui, if busy { Wait } else { state });
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 1.;
+                                    ui.label(Text::new(tr(l, title)).font(bold(15.)));
+                                    ui.label(
+                                        Text::new(if busy {
+                                            tr(l, "Проверяю…")
+                                        } else {
+                                            &detail
+                                        })
+                                        .font(normal(13.))
+                                        .color(DIM),
+                                    );
+                                });
                             });
                         });
-                    });
+                }
+                if self.offline_available
+                    && !self.f.offline
+                    && !inv.network
+                    && !busy
+                    && ui
+                        .button(tr(l, "Установить Xfce с ISO (можно без интернета)"))
+                        .clicked()
+                {
+                    self.f.edition(true);
                 }
                 if classic::button(ui, tr(l, "Повторить все проверки"), 244., CARD, !busy)
                 {
@@ -1557,6 +1641,20 @@ impl Wizard {
                         .spawn();
                 }
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod network_tests {
+    use super::{network_check, Status};
+
+    #[test]
+    fn edition_controls_network_warning() {
+        assert!(matches!(network_check(true, false).0, Status::Warn));
+        assert!(matches!(network_check(false, false).0, Status::Bad));
+        for offline in [true, false] {
+            assert!(matches!(network_check(offline, true).0, Status::Ok));
         }
     }
 }
