@@ -41,6 +41,9 @@ class PreviewChannelTests(unittest.TestCase):
                 core.find_build()
             self.assertEqual(core.find_build(repo="example/testers").tag, "v2")
 
+    def test_version_comes_from_main(self):
+        self.assertEqual(preview.VERSION_URL, f"https://raw.githubusercontent.com/{core.REPO}/main/VERSION")
+
     def test_branch_then_exact_tag(self):
         data = fixture()
         digest = hashlib.sha256(b"example").hexdigest()

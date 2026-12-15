@@ -13,14 +13,14 @@ def preview_tag(version):
     return "v" + version + ("-r4" if version == R4_VERSION else "")
 
 
-BRANCH = "rust-installer"
+BRANCH = "main"
 VERSION_URL = f"https://raw.githubusercontent.com/{core.REPO}/{BRANCH}/VERSION"
 VERSION_PATTERN = re.compile(r"1\.0-beta\.4\.3\.2\.[1-9][0-9]{0,5}")
 
 
 def unavailable():
-    return core.DLError("Тестовая сборка rust-installer ещё не готова. Повторите позже.",
-                        "The rust-installer preview is not ready yet. Please try again later.")
+    return core.DLError("Тестовая сборка FurrOS ещё не готова. Повторите позже.",
+                        "The FurrOS preview is not ready yet. Please try again later.")
 
 
 def select_release(version, release):
@@ -72,11 +72,13 @@ def select_release(version, release):
 
 
 def find_preview():
+    stage = "main/VERSION"
     try:
         with core._request(VERSION_URL, timeout=15) as response:
             version = response.read(128).decode("ascii").strip()
         if not VERSION_PATTERN.fullmatch(version):
             raise unavailable()
+        stage = "GitHub Releases"
         url = f"https://api.github.com/repos/{core.REPO}/releases/tags/{preview_tag(version)}"
         with core._request(url, accept="application/vnd.github+json", timeout=30) as response:
             release = json.load(response)
@@ -87,5 +89,5 @@ def find_preview():
         raise core.DLError(f"Ошибка загрузки бета-версии (HTTP {error.code})",
                            f"Preview lookup failed (HTTP {error.code})") from error
     except (ValueError, OSError) as error:
-        raise core.DLError("Не удалось проверить версию rust-installer",
-                           "Could not check the rust-installer version") from error
+        raise core.DLError(f"Не удалось получить данные из {stage} ({type(error).__name__})",
+                           f"Could not read {stage} ({type(error).__name__})") from error
