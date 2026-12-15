@@ -1,0 +1,7 @@
+{
+  "pkgver": "1.0.r202612150306",
+  "pkgrel": 2,
+  "description": "FurrOS package signing key",
+  "dependencies": [],
+  "paths": []
+}

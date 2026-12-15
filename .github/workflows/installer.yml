@@ -1,0 +1,48 @@
+name: Linux installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['installer/v*']
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install font exporter
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fonts"
+          "$RUNNER_TEMP/fonts/bin/python" -m pip install --only-binary=:all: fonttools==4.69.1
+          echo "$RUNNER_TEMP/fonts/bin" >> "$GITHUB_PATH"
+      - name: Check protocol pair and build the Live payload
+        run: |
+          set -euo pipefail
+          version() {
+            python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["package"]["version"])' "$1"
+          }
+          v=$(version src/installer/rust/Cargo.toml)
+          test "$v" = "$(version src/installer/ui/Cargo.toml)"
+          if [[ $GITHUB_REF_TYPE == tag ]]; then test "$GITHUB_REF_NAME" = "installer/v$v"; fi
+          cargo test --locked --manifest-path src/installer/rust/Cargo.toml
+          cargo test --locked --manifest-path src/installer/ui/Cargo.toml
+          bash tools/build-installer.sh "$RUNNER_TEMP/installer" "$RUNNER_TEMP/target"
+          test -x "$RUNNER_TEMP/installer/furros-installer"
+          test -s "$RUNNER_TEMP/installer/backend.py"
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          git rev-parse HEAD > "$RUNNER_TEMP/commit.txt"
+          cd "$RUNNER_TEMP"
+          tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
+            -czf "installer-$v.tar.gz" installer commit.txt
+          sha256sum "installer-$v.tar.gz" > "installer-$v.tar.gz.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-installer
+          if-no-files-found: error
+          path: ${{ runner.temp }}/installer-*.tar.gz*

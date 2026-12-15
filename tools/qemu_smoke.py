@@ -151,7 +151,14 @@ def install(offline, test_aur=False, desktop="xfce", alongside=None, *, filesyst
         if release:
             plan["shrink"] = {"part": "/dev/vda3", "bytes": release}
         setup = NTFS_SETUP.replace("NTFS_END", "+38G" if release else "+14G")
+        if sector_size == 512 and not fixed_iso:
+            # Common Windows layout: 100 MiB EFI, 16 MiB MSR, then NTFS.
+            setup = setup.replace("1:0:+512M", "1:0:+100M")
         verify = NTFS_CHECK.replace("RELEASE_BYTES", str(release))
+        if not fixed_iso:
+            layout = "lsblk -bnro PARTUUID,START,SIZE /dev/vda1 /dev/vda2"
+            setup += f'original_system_parts=$({layout})\ntest -n "$original_system_parts"\n'
+            verify += f'test "$original_system_parts" = "$({layout})"\necho ESP_MSR_OK\n'
     if test_aur:
         plan["live_apps" if offline else "apps"] = ["bypass-zapret2", "bypass-tgwsproxy"]
     network = 'test -z "$(ip route show default)"' if offline and not test_aur else "nm-online -q -t 120\nip route show default | grep default"

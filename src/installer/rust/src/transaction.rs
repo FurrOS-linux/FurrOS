@@ -3,7 +3,7 @@
 use super::{json, strings, Result, Value};
 use std::path::Path;
 
-const ROOT: &str = "/mnt/furros";
+pub(super) const ROOT: &str = "/mnt/furros";
 
 fn package_args(p: &Value) -> Result<Vec<&str>> {
     let config = p["config"]
@@ -51,31 +51,59 @@ pub fn install(p: &Value) -> Result<Value> {
             return Err("untrusted package configuration");
         }
     }
-    let raw = Command::new("/usr/bin/findmnt")
-        .args(["-nro", "SOURCE", "--mountpoint", ROOT])
-        .output()
-        .map_err(|_| "cannot inspect installation mount")?;
-    let source = std::str::from_utf8(&raw.stdout)
-        .map_err(|_| "invalid mount source")?
-        .trim();
-    if !raw.status.success() || source.is_empty() || source.lines().count() != 1 {
-        return Err("installation root not mounted");
-    }
-    let actual = Path::new(source.split('[').next().ok_or("missing source")?)
-        .canonicalize()
-        .map_err(|_| "mount source unavailable")?;
-    let expected = Path::new(p["target"].as_str().ok_or("missing target")?)
-        .canonicalize()
-        .map_err(|_| "installation device unavailable")?;
-    if !expected.starts_with("/dev") || expected != actual {
-        return Err("installation mount changed");
-    }
+    check_mount(p)?;
     let error = Command::new("/usr/bin/stdbuf")
         .args(args)
         .env("LC_ALL", "C")
         .exec();
     eprintln!("{error}");
     Err("cannot launch pacstrap")
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn check_device_mount(path: &Path, expected: Option<&str>) -> Result<()> {
+    use std::{os::unix::fs::FileTypeExt, process::Command};
+    let raw = Command::new("/usr/bin/findmnt")
+        .args(["-nro", "SOURCE", "--mountpoint"])
+        .arg(path)
+        .env("LC_ALL", "C")
+        .output()
+        .map_err(|_| "cannot inspect installation mount")?;
+    let source = std::str::from_utf8(&raw.stdout)
+        .map_err(|_| "invalid mount source")?
+        .trim();
+    match expected {
+        None if raw.status.code() == Some(1) && source.is_empty() && raw.stderr.is_empty() => {
+            Ok(())
+        }
+        None => Err("unexpected mount in the installation"),
+        Some(_) if !raw.status.success() || source.is_empty() || source.lines().count() != 1 => {
+            Err("installation device is not mounted")
+        }
+        Some(target) => {
+            let actual = Path::new(source.split('[').next().ok_or("missing source")?)
+                .canonicalize()
+                .map_err(|_| "mount source unavailable")?;
+            let device = Path::new(target)
+                .canonicalize()
+                .map_err(|_| "installation device unavailable")?;
+            if !device.starts_with("/dev")
+                || device != actual
+                || !device
+                    .metadata()
+                    .is_ok_and(|m| m.file_type().is_block_device())
+            {
+                return Err("installation mount changed");
+            }
+            Ok(())
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn check_mount(p: &Value) -> Result<()> {
+    let target = p["target"].as_str().ok_or("missing target")?;
+    check_device_mount(Path::new(ROOT), Some(target))
 }
 
 #[cfg(not(target_os = "linux"))]

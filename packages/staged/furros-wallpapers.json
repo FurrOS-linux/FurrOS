@@ -1,0 +1,20 @@
+{
+  "pkgver": "1.0.r202612150306",
+  "pkgrel": 2,
+  "description": "FurrOS wallpapers and desktop customization",
+  "dependencies": [
+    "python",
+    "pyside6",
+    "polkit",
+    "furros-branding"
+  ],
+  "paths": [
+    "usr/share/backgrounds/furros",
+    "usr/lib/furros/wallpapers",
+    "usr/local/bin/furros-set-wallpaper",
+    "usr/local/bin/furros-wallpapers-app",
+    "usr/local/bin/furros-customization",
+    "usr/share/applications/furros-customization.desktop",
+    "usr/share/wallpapers/FurrOS*"
+  ]
+}

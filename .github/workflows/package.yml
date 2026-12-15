@@ -1,0 +1,105 @@
+name: Build a FurrOS package
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        type: choice
+        description: Unsigned package for local testing
+        required: true
+        options:
+          - furros-academy
+          - furros-staya
+          - furros-wallpapers
+          - furros-drivers
+          - furros-branding
+          - furrboot
+  push:
+    tags: ['packages/*/v*', 'furrboot/v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ARCH_IMAGE: archlinux@sha256:25f10772416c8021a1a6bbdc2598c76b71645cc405335b52c02d13bdf37059a3
+      FURROS_ARCH_SNAPSHOT: '2026/12/01'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test package manifests and snapshot composition
+        run: |
+          python3 -m unittest discover -s tools -p test_staged_packages.py
+          python3 -m unittest discover -s tools -p test_compose_repository.py
+      - name: Validate component and version
+        env:
+          REQUEST: ${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          name=$REQUEST
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            name=${GITHUB_REF_NAME#packages/}
+            name=${name%%/*}
+          fi
+          case "$name" in
+            furros-academy|furros-staya|furros-wallpapers|furros-drivers|furros-branding)
+              version=$(python3 tools/staged_packages.py --list | awk -v n="$name" '$1==n {print $2}')
+              tag="packages/$name/v$version" ;;
+            furrboot)
+              recipe=bootloader/furros/PKGBUILD
+              version="$(sed -n 's/^pkgver=//p' "$recipe")-$(sed -n 's/^pkgrel=//p' "$recipe")"
+              [[ $version =~ ^[0-9.]+-[0-9]+$ ]]
+              tag="furrboot/v$version" ;;
+            *) echo 'Invalid standalone package' >&2; exit 1 ;;
+          esac
+          test -n "$version"
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            test "$GITHUB_REF_NAME" = "$tag"
+          fi
+          echo "PACKAGE=$name" >> "$GITHUB_ENV"
+          echo "EXPECTED=$version" >> "$GITHUB_ENV"
+      - name: Test FurrBoot discovery and build its EFI application
+        if: env.PACKAGE == 'furrboot'
+        run: |
+          rustc --edition 2024 --test bootloader/furrboot/src/chainload.rs -o "$RUNNER_TEMP/test-furrboot"
+          "$RUNNER_TEMP/test-furrboot"
+          rustup target add x86_64-unknown-uefi
+          cargo build --locked --release --target x86_64-unknown-uefi --manifest-path bootloader/furrboot/Cargo.toml
+      - name: Build from a read-only checkout without signing keys
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          mkdir -p "$RUNNER_TEMP/package"
+          docker run --rm --platform linux/amd64 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/package,target=/out" \
+            --env SOURCE_DATE_EPOCH --env PACKAGE --env EXPECTED --env FURROS_ARCH_SNAPSHOT \
+            "$ARCH_IMAGE" bash -euo pipefail -c '
+              printf "Server = https://archive.archlinux.org/repos/%s/\$repo/os/\$arch\n" "$FURROS_ARCH_SNAPSHOT" > /etc/pacman.d/mirrorlist
+              pacman-key --init
+              pacman-key --populate archlinux
+              pacman -Syyuu --needed --noconfirm archiso git gettext python python-fonttools base-devel
+              useradd -m builder
+              if [[ $PACKAGE == furrboot ]]; then
+                export FURROS_FURRBOOT_EFI=/src/bootloader/furrboot/target/x86_64-unknown-uefi/release/furrboot.efi
+              fi
+              FURROS_STAGE_PACKAGES=1 bash /src/tools/build.sh /src /stage
+              bash /src/tools/build_repo.sh --package "$PACKAGE" /stage/airootfs /out/pkg
+              cd /out/pkg
+              set -- *.pkg.tar.zst
+              test "$#" -eq 1
+              test "$(pacman -Qp "$1")" = "$PACKAGE $EXPECTED"
+              pacman -Qlp "$1" > contents.txt
+              sha256sum "$1" > "$1.sha256"
+            '
+          git rev-parse HEAD > "$RUNNER_TEMP/package/commit.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-${{ env.PACKAGE }}-${{ env.EXPECTED }}
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+          compression-level: 0

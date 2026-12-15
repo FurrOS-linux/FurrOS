@@ -29,25 +29,34 @@ fn preserved_layout<'a>(
     last: u64,
 ) -> Result<Option<&'a [Value]>> {
     let Some(table) = p.get("preserve") else {
+        if p.get("windows_node").is_some() || p.get("windows_uuid").is_some() {
+            return Err("missing original Windows partition table");
+        }
         return Ok(None);
     };
     let rows = table_rows(table, disk, unit)?;
-    let source = device(&p["windows_node"])?;
     let esp = device(&p["esp"])?;
-    let uuid = p["windows_uuid"]
-        .as_str()
-        .ok_or("missing protected Windows GUID")?;
-    if source == esp
-        || table["id"].as_str().is_none_or(str::is_empty)
-        || rows
-            .iter()
-            .filter(|row| {
-                row["node"] == source
-                    && has_id(row, "uuid", uuid)
-                    && has_id(row, "type", WINDOWS_TYPE)
-            })
-            .count()
-            != 1
+    if p.get("windows_node").is_some() || p.get("windows_uuid").is_some() {
+        let source = device(&p["windows_node"])?;
+        let uuid = p["windows_uuid"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or("missing protected Windows GUID")?;
+        if source == esp
+            || rows
+                .iter()
+                .filter(|row| {
+                    row["node"] == source
+                        && has_id(row, "uuid", uuid)
+                        && has_id(row, "type", WINDOWS_TYPE)
+                })
+                .count()
+                != 1
+        {
+            return Err("Protected Windows partition is missing from the GPT");
+        }
+    }
+    if table["id"].as_str().is_none_or(str::is_empty)
         || rows
             .iter()
             .filter(|row| row["node"] == esp && has_id(row, "type", EFI_TYPE))
@@ -185,6 +194,14 @@ mod tests {
         assert!(layout(&done).is_err());
         done["table"]["partitions"][1] = p["preserve"]["partitions"][1].clone();
         done["table"]["partitions"][0]["uuid"] = json!("CHANGED");
+        assert!(layout(&done).is_err());
+        done.as_object_mut().unwrap().remove("windows_uuid");
+        assert!(layout(&done).is_err());
+        done.as_object_mut().unwrap().remove("windows_node");
+        assert!(layout(&done).is_err());
+        done["table"]["partitions"][0] = p["preserve"]["partitions"][0].clone();
+        assert!(layout(&done).is_ok());
+        done["table"]["partitions"][1]["size"] = json!(2_097_153);
         assert!(layout(&done).is_err());
     }
 

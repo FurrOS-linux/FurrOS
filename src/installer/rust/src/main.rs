@@ -6,19 +6,24 @@ use std::io::{self, Read};
 mod alongside;
 mod boot;
 mod cache;
+mod configure;
+mod defaults;
 mod desktop;
 mod disk;
+mod furrboot;
 mod inventory;
 mod keep_windows;
 mod locale;
 mod manifest;
 mod packages;
+mod partition;
 mod plan;
 mod probe;
 mod repository;
 mod storage;
 mod system;
 mod transaction;
+mod users;
 mod workflow;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -47,14 +52,20 @@ fn run(mode: &str, data: &Value) -> Result<Value> {
         "--check-cache" => cache::check(data),
         "--missing" => cache::missing(data),
         "--mirrors" => cache::mirrors(data),
+        "--configure-system" => defaults::configure(data),
+        "--build-initramfs" => configure::initramfs(data),
+        "--install-furrboot" => furrboot::install(data),
         "--locale" => locale::settings(data),
         "--alongside" => alongside::layout(data),
         "--device-info" => probe::info(data),
         "--free-space" => probe::free(data),
         "--desktop" => desktop::setup(data),
         "--whole" => storage::whole(data),
+        "--partition-whole" => partition::apply(data),
+        "--prepare-mountpoint" => storage::prepare_mountpoint(),
         "--filesystems" => storage::filesystems(data),
         "--account" => system::account(data),
+        "--create-users" => users::create(data),
         "--fstab" => system::fstab(data),
         "--swap" => system::swap(data),
         "--hooks" => system::hooks(data),
@@ -101,8 +112,9 @@ fn main() {
             if n > MAX as usize {
                 return Err("request too large");
             }
-            let data = serde_json::from_slice(&raw).map_err(|_| "invalid JSON")?;
-            run(&mode, &data)
+            let data = serde_json::from_slice(&raw).map_err(|_| "invalid JSON");
+            raw.fill(0);
+            run(&mode, &data?)
         });
     match result {
         Ok(value) => println!("{value}"),

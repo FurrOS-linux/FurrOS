@@ -232,9 +232,9 @@ class Build:
 
 def find_build(repo=REPO, tag=None, token=None):
     public_isos = PUBLIC_ISOS if repo.casefold() == REPO.casefold() else {}
-    # not releases/latest: it skips pre-releases, and test builds are pre-releases. The list shows drafts to people
-    # with push access (testers are collaborators), and a draft may still be uploading, so drafts are skipped
-    path = f"releases/tags/{urllib.parse.quote(tag, safe='')}" if tag else "releases?per_page=20"
+    # Component releases share this feed. Only the dedicated preview client or an
+    # explicit tag should opt a public downloader into a release candidate.
+    path = f"releases/tags/{urllib.parse.quote(tag, safe='')}" if tag else "releases?per_page=100"
     try:
         for attempt in range(3):  # a flaky connection (or a VPN still connecting) gets two more tries
             try:
@@ -288,8 +288,10 @@ def find_build(repo=REPO, tag=None, token=None):
     # the list is sorted by the tag's date, not by publication: releases whose tags point at the same commit come
     # in any order, so take the most recently published one
     ready = [rel for rel in data if not rel.get("draft") and rel.get("published_at")
+             and (repo.casefold() != REPO.casefold() or not rel.get("prerelease"))
              and (rel.get("tag_name") in public_isos
-                  or any(ISO_NAME.fullmatch(a["name"]) for a in rel.get("assets", [])))]
+                  or any(ISO_NAME.fullmatch(a["name"]) and not a["name"].startswith(OFFLINE_PREFIX)
+                         for a in rel.get("assets", [])))]
     if ready:
         latest = max(ready, key=lambda rel: rel["published_at"])
         return Build(latest, token, public_isos.get(latest.get("tag_name")), project_mirrors=repo.casefold() == REPO.casefold())

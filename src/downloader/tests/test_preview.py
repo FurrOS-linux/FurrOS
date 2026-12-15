@@ -24,6 +24,23 @@ def fixture():
 
 
 class PreviewChannelTests(unittest.TestCase):
+    def test_public_downloader_ignores_beta_and_component_releases(self):
+        image = {"name": "furros-public.iso", "size": 42}
+        stable = dict(tag_name="v1", published_at="2026-01-01", assets=[image])
+        beta = dict(stable, tag_name="v2", prerelease=True, published_at="2026-02-01")
+        component = dict(stable, tag_name="downloader/v1.0.0", published_at="2026-03-01",
+                         assets=[{"name": "Downloader.exe", "size": 10}])
+        offline = dict(stable, tag_name="offline", published_at="2026-03-02",
+                       assets=[{"name": "furros-offline-preview.iso", "size": 42}])
+        replies = [io.BytesIO(json.dumps(data).encode()) for data in
+                   ([component, beta, offline, stable], beta, [beta], [beta])]
+        with patch.object(core, "_request", side_effect=replies):
+            self.assertEqual(core.find_build().tag, "v1")
+            self.assertEqual(core.find_build(tag="v2").tag, "v2")
+            with self.assertRaises(core.DLError):
+                core.find_build()
+            self.assertEqual(core.find_build(repo="example/testers").tag, "v2")
+
     def test_branch_then_exact_tag(self):
         data = fixture()
         digest = hashlib.sha256(b"example").hexdigest()

@@ -2,7 +2,7 @@
 use super::{disk, json, plan::device, Result, Value};
 use std::process::{Command, Stdio};
 
-fn read(program: &str, args: &[&str]) -> Result<String> {
+pub(super) fn read(program: &str, args: &[&str]) -> Result<String> {
     if !cfg!(target_os = "linux") {
         return Err("Linux required");
     }

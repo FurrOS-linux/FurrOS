@@ -1,0 +1,13 @@
+{
+  "pkgver": "1.0.r202612150306",
+  "pkgrel": 2,
+  "description": "FurrOS look: themes, boot splash, login screen, fonts, settings",
+  "dependencies": [
+    "bash",
+    "gettext",
+    "noto-fonts-cjk",
+    "pyside6",
+    "qt6-webengine"
+  ],
+  "paths": []
+}
