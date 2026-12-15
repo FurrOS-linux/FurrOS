@@ -5,6 +5,14 @@ import urllib.error
 
 import furros_dl_core as core
 
+R4_VERSION = "1.0-beta.4.3.2.1"
+R4_SHA256 = "f368d28c5e1f60fe0b70f5ef9cddc8400318be874c2905f7fa0e63fa4fbfda2f"
+
+
+def preview_tag(version):
+    return "v" + version + ("-r4" if version == R4_VERSION else "")
+
+
 BRANCH = "rust-installer"
 VERSION_URL = f"https://raw.githubusercontent.com/{core.REPO}/{BRANCH}/VERSION"
 VERSION_PATTERN = re.compile(r"1\.0-beta\.4\.3\.2\.[1-9][0-9]{0,5}")
@@ -17,7 +25,7 @@ def unavailable():
 
 def select_release(version, release):
     if (not VERSION_PATTERN.fullmatch(version) or not isinstance(release, dict)
-            or release.get("tag_name") != "v" + version or release.get("draft") is not False
+            or release.get("tag_name") != preview_tag(version) or release.get("draft") is not False
             or release.get("prerelease") is not True or not isinstance(release.get("assets"), list)):
         raise unavailable()
     assets = {}
@@ -31,8 +39,18 @@ def select_release(version, release):
         if entry.get("state") != "uploaded" or name in assets:
             raise unavailable()
         assets[name] = dict(entry, name=name)
-    build = core.Build(dict(release, assets=list(assets.values())), None, project_mirrors=False)
-    for offline, prefix in [(False, "furros"), (True, "furros-offline")]:
+    offline_only = version == R4_VERSION
+    build = core.Build(dict(release, assets=list(assets.values())), None,
+                       offline=offline_only, project_mirrors=False)
+    if offline_only:
+        if build.size != 4872273920 or len(build.pieces) != 7:
+            raise unavailable()
+        build._sha = R4_SHA256
+        build.offline_only = True
+    variants = [(True, "furros-offline")]
+    if not offline_only:
+        variants.append((False, "furros"))
+    for offline, prefix in variants:
         iso = f"{prefix}-{version}-x86_64.iso"
         variant = build.select_variant(offline)
         if variant.iso_name != iso or iso+".sha256" not in assets:
@@ -51,7 +69,7 @@ def find_preview():
             version = response.read(128).decode("ascii").strip()
         if not VERSION_PATTERN.fullmatch(version):
             raise unavailable()
-        url = f"https://api.github.com/repos/{core.REPO}/releases/tags/v{version}"
+        url = f"https://api.github.com/repos/{core.REPO}/releases/tags/{preview_tag(version)}"
         with core._request(url, accept="application/vnd.github+json", timeout=30) as response:
             release = json.load(response)
         return select_release(version, release)

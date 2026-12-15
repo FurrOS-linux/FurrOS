@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import furros_dl_core as core
 import furros_dl_preview as preview
 
-VERSION = "1.0-beta.4.3.2.1"
+VERSION = "1.0-beta.4.3.2.2"
 
 
 def fixture():
@@ -95,3 +95,25 @@ class PreviewChannelTests(unittest.TestCase):
         self.assertFalse(any(core.ISO_NAME.fullmatch(a["name"]) for a in release["assets"]))
         with self.assertRaises(core.DLError):
             core.Build(release, None)
+
+    def test_r4_is_offline_only_and_pinned(self):
+        version = preview.R4_VERSION
+        iso = f"furros-offline-{version}-x86_64.iso"
+        files = []
+        for i in range(1, 8):
+            name = iso + f".preview.part{i}"
+            files.append(dict(name=name, state="uploaded", size=734003200 if i < 7 else 468254720,
+                              browser_download_url="https://example.invalid/" + name))
+        files.append(dict(name=iso+".sha256", state="uploaded", size=109,
+                          browser_download_url="https://example.invalid/hash"))
+        data = dict(tag_name="v"+version+"-r4", prerelease=True, draft=False, assets=files)
+        replies = [io.BytesIO(version.encode()), io.BytesIO(json.dumps(data).encode())]
+        with patch.object(core, "_request", side_effect=replies) as request:
+            build = preview.find_preview()
+            self.assertTrue(request.call_args_list[1].args[0].endswith("/tags/"+data["tag_name"]))
+            self.assertTrue(build.offline and build.offline_only)
+            self.assertEqual(build.iso_sha256(), preview.R4_SHA256)
+            self.assertEqual(build.iso_name, iso)
+        for change in (dict(tag_name="v"+version), dict(draft=True), dict(assets=files[:-2]+files[-1:])):
+            with self.assertRaises(core.DLError):
+                preview.select_release(version, dict(data, **change))
