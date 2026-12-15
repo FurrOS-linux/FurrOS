@@ -76,8 +76,12 @@ class GuestPlanTests(unittest.TestCase):
         plan, script = self.plan(True, alongside="free", fixed_iso=True)
         self.assertNotIn("shrink", plan)
         self.assertNotIn("mkfs.ntfs", script)
-        self.assertNotIn("sgdisk", script)
-        self.assertLess(script.index("RAM_BOOT_OK"), script.index("submit_plan"))
+        # Only the read-only preflight may name the partitioner, in a plan assertion.
+        self.assertEqual([line.strip() for line in script.splitlines() if "sgdisk" in line],
+                         ['assert recipe["cmd"][0] == "sgdisk"'])
+        self.assertIn("furros_keep_windows=$uuid", stage)
+        self.assertLess(script.index("RAM_BOOT_OK"), script.index("NO_USB_PREFLIGHT_OK"))
+        self.assertLess(script.index("NO_USB_PREFLIGHT_OK"), script.index("submit_plan"))
         self.assertIn("NTFS_OK", script)
         with self.assertRaises(ValueError):
             qemu_smoke.install(True, alongside="shrink", fixed_iso=True)
