@@ -6,7 +6,7 @@ import urllib.error
 import furros_dl_core as core
 
 R4_VERSION = "1.0-beta.4.3.2.1"
-R4_SHA256 = "f368d28c5e1f60fe0b70f5ef9cddc8400318be874c2905f7fa0e63fa4fbfda2f"
+R4_SHA256 = "1e3bd77fd345457c8b7f79c2e9749955d729c17520a91221602dc15eca7c6f06"
 
 
 def preview_tag(version):
@@ -33,7 +33,15 @@ def select_release(version, release):
         if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
             raise unavailable()
         # A separate suffix keeps these images out of older public downloaders.
-        name = entry["name"].replace(".iso.preview", ".iso", 1)
+        if version == R4_VERSION:
+            # R4 and R4a share the release tag. Never mix their chunks.
+            prefix = f"furros-offline-{version}-r4a-x86_64.iso"
+            suffix = entry["name"].removeprefix(prefix)
+            if suffix == entry["name"] or not (suffix == ".sha256" or suffix.startswith(".r4a.part")):
+                continue
+            name = prefix.replace("-r4a-", "-") + suffix.replace(".r4a.part", ".part", 1)
+        else:
+            name = entry["name"].replace(".iso.preview", ".iso", 1)
         if name == entry["name"] and not name.endswith(".iso.sha256"):
             continue
         if entry.get("state") != "uploaded" or name in assets:
