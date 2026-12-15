@@ -174,6 +174,18 @@ class NvidiaRepositoryTests(unittest.TestCase):
         self.assertEqual(plan["_gpu"]["repo_packages"], [])
         fallback.assert_called_once()
 
+    def test_invalid_index_never_reaches_pacman(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+        (repo / "furros.db").write_bytes(b"index")
+        (repo / "furros.db.sig").write_bytes(b"bad")
+        with (patch.object(backend, "MNT", self.root), patch.object(backend, "SHARE", self.root),
+              patch.object(backend, "RepositoryVerifier") as verifier):
+            verifier.return_value.verify.side_effect = ValueError("invalid signature")
+            with self.assertRaises(ValueError):
+                backend.seed_repository_database()
+        self.assertEqual(list((self.root / "var/lib/pacman/sync").iterdir()), [])
+
     def test_furros_repo_registration_follows_package_transactions(self):
         etc = self.root / "etc"
         (etc / "pacman.d").mkdir(parents=True)
@@ -185,6 +197,11 @@ class NvidiaRepositoryTests(unittest.TestCase):
         (self.embedded / "furros.fingerprint").write_text("A" * 40)
         (self.embedded / "furros.gpg").write_bytes(b"fixture")
 
+        repo = self.root / "repo"
+        repo.mkdir()
+        (repo / "furros.db").write_bytes(b"index")
+        (repo / "furros.db.sig").write_bytes(b"signature")
+
         def verify_before_registration(cmd, **_):
             if cmd != "sync":
                 self.assertNotIn("[furros]", conf.read_text())
@@ -193,11 +210,17 @@ class NvidiaRepositoryTests(unittest.TestCase):
         with patch.object(backend, "MNT", self.root), patch.object(backend, "SHARE", self.root), \
                 patch.object(backend, "install_signed_archives"), patch.object(backend, "progress"), \
                 patch.object(backend, "step"), patch.object(backend, "release_installation_resources"), \
+                patch.object(backend, "RepositoryVerifier") as verifier, \
+                patch.object(backend, "verify_target_files"), \
                 patch.object(backend, "run", side_effect=verify_before_registration):
             backend.install_furros_repo(self.embedded, None)
             self.assertNotIn("[furros]", conf.read_text())
             backend.finish({"kernel": "linux", "_furros_repo_installed": True})
             backend.enable_furros_repository()
+        verifier.return_value.verify.assert_called_once()
+        sync = self.root / "var/lib/pacman/sync"
+        self.assertEqual((sync / "furros.db").read_bytes(), b"index")
+        self.assertEqual((sync / "furros.db.sig").read_bytes(), b"signature")
         self.assertEqual(conf.read_text().count("[furros]"), 1)
         self.assertIn("SigLevel = Required", conf.read_text())
 

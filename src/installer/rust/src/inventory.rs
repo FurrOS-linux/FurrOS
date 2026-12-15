@@ -1,0 +1,162 @@
+use super::{disk, json, probe, Result, Value};
+use std::process::Command;
+
+pub(super) fn output(cmd: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new("/usr/bin/timeout")
+        .arg("120s")
+        .arg(format!("/usr/bin/{cmd}"))
+        .args(args)
+        .env("LC_ALL", "C")
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+fn live(node: &Value, source: &str) -> bool {
+    node["path"] == source
+        || node["mountpoint"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("/run/archiso"))
+        || node["fstype"] == "iso9660"
+        || node["label"] == "VTOYEFI"
+        || node["children"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|c| live(c, source)))
+}
+
+fn copied_to_ram(cmdline: &str, fstype: &str, backing: &str) -> bool {
+    cmdline
+        .split_ascii_whitespace()
+        .any(|arg| arg == "copytoram=y")
+        && fstype == "tmpfs"
+        && backing.lines().any(|line| {
+            matches!(
+                line.trim(),
+                "/run/archiso/copytoram/airootfs.sfs" | "/run/archiso/copytoram/airootfs.erofs"
+            )
+        })
+}
+
+fn live_source() -> Option<String> {
+    let boot = "/run/archiso/bootmnt";
+    if let Some(source) = output("findmnt", &["-nro", "SOURCE", "--mountpoint", boot]) {
+        return (!source.is_empty()).then_some(source);
+    }
+    // Archiso unmounts both the ISO and the volume containing it after copytoram.
+    // A missing mount alone is not evidence that the disk is safe to offer.
+    let cmdline = std::fs::read_to_string("/proc/cmdline").ok()?;
+    let fstype = output(
+        "findmnt",
+        &["-nro", "FSTYPE", "--mountpoint", "/run/archiso/copytoram"],
+    )?;
+    let backing = output("losetup", &["-lnO", "BACK-FILE"])?;
+    copied_to_ram(&cmdline, &fstype, &backing).then(|| "tmpfs".to_owned())
+}
+
+pub fn scan() -> Result<Value> {
+    let keep_windows = super::keep_windows::detect()?;
+    let source = if keep_windows.is_some() {
+        "tmpfs".to_owned()
+    } else {
+        live_source().ok_or("Live medium unavailable")?
+    };
+    let raw = output(
+        "lsblk",
+        &[
+            "-Jb",
+            "-o",
+            "NAME,PATH,SIZE,MODEL,TRAN,TYPE,RO,FSTYPE,LABEL,PTTYPE,PARTTYPE,PARTUUID,MOUNTPOINT",
+        ],
+    )
+    .ok_or("lsblk failed")?;
+    let data: Value = serde_json::from_str(&raw).map_err(|_| "invalid disk inventory")?;
+    let mut disks = Vec::new();
+    for row in data["blockdevices"]
+        .as_array()
+        .ok_or("missing disk inventory")?
+    {
+        if row["type"] != "disk"
+            || row["ro"] != false
+            || live(row, &source)
+            || keep_windows
+                .as_ref()
+                .is_some_and(|p| p["disk"] != row["path"])
+        {
+            continue;
+        }
+        let path = super::plan::device(&row["path"])?;
+        let Some(seq) = output("blockdev", &["--getdiskseq", path]) else {
+            continue;
+        };
+        let free = if row["pttype"] == "gpt" {
+            probe::free(&row["path"])
+                .ok()
+                .and_then(|v| v["bytes"].as_u64())
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let mut parts = Vec::new();
+        for part in row["children"].as_array().into_iter().flatten() {
+            if part["type"] != "part" || part["ro"] != false {
+                continue;
+            }
+            let dev = super::plan::device(&part["path"])?;
+            let mut item = part.clone();
+            let size = part["size"].as_u64().unwrap_or(0);
+            if keep_windows.is_none()
+                && row["pttype"] == "gpt"
+                && part["fstype"] == "ntfs"
+                && free < disk::MIN
+                && size >= 30 << 30
+                && output("ntfs-3g.probe", &["--readwrite", dev]).is_some()
+            {
+                if let Some(text) = output("ntfsresize", &["--force", "--info-mb-only", dev]) {
+                    let min = text
+                        .lines()
+                        .find(|line| line.contains("Minsize"))
+                        .and_then(|l| l.split_once(':'))
+                        .and_then(|(_, v)| v.trim().parse::<u64>().ok())
+                        .and_then(|v| v.checked_mul(1 << 20));
+                    if let Some(min) = min {
+                        item["room"] =
+                            disk::shrink(&json!({"size":size,"min":min}))?["room"].clone();
+                    }
+                }
+            }
+            parts.push(item);
+        }
+        disks.push(json!({"path":path,"seq":seq,"model":row["model"],"tran":row["tran"],"size":row["size"],"gpt":row["pttype"]=="gpt","free":free,"parts":parts}));
+    }
+    Ok(json!(disks))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn require_ram_backing() {
+        let file = "/run/archiso/copytoram/airootfs.sfs";
+        assert!(copied_to_ram("quiet copytoram=y", "tmpfs", file));
+        assert!(!copied_to_ram("nocopytoram=y", "tmpfs", file));
+        assert!(!copied_to_ram("copytoram=y", "ntfs", file));
+        assert!(!copied_to_ram("copytoram=y", "tmpfs", "/tmp/airootfs.sfs"));
+        assert!(!copied_to_ram("copytoram=y", "tmpfs", ""));
+        assert!(live(
+            &json!({"children":[{"mountpoint":"/run/archiso/img_dev"}]}),
+            "tmpfs"
+        ));
+    }
+    #[test]
+    fn protect_live_media() {
+        assert!(live(
+            &json!({"children":[{"label":"VTOYEFI"}]}),
+            "/dev/other"
+        ));
+        assert!(live(
+            &json!({"children":[{"children":[{"mountpoint":"/run/archiso/bootmnt"}]}]}),
+            "/dev/other"
+        ));
+        assert!(!live(&json!({"path":"/dev/vda"}), "/dev/other"));
+    }
+}

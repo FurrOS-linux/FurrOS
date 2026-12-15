@@ -12,16 +12,15 @@ import errno
 import math
 import os
 import random
-import subprocess
 import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import (QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, QSettings, Qt, QThread, QTimer,
+from PySide6.QtCore import (QEvent, QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, QSettings, Qt, QThread, QTimer,
                             QUrl, QVariantAnimation, Signal)
 from PySide6.QtGui import (QColor, QConicalGradient, QDesktopServices, QFont, QFontDatabase, QIcon, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPixmap, QTransform)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QGraphicsDropShadowEffect,
+from PySide6.QtWidgets import (QApplication, QBoxLayout, QCheckBox, QFileDialog, QGraphicsDropShadowEffect,
                                QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QStackedLayout,
                                QVBoxLayout, QWidget)
 
@@ -285,6 +284,7 @@ class Bubble(QWidget):
     def __init__(self, parent=None, tail=None, width=380):
         super().__init__(parent)
         self.tail_x = width / 2
+        self.preferred_width = width
         self.setFixedWidth(width)
         self.lbl = QLabel(self)
         self.lbl.setWordWrap(True)
@@ -298,6 +298,8 @@ class Bubble(QWidget):
 
     def say(self, actor, who, text, voice="lapa"):
         self.hide()
+        if WINDOWS:
+            self.setFixedWidth(min(self.preferred_width, max(180, self.parentWidget().width() - 24)))
         self.color = VOICE.get(voice, C["pink"])
         self.name.setText(who.upper())
         self.name.setStyleSheet(f"font-size: 12px; font-weight: 900; color: {C['ink']}; background: {self.color};"
@@ -638,13 +640,18 @@ class FindWorker(QThread):
     found = Signal(object)
     failed = Signal(str, str, bool)
 
-    def __init__(self, repo, tag, token):
+    def __init__(self, repo, tag, token, preview=False):
         super().__init__()
+        self.preview = preview
         self.args = (repo, tag, token)
 
     def run(self):
         try:
-            self.found.emit(core.find_build(*self.args))
+            if self.preview:
+                from furros_dl_preview import find_preview
+                self.found.emit(find_preview())
+            else:
+                self.found.emit(core.find_build(*self.args))
         except core.DLError as e:
             self.failed.emit(e.ru, e.en, e.need_token)
 
@@ -773,6 +780,35 @@ class Page(QWidget):
     def __init__(self, win):
         super().__init__()
         self.win = win
+        self._adaptive_rows = []
+        self._normal_margins = None
+
+    def adapt_row(self, row, *, centered=False):
+        self._adaptive_rows.append((row, centered))
+
+    def fit_to_viewport(self, width, height):
+        layout = self.layout()
+        if layout is None:
+            return
+        if self._normal_margins is None:
+            self._normal_margins = layout.contentsMargins()
+        if width < 820 or height < 540:
+            margins = (24, 24, 24, 22)
+        else:
+            normal = self._normal_margins
+            margins = (normal.left(), normal.top(), normal.right(), normal.bottom())
+        layout.setContentsMargins(*margins)
+        inner_width = max(1, width - margins[0] - margins[2])
+        for row, centered in self._adaptive_rows:
+            controls = [row.itemAt(i).widget() for i in range(row.count())]
+            visible = [widget for widget in controls if widget is not None and not widget.isHidden()]
+            horizontal = sum(widget.sizeHint().width() for widget in visible) + max(0, len(visible) - 1) * row.spacing()
+            direction = QBoxLayout.Direction.TopToBottom if horizontal > inner_width else QBoxLayout.Direction.LeftToRight
+            if row.direction() != direction:
+                row.setDirection(direction)
+                for widget in visible:
+                    align = Qt.AlignHCenter if centered else Qt.AlignLeft
+                    row.setAlignment(widget, align if direction == QBoxLayout.Direction.TopToBottom else Qt.AlignmentFlag(0))
 
     def enter(self):
         pass
@@ -931,7 +967,16 @@ class SetupPage(Page):
         self.local_iso = QPushButton(T("Выбрать скачанный ISO…", "Use an existing ISO…"))
         self.local_iso.setEnabled(False)
         self.local_iso.clicked.connect(self.choose_iso)
-        outer.addWidget(self.local_iso, 0, Qt.AlignLeft)
+        options = QHBoxLayout()
+        options.addWidget(self.local_iso)
+        if WINDOWS and not self.win.args.demo:
+            from furros_dl_nousb_ui import preflight_button
+
+            self.no_usb = preflight_button(self, LANG, lambda: getattr(self.win.build, "size", None))
+            options.addWidget(self.no_usb)
+        options.addStretch()
+        outer.addLayout(options)
+        self.adapt_row(options)
         outer.addStretch()
         self.bubble = Bubble(self, None, 300)
         self.bubble.hide()
@@ -1229,6 +1274,7 @@ class DownloadPage(Page):
 class DonePage(Page):
     def __init__(self, win):
         super().__init__(win)
+        self.windows_written = False
         outer = QVBoxLayout(self)
         outer.setContentsMargins(56, 44, 56, 30)
         self.title = label(T("Готово! 🎉", "Done! 🎉"), "title")
@@ -1248,23 +1294,19 @@ class DonePage(Page):
         self.usb = QPushButton(T("Записать на флешку", "Write to a USB stick"))
         self.usb.setObjectName("go")
         self.usb.clicked.connect(lambda: self.win.show_page("usb"))
-        self.boot = QPushButton(T("Выбрать флешку для загрузки", "Choose a USB boot device"))
+        boot_label = T("Как загрузиться с флешки", "USB boot instructions")
+        self.boot = QPushButton(boot_label)
         self.boot.setObjectName("go")
-        self.boot.clicked.connect(lambda: self.restart_windows(
-            "/o", T("После перезагрузки выбери «Использовать устройство» и свою флешку.",
-                    "After restart, choose Use a device and select your USB stick.")))
-        self.firmware = QPushButton(T("Перезагрузиться в UEFI", "Restart into UEFI"))
-        self.firmware.clicked.connect(lambda: self.restart_windows(
-            "/fw", T("После перезагрузки откроются настройки UEFI. Там можно выбрать флешку или изменить порядок загрузки.",
-                     "After restart, UEFI settings will open. Select the USB drive or change the boot order there.")))
+        self.boot.clicked.connect(self.open_boot_guide)
         self.boot.hide()
-        self.firmware.hide()
         close = QPushButton(T("Закрыть", "Close"))
         close.clicked.connect(self.win.close)
-        for b in (self.open, self.usb, self.boot, self.firmware, close):
+        for b in (self.open, self.usb, self.boot, close):
             row.addWidget(b)
         row.addStretch()
         outer.addLayout(row)
+        self.adapt_row(row, centered=True)
+        self.actions = row
         self.actors = [Actor("lapa-wave.png", 250, self), Actor("pixie.png", 120, self, head=0.23), Actor("danyok.png", 210, self)]
         for a in self.actors:
             a.hide()
@@ -1272,53 +1314,62 @@ class DonePage(Page):
 
     def resizeEvent(self, _):
         self.confetti.setGeometry(self.rect())
+        if WINDOWS:
+            for actor, spot in zip(self.actors, self.actor_spots()):
+                if actor.isVisible():
+                    actor.place(spot)
 
-    def restart_windows(self, option, instructions):
-        if not WINDOWS or self.boot.isHidden():
+    def actor_spots(self):
+        w, h = self.width(), self.height()
+        xs = [w // 2 - 330, w // 2 + 170, w // 2 - 70]
+        if WINDOWS:
+            xs = [min(max(0, x), max(0, w - actor.width())) for x, actor in zip(xs, self.actors)]
+        return [QPoint(x, h - actor.height() - 90) for x, actor in zip(xs, self.actors)]
+
+    def fit_to_viewport(self, width, height):
+        super().fit_to_viewport(width, height)
+        if width < 650 or height < 450 or self.actions.direction() == QBoxLayout.Direction.TopToBottom:
+            for actor in self.actors:
+                actor.hide()
+        elif self.isVisible():
+            for actor, spot in zip(self.actors, self.actor_spots()):
+                actor.place(spot)
+                actor.show()
+
+    def open_boot_guide(self):
+        if not self.windows_written or self.boot.isHidden():
             return
-        title = T("Перезагрузить компьютер?", "Restart the computer?")
-        message = T("Сохрани открытые файлы.", "Save your open files.") + "\n\n" + instructions
-        if QMessageBox.question(self, title, message, QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) != QMessageBox.Yes:
-            return
-        shutdown = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "shutdown.exe"
-        try:
-            subprocess.run([str(shutdown), "/r", option, "/t", "0"], check=True, timeout=5,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
-        except (OSError, subprocess.SubprocessError):
-            QMessageBox.information(self, T("Особый режим перезагрузки недоступен", "Could not restart into boot options"),
-                                    T("Перезагрузи компьютер вручную и выбери флешку в Boot Menu.",
-                                      "Restart the computer manually and select the stick in the boot menu."))
+        from furros_dl_boot_ui import BootGuide
+
+        guide = BootGuide(self, LANG, allow_power=not self.win.args.demo)
+        guide.exec()
+        guide.deleteLater()
 
     def enter(self, written=False):
         self.path.setText(self.win.iso or "")
         self.usb.setVisible(not written and (LINUX or WINDOWS) and bool(self.win.iso_sha256))
-        windows_boot = written and WINDOWS
-        self.boot.setVisible(windows_boot)
-        self.firmware.setVisible(windows_boot)
-        self.open.setVisible(not windows_boot)
+        self.windows_written = written and WINDOWS
+        self.boot.setVisible(self.windows_written)
+        self.open.setVisible(not self.windows_written)
         if written:
             self.title.setText(T("Флешка готова! 🎉", "The stick is ready! 🎉"))
             self.next_steps.setText(T("Вставь её в компьютер и выбери в меню загрузки (F8 / F11 / F12 / Esc).",
                                       "Plug it in and pick it in the boot menu (F8 / F11 / F12 / Esc)."))
-            if windows_boot:
-                self.next_steps.setText(T("Для разовой загрузки на этом ПК выбери флешку в меню «Использовать устройство».<br>"
-                                          "Если USB там нет, перезагрузись в UEFI или выбери флешку в Boot Menu при включении.<br>"
-                                          "Перед изменением разделов Windows полностью выключи ПК командой <b>shutdown /s /t 0</b>.",
-                                          "To start this PC from USB once, select the stick in the Use a device menu.<br>"
-                                          "If USB isn't listed, restart into UEFI or select the stick in the boot menu at startup.<br>"
-                                          "Before changing Windows partitions, shut down fully with <b>shutdown /s /t 0</b>."))
+            if self.windows_written:
+                self.next_steps.setText(T("Открой инструкцию перед перезагрузкой.",
+                                          "Open the guide before restarting."))
             self.usb.hide()
         else:
             self.title.setText(T("Образ готов! 🎉", "The image is ready! 🎉"))
             self.next_steps.setText(T("Для установки подключи флешку и нажми «Записать на флешку».",
                                       "To install, plug in a USB stick and select Write to a USB stick.")
                                     if self.usb.isVisible() else "")
-        w, h = self.width(), self.height()
-        xs = [w // 2 - 330, w // 2 + 170, w // 2 - 70]
-        for i, a in enumerate(self.actors):
-            a.slide_in(QPoint(xs[i], h + 10), QPoint(xs[i], h - a.height() - 90), delay=200 + i * 220)
-            QTimer.singleShot(1300 + i * 260, a.hop)
-            QTimer.singleShot(2600 + i * 260, a.hop)
+        if not WINDOWS or (self.width() >= 660 and self.height() >= 450
+                           and self.actions.direction() == QBoxLayout.Direction.LeftToRight):
+            for i, (a, spot) in enumerate(zip(self.actors, self.actor_spots())):
+                a.slide_in(QPoint(spot.x(), self.height() + 10), spot, delay=200 + i * 220)
+                QTimer.singleShot(1300 + i * 260, a.hop)
+                QTimer.singleShot(2600 + i * 260, a.hop)
         QTimer.singleShot(400, self.confetti.burst)
         QTimer.singleShot(1400, lambda: self.confetti.burst(60))
 
@@ -1359,8 +1410,10 @@ class UsbPage(Page):
         self.capacity = label("", "dim")
         controls.addWidget(self.capacity)
         controls.addSpacing(12)
-        self.sure = QCheckBox(T("Я понимаю, что ВСЁ на выбранной флешке будет удалено",
-                                "I understand that EVERYTHING on the chosen stick will be erased"))
+        self.consent_text = T("Я понимаю, что ВСЁ на выбранной флешке будет удалено",
+                              "I understand that EVERYTHING on the chosen stick will be erased")
+        self.sure = QCheckBox(self.consent_text)
+        self.sure.setAccessibleName(self.consent_text)
         self.sure.toggled.connect(self.sync)
         controls.addWidget(self.sure)
         controls.addStretch()
@@ -1374,8 +1427,19 @@ class UsbPage(Page):
         row.addStretch()
         row.addWidget(self.go)
         outer.addLayout(row)
+        self.adapt_row(row)
         self.chosen = None
         self.scan = None
+
+    def fit_to_viewport(self, width, height):
+        super().fit_to_viewport(width, height)
+        from furros_dl_layout import wrap_control_text
+
+        art = width >= 820 and height >= 450
+        self.lapa.setVisible(art)
+        margins = self.layout().contentsMargins()
+        text_width = width - margins.left() - margins.right() - 35 - (self.lapa.width() + 28 if art else 0)
+        self.sure.setText(wrap_control_text(self.sure, self.consent_text, max(120, text_width)))
 
     def enter(self, error="", diagnostic=""):
         self.status.setText(error)
@@ -1471,6 +1535,11 @@ class ErrorPage(Page):
         tb.addWidget(self.token)
         outer.addWidget(self.token_box)
         self.token_box.setVisible(False)
+        if WINDOWS and not self.win.args.demo:
+            from furros_dl_nousb_ui import preflight_button
+
+            self.no_usb = preflight_button(self, LANG, lambda: getattr(self.win.build, "size", None))
+            outer.addWidget(self.no_usb, 0, Qt.AlignLeft)
         outer.addStretch()
         row = QHBoxLayout()
         again = QPushButton(T("Попробовать снова", "Try again"))
@@ -1486,6 +1555,7 @@ class ErrorPage(Page):
         row.addWidget(close)
         row.addStretch()
         outer.addLayout(row)
+        self.adapt_row(row)
         self.lapa = Actor("lapa-grr.png", 280, self)
         self.lapa.lower()
 
@@ -1551,10 +1621,10 @@ class Window(QWidget):
     def __init__(self, args):
         super().__init__()
         self.args = args
-        self.settings = QSettings("FurrOS", "Downloader")
+        self.settings = QSettings("FurrOS", "Downloader-Rust" if args.preview else "Downloader")
         self.resume_on_open = (not args.demo and self.settings.value("resumeDownload", False, type=bool)
                                and self.settings.value("resumeRepository", "", type=str) == args.repo)
-        self.token = os.environ.get("GITHUB_TOKEN")
+        self.token = None if args.preview else os.environ.get("GITHUB_TOKEN")
         self.build = None
         self.folder = "."
         self.iso = None
@@ -1566,7 +1636,8 @@ class Window(QWidget):
         self.setWindowTitle("FurrOS Downloader")
         self.setWindowIcon(QIcon(str(ASSETS / "paw.png")))
         self.resize(1000, 660)
-        self.setMinimumSize(900, 600)
+        if not WINDOWS:
+            self.setMinimumSize(900, 600)
         self.backdrop = Backdrop(self)
         self.stack = QStackedLayout()
         root = QVBoxLayout(self)
@@ -1574,8 +1645,11 @@ class Window(QWidget):
         holder = QWidget(self)
         holder.setLayout(self.stack)
         root.addWidget(holder)
-        self.pages = {"lang": LangPage(self)}
-        self.stack.addWidget(self.pages["lang"])
+        self.pages = {}
+        self.page_frames = {}
+        self.set_page("lang", LangPage(self))
+        self.work_screen = None
+        self.center_on_show = True
         self.backdrop.lower()
         self.current = None
         if args.lang:
@@ -1588,12 +1662,54 @@ class Window(QWidget):
         LANG, RU = code, code == "ru"
         for name, cls in (("intro", IntroPage), ("setup", SetupPage), ("download", DownloadPage), ("done", DonePage),
                           ("usb", UsbPage), ("error", ErrorPage)):
-            if name in self.pages:
-                self.stack.removeWidget(self.pages[name])
-                self.pages[name].deleteLater()
-            self.pages[name] = cls(self)
-            self.stack.addWidget(self.pages[name])
+            self.set_page(name, cls(self))
         self.show_page("setup" if self.args.no_intro else "intro")
+
+    def set_page(self, name, page):
+        if name in self.page_frames:
+            old = self.page_frames.pop(name)
+            self.stack.removeWidget(old)
+            old.deleteLater()
+        self.pages[name] = page
+        if WINDOWS:
+            from furros_dl_layout import PageScrollArea
+
+            frame = PageScrollArea(page)
+        else:
+            frame = page
+        self.page_frames[name] = frame
+        self.stack.addWidget(frame)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if WINDOWS:
+            QTimer.singleShot(0, self, self.watch_work_area)
+
+    def event(self, event):
+        handled = super().event(event)
+        if (WINDOWS and self.isVisible()
+                and event.type() in (QEvent.Type.ScreenChangeInternal, QEvent.Type.DevicePixelRatioChange)):
+            QTimer.singleShot(0, self, self.watch_work_area)
+        return handled
+
+    def watch_work_area(self):
+        screen = self.screen()
+        if screen is not self.work_screen:
+            if self.work_screen is not None:
+                self.work_screen.availableGeometryChanged.disconnect(self.queue_fit_to_screen)
+            self.work_screen = screen
+            if screen is not None:
+                screen.availableGeometryChanged.connect(self.queue_fit_to_screen)
+        self.fit_to_screen()
+
+    def queue_fit_to_screen(self, *_):
+        QTimer.singleShot(0, self, self.fit_to_screen)
+
+    def fit_to_screen(self):
+        from furros_dl_layout import fit_work_area
+
+        fit_work_area(self, center=self.center_on_show)
+        self.center_on_show = False
 
     def resizeEvent(self, _):
         self.backdrop.setGeometry(self.rect())
@@ -1604,7 +1720,11 @@ class Window(QWidget):
         page = self.pages[name]
         if self.current and hasattr(self.current, "leave"):
             self.current.leave()
-        self.stack.setCurrentWidget(page)
+        frame = self.page_frames[name]
+        self.stack.setCurrentWidget(frame)
+        if WINDOWS:
+            frame.fit_contents()
+            frame.reset_scroll()
         self.current = page
         eff = QGraphicsOpacityEffect(page)
         page.setGraphicsEffect(eff)
@@ -1613,12 +1733,14 @@ class Window(QWidget):
         fade.start(QPropertyAnimation.DeleteWhenStopped)
         page.setFocus()
         page.enter(*a)
+        if WINDOWS:
+            frame.fit_contents()
 
     def find_build(self):
         if self.args.demo:
             QTimer.singleShot(900, lambda: self._found(DemoBuild()))
             return
-        self._finder = FindWorker(self.args.repo, self.args.tag, self.token)
+        self._finder = FindWorker(self.args.repo, self.args.tag, self.token, self.args.preview)
         self._finder.found.connect(self._found)
         self._finder.failed.connect(lambda ru, en, need: self.show_page("error", ru, en, need))
         self._finder.start()
@@ -1728,7 +1850,7 @@ class Window(QWidget):
         e.accept()
 
 
-def main():
+def main(preview=False):
     global LANG, RU
     ap = argparse.ArgumentParser()
     try:
@@ -1743,6 +1865,9 @@ def main():
     ap.add_argument("--no-intro", action="store_true")
     ap.add_argument("--lang", choices=[c for c, _ in I18N.LANGS])
     args = ap.parse_args()
+    args.preview = preview
+    if preview and (args.repo != core.REPO or args.tag or args.sha256):
+        ap.error("Preview channel is fixed to rust-installer")
     app = QApplication(sys.argv)
     from PySide6.QtCore import QLocale
     LANG = QLocale.system().name()[:2] if QLocale.system().name()[:2] in dict(I18N.LANGS) else "en"
@@ -1751,6 +1876,8 @@ def main():
     app.setFont(QFont("Nunito", 11))
     app.setStyleSheet(QSS)
     w = Window(args)
+    if preview:
+        w.setWindowTitle("FurrOS Downloader · Rust Installer Beta")
     w.show()
     sys.exit(app.exec())
 

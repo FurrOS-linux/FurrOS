@@ -59,9 +59,9 @@ pub fn linux(vol: Handle, kernel: &str, initrds: &[String], options: &str) -> ue
     r
 }
 
-/// Chain-load Windows Boot Manager.
-pub fn windows(vol: Handle) -> uefi::Result {
-    let img = load_file_image(vol, crate::windows::PATH)?;
+/// Start an EFI boot manager with its original device and file paths.
+pub fn chainload(vol: Handle, path: &str) -> uefi::Result {
+    let img = load_file_image(vol, path)?;
     let r = boot::start_image(img);
     let _ = boot::unload_image(img);
     r

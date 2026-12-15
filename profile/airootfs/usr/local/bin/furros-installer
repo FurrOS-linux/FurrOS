@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 /usr/lib/furros/installer/furros_installer.py "$@"
+exec /usr/lib/furros/installer/furros-installer "$@"

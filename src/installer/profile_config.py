@@ -3,6 +3,12 @@
 import re
 
 
+def terminal_settings(stock):
+    """Support branding packages predating the Fastfetch preference."""
+    return stock.replace('if [[ -z ${FURROS_NO_FETCH-}',
+                         'if ! command grep -Fqx FASTFETCH=0 /etc/furros/settings.conf 2>/dev/null &&\n        [[ -z ${FURROS_NO_FETCH-}', 1)
+
+
 def awesome_config(stock):
     """Apply FurrOS defaults over the rc.lua that ships with the installed Awesome."""
     text = re.sub(

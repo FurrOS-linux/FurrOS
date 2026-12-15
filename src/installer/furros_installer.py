@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "drivers"))
 sys.path.insert(0, str(HERE.parent / "wallpapers"))
 sys.path.insert(0, str(HERE))
+import planner  # noqa: E402
 import catalog  # noqa: E402
 from mirrors import check_connection  # noqa: E402
 from furros_wallpaper_assets import load_video_manifest  # noqa: E402
@@ -422,9 +423,8 @@ def free_space(disk):
     rows = (line.rstrip(";").split(":") for line in lines)
     gaps = ((int(f[1][:-1]), int(f[2][:-1])) for f in rows
             if len(f) >= 5 and f[4] == "free" and all(re.fullmatch(r"[0-9]+B", value) for value in f[1:3]))
-    mib = 1024 ** 2
-    # the backend puts partitions on 1 MiB boundaries: count only the aligned part of every gap
-    return max((max(0, ((end + 1) // mib - (start + mib - 1) // mib) * mib) for start, end in gaps), default=0)
+    start, end = planner.largest_gap(list(gaps), 1)
+    return end - start + 1
 
 
 def timezones():
@@ -1394,8 +1394,12 @@ class DiskPage(Page):
                 " " + tr("Место освободится после уменьшения раздела Windows.") if sh else ""
             ))
         elif d:
-            boot = tr("EFI 1 ГБ (FAT32)") if self.plan.get("_uefi", True) else tr("BIOS boot 1 МБ")
-            root = f"FurrOS {human(d['size'] - 1024 ** 3)} ({fs_note})"
+            bios = not self.plan.get("_uefi", True)
+            boot = tr("EFI 1 ГБ (FAT32)")
+            if bios:
+                boot = tr("BIOS boot 1 МБ") + " &nbsp;+&nbsp; " + boot
+            reserved = 1024 ** 3 + (1024 ** 2 if bios else 0)
+            root = f"FurrOS {human(max(0, d['size'] - reserved))} ({fs_note})"
             self.layout_preview.setText(tr('<b>Будет создано на {0}:</b> &nbsp;{1} &nbsp;+&nbsp; {2}').format(d['path'], boot, root))
         else:
             self.layout_preview.setText("")
@@ -2068,24 +2072,7 @@ TIPS = [
 ]
 
 # (picture in usr/share/furros/slides, title, text): the slideshow shown while FurrOS installs
-SLIDES = [
-    ("furrboot", "FurrBoot",
-     "Если образ включает FurrBoot, в меню загрузки можно выбирать стрелками и мышью, а клавишей T менять тему."),
-    ("snapshots", "Машина времени",
-     "На Btrfs перед каждым обновлением FurrOS делает снимок системы. Что-то сломалось? Выбери снимок прямо в меню загрузки."),
-    ("academy", "Школа Лапы",
-     "После первого входа откроется Школа Лапы: 14 глав, тесты и терминал-песочница, где ничего не сломаешь."),
-    ("wallpapers", "Обои на любой вкус",
-     "Статичные и живые обои с Лапой, Велвет, Мими и Даньком меняются в приложении «Настройка FurrOS»."),
-    ("update", "Обновления одной командой",
-     "<b>furros-update</b> обновит систему, AUR и Flatpak разом, а FurrOS сама напомнит, когда пора."),
-    ("keys", "Забыл клавиши?",
-     "Шпаргалка по клавишам твоего рабочего стола есть в Школе Лапы, а в плиточных оболочках открывается по Super+F1."),
-    ("desktops", "Захочешь другой рабочий стол?",
-     "Ещё одну оболочку можно поставить потом и выбирать её на экране входа."),
-    ("community", "Мы рядом",
-     "Вопросы и идеи пиши в наш Discord и Telegram: ссылки на них есть в Школе Лапы."),
-]
+SLIDES = catalog.SLIDES
 
 
 class SlideImage(QLabel):
@@ -2128,10 +2115,7 @@ class InstallPage(Page):
     tip = ""
     finished = Signal(bool, str)
 
-    STEPS = [("prepare", "Подготовка и зеркала"), ("download", "Загрузка и проверка пакетов"),
-             ("disk", "Разметка диска"), ("packages", "Установка пакетов"),
-             ("branding", "Оформление FurrOS"), ("system", "Язык, время, загрузка"), ("user", "Аккаунт"),
-             ("desktop", "Рабочий стол"), ("extras", "Дополнения"), ("boot", "Загрузчик"), ("finish", "Завершение")]
+    STEPS = catalog.INSTALL_STEPS
 
     def __init__(self, win):
         super().__init__(win)

@@ -9,7 +9,8 @@ NAME=FurrOS-Downloader
 W=build-dl/win
 rm -rf "$W" && mkdir -p "$W" build-dl/out
 cp src/downloader/furros_downloader_gui.py src/downloader/furros_dl_core.py src/downloader/furros_dl_i18n.py \
-   src/downloader/furros_dl_winusb.py "$W/"
+   src/downloader/furros_dl_winusb.py src/downloader/furros_dl_boot.py src/downloader/furros_dl_boot_ui.py \
+   src/downloader/furros_dl_nousb.py src/downloader/furros_dl_nousb_ui.py src/downloader/furros_dl_layout.py "$W/"
 cp -r src/downloader/assets "$W/assets"
 if [[ ${1:-} == --testers ]]; then
     echo 'REPO = "Vitlikxbox/FurrOS-testers"' > "$W/furros_dl_build.py"

@@ -7,6 +7,8 @@ set -uo pipefail
 SRC=$(realpath "$(dirname "$0")/..")
 TMP=$(mktemp -d) || exit 1
 trap 'rm -rf -- "$TMP"' EXIT
+export CARGO_TARGET_DIR="$TMP/target"
+cargo build --locked --manifest-path "$SRC/src/installer/rust/Cargo.toml" || exit 1
 CONF=$TMP/pacman.conf
 DB=$TMP/db
 cp /etc/pacman.conf "$CONF"

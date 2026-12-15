@@ -10,3 +10,6 @@ bootloader/furros/50-furrboot.snapper-plugin text eol=lf
 profile/airootfs/usr/local/bin/* text eol=lf
 profile/airootfs/usr/lib/furros/ssh-setup text eol=lf
 src/downloader/furros-downloader text eol=lf
+*.rs text eol=lf
+src/installer/rust/Cargo.toml text eol=lf
+src/installer/rust/Cargo.lock text eol=lf

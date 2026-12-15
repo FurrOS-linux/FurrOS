@@ -1,0 +1,383 @@
+use super::*;
+pub const GIB: u64 = 1 << 30;
+pub const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
+pub const MSR: &str = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
+pub fn gib(v: &Value) -> String {
+    format!("{:.1} GiB", v.as_u64().unwrap_or(0) as f64 / GIB as f64)
+}
+pub fn s(v: &Value) -> &str {
+    v.as_str().unwrap_or("")
+}
+pub fn rows(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+pub fn select(list: &mut Vec<String>, id: &str, yes: bool) {
+    list.retain(|i| i != id);
+    if yes {
+        list.push(id.into());
+    }
+}
+#[derive(Default)]
+pub struct Form {
+    pub lang: String,
+    pub locale: String,
+    pub timezone: String,
+    pub layouts: Vec<String>,
+    pub toggle: String,
+    pub accepted: bool,
+    pub offline: bool,
+    pub desktop: String,
+    pub kernel: String,
+    pub apps: Vec<String>,
+    pub mode: String,
+    pub keep_windows: bool,
+    pub disk: String,
+    pub boot: String,
+    pub root: String,
+    pub esp: String,
+    pub ntfs: String,
+    pub give: u64,
+    pub fs: String,
+    pub swap: String,
+    pub swap_mb: u64,
+    pub encrypt: bool,
+    pub pass: String,
+    pub repeat: String,
+    pub wall: String,
+    pub video: String,
+    pub academy: bool,
+    pub fastfetch: bool,
+    pub username: String,
+    pub fullname: String,
+    pub host: String,
+    pub password: String,
+    pub again: String,
+    pub auto: bool,
+    pub lock: bool,
+    pub confirmed: bool,
+    pub typed: String,
+}
+impl Form {
+    pub fn new(lang: &str, offline: bool) -> Self {
+        let mut f = Self {
+            toggle: "grp:alt_shift_toggle".into(),
+            kernel: "linux".into(),
+            fs: "btrfs".into(),
+            swap: "zram".into(),
+            swap_mb: 4096,
+            wall: "furros-lapa-wave.png".into(),
+            host: "furros".into(),
+            lock: true,
+            academy: true,
+            fastfetch: true,
+            give: 20,
+            ..Self::default()
+        };
+        f.language(lang);
+        f.edition(offline);
+        f
+    }
+    pub fn language(&mut self, lang: &str) {
+        self.lang = lang.to_owned();
+        let data = &cat()["languages"][lang];
+        self.locale = s(&data[0]).into();
+        self.layouts = rows(&data[2]).iter().map(|v| s(v).to_owned()).collect();
+        self.timezone = s(&data[3]).into();
+        self.accepted = false;
+    }
+    pub fn edition(&mut self, offline: bool) {
+        self.offline = offline;
+        self.desktop = if offline { "xfce" } else { "kde" }.into();
+        self.kernel = "linux".into();
+        self.video.clear();
+        self.apps = rows(&cat()["apps"])
+            .iter()
+            .filter(|v| {
+                !offline && v["default"] == true && (v["id"] != "snapshots" || self.fs == "btrfs")
+            })
+            .map(|v| s(&v["id"]).to_owned())
+            .collect();
+    }
+    pub fn clear_disk(&mut self) {
+        self.disk.clear();
+        self.mode = if self.keep_windows { "alongside" } else { "" }.into();
+        self.root.clear();
+        self.boot.clear();
+        self.esp.clear();
+        self.ntfs.clear();
+        self.confirmed = false;
+        self.typed.clear();
+        self.give = 20;
+    }
+    pub fn disk_row<'a>(&self, disks: &'a [Value]) -> Option<&'a Value> {
+        disks.iter().find(|d| d["path"] == self.disk)
+    }
+    pub fn target(&self) -> &str {
+        if self.mode == "manual" {
+            &self.root
+        } else {
+            &self.disk
+        }
+    }
+    pub fn eligible(&self, part: &Value, role: &str) -> bool {
+        let ty = s(&part["parttype"]).to_lowercase();
+        let fs = s(&part["fstype"]).to_lowercase();
+        let size = part["size"].as_u64().unwrap_or(0);
+        if role == "esp" {
+            return ty == ESP && fs == "vfat";
+        }
+        if ty == ESP || ty == MSR || size < if role == "boot" { GIB } else { 20 * GIB } {
+            return false;
+        }
+        if !self.encrypt {
+            return role == "root";
+        }
+        rows(&cat()["linux_parts"]).iter().any(|id| id == &ty)
+            && (matches!(fs.as_str(), "" | "ext2" | "ext3" | "ext4")
+                || (role == "root"
+                    && matches!(fs.as_str(), "btrfs" | "f2fs" | "xfs" | "crypto_luks")))
+    }
+    pub fn mode_allowed(&self, mode: &str, uefi: bool) -> bool {
+        if self.keep_windows {
+            return uefi && mode == "alongside";
+        }
+        mode == "whole" || (uefi && matches!(mode, "alongside" | "manual"))
+    }
+    pub fn disk_valid(&self, disks: &[Value], uefi: bool) -> bool {
+        if !self.mode_allowed(&self.mode, uefi) || (self.keep_windows && !self.ntfs.is_empty()) {
+            return false;
+        }
+        if self.encrypt
+            && (self.pass != self.repeat
+                || self.pass.len() < 6
+                || !self.pass.bytes().all(|c| (32..=126).contains(&c)))
+        {
+            return false;
+        }
+        let Some(d) = self.disk_row(disks) else {
+            return false;
+        };
+        let parts = rows(&d["parts"]);
+        let chosen = |path: &str, role: &str| {
+            parts
+                .iter()
+                .any(|part| part["path"] == path && self.eligible(part, role))
+        };
+        if self.mode == "whole" {
+            return d["size"].as_u64().unwrap_or(0) >= 20 * GIB;
+        }
+        if !uefi || !chosen(&self.esp, "esp") {
+            return false;
+        }
+        match self.mode.as_str() {
+            "manual" => {
+                chosen(&self.root, "root")
+                    && (!self.encrypt || (self.root != self.boot && chosen(&self.boot, "boot")))
+            }
+            "alongside" => {
+                d["gpt"] == true
+                    && (d["free"].as_u64().unwrap_or(0) >= 20 * GIB
+                        || (!self.keep_windows
+                            && parts.iter().any(|part| {
+                                part["path"] == self.ntfs
+                                    && part["fstype"] == "ntfs"
+                                    && self.give >= 20
+                                    && part["room"].as_u64().unwrap_or(0) / GIB >= self.give
+                            })))
+            }
+            _ => false,
+        }
+    }
+    pub fn account_valid(&self) -> bool {
+        let user = &self.username;
+        !user.is_empty()
+            && user.len() <= 32
+            && user.bytes().enumerate().all(|(i, b)| {
+                b.is_ascii_lowercase() || b == b'_' || (i > 0 && (b.is_ascii_digit() || b == b'-'))
+            })
+            && !matches!(
+                user.as_str(),
+                "root"
+                    | "bin"
+                    | "daemon"
+                    | "mail"
+                    | "ftp"
+                    | "http"
+                    | "nobody"
+                    | "dbus"
+                    | "systemd-network"
+                    | "sddm"
+                    | "gdm"
+                    | "polkitd"
+                    | "git"
+                    | "furry-live"
+                    | "uucp"
+                    | "avahi"
+                    | "colord"
+                    | "rtkit"
+            )
+            && !self.fullname.contains(':')
+            && !self.fullname.chars().any(char::is_control)
+            && !self.host.is_empty()
+            && self.host.len() <= 63
+            && self
+                .host
+                .bytes()
+                .enumerate()
+                .all(|(i, b)| b.is_ascii_alphanumeric() || (i > 0 && b == b'-'))
+            && self.password == self.again
+            && self.password.chars().count() >= cat()["min_password"].as_u64().unwrap_or(8) as usize
+            && !self.password.contains(['\n', '\r', '\0'])
+    }
+    pub fn plan(&self, disks: &[Value], uefi: bool) -> Option<Value> {
+        if !self.accepted
+            || !self.confirmed
+            || self.typed != self.target()
+            || !self.account_valid()
+            || !self.disk_valid(disks, uefi)
+            || self.layouts.is_empty()
+        {
+            return None;
+        }
+        let d = self.disk_row(disks)?;
+        let mut plan = json!({"mode":self.mode,"disk":self.disk,"ui_lang":self.lang,"locale":self.locale,"timezone":self.timezone,"layouts":self.layouts,"layout_toggle":self.toggle,
+            "offline":self.offline,"desktop":self.desktop,"kernel":self.kernel,"apps":[],"live_apps":[],
+            "filesystem":self.fs,"encrypt":self.encrypt,"swap":self.swap,"swap_size_mb":self.swap_mb,
+            "academy":self.academy,"fastfetch":self.fastfetch,"wallpaper":self.wall,"wallpaper_video":self.video,"username":self.username,"hostname":self.host,"password":self.password,
+            "fullname":if self.fullname.is_empty(){&self.username}else{&self.fullname},"autologin":self.auto && self.desktop!="console","lock_root":self.lock});
+        plan[if self.offline { "live_apps" } else { "apps" }] = json!(self.apps);
+        if self.encrypt {
+            plan["encrypt_password"] = json!(self.pass);
+        }
+        let mut targets = Vec::new();
+        if self.mode != "manual" {
+            targets.push(d);
+        }
+        if self.mode != "whole" {
+            let part = |p: &str| rows(&d["parts"]).iter().find(|x| x["path"] == p);
+            targets.push(part(&self.esp)?);
+            plan["esp"] = json!(self.esp);
+            if self.mode == "manual" {
+                targets.push(part(&self.root)?);
+                plan["root_part"] = json!(self.root);
+                if self.encrypt {
+                    targets.push(part(&self.boot)?);
+                    plan["boot_part"] = json!(self.boot);
+                    plan["manual_luks_format"] = json!([self.root, self.boot]);
+                }
+            } else if d["free"].as_u64().unwrap_or(0) < 20 * GIB {
+                targets.push(part(&self.ntfs)?);
+                plan["shrink"] = json!({"part":self.ntfs,"bytes":self.give.checked_mul(GIB)?});
+            }
+        }
+        let mut devices = json!({});
+        for row in targets {
+            devices[s(&row["path"])] = json!([d["seq"], row["partuuid"], row["size"]]);
+        }
+        plan["confirmed_devices"] = devices;
+        Some(plan)
+    }
+}
+pub fn demo() -> Vec<Value> {
+    vec![
+        json!({"path":"/dev/vda","model":"VBOX HARDDISK","tran":"sata","seq":"1","size":256*GIB,"gpt":true,"free":0,"parts":[
+        {"path":"/dev/vda1","size":GIB,"fstype":"vfat","parttype":ESP},
+        {"path":"/dev/vda2","size":120*GIB,"fstype":"ntfs","room":60*GIB},
+        {"path":"/dev/vda3","size":100*GIB,"fstype":"ext4","parttype":"83"},
+        {"path":"/dev/vda4","size":2*GIB,"fstype":"ext4","parttype":"83"}]}),
+        json!({"path":"/dev/nvme0n1","model":"Samsung SSD 980","tran":"nvme","seq":"2","size":512*GIB,"gpt":false,"free":512*GIB,"parts":[]}),
+        json!({"path":"/dev/sdb","model":"Crucial MX500","tran":"sata","seq":"3","size":476*GIB,"gpt":true,"free":0,"parts":[
+            {"path":"/dev/sdb1","size":GIB,"fstype":"vfat","parttype":ESP},
+            {"path":"/dev/sdb2","size":300*GIB,"fstype":"ext4","label":"arch"},
+            {"path":"/dev/sdb3","size":175*GIB,"fstype":"ext4"}]}),
+    ]
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn ready() -> Form {
+        let mut f = Form::new("ru", true);
+        f.disk = "/dev/vda".into();
+        f.mode = "whole".into();
+        f.username = "tester".into();
+        f.password = "test-pass".into();
+        f.again = f.password.clone();
+        f.accepted = true;
+        f.confirmed = true;
+        f.typed = f.disk.clone();
+        f
+    }
+    #[test]
+    fn appearance_settings_reach_the_worker() {
+        let mut f = ready();
+        assert_eq!(f.plan(&demo(), true).unwrap()["academy"], true);
+        f.academy = false;
+        f.fastfetch = false;
+        let p = f.plan(&demo(), true).unwrap();
+        assert_eq!(p["academy"], false);
+        assert_eq!(p["fastfetch"], false);
+    }
+    #[test]
+    fn exact_confirmation() {
+        let mut f = ready();
+        assert!(f.plan(&demo(), true).is_some());
+        f.typed = "/dev/vdb".into();
+        assert!(f.plan(&demo(), true).is_none());
+        f.typed = f.disk.clone();
+        f.accepted = false;
+        assert!(f.plan(&demo(), true).is_none());
+    }
+    #[test]
+    fn dual_boot() {
+        let mut f = ready();
+        f.mode = "alongside".into();
+        f.esp = "/dev/vda1".into();
+        f.ntfs = "/dev/vda2".into();
+        f.give = 30;
+        assert!(f.plan(&demo(), false).is_none());
+        let p = f.plan(&demo(), true).unwrap();
+        assert_eq!(p["shrink"]["bytes"], 30 * GIB);
+        assert_eq!(p["confirmed_devices"].as_object().unwrap().len(), 3);
+        f.give = 61;
+        assert!(f.plan(&demo(), true).is_none());
+    }
+    #[test]
+    fn keep_windows_disallows_shrink_and_other_modes() {
+        let mut f = ready();
+        f.keep_windows = true;
+        assert!(!f.mode_allowed("manual", true));
+        assert!(f.plan(&demo(), true).is_none());
+        f.mode = "alongside".into();
+        f.esp = "/dev/vda1".into();
+        f.ntfs = "/dev/vda2".into();
+        assert!(f.plan(&demo(), true).is_none());
+        f.ntfs.clear();
+        assert!(f.plan(&demo(), true).is_none());
+        let mut disks = demo();
+        disks[0]["free"] = json!(30 * GIB);
+        let plan = f.plan(&disks, true).unwrap();
+        assert_eq!(plan["mode"], "alongside");
+        assert!(plan.get("shrink").is_none());
+        f.clear_disk();
+        assert_eq!(f.mode, "alongside");
+    }
+    #[test]
+    fn encrypted_manual() {
+        let mut f = ready();
+        f.mode = "manual".into();
+        f.root = "/dev/vda3".into();
+        f.typed = f.root.clone();
+        f.esp = "/dev/vda1".into();
+        f.encrypt = true;
+        f.pass = "test-key".into();
+        f.repeat = f.pass.clone();
+        assert!(f.plan(&demo(), true).is_none());
+        f.boot = "/dev/vda4".into();
+        let p = f.plan(&demo(), true).unwrap();
+        assert_eq!(p["manual_luks_format"], json!([f.root, f.boot]));
+        f.encrypt = false;
+        let p = f.plan(&demo(), true).unwrap();
+        assert!(p.get("encrypt_password").is_none());
+        assert!(p.get("boot_part").is_none());
+    }
+}

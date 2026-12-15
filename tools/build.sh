@@ -6,6 +6,7 @@ export LC_ALL=C TZ=UTC PYTHONDONTWRITEBYTECODE=1
 SRC=$(realpath "${1:-$(dirname "$0")/..}")
 OUT=$(realpath -m "${2:-./out}")
 BUILD_VERSION=${FURROS_BUILD_VERSION:-$(tr -d '\r' < "$SRC/VERSION")}
+REPOSITORY_VERSION=${FURROS_REPOSITORY_VERSION:-$BUILD_VERSION}
 ISO_EDITION=${FURROS_ISO_EDITION:-lite}
 case "$ISO_EDITION" in
     lite|offline) ;;
@@ -21,6 +22,18 @@ if [[ -n ${FURROS_REPO_PUBLIC_KEY:-} && -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
 fi
 if [[ -n ${FURROS_REPO_PUBLIC_KEY:-}${FURROS_SIGNED_REPO_DIR:-} && -z ${FURROS_REPO_SIGNER:-} ]]; then
     echo 'Set FURROS_REPO_SIGNER to the independently known package-signing fingerprint.' >&2
+    exit 1
+fi
+if [[ -n ${FURROS_REPO_SIGNER:-} && ! $REPOSITORY_VERSION =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$ ]]; then
+    echo 'Invalid FURROS_REPOSITORY_VERSION for a signed repository.' >&2
+    exit 1
+fi
+if [[ $REPOSITORY_VERSION != "$BUILD_VERSION" && -z ${FURROS_SIGNED_REPO_DIR:-} ]]; then
+    echo 'Set a different FURROS_REPOSITORY_VERSION only when reusing an existing signed repository for QA.' >&2
+    exit 1
+fi
+if [[ -n ${FURROS_FURRBOOT_EFI:-} && ( -n ${FURROS_SIGNED_REPO_DIR:-} || -z ${FURROS_REPO_SIGNER:-} ) ]]; then
+    echo 'Use FURROS_FURRBOOT_EFI when building a package repository. For a signed repository, include the signed FurrBoot package in that repository.' >&2
     exit 1
 fi
 signing_homes=()
@@ -114,9 +127,22 @@ grep -Eq '^After=.*etc-pacman\.d-gnupg\.mount' "$key_unit" || {
 python3 "$SRC/src/installer/backend.py" --verify-desktop-templates "$AIR/usr/share/furros/skel"
 mkdir -p "$AIR/usr/lib/furros"
 printf '%s\n' "$BUILD_VERSION" > "$AIR/usr/share/furros/build-version"
+if [[ $REPOSITORY_VERSION != "$BUILD_VERSION" ]]; then
+    printf '%s\n' "$REPOSITORY_VERSION" > "$AIR/usr/share/furros/repository-version"
+fi
 bash "$AIR/usr/local/bin/furros-brand" --write-os-release \
     "$AIR/usr/share/furros/build-version" "$AIR/etc/os-release"
-cp -r "$SRC/src/installer" "$AIR/usr/lib/furros/installer"
+installer="$AIR/usr/lib/furros/installer"
+mkdir -p "$installer"
+for module in "$SRC"/src/installer/*.py; do
+    [[ $module == */furros_installer.py ]] && continue
+    install -m 0644 "$module" "$installer/"
+done
+cargo build --locked --release --manifest-path "$SRC/src/installer/ui/Cargo.toml" --target-dir "$WORK/rust"
+install -m 0755 "$WORK/rust/release/furros-installer" "$installer/"
+cargo build --locked --release --manifest-path "$SRC/src/installer/rust/Cargo.toml" --target-dir "$WORK/rust"
+install -m 0755 "$WORK/rust/release/furros-installer-backend" "$installer/"
+"$installer/furros-installer-backend" --version
 cp -r "$SRC/src/academy" "$AIR/usr/lib/furros/academy"
 cp -r "$SRC/src/drivers" "$AIR/usr/lib/furros/drivers"
 cp -r "$SRC/src/wallpapers" "$AIR/usr/lib/furros/wallpapers"
@@ -315,8 +341,9 @@ file_permissions+=(
   ["/usr/local/bin/furros-picom"]="0:0:755"
   ["/usr/lib/systemd/user-environment-generators/60-furros-vm-graphics"]="0:0:755"
   ["/usr/lib/furros/drivers/furros_hw.py"]="0:0:755"
+  ["/usr/lib/furros/installer/furros-installer-backend"]="0:0:755"
   ["/usr/lib/furros/installer/backend.py"]="0:0:755"
-  ["/usr/lib/furros/installer/furros_installer.py"]="0:0:755"
+  ["/usr/lib/furros/installer/furros-installer"]="0:0:755"
   ["/usr/lib/furros/academy/furros_academy.py"]="0:0:755"
 )
 EOF
@@ -420,6 +447,8 @@ fi
 
 embedded_repo="$AIR/usr/share/furros/repo"
 if [[ -d $embedded_repo ]]; then
+    python3 "$SRC/tools/verify_release_payload.py" --root "$AIR" --version "$BUILD_VERSION" \
+        --repository-version "$REPOSITORY_VERSION" --repository signed
     (
         shopt -s nullglob
         for driver in nvidia-580xx-dkms nvidia-580xx-utils lib32-nvidia-580xx-utils; do
@@ -445,7 +474,7 @@ if [[ $ISO_EDITION == offline ]]; then
     mkdir -p "$offline_repo" "$offline_db"
     # The temporary build directory and its caches are private to the root build process.
     sed -E '/^[[:space:]]*(DownloadUser|SandboxUser)[[:space:]]*=/d' "$PROFILE/pacman.conf" > "$offline_conf"
-    offline_targets=$(python3 "$SRC/src/installer/backend.py" --list-offline-packages "$embedded_repo")
+    offline_targets=$(python3 "$installer/backend.py" --list-offline-packages "$embedded_repo")
     mapfile -t offline_packages <<< "$offline_targets"
     download_arch_packages "$offline_conf" "$offline_db" --cachedir "$offline_repo" "${offline_packages[@]}"
     for repository in core extra; do
@@ -454,7 +483,7 @@ if [[ $ISO_EDITION == offline ]]; then
             cp -L "$offline_db/sync/$repository.db.sig" "$offline_repo/$repository.db.sig"
         fi
     done
-    unshare --net python3 "$SRC/src/installer/backend.py" --verify-offline-packages "$offline_repo" "$embedded_repo"
+    unshare --net python3 "$installer/backend.py" --verify-offline-packages "$offline_repo" "$embedded_repo"
 fi
 
 if [[ -n ${FURROS_ARCH_SNAPSHOT:-} ]]; then
@@ -481,7 +510,8 @@ bash "$WORK/mkarchiso" -v -w "$WORK/work" -o "$OUT" "$PROFILE"
 {
     printf 'SOURCE_DATE_EPOCH=%s\nFURROS_ARCH_SNAPSHOT=%s\nFURROS_ISO_EDITION=%s\n' \
         "$SOURCE_DATE_EPOCH" "${FURROS_ARCH_SNAPSHOT:-rolling}" "$ISO_EDITION"
-    printf 'FURROS_BUILD_VERSION=%s\nFURROS_ISO_COMPRESSION=%s\n' "$BUILD_VERSION" "$compression"
+    printf 'FURROS_BUILD_VERSION=%s\nFURROS_REPOSITORY_VERSION=%s\nFURROS_ISO_COMPRESSION=%s\n' \
+        "$BUILD_VERSION" "$REPOSITORY_VERSION" "$compression"
     git -c "safe.directory=$SRC" -C "$SRC" rev-parse HEAD 2>/dev/null || true
     pacman -Q archiso archlinux-keyring pacman
 } > "$OUT/build-environment.txt"
