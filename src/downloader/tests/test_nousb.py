@@ -40,7 +40,7 @@ def model():
             {"number": 3, "disk": 0, "drive": "", "type": "de94bba4-06d1-4d40-a16a-bfd50179d6ac",
              "system": False, "size": 750 * M, "offset": 52 * G},
         ],
-        "esp_volume": {"disk": 0, "number": 1, "fs": "FAT32", "free": 160 * M},
+        "esp_volume": {"disk": 0, "number": 1, "fs": "FAT32", "free": 16 * M},
         "os_drive": "C:",
         "windows_volume": {"fs": "NTFS", "dirty": False, "size": 49 * G - M, "free": ISO + G},
         "encryption": {"method": "None", "protection": "Off", "conversion": "FullyDecrypted", "percent": 0},

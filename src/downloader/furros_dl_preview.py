@@ -9,6 +9,9 @@ R4_VERSION = "1.0-beta.4.3.2.1"
 R4_SHA256 = "1e3bd77fd345457c8b7f79c2e9749955d729c17520a91221602dc15eca7c6f06"
 
 
+R4_LITE_SHA256 = "cde9e6b6b46e1d10cde4114e6cd2432981940ffa8183ffa82269df5920a1d42e"
+
+
 def preview_tag(version):
     return "v" + version + ("-r4" if version == R4_VERSION else "")
 
@@ -35,11 +38,13 @@ def select_release(version, release):
         # A separate suffix keeps these images out of older public downloaders.
         if version == R4_VERSION:
             # R4 and R4a share the release tag. Never mix their chunks.
-            prefix = f"furros-offline-{version}-r4a-x86_64.iso"
-            suffix = entry["name"].removeprefix(prefix)
-            if suffix == entry["name"] or not (suffix == ".sha256" or suffix.startswith(".r4a.part")):
+            match = re.fullmatch(
+                rf"(furros(?:-offline)?)-{re.escape(version)}-r4a-x86_64[.]iso([.]sha256|[.]r4a[.]part[1-9][0-9]*)",
+                entry["name"],
+            )
+            if not match:
                 continue
-            name = prefix.replace("-r4a-", "-") + suffix.replace(".r4a.part", ".part", 1)
+            name = f"{match[1]}-{version}-x86_64.iso" + match[2].replace(".r4a.part", ".part")
         else:
             name = entry["name"].replace(".iso.preview", ".iso", 1)
         if name == entry["name"] and not name.endswith(".iso.sha256"):
@@ -47,20 +52,19 @@ def select_release(version, release):
         if entry.get("state") != "uploaded" or name in assets:
             raise unavailable()
         assets[name] = dict(entry, name=name)
-    offline_only = version == R4_VERSION
+    pins = {}
+    if version == R4_VERSION:
+        pins = {f"furros-offline-{version}-x86_64.iso": R4_SHA256,
+                f"furros-{version}-x86_64.iso": R4_LITE_SHA256}
     build = core.Build(dict(release, assets=list(assets.values())), None,
-                       offline=offline_only, project_mirrors=False)
-    if offline_only:
-        if build.size != 4872273920 or len(build.pieces) != 7:
-            raise unavailable()
-        build._sha = R4_SHA256
-        build.offline_only = True
-    variants = [(True, "furros-offline")]
-    if not offline_only:
-        variants.append((False, "furros"))
-    for offline, prefix in variants:
+                       offline=version == R4_VERSION, project_mirrors=False, iso_hashes=pins)
+    for offline, prefix in [(True, "furros-offline"), (False, "furros")]:
         iso = f"{prefix}-{version}-x86_64.iso"
         variant = build.select_variant(offline)
+        if pins:
+            expected_size, parts = (4872273920, 7) if offline else (2338062336, 4)
+            if variant.size != expected_size or len(variant.pieces) != parts:
+                raise unavailable()
         if variant.iso_name != iso or iso+".sha256" not in assets:
             raise unavailable()
         if iso in assets and any(k.startswith(iso+".part") for k in assets):

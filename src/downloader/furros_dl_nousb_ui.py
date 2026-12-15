@@ -51,7 +51,7 @@ LABELS = {
     "disk": ("Ровно один внутренний диск", "Exactly one internal disk", "Dokładnie jeden dysk wewnętrzny", "Un único disco interno"),
     "gpt": ("Доступный диск с разметкой GPT", "Available GPT disk", "Dostępny dysk GPT", "Disco GPT disponible"),
     "esp": ("Один системный EFI-раздел на этом диске", "One EFI system partition on this disk", "Jedna partycja systemowa EFI na tym dysku", "Una partición del sistema EFI en este disco"),
-    "esp_free": ("Не менее 160 МиБ свободно на EFI-разделе", "At least 160 MiB free on the EFI partition", "Co najmniej 160 MiB wolne na partycji EFI", "Al menos 160 MiB libres en la partición EFI"),
+    "esp_free": ("Не менее 16 МиБ свободно на EFI-разделе", "At least 16 MiB free on the EFI partition", "Co najmniej 16 MiB wolne na partycji EFI", "Al menos 16 MiB libres en la partición EFI"),
     "windows_ntfs": ("Работающая Windows на NTFS C: этого диска", "Running Windows on NTFS C: on this disk", "Windows działa z woluminu NTFS C: na tym dysku", "Windows se ejecuta en NTFS C: en este disco"),
     "dirty_bit": ("Нет отметки об ошибках NTFS", "NTFS dirty flag is clear", "Flaga niespójności NTFS jest wyłączona", "NTFS no está marcado como inconsistente"),
     "encryption": ("Том C: полностью расшифрован", "C: is fully decrypted", "Wolumin C: jest całkowicie odszyfrowany", "C: está completamente descifrado"),

@@ -161,7 +161,8 @@ def _request(url, token=None, accept=None, start=0, timeout=60, end=None):
 class Build:
     """One release: which files to download and what the ISO must hash to."""
 
-    def __init__(self, rel, token, external_iso=None, *, offline=False, project_mirrors=False):
+    def __init__(self, rel, token, external_iso=None, *, offline=False, project_mirrors=False, iso_hashes=None):
+        self._iso_hashes = iso_hashes or {}
         self._release = rel
         self._external_iso = external_iso
         self.offline = offline
@@ -202,12 +203,13 @@ class Build:
         if any(type(size) is not int or size <= 0 for size in sizes):
             raise DLError("В релизе указан неверный размер ISO", "The release reports an invalid ISO size")
         self.size = sum(sizes)
-        self._sha = None
+        self._sha = self._iso_hashes.get(self.iso_name)
 
     def select_variant(self, offline):
         if offline == self.offline:
             return self
-        return Build(self._release, self.token, self._external_iso, offline=offline, project_mirrors=self.project_mirrors)
+        return Build(self._release, self.token, self._external_iso, offline=offline, project_mirrors=self.project_mirrors,
+                     iso_hashes=self._iso_hashes)
 
     def url(self, name):
         a = self.assets[name]
