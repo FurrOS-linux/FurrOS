@@ -99,12 +99,13 @@ class PreviewChannelTests(unittest.TestCase):
     def test_r4_is_offline_only_and_pinned(self):
         version = preview.R4_VERSION
         iso = f"furros-offline-{version}-x86_64.iso"
-        files = []
+        updated = iso.replace("-x86_64", "-r4a-x86_64")
+        files = [dict(name=iso+".sha256", state="uploaded"), dict(name=iso+".preview.part1", state="uploaded")]
         for i in range(1, 8):
-            name = iso + f".preview.part{i}"
+            name = updated + f".r4a.part{i}"
             files.append(dict(name=name, state="uploaded", size=734003200 if i < 7 else 468254720,
                               browser_download_url="https://example.invalid/" + name))
-        files.append(dict(name=iso+".sha256", state="uploaded", size=109,
+        files.append(dict(name=updated+".sha256", state="uploaded", size=109,
                           browser_download_url="https://example.invalid/hash"))
         data = dict(tag_name="v"+version+"-r4", prerelease=True, draft=False, assets=files)
         replies = [io.BytesIO(version.encode()), io.BytesIO(json.dumps(data).encode())]
@@ -114,6 +115,7 @@ class PreviewChannelTests(unittest.TestCase):
             self.assertTrue(build.offline and build.offline_only)
             self.assertEqual(build.iso_sha256(), preview.R4_SHA256)
             self.assertEqual(build.iso_name, iso)
+            self.assertTrue(build.url(build.pieces[0])[0].endswith(updated+".r4a.part1"))
         for change in (dict(tag_name="v"+version), dict(draft=True), dict(assets=files[:-2]+files[-1:])):
             with self.assertRaises(core.DLError):
                 preview.select_release(version, dict(data, **change))

@@ -13,7 +13,7 @@ import furros_dl_boot as boot
 import furros_dl_nousb as checks
 
 SIZE = 4_872_273_920
-SHA = "f368d28c5e1f60fe0b70f5ef9cddc8400318be874c2905f7fa0e63fa4fbfda2f"
+SHA = "1e3bd77fd345457c8b7f79c2e9749955d729c17520a91221602dc15eca7c6f06"
 HEADER = Path(__file__).with_name("r4-live.header")
 HEADER_SHA = "330b3d97d3778ca47df2daa719b5e5cac578fcde02f0726c65126a8d225a2222"
 TEMPLATE_SHA = "25cf3a34971f7136c46e9a414e00c09d767350067d3c2d29bf5ea83c20171387"
