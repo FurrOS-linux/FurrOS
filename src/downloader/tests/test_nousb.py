@@ -229,30 +229,52 @@ class NoUsbUiTests(unittest.TestCase):
             QTest.qWait(20)
         self.fail("Preflight did not finish")
 
-    def test_local_and_normal_wizards_expose_the_same_read_only_dialog(self):
-        with patch.object(gui, "WINDOWS", True), patch.object(preflight_ui, "NoUsbDialog") as opened:
-            identity = local.LocalImage("furros-offline-1.0-beta.4.3.2.1-x86_64.iso", "f" * 64, ISO)
+    def test_live_action_requires_verified_r4_and_positive_probe(self):
+        import furros_dl_live as live
+        with patch.object(gui, "WINDOWS", True), patch.object(live, "supported", return_value=True) as probe:
+            identity = local.LocalImage("furros-offline-1.0-beta.4.3.2.1-x86_64.iso", live.SHA, live.SIZE)
             args = SimpleNamespace(lang="en", preview=True, demo=False, repo="local-qa")
-            local_window = local_ui.LocalWindow(args, identity)
-            local_window.show()
-            self.wait_for(lambda: "local" in local_window.pages)
-            local_page = local_window.pages["local"]
-            self.assertTrue(local_page.no_usb.isVisible())
-            opened.assert_not_called()
-            local_page.no_usb.click()
-            opened.assert_called_once_with(local_page, "en", ISO)
-            local_window.close()
+            win = local_ui.LocalWindow(args, identity)
+            win.show()
+            self.wait_for(lambda: "local" in win.pages)
+            self.assertFalse(hasattr(win.pages["local"], "no_usb"))
+            done = win.pages["done"]
+            done.check_live(live.SIZE)
+            self.wait_for(lambda: done.live_check is None)
+            probe.assert_called_once_with(live.SIZE)
+            self.assertTrue(done.install_here.isHidden())
+            win.iso = "C:/Downloads/image.iso"
+            win.iso_sha256 = "f" * 64
+            win.show_page("done")
+            self.assertTrue(done.install_here.isHidden())
+            win.iso_sha256 = live.SHA
+            done.update_live()
+            self.assertTrue(done.install_here.isVisible())
+            self.app.processEvents()
+            self.assertLess(done.install_here.y(), done.usb.y())
+            with patch.object(gui.QMessageBox, "question", return_value=gui.QMessageBox.No), \
+                    patch.object(live, "launch") as launch:
+                done.install_here.click()
+                launch.assert_not_called()
+            done.enter(written=True)
+            self.assertTrue(done.install_here.isHidden())
+            done.enter()
+            probe.return_value = False
+            done.check_live(live.SIZE)
+            self.wait_for(lambda: done.live_check is None)
+            self.assertTrue(done.install_here.isHidden())
+            self.assertTrue(done.usb.isVisible())
+            win.close()
 
+    def test_no_manual_check_on_setup_or_error(self):
+        with patch.object(gui, "WINDOWS", True):
             args = SimpleNamespace(lang=None, no_intro=True, preview=False, demo=False, repo="mock", sha256=None)
             ordinary = gui.Window(args)
             with patch.object(ordinary, "find_build"):
                 ordinary.show()
                 ordinary.choose_lang("es")
-                ordinary.pages["setup"].no_usb.click()
-                self.assertEqual(opened.call_args.args[1:], ("es", None))
-                ordinary.build = SimpleNamespace(size=ISO + 1)
-                ordinary.pages["setup"].no_usb.click()
-                self.assertEqual(opened.call_args.args[1:], ("es", ISO + 1))
+                for name in ("setup", "error"):
+                    self.assertFalse(hasattr(ordinary.pages[name], "no_usb"))
             ordinary.close()
 
     def test_four_languages_and_small_dialog_show_results_without_a_launch_action(self):

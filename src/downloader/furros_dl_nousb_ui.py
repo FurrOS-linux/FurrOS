@@ -11,7 +11,6 @@ from furros_dl_layout import WorkAreaDialog
 
 LANG_INDEX = {"ru": 0, "en": 1, "pl": 2, "es": 3}
 TEXT = {
-    "open": ("Проверить установку без флешки", "Check USB-free installation", "Sprawdź instalację bez pendrive’a", "Comprobar instalación sin USB"),
     "title": ("Совместимость без флешки", "Compatibility without USB", "Zgodność instalacji bez pendrive’a", "Compatibilidad sin USB"),
     "experiment": (
         "Загрузка без флешки пока доступна только на испытательном стенде. Проверка читает настройки Windows и ничего не меняет.",
@@ -236,16 +235,3 @@ class NoUsbDialog(WorkAreaDialog):
             self.close_pending = True
             return
         super().reject()
-
-
-def preflight_button(parent, lang, image_size):
-    """Create the explicit read-only action in a Windows wizard."""
-    button = QPushButton(translation(TEXT, "open", lang), parent)
-
-    def show():
-        dialog = NoUsbDialog(parent, lang, image_size())
-        dialog.exec()
-        dialog.deleteLater()
-
-    button.clicked.connect(show)
-    return button

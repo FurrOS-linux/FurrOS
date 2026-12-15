@@ -985,11 +985,6 @@ class SetupPage(Page):
         self.local_iso.clicked.connect(self.choose_iso)
         options = QHBoxLayout()
         options.addWidget(self.local_iso)
-        if WINDOWS and not self.win.args.demo:
-            from furros_dl_nousb_ui import preflight_button
-
-            self.no_usb = preflight_button(self, LANG, lambda: getattr(self.win.build, "size", None))
-            options.addWidget(self.no_usb)
         options.addStretch()
         outer.addLayout(options)
         self.adapt_row(options)
@@ -1323,6 +1318,14 @@ class DonePage(Page):
         row.addStretch()
         self.open = QPushButton(T("Открыть папку", "Open folder"))
         self.open.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.win.folder)))
+        self.live_check = self.live_job = None
+        self.live_ready = False
+        self.install_here = QPushButton(T("Установить на этот ПК рядом с Windows",
+                                          "Install on this PC alongside Windows"))
+        self.install_here.setObjectName("go")
+        self.install_here.hide()
+        self.install_here.clicked.connect(self.prepare_live)
+        outer.addWidget(self.install_here, 0, Qt.AlignHCenter)
         self.usb = QPushButton(T("Записать на флешку", "Write to a USB stick"))
         self.usb.setObjectName("go")
         self.usb.clicked.connect(lambda: self.win.show_page("usb"))
@@ -1356,17 +1359,102 @@ class DonePage(Page):
         xs = [w // 2 - 330, w // 2 + 170, w // 2 - 70]
         if WINDOWS:
             xs = [min(max(0, x), max(0, w - actor.width())) for x, actor in zip(xs, self.actors)]
-        return [QPoint(x, h - actor.height() - 90) for x, actor in zip(xs, self.actors)]
+        bottom = 102
+        if not self.install_here.isHidden():
+            bottom += self.install_here.sizeHint().height() + 16
+        return [QPoint(x, h - actor.height() - bottom) for x, actor in zip(xs, self.actors)]
 
     def fit_to_viewport(self, width, height):
         super().fit_to_viewport(width, height)
-        if width < 650 or height < 450 or self.actions.direction() == QBoxLayout.Direction.TopToBottom:
+        if width < 650 or height < (580 if not self.install_here.isHidden() else 450) or self.actions.direction() == QBoxLayout.Direction.TopToBottom:
             for actor in self.actors:
                 actor.hide()
         elif self.isVisible():
             for actor, spot in zip(self.actors, self.actor_spots()):
                 actor.place(spot)
                 actor.show()
+
+    def check_live(self, size):
+        self.live_ready = False
+        self.install_here.hide()
+        if not WINDOWS or self.win.args.demo:
+            return
+        from furros_dl_boot_ui import BootWorker
+        import furros_dl_live as live
+        if size != live.SIZE or self.live_check is not None:
+            return
+        self.live_check = BootWorker(self, live.supported, size)
+        self.live_check.finished.connect(self.live_checked)
+        self.live_check.start()
+
+    def live_checked(self):
+        check, self.live_check = self.live_check, None
+        self.live_ready = check.result is True
+        check.deleteLater()
+        if self.win.current is self:
+            self.update_live()
+
+    def update_live(self):
+        import furros_dl_live as live
+        ready = (WINDOWS and not self.windows_written and not self.win.args.demo and self.live_ready
+                 and self.win.iso_sha256 == live.SHA and bool(self.win.iso))
+        self.install_here.setVisible(ready)
+        if WINDOWS:
+            for actor, spot in zip(self.actors, self.actor_spots()):
+                actor.place(spot)
+        if ready:
+            self.next_steps.setText(T("Выбери установку на этом ПК или запись на флешку.",
+                                      "Install on this PC or write a USB stick."))
+            self.win.page_frames["done"].fit_contents()
+
+    def prepare_live(self):
+        import furros_dl_live as live
+        from furros_dl_boot_ui import BootWorker
+        if (self.live_job is not None or not self.install_here.isVisible() or not self.live_ready
+                or self.win.iso_sha256 != live.SHA or self.windows_written or self.win.current is not self):
+            return
+        text = T("Сохрани важные файлы отдельно. Для запуска понадобится пункт Boot from File в UEFI. "
+                 "Если его нет, выбери флешку. Мастер перепроверит диск и образ, затем попросит разрешение "
+                 "скопировать файлы. Установка начнётся только после загрузки Live и подтверждения в установщике. Продолжить?",
+                 "Back up important files. You need Boot from File in UEFI. If unavailable, use USB. "
+                 "The wizard will check the disk and ISO again and ask before copying files. "
+                 "Installation requires a separate confirmation in the live installer. Continue?")
+        if QMessageBox.question(self, "FurrOS", text, QMessageBox.Yes | QMessageBox.No,
+                                QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.win.live_busy = True
+        self.win.setEnabled(False)
+        self.next_steps.setText(T("Проверяю образ и готовлю файлы…", "Checking the image and preparing files…"))
+        self.live_job = BootWorker(self, live.launch, self.win.iso, LANG)
+        self.live_job.finished.connect(self.live_finished)
+        self.live_job.start()
+
+    def live_finished(self):
+        job, self.live_job = self.live_job, None
+        code = job.result
+        job.deleteLater()
+        self.win.live_busy = False
+        self.win.setEnabled(True)
+        if code == 1223:
+            self.update_live()
+            return
+        self.install_here.hide()
+        self.live_ready = False
+        if code != 0:
+            self.next_steps.setText(T("Подготовить запуск не удалось. Используй флешку.",
+                                      "Could not prepare startup. Use a USB stick."))
+            return
+        instructions = T(
+            r"В UEFI выбери Boot from File → EFI → FurrOS-Live → live.efi. В установщике выбери свободное место рядом с Windows.",
+            r"In UEFI select Boot from File → EFI → FurrOS-Live → live.efi. Install in unallocated space alongside Windows.")
+        self.next_steps.setText(instructions)
+        if QMessageBox.question(self, "FurrOS", instructions + "\n\n" + T(
+                "Сохрани работу. Перезагрузить компьютер в UEFI сейчас?",
+                "Save your work. Restart into UEFI now?"), QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No) == QMessageBox.Yes:
+            from furros_dl_boot import run_power_action
+            if run_power_action("firmware", elevated=True) != "accepted":
+                QMessageBox.information(self, "FurrOS", T("Открой UEFI вручную.", "Open UEFI manually."))
 
     def open_boot_guide(self):
         if not self.windows_written or self.boot.isHidden():
@@ -1392,11 +1480,12 @@ class DonePage(Page):
                                           "Open the guide before restarting."))
             self.usb.hide()
         else:
-            self.title.setText(T("Образ готов! 🎉", "The image is ready! 🎉"))
+            self.title.setText(T("Образ готов!", "The image is ready!"))
             self.next_steps.setText(T("Для установки подключи флешку и нажми «Записать на флешку».",
                                       "To install, plug in a USB stick and select Write to a USB stick.")
                                     if self.usb.isVisible() else "")
-        if not WINDOWS or (self.width() >= 660 and self.height() >= 450
+        self.update_live()
+        if not WINDOWS or (self.width() >= 660 and self.height() >= (580 if not self.install_here.isHidden() else 450)
                            and self.actions.direction() == QBoxLayout.Direction.LeftToRight):
             for i, (a, spot) in enumerate(zip(self.actors, self.actor_spots())):
                 a.slide_in(QPoint(spot.x(), self.height() + 10), spot, delay=200 + i * 220)
@@ -1568,10 +1657,6 @@ class ErrorPage(Page):
         outer.addWidget(self.token_box)
         self.token_box.setVisible(False)
         if WINDOWS and not self.win.args.demo:
-            from furros_dl_nousb_ui import preflight_button
-
-            self.no_usb = preflight_button(self, LANG, lambda: getattr(self.win.build, "size", None))
-            outer.addWidget(self.no_usb, 0, Qt.AlignLeft)
             from furros_dl_repair_ui import add_repair
             add_repair(self, outer, LANG, T)
         outer.addStretch()
@@ -1795,6 +1880,7 @@ class Window(QWidget):
         else:
             factory = lambda pr, nt: core.Job(build, folder, pr, nt,  # noqa: E731
                                               expected_sha256=self.args.sha256, local_iso=local_iso)
+        self.pages["done"].check_live(build.size)
         self.show_page("download", build)
         self.worker = JobWorker(factory)
         page = self.pages["download"]
@@ -1863,7 +1949,7 @@ class Window(QWidget):
             self.show_page("done", True)
 
     def closeEvent(self, e):
-        if self.usb_writing or getattr(self, "repair_busy", False):
+        if self.usb_writing or getattr(self, "repair_busy", False) or getattr(self, "live_busy", False):
             e.ignore()
             return
         setup = self.pages.get("setup")
@@ -1872,7 +1958,8 @@ class Window(QWidget):
             setup.leave()
         if self.worker and self.worker.isRunning():
             self.worker.stop()
-        threads = (self.worker, self._finder, setup.scan if setup else None, usb_page.scan if usb_page else None)
+        threads = (self.worker, self._finder, getattr(self.pages.get("done"), "live_check", None),
+                   setup.scan if setup else None, usb_page.scan if usb_page else None)
         if any(thread and thread.isRunning() for thread in threads):
             if not self.close_timer.isActive():
                 self.setWindowTitle(T("FurrOS Downloader · Останавливаюсь…", "FurrOS Downloader · Stopping…"))
@@ -1886,6 +1973,9 @@ class Window(QWidget):
 
 def main(preview=False):
     global LANG, RU
+    if WINDOWS and len(sys.argv) == 4 and sys.argv[1] == "--prepare-live":
+        from furros_dl_live import worker
+        sys.exit(worker(sys.argv[2], sys.argv[3]))
     if WINDOWS and len(sys.argv) == 3 and sys.argv[1] == "--repair-furrboot":
         from furros_dl_repair import worker
         sys.exit(worker(sys.argv[2]))
