@@ -118,6 +118,23 @@ class GuideTests(unittest.TestCase):
             QTest.qWait(20)
         self.fail("Guide did not reach the expected state")
 
+    def test_message_boxes_use_dark_background_with_light_text(self):
+        from PySide6.QtWidgets import QLabel
+
+        for icon in (QMessageBox.Question, QMessageBox.Information, QMessageBox.Warning):
+            with self.subTest(icon=icon):
+                box = QMessageBox(icon, "FurrBoot", "Windows Boot Manager", parent=self.host)
+                box.show()
+                try:
+                    self.app.processEvents()
+                    label = next(item for item in box.findChildren(QLabel) if item.text() == box.text())
+                    self.assertEqual(label.palette().windowText().color().name(),
+                                     downloader.C["text"].lower())
+                    self.assertEqual(box.grab().toImage().pixelColor(5, 5).name(),
+                                     downloader.C["surface"].lower())
+                finally:
+                    box.close()
+
     def dialog(self, lang="en", **kwargs):
         guide = BootGuide(self.host, lang, **kwargs)
         guide.show()
