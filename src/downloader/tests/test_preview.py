@@ -99,7 +99,7 @@ class PreviewChannelTests(unittest.TestCase):
         with self.assertRaises(core.DLError):
             core.Build(release, None)
 
-    def test_r4_is_offline_only_and_pinned(self):
+    def test_r4_defaults_to_offline_and_pins_both_editions(self):
         version = preview.R4_VERSION
         iso = f"furros-offline-{version}-x86_64.iso"
         updated = iso.replace("-x86_64", "-r4a-x86_64")
@@ -110,12 +110,24 @@ class PreviewChannelTests(unittest.TestCase):
                               browser_download_url="https://example.invalid/" + name))
         files.append(dict(name=updated+".sha256", state="uploaded", size=109,
                           browser_download_url="https://example.invalid/hash"))
+        lite = updated.replace("furros-offline-", "furros-")
+        for i in range(1, 5):
+            name = lite + f".r4a.part{i}"
+            files.append(dict(name=name, state="uploaded", size=734003200 if i < 4 else 136052736,
+                              browser_download_url="https://example.invalid/" + name))
+        files.append(dict(name=lite+".sha256", state="uploaded", size=109,
+                          browser_download_url="https://example.invalid/hash"))
         data = dict(tag_name="v"+version+"-r4", prerelease=True, draft=False, assets=files)
         replies = [io.BytesIO(version.encode()), io.BytesIO(json.dumps(data).encode())]
         with patch.object(core, "_request", side_effect=replies) as request:
             build = preview.find_preview()
             self.assertTrue(request.call_args_list[1].args[0].endswith("/tags/"+data["tag_name"]))
-            self.assertTrue(build.offline and build.offline_only)
+            self.assertTrue(build.offline and build.has_offline)
+            self.assertFalse(getattr(build, "offline_only", False))
+            light = build.select_variant(False)
+            self.assertEqual(light.size, 2338062336)
+            self.assertEqual(light.iso_sha256(), preview.R4_LITE_SHA256)
+            self.assertEqual(light.select_variant(True).iso_sha256(), preview.R4_SHA256)
             self.assertEqual(build.iso_sha256(), preview.R4_SHA256)
             self.assertEqual(build.iso_name, iso)
             self.assertTrue(build.url(build.pieces[0])[0].endswith(updated+".r4a.part1"))

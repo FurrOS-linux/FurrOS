@@ -10,13 +10,15 @@ import sys
 import uuid
 
 import furros_dl_boot as boot
+import furros_dl_space as layout
 import furros_dl_nousb as checks
 
 SIZE = 4_872_273_920
 SHA = "1e3bd77fd345457c8b7f79c2e9749955d729c17520a91221602dc15eca7c6f06"
-HEADER = Path(__file__).with_name("r4-live.header")
-HEADER_SHA = "330b3d97d3778ca47df2daa719b5e5cac578fcde02f0726c65126a8d225a2222"
-TEMPLATE_SHA = "25cf3a34971f7136c46e9a414e00c09d767350067d3c2d29bf5ea83c20171387"
+LITE_SIZE = 2_338_062_336
+LITE_SHA = "cde9e6b6b46e1d10cde4114e6cd2432981940ffa8183ffa82269df5920a1d42e"
+HEADER = Path(__file__).with_name("r4-live.efi")
+HEADER_SHA = "d9ff7b709a21629022195f8d79ad01dcfc1317bf7f524d4c2c499d65b9b38662"
 MARKER = b"11111111-2222-3333-4444-555555555555"
 DEST = Path("C:/FurrOS")
 TARGET = r"""
@@ -37,7 +39,7 @@ def digest(path):
 
 def available(size):
     try:
-        return (size == SIZE and getattr(sys, "frozen", False) and HEADER.stat().st_size == 135168
+        return (size in (SIZE, LITE_SIZE) and getattr(sys, "frozen", False) and HEADER.stat().st_size == 724992
                 and digest(HEADER) == HEADER_SHA and not os.path.lexists(DEST))
     except OSError:
         return False
@@ -45,8 +47,10 @@ def available(size):
 
 def supported(size):
     try:
-        if not available(size) or not checks.probe(size).compatible:
+        if not available(size) or not layout.allowed(checks.probe(size), preview=True):
             return False
+        if not checks.administrator_token():
+            return True
         _, efi = target()
         return not os.path.lexists(efi)
     except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
@@ -56,19 +60,9 @@ def supported(size):
 def live_efi(image, partuuid):
     guid = str(uuid.UUID(partuuid)).encode("ascii")
     header = HEADER.read_bytes()
-    if hashlib.sha256(header).hexdigest() != HEADER_SHA or header.count(MARKER) != 2:
-        raise ValueError("Unexpected EFI header")
-    data = bytearray(header)
-    with image.open("rb") as src:
-        # Contiguous kernel and initramfs extents of the exact R4 Offline ISO.
-        for offset, length in ((87943168, 17469952), (296960, 87644320)):
-            src.seek(offset)
-            data.extend(src.read(length))
-            data.extend(bytes(-length % 512))
-    if hashlib.sha256(data).hexdigest() != TEMPLATE_SHA:
-        raise ValueError("Unexpected Live EFI image")
-    data[:len(header)] = header.replace(MARKER, guid)
-    return data
+    if hashlib.sha256(header).hexdigest() != HEADER_SHA or header.count(MARKER) != 1:
+        raise ValueError("Unexpected EFI template")
+    return header.replace(MARKER, guid)
 
 
 def target():
@@ -81,7 +75,7 @@ def target():
     return str(uuid.UUID(result["guid"])), Path(volume) / "EFI" / "FurrOS-Live"
 
 
-def stage(source, destination, efi, guid):
+def stage(source, destination, efi, guid, finalize=None, expected_size=None):
     """Exclusive creation only. Roll back our own files on failure."""
     image = destination / "live.iso"
     loader = efi / "live.efi"
@@ -92,7 +86,9 @@ def stage(source, destination, efi, guid):
             created.append(directory)
         with source.open("rb") as src, image.open("xb") as dst:
             created.append(image)
-            remaining = SIZE
+            remaining = source.stat().st_size
+            if remaining not in (SIZE, LITE_SIZE) or expected_size not in (None, remaining):
+                raise ValueError("Unexpected image size")
             while remaining:
                 chunk = src.read(min(4 * 1024**2, remaining))
                 if not chunk:
@@ -103,7 +99,7 @@ def stage(source, destination, efi, guid):
                 raise ValueError("Invalid ISO length")
             dst.flush()
             os.fsync(dst.fileno())
-        if digest(image) != SHA:
+        if digest(image) != (SHA if image.stat().st_size == SIZE else LITE_SHA):
             raise ValueError("Staged ISO verification failed")
         data = live_efi(image, guid)
         with loader.open("xb") as dst:
@@ -113,6 +109,8 @@ def stage(source, destination, efi, guid):
             os.fsync(dst.fileno())
         if digest(loader) != hashlib.sha256(data).hexdigest():
             raise ValueError("EFI readback mismatch")
+        if finalize is not None:
+            finalize()
     except Exception:
         for path in reversed(created):
             try:
@@ -134,22 +132,30 @@ def worker(path, lang):
             return 1
         source = source.resolve(strict=True)
         if (not re.fullmatch(r"[a-zA-Z]:\\", source.anchor)
-                or ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(source.anchor)) != 3 or source.stat().st_size != SIZE):
+                or ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(source.anchor)) != 3):
             return 1
-        if not available(SIZE) or not checks.probe(SIZE).compatible:
+        size = source.stat().st_size
+        if not available(size) or not layout.allowed(checks.probe(size)):
             return 2
         guid, efi = target()
-        if os.path.lexists(efi) or digest(source) != SHA:
+        plan = layout.inspect()
+        if os.path.lexists(efi) or str(uuid.UUID(plan.guid)) != guid:
             return 2
-        message = ("Подготовить установку рядом с Windows? Будут созданы C:\\FurrOS\\live.iso и "
-                   "\\EFI\\FurrOS-Live\\live.efi. Разметка и порядок загрузки останутся прежними."
-                   if lang == "ru" else "Prepare installation alongside Windows? Create C:\\FurrOS\\live.iso "
-                   "and \\EFI\\FurrOS-Live\\live.efi without changing partitions or boot order.")
-        if ctypes.windll.user32.MessageBoxW(None, message, "FurrOS", 0x104 | 0x20 | 0x10000) != 6:
+        amount = layout.choose(plan, size, lang)
+        if amount is None:
             return 1223
-        if not available(SIZE) or not checks.probe(SIZE).compatible or target() != (guid, efi):
+        plan.validate(amount, size)
+        if digest(source) != (SHA if size == SIZE else LITE_SHA):
             return 2
-        stage(source, DEST, efi, guid)
+        if not available(size) or not layout.allowed(checks.probe(size)) or target() != (guid, efi):
+            return 2
+
+        def finish():
+            if target() != (guid, efi) or not layout.allowed(checks.probe(size)):
+                raise ValueError("Windows state changed")
+            layout.apply(plan, amount)
+
+        stage(source, DEST, efi, guid, finish, size)
         return 0
     except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
         return 1

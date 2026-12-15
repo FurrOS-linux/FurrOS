@@ -1383,7 +1383,7 @@ class DonePage(Page):
             return
         from furros_dl_boot_ui import BootWorker
         import furros_dl_live as live
-        if size != live.SIZE or self.live_check is not None:
+        if size not in (live.SIZE, live.LITE_SIZE) or self.live_check is not None:
             return
         self.live_check = BootWorker(self, live.supported, size)
         self.live_check.finished.connect(self.live_checked)
@@ -1399,7 +1399,7 @@ class DonePage(Page):
     def update_live(self):
         import furros_dl_live as live
         ready = (WINDOWS and not self.windows_written and not self.win.args.demo and self.live_ready
-                 and self.win.iso_sha256 == live.SHA and bool(self.win.iso))
+                 and self.win.iso_sha256 in (live.SHA, live.LITE_SHA) and bool(self.win.iso))
         self.install_here.setVisible(ready)
         if WINDOWS:
             for actor, spot in zip(self.actors, self.actor_spots()):
@@ -1413,13 +1413,13 @@ class DonePage(Page):
         import furros_dl_live as live
         from furros_dl_boot_ui import BootWorker
         if (self.live_job is not None or not self.install_here.isVisible() or not self.live_ready
-                or self.win.iso_sha256 != live.SHA or self.windows_written or self.win.current is not self):
+                or self.win.iso_sha256 not in (live.SHA, live.LITE_SHA) or self.windows_written or self.win.current is not self):
             return
         text = T("Сохрани важные файлы отдельно. Для запуска понадобится пункт Boot from File в UEFI. "
-                 "Если его нет, выбери флешку. Мастер перепроверит диск и образ, затем попросит разрешение "
-                 "скопировать файлы. Установка начнётся только после загрузки Live и подтверждения в установщике. Продолжить?",
+                 "Если его нет, выбери флешку. Мастер перепроверит диск и образ, затем предложит выбрать "
+                 "свободное место или уменьшение C:. Установка начнётся только после загрузки Live и подтверждения в установщике. Продолжить?",
                  "Back up important files. You need Boot from File in UEFI. If unavailable, use USB. "
-                 "The wizard will check the disk and ISO again and ask before copying files. "
+                 "The wizard will check the disk and ISO again and offer existing space or shrinking C:. "
                  "Installation requires a separate confirmation in the live installer. Continue?")
         if QMessageBox.question(self, "FurrOS", text, QMessageBox.Yes | QMessageBox.No,
                                 QMessageBox.No) != QMessageBox.Yes:
@@ -1443,8 +1443,8 @@ class DonePage(Page):
         self.install_here.hide()
         self.live_ready = False
         if code != 0:
-            self.next_steps.setText(T("Подготовить запуск не удалось. Используй флешку.",
-                                      "Could not prepare startup. Use a USB stick."))
+            self.next_steps.setText(T("Подготовка не завершена. Проверь разметку в «Управлении дисками» перед повтором.",
+                                      "Preparation incomplete. Check Disk Management before retrying."))
             return
         instructions = T(
             r"В UEFI выбери Boot from File → EFI → FurrOS-Live → live.efi. В установщике выбери свободное место рядом с Windows.",
@@ -1869,8 +1869,8 @@ class Window(QWidget):
     def _found(self, b):
         if self.resume_on_open and self.settings.value("resumeTag", "", type=str) != b.tag:
             self.resume_on_open = False
-        if b.has_offline and self.args.sha256 is None and self.settings.value("offline", True, type=bool):
-            b = b.select_variant(True)
+        if b.has_offline and self.args.sha256 is None and not getattr(b, "offline_only", False):
+            b = b.select_variant(self.settings.value("offline", True, type=bool))
         self.build = b
         if self.current is self.pages["setup"]:
             self.pages["setup"].show_build(b)
