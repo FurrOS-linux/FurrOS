@@ -914,6 +914,19 @@ class IntroPage(Page):
         self.win.show_page("setup")
 
 
+class EditionCheck(QCheckBox):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.isChecked():
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(QPen(QColor(C["ink"]), 3, Qt.SolidLine, Qt.RoundCap))
+            y = self.height() // 2
+            painter.drawLine(7, y, 11, y + 4)
+            painter.drawLine(11, y + 4, 19, y - 5)
+            painter.end()
+
+
 class SetupPage(Page):
     def __init__(self, win):
         super().__init__(win)
@@ -939,12 +952,15 @@ class SetupPage(Page):
         self.saved = label("", "dim")
         self.saved.hide()
         cl.addWidget(self.saved)
-        self.offline = QCheckBox(T("Скачать образ для установки без интернета", "Download the offline installation image"))
+        self.offline = EditionCheck(T("Offline · Установить без интернета", "Offline · Install without internet"))
         self.offline.setToolTip(T("Офлайн-образ включает Xfce и Firefox. Обычный образ скачивает пакеты при установке.",
                                   "The offline image includes Xfce and Firefox. The standard image downloads packages during installation."))
         self.offline.hide()
         self.offline.toggled.connect(self.select_variant)
         cl.addWidget(self.offline)
+        self.edition_hint = label("", "dim")
+        self.edition_hint.hide()
+        cl.addWidget(self.edition_hint)
         cl.addSpacing(6)
         cl.addWidget(label(T("Куда сохранить ISO", "Where to save the ISO"), "dim"))
         row = QHBoxLayout()
@@ -977,6 +993,9 @@ class SetupPage(Page):
         options.addStretch()
         outer.addLayout(options)
         self.adapt_row(options)
+        if WINDOWS and not self.win.args.demo:
+            from furros_dl_repair_ui import add_repair
+            add_repair(self, outer, LANG, T)
         outer.addStretch()
         self.bubble = Bubble(self, None, 300)
         self.bubble.hide()
@@ -1013,8 +1032,6 @@ class SetupPage(Page):
         self.offline.blockSignals(True)
         self.offline.setChecked(b.offline)
         self.offline.blockSignals(False)
-        self.offline.setVisible(b.has_offline and not getattr(b, "offline_only", False)
-                                and self.win.args.sha256 is None)
         self.go.setEnabled(True)
         self.local_iso.setEnabled(not self.win.args.demo)
         self.queue_scan()
@@ -1022,8 +1039,22 @@ class SetupPage(Page):
                                                        T("Сборка нашлась! Выбери папку и жми кнопку.",
                                                          "Found the build! Pick a folder and press the button.")))
 
-    def show_size(self, build):
-        self.size.setText(F("size", core.human(build.size, RU), len(build.pieces)))
+    def show_size(self, b):
+        only = getattr(b, "offline_only", False)
+        choice = b.has_offline and not only and self.win.args.sha256 is None
+        self.offline.setVisible(choice)
+        self.edition_hint.setVisible(choice or only)
+        if only:
+            hint = T("Offline · Xfce и Firefox уже в образе. Интернет при установке не нужен.",
+                     "Offline · Xfce and Firefox are included. No internet required for installation.")
+        elif b.offline:
+            hint = T("Мало места на флешке? Сними галочку, чтобы скачать Lite без пакетов.",
+                     "Short on USB space? Uncheck for Lite. Packages download during installation.")
+        else:
+            hint = T("Lite · Для загрузки пакетов при установке понадобится интернет.",
+                     "Lite · Internet required to download packages during installation.")
+        self.edition_hint.setText(hint)
+        self.size.setText(F("size", core.human(b.size, RU), len(b.pieces)))
 
     def select_variant(self, offline):
         self.win.resume_on_open = False
@@ -1541,6 +1572,8 @@ class ErrorPage(Page):
 
             self.no_usb = preflight_button(self, LANG, lambda: getattr(self.win.build, "size", None))
             outer.addWidget(self.no_usb, 0, Qt.AlignLeft)
+            from furros_dl_repair_ui import add_repair
+            add_repair(self, outer, LANG, T)
         outer.addStretch()
         row = QHBoxLayout()
         again = QPushButton(T("Попробовать снова", "Try again"))
@@ -1749,7 +1782,7 @@ class Window(QWidget):
     def _found(self, b):
         if self.resume_on_open and self.settings.value("resumeTag", "", type=str) != b.tag:
             self.resume_on_open = False
-        if b.has_offline and self.args.sha256 is None and self.settings.value("offline", False, type=bool):
+        if b.has_offline and self.args.sha256 is None and self.settings.value("offline", True, type=bool):
             b = b.select_variant(True)
         self.build = b
         if self.current is self.pages["setup"]:
@@ -1830,7 +1863,7 @@ class Window(QWidget):
             self.show_page("done", True)
 
     def closeEvent(self, e):
-        if self.usb_writing:
+        if self.usb_writing or getattr(self, "repair_busy", False):
             e.ignore()
             return
         setup = self.pages.get("setup")
@@ -1853,6 +1886,9 @@ class Window(QWidget):
 
 def main(preview=False):
     global LANG, RU
+    if WINDOWS and len(sys.argv) == 3 and sys.argv[1] == "--repair-furrboot":
+        from furros_dl_repair import worker
+        sys.exit(worker(sys.argv[2]))
     ap = argparse.ArgumentParser()
     try:
         import furros_dl_build  # written by the testers' build script: REPO = "owner/name"
