@@ -26,7 +26,7 @@ bindsym $mod+Shift+4 move container to workspace number 4
 bindsym $mod+Shift+5 move container to workspace number 5
 bindsym $mod+Shift+e exit
 
-exec waybar
+exec sh -c 'dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP=sway && systemctl --user try-restart xdg-desktop-portal-gtk.service xdg-desktop-portal.service; exec waybar'
 exec mako
 exec nm-applet --indicator
 exec /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1

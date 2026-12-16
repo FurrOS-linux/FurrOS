@@ -13,3 +13,5 @@ src/downloader/furros-downloader text eol=lf
 *.rs text eol=lf
 src/installer/rust/Cargo.toml text eol=lf
 src/installer/rust/Cargo.lock text eol=lf
+ubuntu/** text eol=lf
+src/installer/rust/ubuntu-desktops.tsv text eol=lf

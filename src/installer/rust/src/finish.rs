@@ -201,8 +201,8 @@ fn pin_only_project_urls() {
 fn snapshot_is_independent_of_preview() {
     let share = std::env::temp_dir().join(format!("furros-version-{}", std::process::id()));
     fs::create_dir(&share).unwrap();
-    fs::write(share.join("build-version"), "1.0-beta.4.3.2.1").unwrap();
-    assert_eq!(repository_version(&share), "1.0-beta.4.3.2.1");
+    fs::write(share.join("build-version"), "1.0-beta.4.5").unwrap();
+    assert_eq!(repository_version(&share), "1.0-beta.4.5");
     fs::write(share.join("repository-version"), "1.0-beta.4.3.2").unwrap();
     assert_eq!(repository_version(&share), "1.0-beta.4.3.2");
     for name in ["build-version", "repository-version"] {

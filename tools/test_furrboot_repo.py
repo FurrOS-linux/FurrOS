@@ -97,7 +97,7 @@ build_package() {
     test -f "$d/96-furrboot-limine.hook"
     mkdir -p "$d/usr/lib/furrboot"
     cp "$d/furrboot.efi" "$d/usr/lib/furrboot/furrboot.efi"
-    tar -cf "$d/furrboot-0.2.0-10-x86_64.pkg.tar.zst" -C "$d" usr/lib/furrboot/furrboot.efi
+    tar -cf "$d/furrboot-0.2.0-11-x86_64.pkg.tar.zst" -C "$d" usr/lib/furrboot/furrboot.efi
 }
 pacman() { test "$1" = -Qqp && printf 'furrboot\n'; }
 """ + stage + 'stage_furrboot "$input" "$source" "$root/build"\n', encoding="utf-8", newline="\n")
@@ -114,7 +114,7 @@ pacman() { test "$1" = -Qqp && printf 'furrboot\n'; }
         result = self.stage()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual([p.name for p in (self.root / "out").iterdir()],
-                         ["furrboot-0.2.0-10-x86_64.pkg.tar.zst"])
+                         ["furrboot-0.2.0-11-x86_64.pkg.tar.zst"])
 
     def test_rejects_non_efi_file(self):
         self.efi.write_bytes(b"not an EFI application")
@@ -127,7 +127,7 @@ pacman() { test "$1" = -Qqp && printf 'furrboot\n'; }
         output = self.root / "iso-build"
         signed = self.root / "signed"
         signed.mkdir()
-        archive = signed / "furrboot-0.2.0-10-x86_64.pkg.tar.zst"
+        archive = signed / "furrboot-0.2.0-11-x86_64.pkg.tar.zst"
         archive.write_bytes(b"fixture signed release package")
         result = subprocess.run(
             [BASH, (ROOT / "tools/build.sh").as_posix(), ROOT.as_posix(), output.as_posix()],

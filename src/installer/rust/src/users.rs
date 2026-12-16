@@ -122,7 +122,11 @@ mod linux {
     };
 
     fn fixed_command(program: &str, args: &[&str]) -> Command {
-        let mut cmd = Command::new("/usr/bin/arch-chroot");
+        let mut cmd = Command::new(if crate::ubuntu::active() {
+            "/usr/bin/chroot"
+        } else {
+            "/usr/bin/arch-chroot"
+        });
         cmd.args([ROOT, program])
             .args(args)
             .env_clear()
@@ -147,10 +151,17 @@ mod linux {
         let mut payload = account_names(account, credential)?;
         let result = (|| {
             let error = "cannot set installed account passwords";
-            let mut child = fixed_command("/usr/bin/chpasswd", &[])
-                .stdin(Stdio::piped())
-                .spawn()
-                .map_err(|_| error)?;
+            let mut child = fixed_command(
+                if crate::ubuntu::active() {
+                    "/usr/sbin/chpasswd"
+                } else {
+                    "/usr/bin/chpasswd"
+                },
+                &[],
+            )
+            .stdin(Stdio::piped())
+            .spawn()
+            .map_err(|_| error)?;
             let sent = child
                 .stdin
                 .take()
@@ -194,7 +205,16 @@ mod linux {
             Err(_) => return Err("cannot read installed avatar"),
         };
         let user = p["username"].as_str().ok_or("missing username")?;
-        let home = format!("home/{user}/.face.icon");
+        let icon = format!("home/{user}/.face.icon");
+        // Ubuntu's skel links .face.icon to the regular .face file.
+        // Never follow an arbitrary link from the target filesystem.
+        let home = if crate::ubuntu::active()
+            && fs::read_link(root.join(&icon)).is_ok_and(|link| link == Path::new(".face"))
+        {
+            format!("home/{user}/.face")
+        } else {
+            icon
+        };
         let account_icon = format!("var/lib/AccountsService/icons/{user}");
         let sddm = format!("usr/share/sddm/faces/{user}.face.icon");
         for path in [&account_icon, &home, &sddm] {
@@ -242,7 +262,11 @@ mod linux {
         }
         let args = super::super::strings(&account["create"])?;
         perform(
-            "/usr/bin/useradd",
+            if crate::ubuntu::active() {
+                "/usr/sbin/useradd"
+            } else {
+                "/usr/bin/useradd"
+            },
             &args[1..],
             "cannot create the installation account",
         )?;

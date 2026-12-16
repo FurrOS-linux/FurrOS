@@ -39,7 +39,7 @@ pub fn account(p: &Value) -> Result<Value> {
     let avatar = "/usr/share/furros/avatars/furros-danyok.png";
     let icon = format!("/var/lib/AccountsService/icons/{u}");
     Ok(json!({
-        "create":["useradd","-m","-G","wheel,audio,video,input,storage","-s","/bin/bash","-c",full,u],
+        "create":["useradd","-m","-G",if super::ubuntu::active() {"sudo,audio,video"}else{"wheel,audio,video,input,storage"},"-s","/bin/bash","-c",full,u],
         "passwords":if locked {vec![u]} else {vec![u,"root"]},
         "lock":locked,
         "avatar":avatar,
@@ -47,7 +47,7 @@ pub fn account(p: &Value) -> Result<Value> {
                  ["install","-Dm644","-o",u,"-g",u,avatar,format!("/home/{u}/.face.icon")],
                  ["install","-Dm644",avatar,format!("/usr/share/sddm/faces/{u}.face.icon")]],
         "profile": [format!("/var/lib/AccountsService/users/{u}"),format!("[User]\nIcon={icon}\n")],
-        "sudoers":"%wheel ALL=(ALL:ALL) ALL\nDefaults pwfeedback\nDefaults insults\n",
+        "sudoers":if super::ubuntu::active() {"%sudo ALL=(ALL:ALL) ALL\n"}else{"%wheel ALL=(ALL:ALL) ALL\nDefaults pwfeedback\nDefaults insults\n"},
         "dirs":["sudo","-u",u,"xdg-user-dirs-update"]
     }))
 }

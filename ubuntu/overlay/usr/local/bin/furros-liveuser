@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Live session only: SDDM autologin and sudo for the local installer.
+set -e
+if (( EUID == 0 )); then
+    if grep -qFw 'furros.live=safe' /proc/cmdline; then
+        cat > /etc/sddm.conf.d/99-furros-live-safe.conf <<'EOF'
+[General]
+DisplayServer=x11
+
+[Autologin]
+Session=furros-safe.desktop
+EOF
+        install -d /usr/share/xsessions
+        cat > /usr/share/xsessions/furros-safe.desktop <<'EOF'
+[Desktop Entry]
+Name=FurrOS Safe Graphics
+Type=Application
+Exec=/usr/bin/env LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software QT_QPA_PLATFORM=xcb /usr/bin/openbox --startup /usr/local/bin/furros-installer
+EOF
+    fi
+    if ! id furry >/dev/null 2>&1; then
+        useradd -m -G sudo,audio,video -s /bin/bash -c "Furry (live)" furry
+    fi
+    passwd -l furry
+    passwd -l root
+    echo "furry ALL=(ALL:ALL) NOPASSWD: ALL" > /etc/sudoers.d/00-furros-live
+    chmod 440 /etc/sudoers.d/00-furros-live
+    # This service must finish before logins. Do not start a PAM session here.
+    exec setpriv --reuid=furry --regid=furry --init-groups --reset-env -- /usr/local/bin/furros-liveuser
+fi
+[[ $(id -un) == furry && -f /usr/share/furros/ubuntu-live ]] || exit 1
+H=$HOME
+desk=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$H/Desktop")
+[[ $desk == "$H" ]] && desk="$H/Desktop"
+mkdir -p "$desk" "$H/.config/autostart" "$H/.config/furros"
+for app in furros-installer furros-academy; do
+    cp /usr/share/applications/$app.desktop "$desk/"
+    chmod +x "$desk/$app.desktop"
+done
+cp /usr/share/applications/furros-installer.desktop "$H/.config/autostart/"
+touch "$H/.config/furros/academy-shown"
+
+# Plasma locks independently of X11 DPMS. Only the disposable Live user
+# has a locked password and cannot unlock the session during long installs.
+cat > "$H/.config/kscreenlockerrc" <<'EOF'
+[Daemon]
+Autolock=false
+LockOnResume=false
+EOF
+
+# Keep the live X11 session visible during installation.
+cat > "$H/.config/autostart/furros-nolock.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=FurrOS live no-blank
+Exec=/usr/bin/xset s off -dpms
+NoDisplay=true
+EOF

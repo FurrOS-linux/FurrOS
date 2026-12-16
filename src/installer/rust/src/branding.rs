@@ -171,7 +171,9 @@ pub fn apply(p: &Value, devices: &Value, report: &mut impl Write) -> Result<()> 
             "Переношу оформление FurrOS"
         }
     );
-    install_repository()?;
+    if !crate::ubuntu::active() {
+        install_repository()?;
+    }
     let root = Path::new(ROOT);
     let de = postinstall::desktop(p)?["id"]
         .as_str()
@@ -201,7 +203,9 @@ pub fn apply(p: &Value, devices: &Value, report: &mut impl Write) -> Result<()> 
         }
     }
     let template = format!("/usr/share/furros/skel/{de}");
-    if Path::new(&template).is_dir() {
+    // Ubuntu's target helper already copied and customized the selected
+    // template. Recopying the Live version resets keyboard and startup rules.
+    if !crate::ubuntu::active() && Path::new(&template).is_dir() {
         for dest in ["etc/skel", "usr/share/furros/skel/hyprland"] {
             if dest != "etc/skel" && de != "hyprland" {
                 continue;
@@ -220,7 +224,9 @@ pub fn apply(p: &Value, devices: &Value, report: &mut impl Write) -> Result<()> 
         }
     }
     localize(root, lang)?;
-    chroot(&["/usr/local/bin/furros-brand"])?;
+    if !crate::ubuntu::active() {
+        chroot(&["/usr/local/bin/furros-brand"])?;
+    }
     let _ = fs::copy(
         root.join(format!("usr/share/furros/fastfetch/config.{lang}.jsonc")),
         root.join("etc/xdg/fastfetch/config.jsonc"),

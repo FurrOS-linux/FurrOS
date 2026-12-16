@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+queue=/var/lib/furros/flatpak-queue
+mapfile -t apps < "$queue"
+(( ${#apps[@]} ))
+for app in "${apps[@]}"; do
+    case "$app" in
+        org.telegram.desktop|com.discordapp.Discord|org.chromium.Chromium|com.valvesoftware.Steam|com.visualstudio.code|com.github.tchx84.Flatseal|io.github.flattool.Warehouse) ;;
+        *) exit 2 ;;
+    esac
+done
+# network-online.target may be reached before DHCP provides working DNS.
+for delay in 2 4 8 16 30; do
+    if timeout 5 getent ahosts dl.flathub.org >/dev/null; then break; fi
+    sleep "$delay"
+done
+flatpak remote-add --system --if-not-exists flathub /usr/share/furros/flathub.flatpakrepo
+for app in "${apps[@]}"; do
+    flatpak info --system "$app" >/dev/null 2>&1 || flatpak install --system -y --noninteractive flathub "$app"
+done
+rm -f -- "$queue"

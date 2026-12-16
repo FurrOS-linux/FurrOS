@@ -72,6 +72,21 @@ fn responds(url: &str) -> bool {
         .is_ok_and(|r| r.status.success() && r.stdout == b"206 1024")
 }
 pub fn online() -> bool {
+    if super::ubuntu::active() {
+        return Command::new("/usr/bin/curl")
+            .args([
+                "-q",
+                "--silent",
+                "--fail",
+                "--max-time",
+                "8",
+                "--output",
+                "/dev/null",
+                "https://archive.ubuntu.com/ubuntu/dists/resolute/InRelease",
+            ])
+            .status()
+            .is_ok_and(|s| s.success());
+    }
     let mut urls = candidates(&fs::read_to_string("/etc/pacman.d/mirrorlist").unwrap_or_default());
     if urls.len() > 8 {
         let rest = urls.split_off(2);

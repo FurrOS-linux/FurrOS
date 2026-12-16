@@ -1,0 +1,15 @@
+[Unit]
+Description=Install selected FurrOS apps from Flathub
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/furros/flatpak-queue
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/furros/install-apps
+TimeoutStartSec=1h
+Restart=on-failure
+RestartSec=10min
+
+[Install]
+WantedBy=multi-user.target

@@ -43,6 +43,7 @@ mod signed;
 mod storage;
 mod system;
 mod transaction;
+mod ubuntu;
 mod users;
 mod volumes;
 mod wallpaper;

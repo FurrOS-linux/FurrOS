@@ -73,21 +73,22 @@ import subprocess
 import sys
 
 plan = json.load(sys.stdin)
-if sys.argv[1] != "python":
-    output = subprocess.check_output([sys.argv[1], "--scan"], input=b"{}")
-    disk, = json.loads(output)
-    if disk["path"] != "/dev/vda" or plan["disk"] != disk["path"]:
-        raise SystemExit("Unexpected guest disk")
-    expected = {plan["disk"]}
-    if plan["mode"] == "alongside":
-        expected.add(plan["esp"])
-        if plan.get("shrink"):
-            expected.add(plan["shrink"]["part"])
-    devices = {d["path"]: [disk["seq"], d.get("partuuid"), d["size"]]
-               for d in [disk, *disk["parts"]] if d["path"] in expected}
-    if set(devices) != expected:
-        raise SystemExit("Missing guest partition")
-    plan["confirmed_devices"] = devices
+output = subprocess.check_output([sys.argv[1], "--scan"], input=b"{}")
+disks = json.loads(output)
+print("QA devices:", [d["path"] for d in disks], file=sys.stderr)
+disk, = [d for d in disks if d["path"] == "/dev/vda"]
+if disk["path"] != "/dev/vda" or plan["disk"] != disk["path"]:
+    raise SystemExit("Unexpected guest disk")
+expected = {plan["disk"]}
+if plan["mode"] == "alongside":
+    expected.add(plan["esp"])
+    if plan.get("shrink"):
+        expected.add(plan["shrink"]["part"])
+devices = {d["path"]: [disk["seq"], d.get("partuuid"), d["size"]]
+           for d in [disk, *disk["parts"]] if d["path"] in expected}
+if set(devices) != expected:
+    raise SystemExit("Missing guest partition")
+plan["confirmed_devices"] = devices
 print(json.dumps(plan))
 """
 
@@ -142,7 +143,7 @@ def install(offline, test_aur=False, desktop="xfce", alongside=None, *, filesyst
             fixed_iso=False):
     plan = dict(mode="whole", disk="/dev/vda", filesystem=filesystem, username="furqa",
                 password=secrets.token_hex(16), hostname="furqa", desktop=desktop,
-                offline=offline, kernel="linux", apps=[], locale="en_US.UTF-8",
+                offline=offline, kernel="linux", apps=[], live_apps=[], locale="en_US.UTF-8",
                 ui_lang="en", timezone="UTC", layouts=["us"], autologin=desktop == "kde")
     setup = verify = ""
     if alongside:
@@ -170,18 +171,14 @@ def install(offline, test_aur=False, desktop="xfce", alongside=None, *, filesyst
         setup = ""
     return f"""
 test -d /run/archiso
-installer=(python /usr/lib/furros/installer/backend.py)
-case "$(cat /usr/share/furros/build-version)" in
-    1.0-beta.4.3.2.*)
-        test -x /usr/lib/furros/installer/furros-installer
-        test -x /usr/local/bin/furros-installer
-        cmp -s /usr/lib/furros/installer/furros-installer /usr/local/bin/furros-installer ||
-            grep -q '^exec /usr/lib/furros/installer/furros-installer ' /usr/local/bin/furros-installer
-        installer=(/usr/lib/furros/installer/furros-installer-backend --install)
-        /usr/lib/furros/installer/furros-installer-backend --version | grep -F 'protocol=1'
-        ;;
-esac
+test -x /usr/lib/furros/installer/furros-installer
+test -x /usr/local/bin/furros-installer
+cmp -s /usr/lib/furros/installer/furros-installer /usr/local/bin/furros-installer ||
+    grep -q '^exec /usr/lib/furros/installer/furros-installer ' /usr/local/bin/furros-installer
+installer=(/usr/lib/furros/installer/furros-installer-backend --install)
+/usr/lib/furros/installer/furros-installer-backend --version | grep -F 'protocol=1'
 test "$(lsblk -dn -o SERIAL /dev/vda)" = FURROSQA
+test "$(blockdev --getsize64 /dev/vda)" = 42949672960
 test "$(blockdev --getss /dev/vda)" = {sector_size}
 {guard}
 {network}

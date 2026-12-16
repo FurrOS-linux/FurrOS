@@ -93,7 +93,18 @@ def exercise(expected_width, layout_cases):
                                            size=identity.size, pieces=[identity.name])
             window.pages["setup"].queue_scan = lambda: None
             rendered(window, "setup")
-            rendered(window, "download")
+            progress = rendered(window, "download")
+            for stage in ("download", "join", "check", "write", "verify-usb"):
+                progress.on_progress(stage, 50, 100, 1000)
+                QApplication.processEvents()
+                progress.next_tip()
+                QApplication.processEvents()
+                assert progress.scene.y() > progress.bar.geometry().bottom()
+                assert progress.scene.y() > progress.stop.geometry().bottom()
+                for actor in (progress.tip, progress.lapa, progress.pixie, progress.disc, progress.danyok):
+                    assert actor.parentWidget() is progress.scene
+                if progress.tip.isVisible():
+                    assert progress.tip.y() >= 0
             window.iso = "C:/FurrOS/" + identity.name
             window.iso_sha256 = identity.sha256
             done = rendered(window, "done", keep_visible=expected_width >= 720)
@@ -151,6 +162,7 @@ class WindowsLayoutTest(unittest.TestCase):
                 (1024, 768, 96, "ru"),
                 (1024, 708, 120, "ru,es"),
                 (800, 552, 120, "ru,pl"),
+                (1280, 800, 192, "ru"),
                 (800, 552, 144, "es")):
             with self.subTest(width=width, height=height, dpi=dpi), tempfile.TemporaryDirectory() as tmp:
                 cfg = {"screens": [{

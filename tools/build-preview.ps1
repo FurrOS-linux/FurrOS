@@ -3,6 +3,8 @@ param(
     [string]$LocalIso,
     [string]$ExpectedIsoSha256,
     [string]$LiveEfiTemplate,
+    [string]$LiveBundle,
+    [switch]$UseReleaseManifest,
     [switch]$FolderBuild,
     [switch]$PublicChannel
 )
@@ -21,8 +23,11 @@ if ($PublicChannel) {
     $name = "FurrOS-Downloader-$version"
 } else {
     $version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
-    if ($version -cnotmatch '^1\.0-beta\.4\.3\.2\.[1-9][0-9]{0,5}$') { throw 'Expected a Rust preview version' }
-    $numbers = @(4, 3, 2, [int]($version.Split('.')[-1]))
+    if ($version -eq '1.0-beta.4.5') {
+        $numbers = @(4, 5, 0, 0)
+    } elseif ($version -cmatch '^1\.0-beta\.4\.3\.2\.[1-9][0-9]{0,5}$') {
+        $numbers = @(4, 3, 2, [int]($version.Split('.')[-1]))
+    } else { throw 'Expected a Rust preview version' }
     $flags = 2
     $name = if ($version -eq "1.0-beta.4.3.2.1") { "FurrOS-Downloader-4.3.2.1-R4b" } else { "FurrOS-Downloader-Rust-$version" }
 }
@@ -45,7 +50,57 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 if ($FolderBuild -and (Test-Path -LiteralPath (Join-Path $dist $name))) { throw 'Choose a new folder build directory' }
 if (Test-Path (Join-Path $dist "$name.exe")) { throw 'Choose a new output directory' }
 $entry = Join-Path $src 'preview_entry.py'
-if ($PublicChannel) { $entry = Join-Path $src 'furros_downloader_gui.py' }
+$osVersion = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
+if ($osVersion -eq '1.0-beta.4.5' -and -not $local -and (-not $PublicChannel -or $LiveBundle)) {
+    if (-not $LiveBundle) { throw '4.5 needs verified ISO and EFI inputs in -LiveBundle' }
+    if ($UseReleaseManifest) {
+        $manifest = Get-Content -Raw -LiteralPath (Join-Path $root "tools/images-$osVersion.json") | ConvertFrom-Json
+    }
+    $pinLines = @()
+    $hashLines = @()
+    $sizes = @()
+    foreach ($prefix in 'furros', 'furros-offline', 'furros-ubuntu') {
+        $base = if ($prefix -eq 'furros-ubuntu') { 'ubuntu' } else { 'arch' }
+        $imageName = "$prefix-$osVersion-x86_64.iso"
+        if ($UseReleaseManifest) {
+            $file = $manifest.$imageName
+            $digest = $file.sha256
+            if ($digest -cnotmatch '^[a-f0-9]{64}$' -or $file.Length -isnot [ValueType] -or
+                "$($file.Length)" -cnotmatch '^[1-9][0-9]{9,10}$') { throw "Invalid manifest entry for $imageName" }
+        } else {
+            $file = Get-Item -LiteralPath (Join-Path $LiveBundle $imageName)
+            $digest = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $declared = ((Get-Content -LiteralPath "$($file.FullName).sha256" -Raw).Trim() -split '\s+')[0]
+            if ($digest -cne $declared) { throw "ISO checksum mismatch for $prefix" }
+        }
+        if ($file.Length -lt 1GB -or $sizes -contains $file.Length) { throw 'Invalid or ambiguous ISO size' }
+        $sizes += $file.Length
+        $hashLines += "    '$imageName': '$digest',"
+        $pinLines += "    $($file.Length): ('$digest', '$base'),"
+    }
+    if ($PublicChannel) {
+        $entry = Join-Path $work 'public45.py'
+        @"
+import furros_dl_core
+import furros_dl_live
+from furros_downloader_gui import public_entry
+furros_dl_live.DIRECT = True
+furros_dl_live.PINS = {
+$($pinLines -join [Environment]::NewLine)
+}
+furros_dl_core.BUNDLED_HASHES = {
+$($hashLines -join [Environment]::NewLine)
+}
+if __name__ == "__main__":
+    public_entry()
+"@ | Set-Content -Encoding utf8 -LiteralPath $entry
+    } else {
+    $sourceEntry = Get-Content -Raw -LiteralPath $entry
+    $entry = Join-Path $work 'preview45.py'
+    "import furros_dl_live`nfurros_dl_live.PINS = {`n$($pinLines -join [Environment]::NewLine)`n}`nimport furros_dl_preview`nfurros_dl_preview.PINNED_VERSION = '$version'`n$sourceEntry" | Set-Content -Encoding utf8 -LiteralPath $entry
+    }
+}
+if ($PublicChannel -and -not $LiveBundle) { $entry = Join-Path $src 'furros_downloader_gui.py' }
 if ($local) {
     $entry = Join-Path $work 'local_qa_entry.py'
     @"
@@ -79,8 +134,17 @@ $arguments = @($bundle, '--windowed', '--noupx', '--name', $name, '--distpath', 
     '--version-file', $metadata,
     '--specpath', $work, '--workpath', $work, '--paths', $src, '--hidden-import', 'certifi',
     '--add-data', "$(Join-Path $src 'assets');assets")
-if (-not $PublicChannel -and -not $local -and -not $LiveEfiTemplate) {
+if ($version -ne '1.0-beta.4.5' -and -not $PublicChannel -and -not $local -and -not $LiveEfiTemplate) {
     throw 'Provide -LiveEfiTemplate for the combined R4 downloader'
+}
+if ($LiveBundle) {
+    if ($osVersion -ne '1.0-beta.4.5' -or $local) { throw 'Live bundle requires the 4.5 release or preview' }
+    foreach ($base in 'ubuntu','arch') {
+        $template = Join-Path $LiveBundle "$base.efi"
+        $expected = python -c "import sys; sys.path.insert(0,sys.argv[1]); import furros_dl_live as live; print(live.TEMPLATES[sys.argv[2]])" $src $base
+        if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $template).Hash -ne $expected) { throw "Invalid $base EFI template" }
+        $arguments += @('--add-data', "$template;.")
+    }
 }
 if ($LiveEfiTemplate) {
     if ($PublicChannel -or $version -ne '1.0-beta.4.3.2.1') { throw 'Live template requires R4 Preview' }

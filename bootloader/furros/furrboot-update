@@ -198,17 +198,26 @@ write_counted_entry() { # id sum, then lines
 
 # ---------- kernels ----------
 MAIN=""
+initrd_name() {
+    if [[ -f "$1/initrd.img-$2" ]]; then printf '%s' "initrd.img-$2"
+    else printf '%s' "initramfs-$2.img"; fi
+}
 KERNELS=()
 for v in /boot/vmlinuz-*; do
     [ -f "$v" ] || continue
     k=${v#/boot/vmlinuz-}
-    [ -f "/boot/initramfs-$k.img" ] || { log "skip $k: no initramfs"; continue; }
+    [[ ! -L "$v" && $k != *.old ]] || continue
+    initrd=$(initrd_name /boot "$k")
+    [ -f "/boot/${initrd}" ] || { log "skip $k: no initramfs"; continue; }
     KERNELS+=("$k")
 done
 [ ${#KERNELS[@]} -gt 0 ] || { echo "furrboot-update: no kernels in /boot" >&2; exit 1; }
 # the main entry: the kernel picked in the installer (KERNEL= in /etc/furros/settings.conf) if it is installed,
 # else the FurrOS kernel, else the first one. FURRBOOT_MAIN: for tests
 WANT_MAIN=${FURRBOOT_MAIN:-$(sed -n 's/^KERNEL=//p' /etc/furros/settings.conf 2>/dev/null | head -1 || true)}
+if [[ -f /etc/lsb-release || -f /etc/apt/sources.list ]]; then
+    MAIN=$(printf '%s\n' "${KERNELS[@]}" | sort -V | tail -1)
+fi
 for k in "${KERNELS[@]}"; do [ "$k" = linux-furros ] && MAIN=$k; done
 for k in "${KERNELS[@]}"; do [ -n "$WANT_MAIN" ] && [ "$k" = "$WANT_MAIN" ] && MAIN=$k; done
 [ -n "$MAIN" ] || MAIN=${KERNELS[0]}
@@ -216,17 +225,18 @@ for k in "${KERNELS[@]}"; do [ -n "$WANT_MAIN" ] && [ "$k" = "$WANT_MAIN" ] && M
 OPTS=$(cmdline_for "$ROOT_SUBVOL")
 sort=20
 for k in "${KERNELS[@]}"; do
+    initrd=$(initrd_name /boot "$k")
     if [ "$DIRECT" = 1 ]; then
-        common=("linux $BOOTPATH/vmlinuz-$k" "initrd $BOOTPATH/initramfs-$k.img" "furrboot-volume $PARTUUID")
+        common=("linux $BOOTPATH/vmlinuz-$k" "initrd $BOOTPATH/${initrd}" "furrboot-volume $PARTUUID")
     elif [ "$(realpath "$BOOT")" = /boot ]; then
         # /boot is the FAT partition itself: the kernels already sit where the firmware can read them
-        common=("linux /vmlinuz-$k" "initrd /initramfs-$k.img")
-        KFAT[$k]=/boot/vmlinuz-$k; IFAT[$k]=/boot/initramfs-$k.img
+        common=("linux /vmlinuz-$k" "initrd /${initrd}")
+        KFAT[$k]=/boot/vmlinuz-$k; IFAT[$k]=/boot/${initrd}
     else
         # room check first: on a small EFI partition shared with Windows a half-copied kernel must not happen
         # need: the new files; old: what the files they replace take now (freed if overwritten in place)
         need=0; old=0; INPLACE=0
-        for pair in "vmlinuz-$k:vmlinuz" "initramfs-$k.img:initramfs.img"; do
+        for pair in "vmlinuz-$k:vmlinuz" "${initrd}:initramfs.img"; do
             src=/boot/${pair%%:*}; dst=$STORE/kernels/$k/${pair#*:}
             cmp -s "$src" "$dst" 2>/dev/null && continue
             need=$((need + $(du -k "$src" | cut -f1)))
@@ -244,14 +254,14 @@ for k in "${KERNELS[@]}"; do
         fi
         run mkdir -p "$STORE/kernels/$k"
         copy_if_changed "/boot/vmlinuz-$k" "$STORE/kernels/$k/vmlinuz"
-        copy_if_changed "/boot/initramfs-$k.img" "$STORE/kernels/$k/initramfs.img"
+        copy_if_changed "/boot/${initrd}" "$STORE/kernels/$k/initramfs.img"
         WANT["kernels/$k/vmlinuz"]=1; WANT["kernels/$k/initramfs.img"]=1
         common=("linux /furrboot/kernels/$k/vmlinuz" "initrd /furrboot/kernels/$k/initramfs.img")
         KFAT[$k]=$STORE/kernels/$k/vmlinuz; IFAT[$k]=$STORE/kernels/$k/initramfs.img
     fi
     if [ "$k" = "$MAIN" ]; then
         case "$k" in linux-furros) sub=$T_MAIN_SUB ;; linux) sub=$T_STD ;; *) sub=$k ;; esac
-        sum=$(cat "/boot/vmlinuz-$k" "/boot/initramfs-$k.img" | sha256sum | cut -c1-16)
+        sum=$(cat "/boot/vmlinuz-$k" "/boot/${initrd}" | sha256sum | cut -c1-16)
         write_counted_entry furros "$sum" "title FurrOS" "${common[@]}" "options $OPTS" "sort-key 10" \
             "furrboot-kind main" "furrboot-subtitle $sub" "furrboot-when $T_MAIN_WHEN"
         write_entry safe-graphics "title $T_SAFE" "${common[@]}" "options $OPTS nomodeset" "sort-key 90" "furrboot-kind safe"
@@ -299,7 +309,8 @@ if command -v snapper >/dev/null && "${SNAPPER[@]}" -c root get-config >/dev/nul
             sk=${v#"$dir"/boot/vmlinuz-}
             [ "$sk" = "$MAIN" ] && break
         done
-        if [ -z "$sk" ] || [ ! -f "$dir/boot/initramfs-$sk.img" ]; then
+        snap_initrd=$(initrd_name "$dir/boot" "$sk")
+        if [ -z "$sk" ] || [ ! -f "$dir/boot/${snap_initrd}" ]; then
             log "snapshot $num has no kernel of its own, not in the menu"; continue
         fi
         # the subvolume path relative to the top of the filesystem, e.g. @snapshots/12/snapshot
@@ -310,23 +321,23 @@ if command -v snapper >/dev/null && "${SNAPPER[@]}" -c root get-config >/dev/nul
         kpath=""; ipath=""; need=0; volline=""
         if [ "$DIRECT" = 1 ]; then
             # straight from the snapshot's own subvolume: nothing to copy, any number of snapshots
-            kpath="/$sv/boot/vmlinuz-$sk"; ipath="/$sv/boot/initramfs-$sk.img"; volline="furrboot-volume $PARTUUID"
+            kpath="/$sv/boot/vmlinuz-$sk"; ipath="/$sv/boot/${snap_initrd}"; volline="furrboot-volume $PARTUUID"
         fi
         if [ -z "$kpath" ] && [ -n "${KFAT[$sk]:-}" ] && cmp -s "$dir/boot/vmlinuz-$sk" "${KFAT[$sk]}"; then kpath=${KFAT[$sk]#"$BOOT"}; fi
-        if [ -z "$ipath" ] && [ -n "${IFAT[$sk]:-}" ] && cmp -s "$dir/boot/initramfs-$sk.img" "${IFAT[$sk]}"; then ipath=${IFAT[$sk]#"$BOOT"}; fi
+        if [ -z "$ipath" ] && [ -n "${IFAT[$sk]:-}" ] && cmp -s "$dir/boot/${snap_initrd}" "${IFAT[$sk]}"; then ipath=${IFAT[$sk]#"$BOOT"}; fi
         if [ -z "$kpath" ]; then
             hk=$(sha256sum "$dir/boot/vmlinuz-$sk" | cut -c1-16); kpath=/furrboot/snap/$hk.vmlinuz
             [ -f "$BOOT$kpath" ] || need=$((need + $(du -k "$dir/boot/vmlinuz-$sk" | cut -f1)))
         fi
         if [ -z "$ipath" ]; then
-            hi=$(sha256sum "$dir/boot/initramfs-$sk.img" | cut -c1-16); ipath=/furrboot/snap/$hi.img
-            [ -f "$BOOT$ipath" ] || need=$((need + $(du -k "$dir/boot/initramfs-$sk.img" | cut -f1)))
+            hi=$(sha256sum "$dir/boot/${snap_initrd}" | cut -c1-16); ipath=/furrboot/snap/$hi.img
+            [ -f "$BOOT$ipath" ] || need=$((need + $(du -k "$dir/boot/${snap_initrd}" | cut -f1)))
         fi
         if [ "$need" -gt 0 ] && [ $(( $(free_kb) - need )) -lt "$MIN_FREE_KB" ]; then
             log "boot partition is full: older snapshots stay out of the menu"; break
         fi
         case "$kpath" in /furrboot/snap/*) [ -f "$BOOT$kpath" ] || run cp "$dir/boot/vmlinuz-$sk" "$BOOT$kpath"; WANT["${kpath#/furrboot/}"]=1 ;; esac
-        case "$ipath" in /furrboot/snap/*) [ -f "$BOOT$ipath" ] || run cp "$dir/boot/initramfs-$sk.img" "$BOOT$ipath"; WANT["${ipath#/furrboot/}"]=1 ;; esac
+        case "$ipath" in /furrboot/snap/*) [ -f "$BOOT$ipath" ] || run cp "$dir/boot/${snap_initrd}" "$BOOT$ipath"; WANT["${ipath#/furrboot/}"]=1 ;; esac
 
         tag=""; typ=$T_MANUAL; sub=$desc; esub=$(ascii "$desc")
         case "$cleanup" in timeline) typ=$T_SCHEDULED; sub=$T_SCHEDULED; esub=scheduled ;; esac

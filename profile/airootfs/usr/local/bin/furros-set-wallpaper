@@ -77,9 +77,13 @@ case "$desk" in
         org.deepin.dde.Appearance1 SetCurrentWorkspaceBackground s "file://$WALL"
     ;;
 *cosmic*)
-    bg="$HOME/.config/cosmic/com.system76.CosmicBackground/v1"
-    mkdir -p "$bg"
-    printf '(output: "all", source: Path(%s), filter_by_theme: true, rotation_frequency: 300, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)\n' "$(json_string "$WALL")" > "$bg/all"
+    # Support both shared and per-theme COSMIC backgrounds.
+    for suffix in "" .Dark .Light; do
+        bg="$HOME/.config/cosmic/com.system76.CosmicBackground$suffix/v1"
+        mkdir -p "$bg"
+        printf '(output: "all", source: Path(%s), filter_by_theme: true, rotation_frequency: 300, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)\n' "$(json_string "$WALL")" > "$bg/all"
+        echo true > "$bg/same-on-all"
+    done
     # the video plays on top of that picture via mpvpaper (furros-wallpaper; it also starts at login through
     # /etc/xdg/autostart/furros-wallpaper-cosmic.desktop). A still picture: stop the old video
     q pkill -x furros-wallpaper

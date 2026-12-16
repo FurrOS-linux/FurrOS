@@ -143,7 +143,7 @@ impl Wizard {
                 ui.painter().text(
                     rect.left_bottom(),
                     Align2::LEFT_BOTTOM,
-                    format!("FurrOS {}\n{}", self.version, tr(l, "на основе Arch Linux")),
+                    format!("FurrOS {}\n{}", self.version, if crate::ubuntu() { "Ubuntu LTS" } else { tr(l, "на основе Arch Linux") }),
                     normal(13.),
                     DIM,
                 );
@@ -304,6 +304,11 @@ impl Wizard {
         ui.set_max_width(left);
         ui.spacing_mut().item_spacing.y = 15.5;
         let intro = tr(l, INTRO);
+        let intro = if crate::ubuntu() {
+            intro.replace("Arch Linux", "Ubuntu LTS")
+        } else {
+            intro.to_string()
+        };
         let mut text = egui::text::LayoutJob::default();
         for piece in intro
             .split(['<', '>'])

@@ -148,10 +148,3 @@ jobs:
           path: ${{ runner.temp }}/furros-iso/
           if-no-files-found: error
           compression-level: 0
-
-  beta-downloader:
-    if: github.ref == 'refs/heads/rust-installer' && github.event_name != 'pull_request'
-    needs: iso
-    uses: ./.github/workflows/downloader.yml
-    with:
-      beta_iso: true

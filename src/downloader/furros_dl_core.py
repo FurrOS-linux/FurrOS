@@ -33,6 +33,7 @@ RANGE_PROBE = 256 * 1024
 RANGE_WORKERS = 4
 PROJECT_MIRRORS = ("furros.xyz", "furros.ru", "furros.online")
 UA = "furros-downloader/1.0"
+BUNDLED_HASHES = {}
 PUBLIC_ISOS = {
     "v1.0-beta.4.2": {
         "name": "furros-1.0-beta.4.2-x86_64.iso",
@@ -158,12 +159,53 @@ def _request(url, token=None, accept=None, start=0, timeout=60, end=None):
     return OPENER.open(req, timeout=timeout)
 
 
+def ubuntu_image(release, token=None):
+    """Keep sidecar assets invisible to downloaders that only support Arch."""
+    version = re.fullmatch(r"v?([0-9][0-9A-Za-z.-]*)", release.get("tag_name", ""))
+    if not version:
+        return None
+    image = f"furros-ubuntu-{version[1]}-x86_64.iso"
+    prefix = image + ".ubuntu."
+    parts = {}
+    count = None
+    for asset in release.get("assets", []):
+        name = asset["name"]
+        if not name.startswith(prefix):
+            continue
+        if asset.get("state") != "uploaded" or not asset.get("browser_download_url"):
+            return None
+        suffix = name[len(prefix):]
+        if suffix != "sha256":
+            match = re.fullmatch(r"part([1-9][0-9]{0,2})-of-([1-9][0-9]{0,2})", suffix)
+            if not match or count not in (None, int(match[2])):
+                return None
+            count = int(match[2])
+            suffix = "part" + match[1]
+        if suffix in parts:
+            return None
+        parts[suffix] = dict(asset, name=image + "." + suffix)
+    if not count or set(parts) != {"sha256", *(f"part{i+1}" for i in range(count))}:
+        return None
+    try:
+        result = Build(dict(release, assets=list(parts.values())), token)
+    except DLError:
+        return None
+    result.base = "ubuntu"
+    result.offline = result.offline_only = result.has_offline = True
+    return result
+
+
 class Build:
+    base = "arch"
+    ubuntu = None
+
     """One release: which files to download and what the ISO must hash to."""
 
     def __init__(self, rel, token, external_iso=None, *, offline=False, project_mirrors=False, iso_hashes=None):
         self._iso_hashes = iso_hashes or {}
         self._release = rel
+        self.whole_mirrors = False
+        self.ubuntu = ubuntu_image(rel, token)
         self._external_iso = external_iso
         self.offline = offline
         self.project_mirrors = project_mirrors and not token and not rel.get("draft")
@@ -203,13 +245,15 @@ class Build:
         if any(type(size) is not int or size <= 0 for size in sizes):
             raise DLError("В релизе указан неверный размер ISO", "The release reports an invalid ISO size")
         self.size = sum(sizes)
-        self._sha = self._iso_hashes.get(self.iso_name)
+        self._sha = BUNDLED_HASHES.get(self.iso_name, self._iso_hashes.get(self.iso_name))
 
     def select_variant(self, offline):
         if offline == self.offline:
             return self
-        return Build(self._release, self.token, self._external_iso, offline=offline, project_mirrors=self.project_mirrors,
+        variant = Build(self._release, self.token, self._external_iso, offline=offline, project_mirrors=self.project_mirrors,
                      iso_hashes=self._iso_hashes)
+        variant.whole_mirrors = self.whole_mirrors
+        return variant
 
     def url(self, name):
         a = self.assets[name]
@@ -670,6 +714,10 @@ class Job:
         if missing > 0:
             raise DLError(f"В папке загрузки не хватает {human(missing)}. Освободи место или выбери другой диск.",
                           f"The download folder needs {human(missing, False)} more. Free space or choose another drive.")
+        pending = [name for name in b.pieces if name not in verified]
+        if not parallel and pending and ((split and len(pending) > 1) or getattr(b, "whole_mirrors", False)):
+            self._download_parts(pending, transfers, want)
+            verified.update(pending)
         done_before = 0
         for name in b.pieces:
             dest = transfers[name]
@@ -721,16 +769,138 @@ class Job:
                     os.remove(part)
         return self.iso
 
-    def _download(self, name, dest, done_before):
+    def _iso_sources(self, want):
+        b = self.b
+        if not getattr(b, "whole_mirrors", False) or b.token or b._release.get("draft") is not False or b._release.get("prerelease") is not True:
+            return []
+        name = b.iso_name
+        if b.tag == "v1.0-beta.4.3.2.1-r4":
+            name = name.replace("-x86_64.iso", "-r4b-x86_64.iso")
+        if not ISO_NAME.fullmatch(name) or not re.fullmatch(r"[a-zA-Z0-9.-]+", b.tag):
+            return []
+
+        def probe(host):
+            url = f"https://{host}/downloads/releases/{b.tag}/{name}"
+            try:
+                with _request(url + ".sha256", timeout=4) as r:
+                    if r.read(4096).split()[:1] != [want.encode("ascii")]:
+                        return None
+                with open_range(url, None, 1, 32, b.size, timeout=4) as r:
+                    if len(r.read(32)) == 32:
+                        return url
+            except TRANSFER_ERRORS:
+                pass
+            return None
+
+        self.note("Проверяю зеркала загрузки ISO…", "Checking ISO download mirrors…")
+        with ThreadPoolExecutor(max_workers=RANGE_WORKERS) as pool:
+            return [url for url in pool.map(probe, PROJECT_MIRRORS) if url]
+
+    def _mirror_piece(self, urls, base, size, dest, report, check):
+        # The mirrors serve one ISO. Convert part-relative resume offsets to ISO offsets.
+        # A CDN can ignore Range transiently. Retry once after rotating
+        # through all verified mirrors, keeping the strict Content-Range check.
+        for url in [*urls, *urls]:
+            check()
+            have = dest.stat().st_size if dest.is_file() else 0
+            if have >= size:
+                return have == size
+            try:
+                with open_range(url, None, base + have, base + size - 1, self.b.size, timeout=12) as response:
+                    with dest.open("ab") as stream:
+                        start = last = time.monotonic()
+                        got = 0
+                        while have + got < size:
+                            check()
+                            block = response.read1(min(CHUNK, size - have - got))
+                            if not block:
+                                break
+                            stream.write(block)
+                            got += len(block)
+                            now = time.monotonic()
+                            if now - last >= 0.2:
+                                report("download", have + got, self.b.size, got / (now - start))
+                                last = now
+                                if now - start > 8 and got < (now - start) * 65536:
+                                    break
+                        if have + got == size:
+                            return True
+            except TRANSFER_ERRORS as exc:
+                if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EACCES, errno.EPERM, errno.EROFS):
+                    raise
+        return False
+
+    def _download_parts(self, pending, transfers, want):
+        """One resumable stream per GitHub asset, with one shared progress value."""
+        lock = threading.Lock()
+        abort = threading.Event()
+        counts = {n: min(path.stat().st_size, self.b.assets[n]["size"]) if path.is_file() else 0
+                  for n, path in transfers.items()}
+        rates = {}
+        urls = self._iso_sources(want) if any(SHA256.fullmatch(self.part_hash(n, want)) for n in pending) else []
+        offsets = {}
+        pos = 0
+        for index, name in enumerate(self.b.pieces):
+            offsets[name] = (pos, index % max(1, len(urls)))
+            pos += self.b.assets[name]["size"]
+
+        def check():
+            self._check_stop()
+            if abort.is_set():
+                raise DLError("Загрузка прервана", "Transfer interrupted")
+
+        def fetch(name):
+            def report(stage, count, total, speed):
+                with lock:
+                    counts[name] = count
+                    rates[name] = speed
+                    self.progress("download", sum(counts.values()), total, sum(rates.values()))
+
+            dest = transfers[name]
+            size = self.b.assets[name]["size"]
+            base, index = offsets[name]
+            digest = self.part_hash(name, want)
+            candidates = urls[index:] + urls[:index] if SHA256.fullmatch(digest) else []
+            mirrored = self._mirror_piece(candidates, base, size, dest, report, check)
+            if not mirrored:
+                self._download(name, dest, 0, report=report, check=check)
+            report("download", size, self.b.size, 0)
+            if not digest or sha256_file(dest, lambda *_: check()) == digest:
+                return
+            dest.unlink(missing_ok=True)
+            if candidates:
+                check()
+                self._download(name, dest, 0, report=report, check=check)
+                if sha256_file(dest, lambda *_: check()) == digest:
+                    report("download", size, self.b.size, 0)
+                    return
+                dest.unlink(missing_ok=True)
+            raise DLError(f"SHA-256 файла {name} не совпал. Повтори загрузку.",
+                              f"SHA-256 mismatch for {name}. Retry the download.")
+
+        with ThreadPoolExecutor(max_workers=min(len(pending), RANGE_WORKERS)) as pool:
+            jobs = [pool.submit(fetch, name) for name in pending]
+            try:
+                for job in as_completed(jobs):
+                    job.result()
+            finally:
+                abort.set()
+                for job in jobs:
+                    job.cancel()
+        self._check_stop()
+
+    def _download(self, name, dest, done_before, *, report=None, check=None):
+        report = report or self.progress
+        check = check or self._check_stop
         b = self.b
         total = b.assets[name]["size"]
         url, accept = b.url(name)
         last_error = EOFError()
         for attempt in range(1, 21):
-            self._check_stop()
+            check()
             have = os.path.getsize(dest) if os.path.exists(dest) else 0
             if have == total:
-                self.progress("download", done_before + total, b.size, 0)
+                report("download", done_before + total, b.size, 0)
                 return
             if have > total:
                 os.remove(dest)
@@ -751,8 +921,8 @@ class Job:
                         now = time.monotonic()
                         if now - last > 0.2:
                             last = now
-                            self.progress("download", done_before + have + got, b.size, got / max(now - t0, 0.001))
-                        self._check_stop()
+                            report("download", done_before + have + got, b.size, got / max(now - t0, 0.001))
+                        check()
                     if have + got == total:
                         return
                     last_error = EOFError()
@@ -770,7 +940,7 @@ class Job:
                 self.note(f"Связь оборвалась, продолжаю загрузку ({attempt}/20)…",
                           f"Connection dropped, retrying the download ({attempt}/20)…")
                 for _ in range(min(5 * attempt, 30) * 10):
-                    self._check_stop()
+                    check()
                     time.sleep(0.1)
         ru, en = transfer_reason(last_error)
         raise DLError(f"Не удалось скачать {name}. {ru}", f"Could not download {name}. {en}")

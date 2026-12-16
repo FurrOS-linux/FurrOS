@@ -11,22 +11,33 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def parts(directory, image, preview=False):
     numbered = {}
-    prefix = image + (".preview" if preview else "")
+    ubuntu = image.startswith("furros-ubuntu-")
+    prefix = image + (".ubuntu" if ubuntu else ".preview" if preview else "")
+    count = None
     if preview and ((directory / image).exists() or any(directory.glob(image + ".part*"))):
         raise ValueError(f"Public ISO files in preview directory: {image}")
     for path in directory.glob(prefix + ".part*"):
-        match = re.fullmatch(r"\.part([1-9]\d*)", path.suffix)
+        if ubuntu:
+            match = re.fullmatch(r"\.part([1-9][0-9]{0,2})-of-([1-9][0-9]{0,2})", path.suffix)
+            if not match or count not in (None, int(match[2])):
+                raise ValueError(f"Invalid Ubuntu part count: {path.name}")
+            count = int(match[2])
+        else:
+            match = re.fullmatch(r"\.part([1-9]\d*)", path.suffix)
         if not match or path.name != prefix + path.suffix or not path.is_file() or not path.stat().st_size:
             raise ValueError(f"Invalid ISO part: {path.name}")
         numbered[int(match[1])] = path
-    if not numbered or sorted(numbered) != list(range(1, len(numbered) + 1)):
+    if not numbered or count not in (None, len(numbered)) or sorted(numbered) != list(range(1, len(numbered) + 1)):
         raise ValueError(f"Missing parts for {image}")
     return [numbered[i] for i in sorted(numbered)]
 
 
 def verify(directory, image, keyring, preview=False):
+    if os.name == "nt" and Path(keyring).is_absolute():
+        # MSYS gpgv interprets the colon in a drive letter as a URL scheme.
+        keyring = "./" + Path(os.path.relpath(keyring)).as_posix()
     paths = parts(directory, image, preview)
-    checksum = directory / (image + ".sha256")
+    checksum = directory / (image + (".ubuntu.sha256" if image.startswith("furros-ubuntu-") else ".sha256"))
     signature = directory / (image + ".sig")
     expected, name = checksum.read_text(encoding="ascii").split()
     if name.removeprefix("*") != image or not re.fullmatch("[0-9a-f]{64}", expected):
@@ -51,7 +62,10 @@ def table(directory, version, keyring, preview=False):
     tag = f"v{version}-r4" if r4 else f"v{version}"
     url = f"https://github.com/FurrOS-linux/FurrOS/releases/download/{tag}/"
     rows = ["| ISO | Файлы |", "|---|---|"]
-    for edition, prefix in [("Lite", "furros"), ("Offline", "furros-offline")]:
+    editions = [("Lite", "furros"), ("Offline", "furros-offline")]
+    if version == "1.0-beta.4.5":
+        editions = [("Ubuntu LTS", "furros-ubuntu"), ("Arch Lite", "furros"), ("Arch Offline", "furros-offline")]
+    for edition, prefix in editions:
         if r4 and edition == "Lite":
             continue
         image = f"{prefix}-{version}-x86_64.iso"
@@ -68,7 +82,4 @@ if __name__ == "__main__":
     parser.add_argument("--preview", action="store_true", help="Verify .iso.preview.partN downloads")
     args = parser.parse_args()
     keyring = args.keyring.resolve(strict=True)
-    if os.name == "nt":
-        # MSYS gpgv interprets the colon in a drive letter as a URL scheme.
-        keyring = "./" + Path(os.path.relpath(keyring)).as_posix()
     print(table(args.directory, (ROOT / "VERSION").read_text().strip(), keyring, preview=args.preview))

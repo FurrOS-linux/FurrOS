@@ -3,6 +3,7 @@ import io
 from pathlib import Path
 import sys
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
@@ -22,6 +23,59 @@ class BuildEditionTests(unittest.TestCase):
         self.release["assets"].extend(
             {"name": f"{name}.part{i}", "size": size} for i, size in enumerate(sizes, 1)
         )
+
+    def test_preview_mirrors_check_digest_range_resume_and_fallback(self):
+        data = bytes(range(100))
+        want = hashlib.sha256(data).hexdigest()
+        self.release.update(prerelease=True, draft=False)
+        self.add_parts(self.lite, [41, 59])
+        for asset, piece in zip(self.release["assets"], [data[:41], data[41:]]):
+            asset.update(digest="sha256:" + hashlib.sha256(piece).hexdigest())
+        build = core.Build(self.release, None)
+        build.whole_mirrors = True
+        def respond(url, **kw):
+            if url.endswith(".sha256"):
+                return io.BytesIO((want if "bad." not in url else "0"*64).encode())
+            if kw["start"] != 1:
+                self.assertIn("good.", url)
+            start, end = kw["start"], kw["end"]
+            body = data[start:end+1]
+            if start == 0:
+                body = b"x"*len(body)
+            reply = io.BytesIO(body)
+            reply.status = 200 if "ignored." in url else 206
+            reply.headers = {"Content-Range": f"bytes {start}-{end}/100"}
+            return reply
+        with tempfile.TemporaryDirectory() as folder, patch.object(core, "PROJECT_MIRRORS",
+                ("bad.test", "ignored.test", "good.test")), patch.object(core, "_request", side_effect=respond) as req:
+            job = core.Job(build, folder, expected_sha256=want)
+            files = {n: Path(folder)/n for n in build.pieces}
+            files[build.pieces[1]].write_bytes(data[41:46])
+            def github(name, dest, *args, **kw):
+                self.assertEqual(name, build.pieces[0])
+                dest.write_bytes(data[:41])
+            with patch.object(job, "_download", side_effect=github) as gh:
+                job._download_parts(build.pieces, files, want)
+                gh.assert_called_once()
+            self.assertEqual(b"".join(p.read_bytes() for p in files.values()), data)
+            self.assertIn(46, [c.kwargs.get("start") for c in req.call_args_list])
+            build.token = "private"
+            req.reset_mock()
+            self.assertEqual(job._iso_sources(want), [])
+            req.assert_not_called()
+
+    def test_retry_ignored_range_without_appending_full_response(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job = core.Job(SimpleNamespace(iso_name=self.lite, size=100), folder)
+            dest = Path(folder) / "piece"
+            dest.write_bytes(b"a")
+            wrong, right = io.BytesIO(b"x" * 100), io.BytesIO(b"bc")
+            wrong.status, wrong.headers = 200, {}
+            right.status, right.headers = 206, {"Content-Range": "bytes 51-52/100"}
+            with patch.object(core, "_request", side_effect=[wrong, right]) as req:
+                self.assertTrue(job._mirror_piece(["https://mirror.test"], 50, 3, dest, Mock(), Mock()))
+                self.assertEqual(req.call_count, 2)
+            self.assertEqual(dest.read_bytes(), b"abc")
 
     def test_selects_only_parts_of_the_chosen_edition(self):
         self.add_parts(self.lite, [805306368] * 3 + [460636160])
@@ -120,6 +174,40 @@ class FinalImageRecoveryTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.folder = Path(temporary.name)
+
+    def test_four_parallel_transfers_resume_and_assemble_in_order(self):
+        parts = {f"x.iso.part{i}": bytes([i]) * 32 for i in range(1, 8)}
+        body = b"".join(parts.values())
+        checksum = hashlib.sha256(body).hexdigest()
+        cache = self.folder / ".furros-downloads" / checksum
+        cache.mkdir(parents=True)
+        (cache / "x.iso.part1").write_bytes(parts["x.iso.part1"])
+        (cache / "x.iso.part2").write_bytes(parts["x.iso.part2"][:5])
+        assets = {k: {"size": len(v), "digest": hashlib.sha256(v).hexdigest()} for k,v in parts.items()}
+        build = SimpleNamespace(iso_name="x.iso", size=len(body), pieces=list(parts),
+                                project_mirrors=False, assets=assets, token=None, url=lambda n: (n,None))
+        barrier = threading.Barrier(4, timeout=5)
+        threads, offsets, progress = set(), {}, []
+        def request(name, token, accept, start):
+            threads.add(threading.get_ident())
+            offsets[name] = start
+            if name in list(parts)[1:5]:
+                barrier.wait()
+            stream = io.BytesIO(parts[name][start:])
+            stream.status = 206 if start else 200
+            stream.headers = {"Content-Range": f"bytes {start}-31/32"}
+            return stream
+        def report(stage, n, total, speed):
+            if stage == "download":
+                progress.append(n)
+        with patch.object(core, "_request", side_effect=request):
+            job = core.Job(build, self.folder, expected_sha256=checksum, progress=report)
+            self.assertEqual(Path(job.run()).read_bytes(), body)
+        self.assertEqual(len(threads), 4)
+        self.assertNotIn("x.iso.part1", offsets)
+        self.assertEqual(offsets["x.iso.part2"], 5)
+        self.assertEqual(progress, sorted(progress))
+        self.assertEqual(progress[-1], len(body))
 
     def test_verified_single_image_survives_a_blocked_publish(self):
         data = b"verified ISO"

@@ -1,0 +1,16 @@
+xfce	xfce	-
+kde	plasma	-
+gnome	gnome	gnome-session gdm3
+mate	mate	mate-desktop-environment
+cinnamon	cinnamon	cinnamon-desktop-environment
+lxqt	lxqt	lxqt
+budgie	budgie-desktop	budgie-desktop
+i3	i3	i3-wm alacritty rofi dunst picom i3lock feh thunar network-manager-applet i3status
+sway	sway	sway waybar mako-notifier network-manager-applet thunar swaybg grim slurp wofi foot swaylock xdg-desktop-portal-wlr
+bspwm	bspwm	bspwm sxhkd alacritty rofi dunst picom i3lock feh thunar network-manager-applet polybar
+awesome	awesome	awesome alacritty rofi dunst picom i3lock feh thunar network-manager-applet xterm
+qtile	qtile	qtile alacritty rofi dunst picom i3lock feh thunar network-manager-applet
+niri	niri	niri waybar mako-notifier alacritty fuzzel swaylock network-manager-applet thunar swaybg grim slurp
+hyprland	hyprland	hyprland waybar mako-notifier network-manager-applet thunar swaybg grim slurp wofi kitty hyprlock hypridle xdg-desktop-portal-hyprland
+cosmic	cosmic	cosmic-session
+console	console	-

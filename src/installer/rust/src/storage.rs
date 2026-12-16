@@ -163,7 +163,14 @@ pub fn filesystems(p: &Value) -> Result<Value> {
             ("@", ""),
             ("@home", "/home"),
             ("@log", "/var/log"),
-            ("@pkg", "/var/cache/pacman/pkg"),
+            (
+                "@pkg",
+                if super::ubuntu::active() {
+                    "/var/cache/apt/archives"
+                } else {
+                    "/var/cache/pacman/pkg"
+                },
+            ),
             ("@snapshots", "/.snapshots"),
         ];
         if p["swap"] == "file" {
@@ -198,7 +205,7 @@ pub fn filesystems(p: &Value) -> Result<Value> {
         steps.push(settle);
         b
     };
-    let path = if esp.is_some() || inside {
+    let path = if esp.is_some() || inside || super::ubuntu::active() {
         "/boot/efi"
     } else {
         "/boot"

@@ -62,3 +62,48 @@ class EditionTests(unittest.TestCase):
         self.assertTrue(self.page.offline.isHidden())
         self.assertNotIn("Lite", self.page.edition_hint.text())
         self.assertTrue(self.win.build.offline)
+
+    def dual(self):
+        release = self.build._release
+        for suffix in ("sha256", "part1-of-2", "part2-of-2"):
+            name = "furros-ubuntu-1-x86_64.iso.ubuntu." + suffix
+            release["assets"].append(dict(name=name, state="uploaded", size=125,
+                                          browser_download_url="https://example.invalid/" + name))
+        return self.gui.core.Build(release, None)
+
+    def test_select_base_and_retain_arch_lite(self):
+        self.discover(self.dual())
+        self.assertEqual(self.win.build.base, "ubuntu")
+        self.assertEqual(self.win.build.size, 250)
+        self.assertTrue(self.page.offline.isHidden())
+        self.assertTrue(self.page.base_buttons["ubuntu"].isChecked())
+        with patch.object(self.gui.QTimer, "singleShot"):
+            self.page.base_buttons["arch"].click()
+            self.assertEqual(self.win.build.size, 200)
+            self.page.offline.click()
+            self.page.base_buttons["ubuntu"].click()
+            self.assertTrue(self.win.build.offline)
+            self.page.base_buttons["arch"].click()
+            self.assertEqual(self.win.build.size, 100)
+            self.assertNotEqual(self.win.build.iso_name, self.win.ubuntu_build.iso_name)
+
+    def test_incomplete_ubuntu_never_offered(self):
+        release = self.dual()._release
+        release["assets"].pop()
+        self.discover(self.gui.core.Build(release, None))
+        self.assertEqual(self.win.build.base, "arch")
+        self.assertTrue(self.page.bases.isHidden())
+
+    def test_explicit_digest_keeps_original_base(self):
+        self.win.args.sha256 = "a" * 64
+        self.discover(self.dual())
+        self.assertTrue(self.page.bases.isHidden())
+        self.assertEqual(self.win.build.base, "arch")
+
+    def test_resume_arch_after_ubuntu_appears(self):
+        self.win.resume_on_open = True
+        self.win.settings.value.side_effect = lambda key, default, **kwargs: {
+            "resumeTag": "v1", "resumeBase": "arch", "offline": False}.get(key, default)
+        self.discover(self.dual())
+        self.assertEqual(self.win.build.base, "arch")
+        self.assertFalse(self.win.build.offline)

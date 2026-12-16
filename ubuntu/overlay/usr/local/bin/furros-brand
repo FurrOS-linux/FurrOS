@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Re-applies FurrOS identity after package updates (called from an APT/dpkg hook).
+set -u
+
+write_os_release() {
+    cat > "$1" <<'EOF'
+NAME="FurrOS"
+PRETTY_NAME="FurrOS (Ubuntu 26.04 LTS)"
+ID=furros
+ID_LIKE="ubuntu debian"
+VERSION="Ubuntu"
+VERSION_ID="26.04"
+VERSION_CODENAME=resolute
+UBUNTU_CODENAME=resolute
+ANSI_COLOR="38;2;127;240;240"
+HOME_URL="https://furros.xyz/"
+DOCUMENTATION_URL="https://furros.xyz/"
+SUPPORT_URL="https://discord.gg/ZA3GuBYKwG"
+BUG_REPORT_URL="https://github.com/FurrOS-linux/FurrOS/issues"
+LOGO=furros
+EOF
+}
+
+write_os_release /usr/lib/os-release
+ln -sf ../usr/lib/os-release /etc/os-release
+
+printf 'FurrOS (Ubuntu LTS)  \\r  (\\l)\n' > /etc/issue
+
+if [[ ! -L /etc/bash.bashrc && -f /etc/bash.bashrc ]] && ! grep -q furros /etc/bash.bashrc; then
+    printf '\n[[ -f /etc/furros/bashrc ]] && . /etc/furros/bashrc\n' >> /etc/bash.bashrc
+fi
+
+if [[ ! -L /etc/skel/.bashrc && -f /etc/skel/.bashrc ]] && ! grep -q furros /etc/skel/.bashrc; then
+    printf '\n[[ -f /etc/furros/bashrc ]] && . /etc/furros/bashrc\n' >> /etc/skel/.bashrc
+fi
+
+for home in /home/*; do
+    [[ ! -L $home && -d $home ]] || continue
+    rc="$home/.bashrc"
+    [[ ! -L $rc && -f $rc ]] || continue
+    owner=$(stat -c %U "$home" 2>/dev/null) || continue
+    [[ -n $owner && $owner != root ]] || continue
+    id "$owner" >/dev/null 2>&1 || continue
+    runuser -u "$owner" -- sh -c '
+        rc="$1"
+        [ ! -L "$rc" ] && [ -f "$rc" ] || exit 0
+        grep -q furros "$rc" 2>/dev/null || printf "\n[[ -f /etc/furros/bashrc ]] && . /etc/furros/bashrc\n" >> "$rc"
+    ' _ "$rc" 2>/dev/null || true
+done
+
+# lsb_release: show FurrOS, while keeping DISTRIB_ID=Ubuntu & codename so Ubuntu/APT tools work seamlessly
+cat > /etc/lsb-release <<'EOF'
+DISTRIB_ID=Ubuntu
+DISTRIB_RELEASE=26.04
+DISTRIB_CODENAME=resolute
+DISTRIB_DESCRIPTION="FurrOS (Ubuntu 26.04 LTS)"
+EOF
+
+# Deepin shows this name, site and logo on its login/lock screen and in "About"
+
+
+if [[ -d /etc/plymouth ]]; then
+    printf '[Daemon]\nTheme=furros\nShowDelay=0\n' > /etc/plymouth/plymouthd.conf
+fi
+
+if [[ -f /usr/share/plymouth/themes/furros/furros.plymouth ]] && command -v update-alternatives >/dev/null 2>&1; then
+    update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth \
+        /usr/share/plymouth/themes/furros/furros.plymouth 200 >/dev/null 2>&1 || true
+    update-alternatives --set default.plymouth \
+        /usr/share/plymouth/themes/furros/furros.plymouth >/dev/null 2>&1 || true
+fi
+
+if [[ -f /etc/default/grub && ! -L /etc/default/grub ]]; then
+    sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="FurrOS"/' /etc/default/grub
+fi
+exit 0

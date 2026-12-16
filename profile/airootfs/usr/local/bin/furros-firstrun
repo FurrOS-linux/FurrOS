@@ -217,10 +217,13 @@ if [[ ! -e $marker ]]; then
         q busctl --user call org.deepin.dde.Appearance1 /org/deepin/dde/Appearance1             org.deepin.dde.Appearance1 Set ss greeterbackground "$W"
         ;;
     *cosmic*)
-        bg="$HOME/.config/cosmic/com.system76.CosmicBackground/v1"
-        mkdir -p "$bg"
-        printf '(output: "all", source: Path("%s"), filter_by_theme: true, rotation_frequency: 300, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)\n' "$WALL" > "$bg/all"
-        echo true > "$bg/same-on-all"
+        # Support both shared and per-theme COSMIC backgrounds.
+        for suffix in "" .Dark .Light; do
+            bg="$HOME/.config/cosmic/com.system76.CosmicBackground$suffix/v1"
+            mkdir -p "$bg"
+            printf '(output: "all", source: Path("%s"), filter_by_theme: true, rotation_frequency: 300, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)\n' "$WALL" > "$bg/all"
+            echo true > "$bg/same-on-all"
+        done
         ;;
     esac
     [[ $look_pending == true ]] || touch "$marker"

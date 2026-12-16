@@ -8,11 +8,11 @@ use std::{
     sync::{mpsc::Receiver, LazyLock},
 };
 mod classic;
+mod launch;
+mod live_tools;
 mod model;
 mod pages;
 mod process;
-mod live_tools;
-mod launch;
 use model::*;
 use process::{Event, Inventory, Job};
 
@@ -25,9 +25,43 @@ const AQUA: Color = Color::from_rgb(127, 240, 240);
 const PINK: Color = Color::from_rgb(255, 140, 190);
 const WARN: Color = Color::from_rgb(255, 191, 100);
 const BAD: Color = Color::from_rgb(255, 113, 124);
+fn ubuntu() -> bool {
+    Path::new("/usr/share/furros/ubuntu-live").is_file()
+}
 fn cat() -> &'static Value {
-    static DATA: LazyLock<Value> =
-        LazyLock::new(|| serde_json::from_str(include_str!("../resources/catalog.json")).unwrap());
+    static DATA: LazyLock<Value> = LazyLock::new(|| {
+        let mut catalog: Value =
+            serde_json::from_str(include_str!("../resources/catalog.json")).unwrap();
+        if ubuntu() {
+            catalog["desktops"].as_array_mut().unwrap().retain(|d| d["id"] != "deepin");
+            catalog["kernels"].as_array_mut().unwrap().truncate(1);
+            catalog["kernels"][0]["blurb"] = Value::from("Ubuntu LTS · linux-generic");
+            for (id, ru, en, pl, es) in [
+                ("dev", "Сборка, Python, Node.js, rustup и VS Code из Flathub.", "Build tools, Python, Node.js, rustup and VS Code from Flathub.", "Narzędzia kompilacji, Python, Node.js, rustup i VS Code z Flathub.", "Herramientas de compilación, Python, Node.js, rustup y VS Code de Flathub."),
+                ("gaming", "Lutris, Wine, GameMode, MangoHud, Gamescope и Steam из Flathub.", "Lutris, Wine, GameMode, MangoHud, Gamescope and Steam from Flathub.", "Lutris, Wine, GameMode, MangoHud, Gamescope i Steam z Flathub.", "Lutris, Wine, GameMode, MangoHud, Gamescope y Steam de Flathub."),
+                ("chat", "Telegram и Discord из Flathub.", "Telegram and Discord from Flathub.", "Telegram i Discord z Flathub.", "Telegram y Discord de Flathub."),
+            ] {
+                for app in catalog["apps"].as_array_mut().unwrap() {
+                    if app["id"] == id {
+                        app["blurb"] = Value::from(ru);
+                    }
+                }
+                catalog["strings"][ru] = serde_json::json!({"en":en,"pl":pl,"es":es});
+            }
+            catalog["strings"]["Chromium и приложения из Flathub загрузятся после установки при подключении к сети."] = serde_json::json!({
+                "en":"Chromium and apps from Flathub will download after installation when online.",
+                "pl":"Chromium i aplikacje z Flathub zostaną pobrane po instalacji po połączeniu z siecią.",
+                "es":"Chromium y las aplicaciones de Flathub se descargarán después de instalar el sistema cuando haya conexión."
+            });
+            catalog["apps"].as_array_mut().unwrap().retain(|app| {
+                !matches!(
+                    app["id"].as_str(),
+                    Some("aur" | "bypass-zapret2" | "bypass-tgwsproxy")
+                )
+            });
+        }
+        catalog
+    });
     &DATA
 }
 fn tr<'a>(lang: &str, word: &'a str) -> &'a str {
@@ -122,6 +156,7 @@ impl Wizard {
     fn new(ctx: &egui::Context, dry: bool, lang: &str) -> Self {
         style(ctx);
         let offline_available = dry
+            || ubuntu()
             || ["core", "extra"]
                 .iter()
                 .all(|n| assets().join(format!("offline-packages/{n}.db")).is_file());
@@ -243,7 +278,11 @@ impl Wizard {
                     && (f.offline || self.inventory.network)
             }
             3 => !f.layouts.is_empty() && self.inventory.zones.contains(&f.timezone),
-            4 => self.scan.is_none() && self.tool.is_none() && f.disk_valid(&self.inventory.disks, self.uefi),
+            4 => {
+                self.scan.is_none()
+                    && self.tool.is_none()
+                    && f.disk_valid(&self.inventory.disks, self.uefi)
+            }
             5 => f.offline || self.inventory.network,
             9 => {
                 (f.offline || (self.recheck.is_none() && self.inventory.network))
@@ -384,7 +423,9 @@ impl eframe::App for Wizard {
             }
             ctx.request_repaint();
         }
-        if (self.job.is_some() || self.tool.is_some()) && ctx.input(|i| i.viewport().close_requested()) {
+        if (self.job.is_some() || self.tool.is_some())
+            && ctx.input(|i| i.viewport().close_requested())
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         if self.wait_for_tool(ctx) {
@@ -404,7 +445,7 @@ fn main() -> eframe::Result {
     let dry = capture.is_some()
         || args.iter().any(|a| a == "--dry-run")
         || !cfg!(target_os = "linux")
-        || !Path::new("/run/archiso").is_dir();
+        || (!Path::new("/run/archiso").is_dir() && !ubuntu());
     if !dry && !launch::ready(&args) {
         std::process::exit(1);
     }

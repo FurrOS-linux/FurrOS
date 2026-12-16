@@ -66,7 +66,7 @@ class PreviewChannelTests(unittest.TestCase):
                     body = b"A"*16 + b"B"*16
                     expected = hashlib.sha256(body).hexdigest()
 
-                    def transfer(name, dest, done):
+                    def transfer(name, dest, done, *, report=None, check=None):
                         data = body[:16] if name.endswith("part1") else body[16:]
                         Path(dest).write_bytes(b"X"*16 if corrupt else data)
 

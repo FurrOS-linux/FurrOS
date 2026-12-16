@@ -1,4 +1,4 @@
-"""Resolve only the experimental installer channel. Never use public fallback mirrors."""
+"""Resolve only the experimental channel. Check mirrors against the selected prerelease."""
 import json
 import re
 import urllib.error
@@ -16,9 +16,10 @@ def preview_tag(version):
     return "v" + version + ("-r4" if version == R4_VERSION else "")
 
 
+PINNED_VERSION = None
 BRANCH = "main"
 VERSION_URL = f"https://raw.githubusercontent.com/{core.REPO}/{BRANCH}/VERSION"
-VERSION_PATTERN = re.compile(r"1\.0-beta\.4\.3\.2\.[1-9][0-9]{0,5}")
+VERSION_PATTERN = re.compile(r"1\.0-beta\.4\.(?:3\.2\.[1-9][0-9]{0,5}|5)")
 
 
 def unavailable():
@@ -72,14 +73,30 @@ def select_release(version, release):
         for file in [*variant.pieces, iso+".sha256"]:
             if not isinstance(assets[file].get("browser_download_url"), str):
                 raise unavailable()
+    build.ubuntu = core.ubuntu_image(release)
+    if version == "1.0-beta.4.5" and build.ubuntu is None:
+        raise unavailable()
+    if version == "1.0-beta.4.5":
+        import furros_dl_live as live
+        if live.PINS:
+            for image in (build, build.select_variant(True), build.ubuntu):
+                if image.size not in live.PINS or live.PINS[image.size][1] != image.base:
+                    raise unavailable()
+                image._sha = live.pinned(image.size)
+                build._iso_hashes[image.iso_name] = image._sha
+    build.whole_mirrors = True
+    if getattr(build, "ubuntu", None) is not None:
+        build.ubuntu.whole_mirrors = build.whole_mirrors
     return build
 
 
 def find_preview():
     stage = "main/VERSION"
     try:
-        with core._request(VERSION_URL, timeout=15) as response:
-            version = response.read(128).decode("ascii").strip()
+        version = PINNED_VERSION
+        if version is None:
+            with core._request(VERSION_URL, timeout=15) as response:
+                version = response.read(128).decode("ascii").strip()
         if not VERSION_PATTERN.fullmatch(version):
             raise unavailable()
         stage = "GitHub Releases"

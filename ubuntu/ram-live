@@ -1,0 +1,28 @@
+#!/bin/sh
+# Casper premount for the Windows downloader. Release NTFS before scanning disks.
+case "$1" in prereqs) exit 0 ;; esac
+. /scripts/functions
+fail() { panic "FurrOS: $1. Restart using Windows Boot Manager."; exit 1; }
+id=
+for arg in $(cat /proc/cmdline); do
+    case "$arg" in
+        furros_ram=*) [ -z "$id" ] || fail "duplicate partition"; id=${arg#*=} ;;
+    esac
+done
+[ -n "$id" ] || exit 0
+echo "$id" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || fail "invalid partition"
+dev=/dev/disk/by-partuuid/$id
+for n in $(seq 1 30); do [ ! -b "$dev" ] || break; sleep 1; done
+[ -b "$dev" ] || fail "Windows volume missing"
+mkdir -p /furros-win /run/furros-ram
+mount -t ntfs3 -o ro,nosuid,nodev,noexec "$dev" /furros-win ||
+    ntfs-3g -o ro,norecover,nosuid,nodev,noexec "$dev" /furros-win || fail "cannot read NTFS"
+src=/furros-win/FurrOS/live.iso
+[ -f "$src" ] && [ ! -L "$src" ] && [ ! -L /furros-win/FurrOS ] || fail "ISO missing"
+size=$(stat -c %s "$src") || fail "ISO size"
+free=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)
+[ "$free" -gt $((size / 1024 + 3145728)) ] || fail "insufficient RAM"
+mount -t tmpfs -o size=$((size + 1048576)),nodev,nosuid,noexec tmpfs /run/furros-ram || fail "RAM disk"
+cp "$src" /run/furros-ram/live.iso || fail "copy failed"
+umount /furros-win || fail "Windows volume busy"
+printf '%s\n' 'LIVEMEDIA=/run/furros-ram/live.iso' 'LIVEMEDIA_OFFSET=0' >> /conf/param.conf

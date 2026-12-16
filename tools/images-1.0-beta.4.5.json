@@ -1,0 +1,14 @@
+{
+  "furros-1.0-beta.4.5-x86_64.iso": {
+    "length": 2112913408,
+    "sha256": "33fc51500c44f56ba26434c0ab4da47adfdf71f1b828b9cc7e751cad3d4bc281"
+  },
+  "furros-offline-1.0-beta.4.5-x86_64.iso": {
+    "length": 4830961664,
+    "sha256": "e904bd463c8b4fc1103bddbf00d9ab0414375e4f50cc20c24344288db07cb102"
+  },
+  "furros-ubuntu-1.0-beta.4.5-x86_64.iso": {
+    "length": 2840985600,
+    "sha256": "9ca5ddeb2900c64fd2bc1d7827f460f45d53985c4b64b74451c709f76ae002fe"
+  }
+}

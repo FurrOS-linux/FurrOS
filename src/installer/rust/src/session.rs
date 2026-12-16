@@ -42,6 +42,22 @@ impl Session {
         out: &mut impl Write,
         ask: &mut super::extras::Questions,
     ) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        if super::ubuntu::active() {
+            let prepared = super::ubuntu::prepare(&self.plan, out)?;
+            self.before("release_previous_installation", out)?;
+            let devices = self
+                .partition(out)?
+                .ok_or("missing Ubuntu volumes")?
+                .clone();
+            super::ubuntu::deploy(&self.plan, &devices, prepared, out)?;
+            self.volumes
+                .as_mut()
+                .ok_or("missing Ubuntu volumes")?
+                .release()?;
+            let _ = writeln!(out, "@@S finish\n@@P 100.0 OK");
+            return Ok(());
+        }
         let mut pending = None;
         let mut drivers = crate::drivers::Drivers::default();
         if self.offline {

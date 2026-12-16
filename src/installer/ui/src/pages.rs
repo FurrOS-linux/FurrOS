@@ -1,6 +1,18 @@
 use super::*;
 use classic::{bold, normal};
 
+fn niri_needs_gpu(desktop: &str) -> bool {
+    desktop == "niri"
+        && super::ubuntu()
+        && !std::fs::read_dir("/dev/dri").is_ok_and(|nodes| {
+            nodes
+                .flatten()
+                .any(|node| node.file_name().to_string_lossy().starts_with("renderD"))
+        })
+}
+
+const NIRI_GPU_WARNING: &str = "Для Niri не найдено устройство 3D-ускорения. Автовход отключён. Включите 3D в виртуальной машине или выберите Xfce на экране входа.";
+
 fn radio(ui: &mut egui::Ui, selected: bool, label: &str) -> bool {
     let response = ui
         .horizontal(|ui| {
@@ -117,7 +129,14 @@ enum Status {
 }
 fn network_check(offline: bool, connected: bool) -> (Status, &'static str) {
     if connected {
-        (Status::Ok, "Зеркало Arch Linux доступно.")
+        (
+            Status::Ok,
+            if super::ubuntu() {
+                "Ubuntu · APT ✓"
+            } else {
+                "Зеркало Arch Linux доступно."
+            },
+        )
     } else if offline {
         (Status::Warn, "Подключись к Wi-Fi или вставь кабель Ethernet. Можно продолжить без сети и установить Xfce.")
     } else {
@@ -475,7 +494,14 @@ impl Wizard {
                     }
                 }
                 if !self.f.offline && !self.inventory.network && self.scan.is_none() {
-                    ui.colored_label(BAD, tr(l, "Зеркала Arch Linux недоступны"));
+                    ui.colored_label(
+                        BAD,
+                        if super::ubuntu() {
+                            "Ubuntu · APT ✗"
+                        } else {
+                            tr(l, "Зеркала Arch Linux недоступны")
+                        },
+                    );
                 }
                 if let Some(de) = rows(&cat()["desktops"])
                     .iter()
@@ -503,6 +529,9 @@ impl Wizard {
                     DIM,
                     tr(l,if self.f.desktop=="console"{"Только терминал. Графический рабочий стол можно установить позже."}else if rows(&cat()["tiling"]).contains(&json!(self.f.desktop)){"Окна раскладываются автоматически. Горячие клавиши можно изучить в «Школе Лапы» (Super+F1)."}else{"Рабочий стол с окнами и панелями, управляется мышью."}),
                 );
+                if niri_needs_gpu(&self.f.desktop) {
+                    ui.colored_label(WARN, tr(l, NIRI_GPU_WARNING));
+                }
                 let groups=[
                     ("Рабочие столы","Привычная работа мышкой: панели, меню, значки"),
                     ("Плиточные менеджеры окон","Окна сами раскладываются по экрану, управление в основном с клавиатуры. FurrOS ставит готовые конфиги с панелью и подсказкой по клавишам"),
@@ -641,6 +670,9 @@ impl Wizard {
                 ui.spacing_mut().item_spacing = egui::vec2(16., 14.);
                 let apps = rows(&cat()["apps"]);
                 if !self.f.offline {
+                    if super::ubuntu() {
+                        ui.colored_label(DIM, tr(l, "Chromium и приложения из Flathub загрузятся после установки при подключении к сети."));
+                    }
                     title(ui, tr(l, "Браузер"));
                     ui.horizontal_wrapped(|ui| {
                         for app in apps.iter().filter(|a| a["group"] == "browser") {
@@ -656,7 +688,7 @@ impl Wizard {
                         }
                     });
                 }
-                if self.f.offline {
+                if self.f.offline && !super::ubuntu() {
                     let mut chromium = self.f.apps.iter().any(|a| a == "browser-chromium");
                     if ui
                         .checkbox(&mut chromium, tr(l, "Добавить Chromium"))
@@ -668,6 +700,9 @@ impl Wizard {
                 let n = if ui.available_width() > 660. { 3 } else { 2 };
                 for (kind, heading) in [("", "Наборы"), ("bypass", "Обход блокировок")]
                 {
+                    if super::ubuntu() && kind == "bypass" {
+                        continue;
+                    }
                     title(ui, tr(l, heading));
                     if !kind.is_empty() {
                         ui.colored_label(DIM,tr(l,"Для сборки из AUR нужен интернет. Zapret2 запускается при загрузке системы, TG WS Proxy — из меню приложений."));
@@ -829,7 +864,10 @@ impl Wizard {
                 ui.spacing_mut().icon_width = 24.;
                 ui.add_space(7.);
                 ui.checkbox(&mut self.show_passwords, tr(l, "Показать пароли"));
-                if f.desktop != "console" {
+                if niri_needs_gpu(&f.desktop) {
+                    f.auto = false;
+                    ui.colored_label(WARN, tr(l, NIRI_GPU_WARNING));
+                } else if f.desktop != "console" {
                     ui.checkbox(
                         &mut f.auto,
                         tr(l, "Входить автоматически, без пароля на экране входа"),

@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# FurrOS update center (Ubuntu APT edition): one command updates everything (APT, Flatpak) with a Btrfs snapshot first.
+#   furros-update           update now (asks before installing)
+#   furros-update --check   print how many updates are waiting (used by the login reminder)
+#   furros-update --notify  desktop notification if updates are waiting
+set -uo pipefail
+c() { printf '\e[38;2;127;240;240m🐾 %s\e[0m\n' "$*"; }
+kv() { sed -n "s/^$1=//p" "$2" 2>/dev/null | tail -n1 | sed -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'; }
+
+L=$(kv UI_LANG /etc/furros/settings.conf)
+[[ -n $L ]] || L=${LANG:0:2}
+say() { case $L in ru) echo "$1" ;; pl) echo "${3:-$2}" ;; es) echo "${4:-$2}" ;; *) echo "$2" ;; esac; }
+
+count() {
+    local n=0
+    if command -v apt >/dev/null 2>&1; then
+        n=$(LC_ALL=C apt list --upgradable 2>/dev/null | grep -c '/' || true)
+    fi
+    if command -v flatpak >/dev/null 2>&1; then
+        local fn
+        fn=$(flatpak remote-ls --updates --columns=application 2>/dev/null | grep -c . || true)
+        n=$((n + fn))
+    fi
+    echo "$n"
+}
+
+case ${1:-} in
+--check)
+    count
+    exit 0 ;;
+--notify)
+    n=$(count)
+    if (( n > 0 )); then
+        notify-send -a FurrOS -i furros \
+            "$(say "Доступно обновлений: $n" "$n updates available" "Dostępne aktualizacje: $n" "Actualizaciones disponibles: $n")" \
+            "$(say "Открой терминал и выполни furros-update — Лапа всё обновит, а перед этим сделает снимок системы." \
+                   "Open a terminal and run furros-update: Lapa updates everything and takes a system snapshot first." \
+                   "Otwórz terminal i wpisz furros-update: Łapa wszystko zaktualizuje, a najpierw zrobi migawkę systemu." \
+                   "Abre una terminal y ejecuta furros-update: Lapa lo actualiza todo y antes hace una instantánea del sistema.")"
+    fi
+    exit 0 ;;
+-h|--help)
+    sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0 ;;
+esac
+
+c "$(say "Центр обновлений FurrOS (Ubuntu LTS)" "FurrOS update center (Ubuntu LTS)" "Centrum aktualizacji FurrOS (Ubuntu LTS)" "Centro de actualizaciones de FurrOS (Ubuntu LTS)")"
+command -v furros-pacman-hint >/dev/null && furros-pacman-hint
+
+kernel_before=$(dpkg-query -W -f='${Package} ${Version}\n' 'linux-image-*' 2>/dev/null | sort || true)
+
+# Optional Btrfs snapshot before APT upgrade if snapper is configured on /
+if [[ -s /etc/snapper/configs/root ]] && command -v snapper >/dev/null; then
+    say "Создаю снимок системы перед обновлением." "Creating a system snapshot before updating." \
+        "Tworzę migawkę systemu przed aktualizacją." "Creando una instantánea del sistema."
+    sudo snapper -c root create -c number -d "furros-update $(date -u '+%Y-%m-%d %H:%M')" || exit 1
+fi
+
+c "$(say "Системные пакеты (APT)" "System packages (APT)" "Pakiety systemowe (APT)" "Paquetes del sistema (APT)")"
+sudo dpkg --configure -a || exit 1
+
+for try in 1 2 3; do
+    sudo apt-get -o APT::Update::Error-Mode=any update && break
+    (( try == 3 )) && {
+        say "Не удалось обновить списки пакетов — проверь интернет." \
+            "Could not refresh package lists — check your internet connection." \
+            "Nie udało się odświeżyć list pakietów — sprawdź połączenie z internetem." \
+            "No se pudieron actualizar las listas de paquetes — comprueba tu conexión a internet."
+        exit 1
+    }
+    sleep 3
+done
+
+# Download packages first with retries so flaky connections never leave a half-upgraded system
+for try in 1 2 3; do
+    sudo apt-get full-upgrade -y --download-only && break
+    (( try == 3 )) && exit 1
+    say "Не все пакеты скачались — докачиваю, попытка $((try + 1)) из 3." \
+        "Some packages didn't download, retrying ($((try + 1)) of 3)." \
+        "Nie wszystkie pakiety się pobrały — ponawiam ($((try + 1)) z 3)." \
+        "No se descargaron todos los paquetes, reintentando ($((try + 1)) de 3)."
+    sleep 3
+done
+
+sudo apt-get --no-download full-upgrade || {
+    say "APT завершился с ошибкой — дальше не иду." \
+        "APT failed, stopping here." \
+        "APT zakończył się błędem — dalej nie idę." \
+        "APT falló, me detengo aquí."
+    exit 1
+}
+
+
+
+# Safe key-value lookup for live wallpaper dependencies (no bash sourcing!)
+vid=$(kv WALLPAPER_VIDEO "${XDG_CONFIG_HOME:-$HOME/.config}/furros/wallpaper.conf")
+[[ -n $vid ]] || vid=$(kv WALLPAPER_VIDEO /etc/furros/settings.conf)
+desk=$(kv DESKTOP /etc/furros/settings.conf)
+if [[ -n $vid ]]; then
+    need=()
+    case $desk in
+        kde) need=(qml6-module-qtmultimedia libqt6multimedia6) ;;
+        i3|bspwm|awesome|qtile|hyprland|sway|niri|cosmic) need=(mpv) ;;
+    esac
+    missing=()
+    for p in "${need[@]}"; do
+        dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || missing+=("$p")
+    done
+    if (( ${#missing[@]} )); then
+        sudo apt-get --no-remove install "${missing[@]}" || exit 1
+    fi
+fi
+
+if command -v flatpak >/dev/null 2>&1; then
+    c "Flatpak"
+    flatpak update || exit 1
+fi
+
+# Refresh FurrOS branding & FurrBoot menu if installed
+if [[ -x /usr/local/bin/furros-brand ]]; then sudo /usr/local/bin/furros-brand || exit 1; fi
+if [[ -x /usr/bin/furrboot-update ]] && [[ -d /sys/firmware/efi ]]; then
+    sudo /usr/bin/furrboot-update || exit 1
+fi
+
+# Notify if dpkg left .dpkg-dist config files to review
+mapfile -t dpkgnew < <(find /etc -maxdepth 3 \( -name '*.dpkg-dist' -o -name '*.ucf-dist' \) 2>/dev/null || true)
+if (( ${#dpkgnew[@]} )); then
+    c "$(say "Новые версии настроек (.dpkg-dist): ${#dpkgnew[@]}" \
+          "New config versions (.dpkg-dist): ${#dpkgnew[@]}" \
+          "Nowe wersje ustawień (.dpkg-dist): ${#dpkgnew[@]}" \
+          "Nuevas versiones de ajustes (.dpkg-dist): ${#dpkgnew[@]}")"
+    printf '  %s\n' "${dpkgnew[@]}"
+fi
+
+kernel_after=$(dpkg-query -W -f='${Package} ${Version}\n' 'linux-image-*' 2>/dev/null | sort || true)
+if [[ "$kernel_after" != "$kernel_before" ]] || [[ -f /var/run/reboot-required ]]; then
+    c "$(say "Обновилось ядро — перезагрузись, чтобы оно заработало." \
+          "The kernel was updated: reboot to start using it." \
+          "Zaktualizowano jądro — uruchom ponownie komputer, żeby zaczęło działać." \
+          "Se actualizó el kernel: reinicia para empezar a usarlo.")"
+fi
+c "$(say "Готово! Гав!" "Done! Woof!" "Gotowe! Hau!" "¡Listo! ¡Guau!")"

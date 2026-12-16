@@ -13,6 +13,7 @@ on:
     paths:
       - 'src/downloader/**'
       - 'tools/build-preview.ps1'
+      - 'tools/images-*.json'
       - '.github/workflows/downloader.yml'
 
 permissions:
@@ -68,3 +69,68 @@ jobs:
             dist/*.exe
             dist/*.sha256
             dist/commit.txt
+
+  signpath-45-test:
+    if: github.repository == 'FurrOS-linux/FurrOS' && github.ref == 'refs/heads/release/4.5' && github.event_name == 'push'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - run: 'python -m pip install --only-binary=:all: -r src/downloader/requirements-build.txt'
+      - run: python -m unittest discover -s src/downloader/tests
+      - name: Build preview with pinned boot templates and image manifest
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory images | Out-Null
+          foreach ($base in 'arch', 'ubuntu') {
+            foreach ($domain in 'furros.ru','furros.online','furros.xyz') {
+              try {
+                Invoke-WebRequest "https://$domain/downloads/releases/v1.0-beta.4.5/$base.efi" -OutFile "images/$base.efi" -TimeoutSec 20 -ErrorAction Stop
+                break
+              } catch {
+                if ($domain -eq 'furros.xyz') { throw }
+              }
+            }
+          }
+          ./tools/build-preview.ps1 -Output dist -LiveBundle "$PWD/images" -UseReleaseManifest
+          $exe = Get-Item dist/FurrOS-Downloader-Rust-1.0-beta.4.5.exe
+          $proc = Start-Process $exe.FullName -ArgumentList '--help' -WindowStyle Hidden -PassThru
+          if (!$proc.WaitForExit(30000) -or $proc.ExitCode -ne 0) { throw 'Smoke test failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: unsigned
+        with:
+          archive: false
+          path: dist/FurrOS-Downloader-Rust-1.0-beta.4.5.exe
+          if-no-files-found: error
+      - uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: '39644003-bd3d-4f7e-aa28-620d45d91954'
+          project-slug: FurrOS
+          signing-policy-slug: test-signing
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          skip-decompress: true
+          output-artifact-directory: signed
+      - name: Identify test certificate for independent validation
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem signed -File -Recurse)
+          if ($files.Count -ne 1) { throw 'Expected one signed EXE' }
+          $file = $files[0]
+          $sig = Get-AuthenticodeSignature $file.FullName
+          if (!$sig.SignerCertificate -or $sig.SignerCertificate.Subject -notlike '*Test certificate*FurrOS Downloader*' -or $sig.Status -notin 'Valid','NotTrusted','UnknownError') { throw 'Incorrect test signature' }
+          $sig | Format-List Status,StatusMessage,SignerCertificate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: test-only-signed-45
+          path: signed/
+          if-no-files-found: error

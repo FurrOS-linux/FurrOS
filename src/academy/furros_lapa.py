@@ -107,7 +107,7 @@ class Lapa:
 
 
 def main():
-    if Path("/run/archiso").exists():   # the live USB: nothing to track there
+    if Path("/run/archiso").exists() or Path("/usr/share/furros/ubuntu-live").is_file():   # the live USB: nothing to track there
         return 0
     app = QApplication(sys.argv)
     app.setApplicationName("furros-lapa")

@@ -402,13 +402,15 @@ class PawBar(AnimatedWidget):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        track = QRectF(10, 22, self.width() - 20, 22)
+        track = QRectF(19, 34, max(1, self.width() - 38), 22)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(0, 0, 0, 90))
         p.drawRoundedRect(track, 11, 11)
         if self.busy_mode:
             p.save()
-            p.setClipRect(track)
+            clip = QPainterPath()
+            clip.addRoundedRect(track, 11, 11)
+            p.setClipPath(clip)
             w = track.width() * 0.3
             x = track.left() + ((self.t * 0.6) % 1.3 - 0.3) * track.width()
             g = QLinearGradient(x, 0, x + w, 0)
@@ -429,7 +431,9 @@ class PawBar(AnimatedWidget):
             p.drawRoundedRect(fill, 11, 11)
             # moving shine
             p.save()
-            p.setClipRect(fill)
+            clip = QPainterPath()
+            clip.addRoundedRect(fill, 11, 11)
+            p.setClipPath(clip)
             sx = fill.left() + (self.t * 160) % (fill.width() + 120) - 60
             sg = QLinearGradient(sx, 0, sx + 60, 0)
             sg.setColorAt(0, QColor(255, 255, 255, 0))
@@ -939,7 +943,9 @@ class SetupPage(Page):
         outer.setContentsMargins(56, 46, 56, 40)
         title = label("FurrOS 1.0", "title")
         outer.addWidget(title)
-        outer.addWidget(label(T("Пушистый дистрибутив Linux на основе Arch", "A fluffy Arch-based Linux distro"), "dim"))
+        self.base_title = label(T("Выбери основу FurrOS", "Choose your FurrOS base"), "dim")
+        self.base_title.hide()
+        outer.addWidget(self.base_title)
         outer.addSpacing(22)
         self.card = QWidget()
         self.card.setObjectName("card")
@@ -949,6 +955,27 @@ class SetupPage(Page):
         cl = QVBoxLayout(self.card)
         cl.setContentsMargins(24, 20, 24, 22)
         cl.setSpacing(10)
+        self.bases = QWidget()
+        choices = QHBoxLayout(self.bases)
+        choices.setContentsMargins(0, 0, 0, 0)
+        self.base_buttons = {}
+        for key, name, hint in [
+            ("ubuntu", "Ubuntu LTS", T("Проще для новичков. Стабильная база и долгий срок поддержки.",
+                                       "Beginner-friendly, with long-term support.")),
+            ("arch", "Arch Linux", T("Свежие пакеты и больше контроля для тех, кто любит настраивать систему.",
+                                     "Latest packages and more control for hands-on users.")),
+        ]:
+            column = QVBoxLayout()
+            button = QPushButton(name)
+            button.setCheckable(True)
+            button.clicked.connect(lambda _, base=key: self.select_base(base))
+            self.base_buttons[key] = button
+            column.addWidget(button)
+            column.addWidget(label(hint, "dim"))
+            column.addStretch()
+            choices.addLayout(column, 1)
+        self.bases.hide()
+        cl.addWidget(self.bases)
         self.build = label(T("Ищу свежую сборку…", "Looking for the latest build…"), "stage")
         cl.addWidget(self.build)
         self.size = label("", "dim")
@@ -1025,7 +1052,18 @@ class SetupPage(Page):
         if self.scan and self.scan.isRunning():
             self.scan.stop()
 
+    def select_base(self, base):
+        self.win.resume_on_open = False
+        self.win.build = self.win.ubuntu_build if base == "ubuntu" else self.win.arch_build
+        self.show_build(self.win.build)
+
     def show_build(self, b):
+        choice = getattr(self.win, "ubuntu_build", None) is not None
+        self.bases.setVisible(choice)
+        self.base_title.setVisible(choice)
+        for key, button in self.base_buttons.items():
+            button.setChecked(key == getattr(b, "base", "arch"))
+
         self.build.setText(f"{b.title}")
         self.show_size(b)
         self.offline.blockSignals(True)
@@ -1063,6 +1101,7 @@ class SetupPage(Page):
             self.offline.setChecked(False)
             self.win.show_page("error", error.ru, error.en)
             return
+        self.win.arch_build = self.win.build
         self.show_size(self.win.build)
         self.queue_scan()
 
@@ -1135,7 +1174,10 @@ class SetupPage(Page):
             self.win.settings.setValue("resumeRepository", self.win.args.repo)
             self.win.settings.setValue("resumeTag", self.win.build.tag)
             if self.win.args.sha256 is None:
-                self.win.settings.setValue("offline", self.win.build.offline)
+                base = getattr(self.win.build, "base", "arch")
+                self.win.settings.setValue("resumeBase", base)
+                if base == "arch":
+                    self.win.settings.setValue("offline", self.win.build.offline)
         self.win.start_job()
 
     def choose_iso(self):
@@ -1167,36 +1209,65 @@ class DownloadPage(Page):
         self.note = label("", "dim")
         self.note.setStyleSheet(f"color: {C['warn']}; font-size: 14px;")
         outer.addWidget(self.note)
-        outer.addStretch()
-        self.lapa = Actor("lapa-timer.png", 210, self)
-        self.pixie = Actor("pixie.png", 120, self, head=0.23)
-        self.danyok = Actor("danyok.png", 200, self, flip=True, head=0.62)
+        # Clip all decorative animation to the remaining space below the controls.
+        self.scene = QWidget(self)
+        self.scene.setMinimumSize(0, 0)
+        outer.addWidget(self.scene, 1)
+        self.lapa = Actor("lapa-timer.png", 210, self.scene)
+        self.pixie = Actor("pixie.png", 120, self.scene, head=0.23)
+        self.danyok = Actor("danyok.png", 200, self.scene, flip=True, head=0.62)
         self.danyok.hide()
-        self.disc = DiscMerge(self)
+        self.disc = DiscMerge(self.scene)
         self.disc.hide()
-        self.tip = Bubble(self, None, 380)
+        self.tip = Bubble(self.scene, None, 380)
         self.tip.hide()
         self.tips = list(TIPS)
         random.shuffle(self.tips)
         self.tip_timer = QTimer(self, interval=10000, timeout=self.next_tip)
         self.mode = None
         self.speeds = []
+        self.scene.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Resize and obj is getattr(self, "scene", None):
+            self.arrange_scene()
+        return super().eventFilter(obj, event)
+
+    def arrange_scene(self):
+        sp = self.spots()
+        for name in ("pixie", "danyok", "lapa", "disc"):
+            actor = getattr(self, name)
+            if name == "disc":
+                actor.move(sp[name])
+            else:
+                actor.place(sp[name])
+            active = name in ("pixie", "lapa") or self.mode == "join"
+            space = sp[name].y() >= 0 and sp[name].x() >= 0 and sp[name].x() + actor.width() <= self.scene.width()
+            if name == "pixie":
+                space = space and self.scene.width() >= 470
+            if name in ("disc", "danyok"):
+                space = space and self.scene.width() >= 780
+            actor.setVisible(active and space)
+        if not self.tip.isHidden():
+            actor = self.danyok if self.mode == "join" else self.pixie
+            self.tip.aim(actor)
+            if actor.isHidden() or self.tip.y() < 0 or self.tip.width() > self.scene.width():
+                self.tip.hide()
+
+    def say_tip(self, actor, *args):
+        if actor.isHidden() or not self.isVisible():
+            return
+        self.tip.say(actor, *args)
+        if self.tip.y() < 0:
+            self.tip.hide()
 
     def spots(self):
         """The cast in one row on the floor: Velvet on the left, the disc, Danyok, Lapa on the right."""
-        h, w = self.height(), self.width()
+        h, w = self.scene.height(), self.scene.width()
         return dict(pixie=QPoint(30, h - self.pixie.height() - 24),
                     disc=QPoint(int(w * 0.30), h - self.disc.height() - 60),
                     danyok=QPoint(int(w * 0.56), h - self.danyok.height() - 24),
                     lapa=QPoint(w - self.lapa.width() - 40, h - self.lapa.height() - 24))
-
-    def resizeEvent(self, _):
-        sp = self.spots()
-        for name in ("pixie", "danyok", "lapa"):
-            getattr(self, name).place(sp[name])
-        self.disc.move(sp["disc"])
-        if self.tip.isVisible():
-            self.tip.aim(self.danyok if self.mode == "join" else self.pixie)
 
     def enter(self, build=None):
         self.mode = None
@@ -1214,7 +1285,9 @@ class DownloadPage(Page):
         self.danyok.hide()
         self.disc.hide()
         sp = self.spots()
-        self.pixie.slide_in(QPoint(-200, sp["pixie"].y()), sp["pixie"])
+        self.arrange_scene()
+        if not self.pixie.isHidden():
+            self.pixie.slide_in(QPoint(-200, sp["pixie"].y()), sp["pixie"])
         QTimer.singleShot(1200, self.next_tip)
         self.tip_timer.start()
         self.stop.setEnabled(True)
@@ -1224,7 +1297,7 @@ class DownloadPage(Page):
             return
         ru, en = self.tips.pop(0)
         self.tips.append((ru, en))
-        self.tip.say(self.pixie, T("Велвет", "Velvet"), T(ru, en), "pixie")
+        self.say_tip(self.pixie, T("Велвет", "Velvet"), T(ru, en), "pixie")
         self.pixie.hop(18)
 
     def on_progress(self, stage, done, total, speed):
@@ -1259,8 +1332,8 @@ class DownloadPage(Page):
             sp = self.spots()
             self.lapa.place(sp["lapa"])  # the new pose has another height: keep her on the floor
             self.disc.show()
-            self.danyok.slide_in(QPoint(sp["danyok"].x(), self.height() + 10), sp["danyok"])
-            QTimer.singleShot(500, lambda: self.tip.say(self.danyok, T("Данёк", "Danyok"),
+            self.danyok.slide_in(QPoint(sp["danyok"].x(), self.scene.height() + 10), sp["danyok"])
+            QTimer.singleShot(500, lambda: self.say_tip(self.danyok, T("Данёк", "Danyok"),
                                                         T("Кусочек к кусочку… Лимон, не подведи! 🍋",
                                                           "Piece by piece… Lemon, don't let me down! 🍋"), "danyok"))
         elif stage == "check":
@@ -1286,6 +1359,7 @@ class DownloadPage(Page):
             self.stage.setText(T("Перезаписываю блоки, которые не прошли проверку", "Rewriting blocks that failed verification"))
         elif stage == "wait-usb":
             self.stage.setText(T("Windows ждёт ответа от флешки — не вынимай её", "Windows is waiting for the USB stick — don't unplug it"))
+        self.arrange_scene()
         self.lapa.hop()
 
     def on_note(self, ru, en):
@@ -1484,7 +1558,7 @@ class DonePage(Page):
             return
         from furros_dl_boot_ui import BootWorker
         import furros_dl_live as live
-        if size not in (live.SIZE, live.LITE_SIZE) or self.live_check is not None:
+        if not live.pinned(size) or self.live_check is not None:
             return
         self.live_check = BootWorker(self, live.supported, size)
         self.live_check.finished.connect(self.live_checked)
@@ -1500,7 +1574,7 @@ class DonePage(Page):
     def update_live(self):
         import furros_dl_live as live
         ready = (WINDOWS and not self.windows_written and not self.win.args.demo and self.live_ready
-                 and self.win.iso_sha256 in (live.SHA, live.LITE_SHA) and bool(self.win.iso))
+                 and live.recognized(self.win.iso_sha256) and bool(self.win.iso))
         self.install_here.setVisible(ready)
         if WINDOWS:
             for actor, spot in zip(self.actors, self.actor_spots()):
@@ -1513,7 +1587,7 @@ class DonePage(Page):
     def prepare_live(self):
         import furros_dl_live as live
         if (not self.install_here.isVisible() or not self.live_ready
-                or self.win.iso_sha256 not in (live.SHA, live.LITE_SHA) or self.windows_written or self.win.current is not self):
+                or not live.recognized(self.win.iso_sha256) or self.windows_written or self.win.current is not self):
             return
         if "live" not in self.win.pages:
             self.win.set_page("live", LivePage(self.win))
@@ -1888,6 +1962,7 @@ class Window(QWidget):
             if screen is not None:
                 screen.availableGeometryChanged.connect(self.queue_fit_to_screen)
         self.fit_to_screen()
+        QTimer.singleShot(100, self, self.fit_to_screen)
 
     def queue_fit_to_screen(self, *_):
         QTimer.singleShot(0, self, self.fit_to_screen)
@@ -1935,11 +2010,16 @@ class Window(QWidget):
     def _found(self, b):
         if self.resume_on_open and self.settings.value("resumeTag", "", type=str) != b.tag:
             self.resume_on_open = False
+        self.ubuntu_build = getattr(b, "ubuntu", None) if self.args.sha256 is None else None
         if b.has_offline and self.args.sha256 is None and not getattr(b, "offline_only", False):
             b = b.select_variant(self.settings.value("offline", True, type=bool))
-        self.build = b
+        self.arch_build = b
+        base = self.settings.value("resumeBase", "arch", type=str) if self.resume_on_open else "ubuntu"
+        if base == "ubuntu" and self.ubuntu_build is None:
+            self.resume_on_open = False
+        self.build = self.ubuntu_build if base == "ubuntu" and self.ubuntu_build else b
         if self.current is self.pages["setup"]:
-            self.pages["setup"].show_build(b)
+            self.pages["setup"].show_build(self.build)
 
     def start_job(self, local_iso=None):
         build, folder = self.build, self.folder
@@ -2090,8 +2170,12 @@ def main(preview=False):
     sys.exit(app.exec())
 
 
-if __name__ == "__main__":
+def public_entry():
     if WINDOWS and len(sys.argv) == 6 and sys.argv[1] == "--usb-worker":
         from furros_dl_winusb import worker_main
         sys.exit(worker_main(*sys.argv[2:]))
     main()
+
+
+if __name__ == "__main__":
+    public_entry()

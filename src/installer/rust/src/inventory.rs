@@ -15,9 +15,10 @@ pub(super) fn output(cmd: &str, args: &[&str]) -> Option<String> {
 }
 pub(super) fn live(node: &Value, source: &str) -> bool {
     node["path"] == source
-        || node["mountpoint"]
-            .as_str()
-            .is_some_and(|s| s.starts_with("/run/archiso"))
+        || node["mountpoint"].as_str().is_some_and(|s| {
+            s.starts_with("/run/archiso")
+                || matches!(s, "/cdrom" | "/isodevice" | "/run/live/medium")
+        })
         || node["fstype"] == "iso9660"
         || node["label"] == "VTOYEFI"
         || node["children"]
@@ -39,6 +40,11 @@ fn copied_to_ram(cmdline: &str, fstype: &str, backing: &str) -> bool {
 }
 
 pub(super) fn live_source() -> Option<String> {
+    if super::ubuntu::active() {
+        let medium = super::ubuntu::medium()?;
+        let source = output("findmnt", &["-nro", "SOURCE", "--mountpoint", medium])?;
+        return source.starts_with("/dev/").then_some(source);
+    }
     let boot = "/run/archiso/bootmnt";
     if let Some(source) = output("findmnt", &["-nro", "SOURCE", "--mountpoint", boot]) {
         return (!source.is_empty()).then_some(source);
@@ -89,8 +95,8 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
             continue;
         }
         if keep_windows
-                .as_ref()
-                .is_some_and(|p| p["disk"] != row["path"])
+            .as_ref()
+            .is_some_and(|p| p["disk"] != row["path"])
         {
             continue;
         }
@@ -140,8 +146,10 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
         disks.push(json!({"path":path,"seq":seq,"model":row["model"],"tran":row["tran"],"size":row["size"],"gpt":row["pttype"]=="gpt","free":free,"parts":parts}));
     }
     if diagnostics {
-        Ok(json!({"disks":disks,"read_only":read_only,"live_media":live_media,
-                  "unavailable":unavailable || (keep_windows.is_some() && disks.is_empty())}))
+        Ok(
+            json!({"disks":disks,"read_only":read_only,"live_media":live_media,
+                  "unavailable":unavailable || (keep_windows.is_some() && disks.is_empty())}),
+        )
     } else {
         Ok(json!(disks))
     }
