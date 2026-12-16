@@ -8,18 +8,12 @@ const INTRO:&str="Добро пожаловать в <b style='color:#7FF0F0'>Fu
 pub fn fonts(ctx: &egui::Context) {
     let mut defs = egui::FontDefinitions::default();
     for (name, data) in [
-        (
-            "Nunito",
-            &include_bytes!(concat!(env!("OUT_DIR"), "/Nunito-400.ttf"))[..],
-        ),
+        ("Nunito", &include_bytes!("../resources/Nunito-400.ttf")[..]),
         (
             "ExtraBold",
-            &include_bytes!(concat!(env!("OUT_DIR"), "/Nunito-800.ttf"))[..],
+            &include_bytes!("../resources/Nunito-800.ttf")[..],
         ),
-        (
-            "Black",
-            &include_bytes!(concat!(env!("OUT_DIR"), "/Nunito-900.ttf"))[..],
-        ),
+        ("Black", &include_bytes!("../resources/Nunito-900.ttf")[..]),
     ] {
         defs.font_data
             .insert(name.into(), egui::FontData::from_static(data).into());
@@ -399,9 +393,8 @@ impl Wizard {
                         .arg(assets().join("artists.html"))
                         .spawn();
                 } else {
-                    let _ = std::process::Command::new("python3")
-                        .arg(assets().join("artists.py"))
-                        .arg(l)
+                    let _ = std::process::Command::new("xdg-open")
+                        .arg(assets().join("artists.html"))
                         .spawn();
                 }
             }

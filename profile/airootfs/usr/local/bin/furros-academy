@@ -1,2 +1,6 @@
 #!/bin/sh
+if [ -d /run/archiso ]; then
+    export LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software QT_QPA_PLATFORM=xcb
+    export QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu --disable-gpu-compositing"
+fi
 exec python3 /usr/lib/furros/academy/furros_academy.py "$@"

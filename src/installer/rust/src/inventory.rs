@@ -13,7 +13,7 @@ pub(super) fn output(cmd: &str, args: &[&str]) -> Option<String> {
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
-fn live(node: &Value, source: &str) -> bool {
+pub(super) fn live(node: &Value, source: &str) -> bool {
     node["path"] == source
         || node["mountpoint"]
             .as_str()
@@ -38,7 +38,7 @@ fn copied_to_ram(cmdline: &str, fstype: &str, backing: &str) -> bool {
         })
 }
 
-fn live_source() -> Option<String> {
+pub(super) fn live_source() -> Option<String> {
     let boot = "/run/archiso/bootmnt";
     if let Some(source) = output("findmnt", &["-nro", "SOURCE", "--mountpoint", boot]) {
         return (!source.is_empty()).then_some(source);
@@ -54,7 +54,7 @@ fn live_source() -> Option<String> {
     copied_to_ram(&cmdline, &fstype, &backing).then(|| "tmpfs".to_owned())
 }
 
-pub fn scan() -> Result<Value> {
+pub fn scan(diagnostics: bool) -> Result<Value> {
     let keep_windows = super::keep_windows::detect()?;
     let source = if keep_windows.is_some() {
         "tmpfs".to_owned()
@@ -72,14 +72,23 @@ pub fn scan() -> Result<Value> {
     .ok_or("lsblk failed")?;
     let data: Value = serde_json::from_str(&raw).map_err(|_| "invalid disk inventory")?;
     let mut disks = Vec::new();
+    let (mut read_only, mut live_media, mut unavailable) = (false, false, false);
     for row in data["blockdevices"]
         .as_array()
         .ok_or("missing disk inventory")?
     {
-        if row["type"] != "disk"
-            || row["ro"] != false
-            || live(row, &source)
-            || keep_windows
+        if row["type"] != "disk" {
+            continue;
+        }
+        if live(row, &source) {
+            live_media = true;
+            continue;
+        }
+        if row["ro"] != false {
+            read_only = true;
+            continue;
+        }
+        if keep_windows
                 .as_ref()
                 .is_some_and(|p| p["disk"] != row["path"])
         {
@@ -87,6 +96,7 @@ pub fn scan() -> Result<Value> {
         }
         let path = super::plan::device(&row["path"])?;
         let Some(seq) = output("blockdev", &["--getdiskseq", path]) else {
+            unavailable = true;
             continue;
         };
         let free = if row["pttype"] == "gpt" {
@@ -129,7 +139,12 @@ pub fn scan() -> Result<Value> {
         }
         disks.push(json!({"path":path,"seq":seq,"model":row["model"],"tran":row["tran"],"size":row["size"],"gpt":row["pttype"]=="gpt","free":free,"parts":parts}));
     }
-    Ok(json!(disks))
+    if diagnostics {
+        Ok(json!({"disks":disks,"read_only":read_only,"live_media":live_media,
+                  "unavailable":unavailable || (keep_windows.is_some() && disks.is_empty())}))
+    } else {
+        Ok(json!(disks))
+    }
 }
 #[cfg(test)]
 mod tests {

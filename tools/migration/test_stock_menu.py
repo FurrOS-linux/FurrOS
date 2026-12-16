@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/installer"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/furros_data"))
 import migrate
 
 

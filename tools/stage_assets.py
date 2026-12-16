@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_art as g  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / "src/installer"))
+sys.path.insert(0, str(REPO / "tools/furros_data"))
 from catalog import ANIMATED_STEMS, WALLPAPER_ARTISTS  # noqa: E402
 
 BRAND = REPO / "brand"
@@ -225,7 +225,7 @@ def preview(did):
     im.save(SHARE / "previews" / f"{did}.png")
 
 
-sys.path.insert(0, str(REPO / "src/installer"))
+sys.path.insert(0, str(REPO / "tools/furros_data"))
 import catalog  # noqa: E402
 
 for de in catalog.DESKTOPS:

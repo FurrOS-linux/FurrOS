@@ -1,21 +1,13 @@
 """Check the account request, password handling and desktop template parity."""
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
-from types import ModuleType
 import unittest
-from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/installer"))
-if os.name == "nt":
-    with patch.dict(sys.modules, {"fcntl": ModuleType("fcntl")}):
-        import backend
-else:
-    import backend
-
-planner = backend.planner
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/furros_data"))
+import installer_cli as planner
+import catalog
 
 FIXTURE = "Account-fixture:quote'$*"
 REQUEST = dict(username="tester", fullname="Test Account", password=FIXTURE,
@@ -30,18 +22,16 @@ class AccountExecutionTests(unittest.TestCase):
             capture_output=True, timeout=15,
         )
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux Live execution")
     def test_password_only_enters_the_account_stage_on_stdin(self):
-        plan = dict(username="tester", desktop="xfce", password=FIXTURE, _mounted_target="/dev/vda2")
-        with (patch.object(backend, "DRY", False), patch.object(backend, "run") as run):
-            backend.users(plan)
-        arguments = run.call_args.args[0]
-        self.assertEqual(arguments, [str(planner.BINARY), "--create-users"])
-        self.assertNotIn(FIXTURE, " ".join(arguments))
-        request = json.loads(run.call_args.kwargs["input"])
-        self.assertEqual(request["password"], FIXTURE)
-        self.assertEqual(request["target"], "/dev/vda2")
-        self.assertTrue(request["lock_root"])
-        self.assertFalse(request["dry_run"])
+        plan = dict(mode="whole", disk="/dev/vda", offline=True, desktop="xfce", layouts=["us"],
+                    username="tester", password=FIXTURE, filesystem="ext4")
+        outcome = subprocess.run([str(planner.BINARY), "--interactive", "--dry-run"],
+                                 input=json.dumps(plan).encode() + b"\n", capture_output=True, timeout=20)
+        self.assertEqual(outcome.returncode, 0)
+        self.assertNotIn(FIXTURE.encode(), outcome.stdout + outcome.stderr)
+        self.assertNotIn(FIXTURE, " ".join(outcome.args))
+        self.assertIn(b"@@S user", outcome.stdout)
 
     def test_success_and_failure_responses_do_not_include_the_credentials(self):
         for changed, expected_code in (
@@ -59,9 +49,9 @@ class AccountExecutionTests(unittest.TestCase):
                     self.assertNotIn("password", answer)
 
     def test_all_desktop_templates_match_the_installer_catalogue(self):
-        for desktop in backend.catalog.DESKTOPS:
+        for desktop in catalog.DESKTOPS:
             name = desktop["id"]
-            templates = list(backend.catalog.TILING_CONFIGS.get(name, ()))
+            templates = list(catalog.TILING_CONFIGS.get(name, ()))
             if name == "awesome":
                 templates.append("awesome/rc.lua")
             result = planner.call("--create-users", dict(REQUEST, desktop=name, lock_root=False))

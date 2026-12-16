@@ -18,7 +18,7 @@ from urllib.request import HTTPRedirectHandler, build_opener
 from verify_repository_index import describe_index
 
 CHECKOUT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(CHECKOUT / "src/installer"))
+sys.path.insert(0, str(CHECKOUT / "tools/furros_data"))
 from repo_urls import read_mirrorlist  # noqa: E402
 
 SHARE = "usr/share/furros"

@@ -1,74 +1,35 @@
+"""Cross-platform device plan checks. Rust identity and shrink tests exercise the write guards."""
+from pathlib import Path
 import sys
 import unittest
-from pathlib import Path
-from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/installer"))
-import backend
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/furros_data"))
+import installer_cli as planner
 
 
-class InstallationDeviceTests(unittest.TestCase):
-    def setUp(self):
-        dry = patch.object(backend, "DRY", False)
-        dry.start()
-        self.addCleanup(dry.stop)
-        self.info = {"maj:min": "8:0", "partuuid": None, "size": 107374182400, "type": "disk"}
+@unittest.skipUnless(planner.BINARY.is_file(), "build the Rust backend first")
+class DevicePlans(unittest.TestCase):
+    def test_shrink_is_bound_to_the_source_and_esp(self):
+        plan = dict(mode="alongside", desktop="xfce", disk="/dev/sda", esp="/dev/sda1",
+                    shrink=dict(part="/dev/sda3", bytes=500 << 30))
+        self.assertEqual(planner.validate(plan, True)["targets"], ["/dev/sda", "/dev/sda1", "/dev/sda3"])
+        for invalid in [plan["disk"], plan["esp"], "/dev/../etc"]:
+            with self.assertRaises(planner.PlanningError):
+                planner.validate(dict(plan, shrink=dict(part=invalid, bytes=500 << 30)), True)
 
-    def test_decimal_20gb_stops_before_wipe(self):
-        plan = {"mode": "whole", "disk": "/dev/sda"}
-        info = {**self.info, "size": 20_000_000_000}
-        with (patch.object(backend, "device_info", return_value=info),
-              patch.object(backend, "run", return_value="44"),
-              patch.object(backend, "release_disk") as release_disk):
-            backend.capture_installation_devices(plan)
-            with self.assertRaises(backend.InstallError):
-                backend.partition(plan)
-        release_disk.assert_not_called()
+    def test_manual_boot_device_is_part_of_confirmation(self):
+        plan = dict(mode="manual", desktop="xfce", disk="/dev/vda", encrypt=True,
+                    root_part="/dev/vda3", boot_part="/dev/vda2", esp="/dev/vda1",
+                    manual_luks_format=["/dev/vda3", "/dev/vda2"])
+        self.assertEqual(planner.validate(plan, True)["targets"], ["/dev/vda3", "/dev/vda2", "/dev/vda1"])
+        with self.assertRaises(planner.PlanningError):
+            planner.validate(dict(plan, boot_part="/dev/vda4"), True)
 
-    def test_replacement_at_same_disk_path_stops_before_wipe(self):
-        plan = {"mode": "whole", "disk": "/dev/sda"}
-        with (patch.object(backend, "device_info", return_value=self.info),
-              patch.object(backend, "run", side_effect=["44", "45"]),
-              patch.object(backend, "release_disk") as release_disk):
-            backend.capture_installation_devices(plan)
-            with self.assertRaisesRegex(backend.InstallError, "/dev/sda"):
-                backend.partition(plan)
-        release_disk.assert_not_called()
-
-    def test_manual_replacement_of_boot_partition_is_rejected(self):
-        plan = {"mode": "manual", "root_part": "/dev/sda1", "esp": "/dev/sdb1",
-                "boot_part": "/dev/sda2", "encrypt": True}
-        def info(device):
-            return {**self.info, "type": "part", "partuuid": partitions[device]}
-
-        partitions = {"/dev/sda1": "root", "/dev/sdb1": "efi", "/dev/sda2": "boot"}
-        with (patch.object(backend, "device_info", side_effect=info),
-              patch.object(backend, "run", return_value="44")):
-            backend.capture_installation_devices(plan)
-            backend.verify_installation_devices(plan)
-            partitions["/dev/sda2"] = "replacement"
-            with self.assertRaisesRegex(backend.InstallError, "/dev/sda2"):
-                backend.verify_installation_devices(plan)
-
-    def test_alongside_checks_the_windows_partition(self):
-        plan = {"mode": "alongside", "disk": "/dev/sda", "esp": "/dev/sda1",
-                "shrink": {"part": "/dev/sda3"}}
-        with patch.object(backend, "installation_device_identity", return_value=(44,)):
-            backend.capture_installation_devices(plan)
-        self.assertEqual(list(plan["_target_identities"]), ["/dev/sda", "/dev/sda1", "/dev/sda3"])
-
-    def test_disappeared_device_gets_a_specific_error(self):
-        with patch.object(backend, "run", side_effect=OSError("device is gone")):
-            with self.assertRaisesRegex(backend.InstallError, "/dev/sda"):
-                backend.installation_device_identity("/dev/sda")
-
-    def test_dry_run_does_not_inspect_devices(self):
-        with (patch.object(backend, "DRY", True),
-              patch.object(backend, "installation_device_identity") as identity):
-            backend.capture_installation_devices({"mode": "whole", "disk": "/dev/fake"})
-            backend.verify_installation_devices({})
-        identity.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_live_limit_is_independent_of_online_limit(self):
+        size = 1024086507520
+        self.assertEqual((size - 976320835584) >> 30, 44)
+        result = planner.call("--shrink", dict(size=size, bytes=500 << 30, min=300 << 30))
+        self.assertEqual(result["new"], (size - (500 << 30)) // (1 << 20) * (1 << 20))
+        for give, minimum in [(500, 450), (500, 0), (680, 274), (19, 300)]:
+            with self.assertRaises(planner.PlanningError):
+                planner.call("--shrink", dict(size=size, bytes=give << 30, min=minimum << 30))

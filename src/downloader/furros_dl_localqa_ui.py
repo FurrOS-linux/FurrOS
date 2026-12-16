@@ -12,8 +12,8 @@ from furros_dl_localqa import LocalCheck
 
 TEXT = {
     "title": ("Проверка локального ISO", "Verify a local ISO", "Sprawdź lokalny obraz ISO", "Verificar un ISO local"),
-    "hint": ("Выбери указанный образ FurrOS на диске. Мастер проверит файл и предложит записать его на флешку.",
-             "Select the named FurrOS image on your drive. The wizard checks it before offering to write it to USB.",
+    "hint": ("Выбери указанный образ FurrOS. После проверки выбери флешку или запуск Live на совместимом ПК.",
+             "Select the named FurrOS image. After verification choose USB or start Live on a supported PC.",
              "Wybierz wskazany obraz FurrOS na dysku. Kreator go sprawdzi, a potem umożliwi zapis na pendrive.",
              "Selecciona la imagen de FurrOS indicada en tu disco. El asistente la verifica antes de ofrecer grabarla en el USB."),
     "check": ("Проверяю локальный ISO", "Verifying the local ISO", "Sprawdzam lokalny obraz ISO", "Verificando el ISO local"),

@@ -4,26 +4,48 @@ use serde_json::{json, Value};
 use std::io::{self, Read};
 
 mod alongside;
+mod aur;
 mod boot;
+mod bootstrap;
+mod branding;
 mod cache;
 mod configure;
 mod defaults;
 mod desktop;
 mod disk;
+mod drivers;
+mod extras;
+mod finish;
 mod furrboot;
+mod identity;
+mod image;
 mod inventory;
 mod keep_windows;
+#[cfg(any(test, target_os = "linux"))]
+mod loader;
 mod locale;
+mod login;
 mod manifest;
+mod mirrors;
+mod network;
+mod nvidia;
 mod packages;
 mod partition;
 mod plan;
+mod postinstall;
+mod preflight;
 mod probe;
+mod readiness;
 mod repository;
+mod resolution;
+mod session;
+mod signed;
 mod storage;
 mod system;
 mod transaction;
 mod users;
+mod volumes;
+mod wallpaper;
 mod workflow;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -39,7 +61,8 @@ fn strings(value: &Value) -> Result<Vec<&str>> {
 
 fn run(mode: &str, data: &Value) -> Result<Value> {
     match mode {
-        "--scan" => inventory::scan(),
+        "--preflight" => preflight::check(data, false),
+        "--scan" => inventory::scan(data["diagnostics"] == true),
         "--keep-windows" => Ok(keep_windows::detect()?.unwrap_or(Value::Null)),
         "--repo-key" => repository::key(data),
         "--repo-certificate" => repository::certificate(data),
@@ -71,6 +94,8 @@ fn run(mode: &str, data: &Value) -> Result<Value> {
         "--hooks" => system::hooks(data),
         "--boot" => boot::config(data),
         "--validate-plan" => plan::validate(data),
+        "--hardware" => Ok(readiness::hardware(data)),
+        "--selected-packages" => packages::selected(data),
         "--packages" => packages::resolve(data),
         "--largest-gap" => disk::largest_gap(data),
         "--manifest" => manifest::checksums(data),
@@ -82,6 +107,34 @@ fn run(mode: &str, data: &Value) -> Result<Value> {
 
 fn main() {
     let mode = std::env::args().nth(1).unwrap_or_default();
+    if matches!(
+        mode.as_str(),
+        "--verify-desktop-templates"
+            | "--list-packages"
+            | "--list-offline-packages"
+            | "--verify-offline-packages"
+    ) {
+        if let Err(message) = image::run(&std::env::args().skip(1).collect::<Vec<_>>()) {
+            eprintln!("{message}");
+            std::process::exit(2)
+        }
+        return;
+    }
+    if mode == "--live-resize" {
+        if let Err(e) = volumes::live_resize::start() {
+            eprintln!("Остановка. Проверь разметку перед повтором. {e}\nEnter — закрыть");
+            let _ = std::io::stdin().read_line(&mut String::new());
+            std::process::exit(1)
+        }
+        return;
+    }
+    if mode == "--gpu-notes" {
+        println!("{}", readiness::notes());
+        return;
+    }
+    if mode == "--check-mirrors" {
+        std::process::exit(if readiness::online() { 0 } else { 1 });
+    }
     if mode == "--version" {
         println!(
             "furros-installer-backend {} protocol=1",

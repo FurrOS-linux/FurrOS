@@ -5,7 +5,7 @@ use std::path::Path;
 
 pub(super) const ROOT: &str = "/mnt/furros";
 
-fn package_args(p: &Value) -> Result<Vec<&str>> {
+pub(super) fn package_args(p: &Value) -> Result<Vec<&str>> {
     let config = p["config"]
         .as_str()
         .ok_or("missing package configuration")?;
@@ -33,10 +33,8 @@ fn package_args(p: &Value) -> Result<Vec<&str>> {
 }
 
 #[cfg(target_os = "linux")]
-pub fn install(p: &Value) -> Result<Value> {
+pub(super) fn checked_args(p: &Value) -> Result<Vec<&str>> {
     use std::os::unix::fs::MetadataExt;
-    use std::os::unix::process::CommandExt;
-    use std::process::Command;
     let args = package_args(p)?;
     let config = Path::new(args[5]);
     for path in [config, config.parent().ok_or("missing package directory")?] {
@@ -52,6 +50,17 @@ pub fn install(p: &Value) -> Result<Value> {
         }
     }
     check_mount(p)?;
+    Ok(args)
+}
+#[cfg(not(target_os = "linux"))]
+pub(super) fn checked_args(_: &Value) -> Result<Vec<&str>> {
+    Err("Linux required")
+}
+#[cfg(target_os = "linux")]
+pub fn install(p: &Value) -> Result<Value> {
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+    let args = checked_args(p)?;
     let error = Command::new("/usr/bin/stdbuf")
         .args(args)
         .env("LC_ALL", "C")

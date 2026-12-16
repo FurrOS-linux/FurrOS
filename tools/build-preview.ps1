@@ -3,6 +3,7 @@ param(
     [string]$LocalIso,
     [string]$ExpectedIsoSha256,
     [string]$LiveEfiTemplate,
+    [switch]$FolderBuild,
     [switch]$PublicChannel
 )
 $ErrorActionPreference = 'Stop'
@@ -23,7 +24,7 @@ if ($PublicChannel) {
     if ($version -cnotmatch '^1\.0-beta\.4\.3\.2\.[1-9][0-9]{0,5}$') { throw 'Expected a Rust preview version' }
     $numbers = @(4, 3, 2, [int]($version.Split('.')[-1]))
     $flags = 2
-    $name = "FurrOS-Downloader-Rust-$version"
+    $name = if ($version -eq "1.0-beta.4.3.2.1") { "FurrOS-Downloader-4.3.2.1-R4b" } else { "FurrOS-Downloader-Rust-$version" }
 }
 if ($numbers -gt 65535) { throw 'Version exceeds the Windows version field' }
 $fileVersion = $numbers -join ', '
@@ -41,6 +42,7 @@ if ($local) {
 $dist = (New-Item -ItemType Directory -Force -Path $Output).FullName
 $work = Join-Path $dist 'build'
 New-Item -ItemType Directory -Force -Path $work | Out-Null
+if ($FolderBuild -and (Test-Path -LiteralPath (Join-Path $dist $name))) { throw 'Choose a new folder build directory' }
 if (Test-Path (Join-Path $dist "$name.exe")) { throw 'Choose a new output directory' }
 $entry = Join-Path $src 'preview_entry.py'
 if ($PublicChannel) { $entry = Join-Path $src 'furros_downloader_gui.py' }
@@ -72,10 +74,14 @@ VSVersionInfo(
         VarFileInfo([VarStruct('Translation', [1033, 1200])])
     ])
 "@ | Set-Content -Encoding ascii -LiteralPath $metadata
-$arguments = @('--onefile', '--windowed', '--noupx', '--name', $name, '--distpath', $dist,
+$bundle = if ($FolderBuild) { '--onedir' } else { '--onefile' }
+$arguments = @($bundle, '--windowed', '--noupx', '--name', $name, '--distpath', $dist,
     '--version-file', $metadata,
     '--specpath', $work, '--workpath', $work, '--paths', $src, '--hidden-import', 'certifi',
     '--add-data', "$(Join-Path $src 'assets');assets")
+if (-not $PublicChannel -and -not $local -and -not $LiveEfiTemplate) {
+    throw 'Provide -LiveEfiTemplate for the combined R4 downloader'
+}
 if ($LiveEfiTemplate) {
     if ($PublicChannel -or $version -ne '1.0-beta.4.3.2.1') { throw 'Live template requires R4 Preview' }
     if ((Get-FileHash -LiteralPath $LiveEfiTemplate).Hash -ne 'd9ff7b709a21629022195f8d79ad01dcfc1317bf7f524d4c2c499d65b9b38662') {
@@ -95,6 +101,7 @@ if ($PublicChannel) {
 $arguments += $entry
 python -m PyInstaller @arguments
 if ($LASTEXITCODE) { throw 'Downloader build failed' }
+if ($FolderBuild) { $dist = Join-Path $dist $name }
 $info = (Get-Item -LiteralPath (Join-Path $dist "$name.exe")).VersionInfo
 if ($info.ProductName -cne 'FurrOS' -or $info.ProductVersion -cne $version -or $info.OriginalFilename -cne "$name.exe") {
     throw 'Windows executable metadata mismatch'

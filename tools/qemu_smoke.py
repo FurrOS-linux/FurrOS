@@ -175,7 +175,8 @@ case "$(cat /usr/share/furros/build-version)" in
     1.0-beta.4.3.2.*)
         test -x /usr/lib/furros/installer/furros-installer
         test -x /usr/local/bin/furros-installer
-        grep -q '^exec /usr/lib/furros/installer/furros-installer ' /usr/local/bin/furros-installer
+        cmp -s /usr/lib/furros/installer/furros-installer /usr/local/bin/furros-installer ||
+            grep -q '^exec /usr/lib/furros/installer/furros-installer ' /usr/local/bin/furros-installer
         installer=(/usr/lib/furros/installer/furros-installer-backend --install)
         /usr/lib/furros/installer/furros-installer-backend --version | grep -F 'protocol=1'
         ;;

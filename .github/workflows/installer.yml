@@ -16,11 +16,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Install font exporter
-        run: |
-          python3 -m venv "$RUNNER_TEMP/fonts"
-          "$RUNNER_TEMP/fonts/bin/python" -m pip install --only-binary=:all: fonttools==4.69.1
-          echo "$RUNNER_TEMP/fonts/bin" >> "$GITHUB_PATH"
       - name: Check protocol pair and build the Live payload
         run: |
           set -euo pipefail
@@ -34,7 +29,9 @@ jobs:
           cargo test --locked --manifest-path src/installer/ui/Cargo.toml
           bash tools/build-installer.sh "$RUNNER_TEMP/installer" "$RUNNER_TEMP/target"
           test -x "$RUNNER_TEMP/installer/furros-installer"
-          test -s "$RUNNER_TEMP/installer/backend.py"
+          test -x "$RUNNER_TEMP/installer/furros-installer-backend"
+          test "$(find "$RUNNER_TEMP/installer" -type f | wc -l)" -eq 2
+          "$RUNNER_TEMP/installer/furros-installer-backend" --verify-desktop-templates profile/airootfs/usr/share/furros/skel
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           git rev-parse HEAD > "$RUNNER_TEMP/commit.txt"
           cd "$RUNNER_TEMP"

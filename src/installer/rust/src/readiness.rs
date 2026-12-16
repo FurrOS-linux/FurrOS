@@ -1,0 +1,466 @@
+//! Read-only wizard checks. No privilege elevation or changes to mirrorlist.
+use super::{json, Value};
+use std::{collections::HashSet, fs, process::Command};
+
+fn candidates(text: &str) -> Vec<String> {
+    let mut list = Vec::new();
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() != "Server" {
+            continue;
+        }
+        let value = value.split('#').next().unwrap_or("").trim();
+        let Some((host, path)) = value
+            .strip_prefix("https://")
+            .and_then(|v| v.split_once('/'))
+        else {
+            continue;
+        };
+        if host.is_empty()
+            || host.contains(['@', '$'])
+            || value.contains('?')
+            || value.contains(char::is_whitespace)
+            || !path.contains("$repo")
+        {
+            continue;
+        }
+        let url = format!(
+            "{}/extra.db",
+            value
+                .trim_end_matches('/')
+                .replace("$repo", "extra")
+                .replace("$arch", std::env::consts::ARCH)
+        );
+        if !list.contains(&url) {
+            list.push(url)
+        }
+    }
+    list
+}
+
+fn responds(url: &str) -> bool {
+    Command::new("/usr/bin/curl")
+        .args([
+            "-q",
+            "--silent",
+            "--fail",
+            "--location",
+            "--max-redirs",
+            "2",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--connect-timeout",
+            "2",
+            "--max-time",
+            "4",
+            "--range",
+            "0-1023",
+            "--max-filesize",
+            "1024",
+            "--output",
+            "/dev/null",
+            "--write-out",
+            "%{http_code} %{size_download}",
+            "--",
+            url,
+        ])
+        .output()
+        .is_ok_and(|r| r.status.success() && r.stdout == b"206 1024")
+}
+pub fn online() -> bool {
+    let mut urls = candidates(&fs::read_to_string("/etc/pacman.d/mirrorlist").unwrap_or_default());
+    if urls.len() > 8 {
+        let rest = urls.split_off(2);
+        // Keep the preferred mirrors and sample across the entire list.
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .subsec_nanos() as usize;
+        for i in 0..6 {
+            urls.push(rest[(seed + i * rest.len() / 6) % rest.len()].clone())
+        }
+    }
+    let tasks: Vec<_> = urls
+        .into_iter()
+        .map(|u| std::thread::spawn(move || responds(&u)))
+        .collect();
+    tasks.into_iter().any(|t| t.join().unwrap_or(false))
+}
+
+fn pci(line: &str) -> Option<(&str, &str, u16, &str)> {
+    let (prefix, body) = line.split_once("]: ")?;
+    let class = prefix.rsplit_once('[')?.1;
+    let (name, id) = body.rsplit_once(" [")?;
+    let (vendor, device) = id.split_once(']')?.0.split_once(':')?;
+    if class.len() != 4 || vendor.len() != 4 || device.len() != 4 {
+        return None;
+    }
+    Some((
+        class,
+        vendor,
+        u16::from_str_radix(device, 16).ok()?,
+        name.trim(),
+    ))
+}
+
+fn family(id: u16) -> u8 {
+    match id {
+        0x1e00.. => 2,
+        0x1340.. => 1,
+        _ => 0,
+    }
+}
+fn describe(text: &str, laptop: bool, finger: bool) -> Value {
+    let devices: Vec<_> = text.lines().filter_map(pci).collect();
+    let cards: Vec<_> = devices
+        .iter()
+        .copied()
+        .filter(|x| x.0.starts_with("03"))
+        .collect();
+    let families: HashSet<_> = cards
+        .iter()
+        .filter(|x| x.1 == "10de")
+        .map(|x| family(x.2))
+        .collect();
+    let mixed = families.len() > 1;
+    let mut notes = Vec::new();
+    if mixed {
+        notes.push(json!(["warn","Для установленных карт NVIDIA нужны разные ветки драйвера. Для установки использую nouveau.",[]]))
+    }
+    for &(_, vendor, id, name) in &cards {
+        let (level, key) = match vendor {
+            "10de" if mixed => continue,
+            "10de" => match family(id) {
+                2 => ("ok", "{0}: драйвер NVIDIA (открытые модули)"),
+                1 => (
+                    "ok",
+                    "{0}: фирменный драйвер NVIDIA 580 из репозитория FurrOS",
+                ),
+                _ => ("warn", "{0}: свободный драйвер nouveau для старой NVIDIA."),
+            },
+            "1002" => ("ok", "{0}: драйвер AMD (amdgpu)"),
+            "8086" => ("ok", "{0}: драйвер Intel"),
+            _ => ("ok", "{0}: стандартный драйвер"),
+        };
+        let model = name
+            .rsplit_once('[')
+            .and_then(|(_, m)| m.strip_suffix(']'))
+            .filter(|m| *m != "AMD/ATI")
+            .unwrap_or(name);
+        let brand = match vendor {
+            "10de" => "NVIDIA",
+            "1002" => "AMD",
+            "8086" => "Intel",
+            _ => "",
+        };
+        let shown = if model.to_lowercase().contains(&brand.to_lowercase()) {
+            model.to_owned()
+        } else {
+            format!("{brand} {model}")
+        };
+        notes.push(json!([level, key, [shown]]))
+    }
+    if laptop
+        && families.len() == 1
+        && !families.contains(&0)
+        && cards.iter().any(|x| matches!(x.1, "8086" | "1002"))
+    {
+        notes.push(json!([
+            "ok",
+            "Две видеокарты: игры можно запускать на NVIDIA через prime-run",
+            []
+        ]))
+    }
+    if finger {
+        notes.push(json!([
+            "ok",
+            "Сканер отпечатков пальцев: вход по пальцу (fprintd)",
+            []
+        ]))
+    }
+    for (class, vendor, id, name) in devices {
+        if is_wireless(class, vendor, id) {
+            notes.push(json!(["ok", "{0}: драйвер Wi-Fi Broadcom (DKMS)", [name]]))
+        }
+    }
+    if cards.is_empty() {
+        notes.push(json!([
+            "warn",
+            "Видеокарту определить не удалось, поставлю универсальный драйвер",
+            []
+        ]))
+    }
+    Value::Array(notes)
+}
+fn is_wireless(class: &str, vendor: &str, id: u16) -> bool {
+    class == "0280"
+        && vendor == "14e4"
+        && matches!(
+            id,
+            0x4311
+                | 0x4312
+                | 0x4727
+                | 0x4328
+                | 0x432b
+                | 0x4353
+                | 0x4357
+                | 0x4358
+                | 0x4359
+                | 0x4331
+                | 0x43b1
+                | 0x43a0
+                | 0x4365
+        )
+}
+fn detect() -> (String, bool, bool) {
+    let text = super::inventory::output("lspci", &["-nn"]).unwrap_or_default();
+    let laptop = fs::read_to_string("/sys/class/dmi/id/chassis_type")
+        .map(|s| matches!(s.trim(), "8" | "9" | "10" | "14" | "31" | "32"))
+        .unwrap_or_else(|_| {
+            fs::read_dir("/sys/class/power_supply")
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("BAT"))
+        });
+    let finger = fs::read_dir("/sys/bus/usb/devices")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| {
+            let read = |s| fs::read_to_string(e.path().join(s)).unwrap_or_default();
+            match read("idVendor").trim() {
+                "06cb" | "27c6" | "138a" | "147e" | "10a5" | "1c7a" | "08ff" | "2808" => true,
+                "04f3" => read("idProduct").starts_with("0c"),
+                _ => false,
+            }
+        });
+    (text, laptop, finger)
+}
+pub fn notes() -> Value {
+    let (text, laptop, finger) = detect();
+    describe(&text, laptop, finger)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_package_mirrors() {
+        let v=candidates("Server = http://bad/$repo\nServer=https://u@bad/$repo\nServer = https://m/$repo/os/$arch/ # ok\nServer=https://m/$repo/os/$arch\n#Server=https://bad/$repo\nServer=https://bad/no");
+        assert_eq!(
+            v,
+            vec![format!(
+                "https://m/extra/os/{}/extra.db",
+                std::env::consts::ARCH
+            )]
+        )
+    }
+    #[test]
+    fn laptop_and_wifi() {
+        let n=describe("VGA [0300]: NVIDIA Corporation [GeForce RTX 3060] [10de:2503] (rev a1)\nGPU [0380]: Intel [8086:1111]\nWiFi [0280]: Broadcom [14e4:4365]",true,true);
+        assert_eq!(n[0][2][0], "NVIDIA GeForce RTX 3060");
+        assert_eq!(n.as_array().unwrap().len(), 5);
+        assert!(n[2][1].as_str().unwrap().contains("prime-run"))
+    }
+    #[test]
+    fn mixed_cards() {
+        let n = describe(
+            "VGA [0300]: A [10de:2503]\nVGA [0300]: B [10de:1340]",
+            false,
+            false,
+        );
+        assert_eq!(n[0][0], "warn");
+        assert_eq!(n.as_array().unwrap().len(), 1);
+        assert_eq!(describe("", false, false)[0][0], "warn")
+    }
+}
+fn drivers(text: &str, laptop: bool, finger: bool, virt: &str, multi: bool, kernel: &str) -> Value {
+    let mut result = json!({"nvidia":null,"drop_kms":false,"early_kms":[],"broadcom":[]});
+    let notes = describe(text, laptop, finger);
+    let cards: Vec<_> = text
+        .lines()
+        .filter_map(pci)
+        .filter(|x| x.0.starts_with("03"))
+        .collect();
+    let families: HashSet<_> = cards
+        .iter()
+        .filter(|x| x.1 == "10de")
+        .map(|x| family(x.2))
+        .collect();
+    let mut packages = vec!["mesa", "vulkan-icd-loader", "mesa-utils"];
+    if multi {
+        packages.extend(["lib32-mesa", "lib32-vulkan-icd-loader"])
+    }
+    let mut headers = vec!["linux-headers"];
+    match kernel {
+        "linux-lts" => headers.push("linux-lts-headers"),
+        "linux-zen" => headers.push("linux-zen-headers"),
+        _ => {}
+    }
+    for &(_, vendor, id, name) in &cards {
+        match vendor {
+            "10de" => {
+                let family = if families.len() > 1 { 0 } else { family(id) };
+                if family == 2 {
+                    if headers.len() > 1 {
+                        packages.push("nvidia-open-dkms");
+                        packages.extend(headers.iter().copied())
+                    } else {
+                        packages.push("nvidia-open")
+                    }
+                    packages.extend(["nvidia-utils", "nvidia-settings"]);
+                    if multi {
+                        packages.push("lib32-nvidia-utils")
+                    }
+                    result["nvidia"] = json!("open");
+                    result["early_kms"] =
+                        json!(["nvidia", "nvidia_modeset", "nvidia_uvm", "nvidia_drm"]);
+                    result["drop_kms"] = json!(true);
+                } else {
+                    packages.push("vulkan-nouveau");
+                    if multi {
+                        packages.push("lib32-vulkan-nouveau")
+                    }
+                    result["nvidia"] = json!("nouveau");
+                    if family == 1 {
+                        let mut repo = headers.clone();
+                        repo.extend(["nvidia-580xx-dkms", "nvidia-580xx-utils"]);
+                        if multi {
+                            repo.push("lib32-nvidia-580xx-utils")
+                        }
+                        result["repo_packages"] = json!(repo);
+                        result["repo_card"] = json!(name);
+                        result["nvidia"] = json!("legacy");
+                    }
+                }
+            }
+            "1002" => {
+                packages.push("vulkan-radeon");
+                if multi {
+                    packages.push("lib32-vulkan-radeon")
+                }
+                if kernel == "linux-lts" {
+                    result["modprobe"] = json!({"20-furros-amdgpu.conf":"options amdgpu si_support=1 cik_support=1\noptions radeon si_support=0 cik_support=0\n"})
+                }
+            }
+            "8086" => {
+                packages.extend(["vulkan-intel", "intel-media-driver", "libva-intel-driver"]);
+                if multi {
+                    packages.push("lib32-vulkan-intel")
+                }
+            }
+            _ => {}
+        }
+    }
+    if result["nvidia"] != "open"
+        && !packages
+            .iter()
+            .any(|s| matches!(*s, "vulkan-radeon" | "vulkan-intel" | "vulkan-nouveau"))
+    {
+        packages.push("vulkan-swrast");
+        if multi {
+            packages.push("lib32-vulkan-swrast")
+        }
+    }
+    if matches!(result["nvidia"].as_str(), Some("open" | "legacy"))
+        && laptop
+        && cards.iter().any(|x| matches!(x.1, "8086" | "1002"))
+    {
+        packages.push("nvidia-prime")
+    }
+    if finger {
+        packages.push("fprintd")
+    }
+    let wifi: Vec<_> = text
+        .lines()
+        .filter_map(pci)
+        .filter(|x| is_wireless(x.0, x.1, x.2))
+        .map(|x| x.3)
+        .collect();
+    result["broadcom"] = json!(wifi);
+    match virt {
+        "oracle" => packages.push("virtualbox-guest-utils"),
+        "kvm" | "qemu" => packages.extend(["qemu-guest-agent", "spice-vdagent"]),
+        "vmware" => packages.push("open-vm-tools"),
+        "microsoft" => packages.push("hyperv"),
+        _ => {}
+    }
+    let mut seen = HashSet::new();
+    packages.retain(|name| seen.insert(*name));
+    result["packages"] = json!(packages);
+    result["notes"] = notes;
+    result
+}
+pub fn hardware(options: &Value) -> Value {
+    let (text, laptop, finger) = detect();
+    let virt = super::inventory::output("systemd-detect-virt", &["--vm"]).unwrap_or_default();
+    drivers(
+        &text,
+        laptop,
+        finger,
+        &virt,
+        options["multilib"] == true,
+        options["kernel"].as_str().unwrap_or("linux"),
+    )
+}
+#[cfg(test)]
+mod hardware_tests {
+    use super::*;
+    #[test]
+    fn hybrid_lts() {
+        let d=drivers("GPU [0300]: NVIDIA [10de:2503]\nGPU [0300]: AMD [1002:1111]\nWiFi [0280]: Broadcom [14e4:4365]",true,true,"",true,"linux-lts");
+        let p = super::super::strings(&d["packages"]).unwrap();
+        for name in [
+            "nvidia-open-dkms",
+            "linux-lts-headers",
+            "linux-headers",
+            "lib32-vulkan-radeon",
+            "nvidia-prime",
+            "fprintd",
+        ] {
+            assert!(p.contains(&name))
+        }
+        assert_eq!(d["broadcom"], json!(["Broadcom"]));
+        assert!(d["modprobe"].is_object());
+        assert_eq!(d["drop_kms"], true);
+    }
+    #[test]
+    fn unsupported_nvidia_and_vm() {
+        let legacy = drivers(
+            "GPU [0300]: GTX [10de:1b80]",
+            false,
+            false,
+            "",
+            true,
+            "linux-zen",
+        );
+        assert!(legacy["repo_packages"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("linux-zen-headers")));
+        let mixed = drivers(
+            "GPU [0300]: GTX [10de:1b80]\nGPU [0300]: RTX [10de:2503]",
+            true,
+            false,
+            "",
+            true,
+            "linux",
+        );
+        assert_eq!(mixed["nvidia"], "nouveau");
+        assert!(mixed["repo_packages"].is_null());
+        let vm = drivers("", false, false, "qemu", true, "linux");
+        assert!(vm["packages"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("lib32-vulkan-swrast")));
+        assert!(vm["packages"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("qemu-guest-agent")));
+    }
+}

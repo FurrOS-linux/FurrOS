@@ -53,6 +53,9 @@ def exercise(expected_width, layout_cases):
 
     def rendered(window, step, *a, keep_visible=False):
         window.show_page(step, *a)
+        if step == "usb":
+            usb = window.pages[step]
+            wait(lambda: bool(usb.buttons) and not usb.scan.isRunning())
         QTest.qWait(35)
         frame = window.page_frames[step]
         page = window.pages[step]

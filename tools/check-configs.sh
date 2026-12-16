@@ -20,7 +20,7 @@ pacman -S --needed --noconfirm sway i3-wm awesome qtile hyprland niri bspwm sxhk
     desktop-file-utils python lua >/dev/null 2>&1 || echo "WARN: some validator packages did not install"
 pacman -Q sway i3-wm awesome qtile hyprland niri waybar 2>&1 | sed 's/^/  /'
 
-# the installer's Super+Space edits (same expressions as SUPER_SPACE_BINDS in src/installer/backend.py)
+# the installer's Super+Space edits (same expressions as SUPER_SPACE_BINDS in src/installer/rust/src/configure.rs)
 declare -A FREE=(
   [niri/config.kdl]='/^\s*Mod+Space {/d'
   [hypr/hyprland.lua]='/^hl\.bind(mod \.\. " + Space"/d'

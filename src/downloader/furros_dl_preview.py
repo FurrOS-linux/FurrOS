@@ -6,10 +6,10 @@ import urllib.error
 import furros_dl_core as core
 
 R4_VERSION = "1.0-beta.4.3.2.1"
-R4_SHA256 = "1e3bd77fd345457c8b7f79c2e9749955d729c17520a91221602dc15eca7c6f06"
+R4_SHA256 = "e317c3ecc1117bbcdd4782b70897b13bded7d6b46936ce5e3659ed2c877751bc"
 
 
-R4_LITE_SHA256 = "cde9e6b6b46e1d10cde4114e6cd2432981940ffa8183ffa82269df5920a1d42e"
+R4_LITE_SHA256 = "7ed94e02d4dedc3606e3ae39fe07ef763f790ec19bd9d2f835081ff107455fac"
 
 
 def preview_tag(version):
@@ -37,14 +37,14 @@ def select_release(version, release):
             raise unavailable()
         # A separate suffix keeps these images out of older public downloaders.
         if version == R4_VERSION:
-            # R4 and R4a share the release tag. Never mix their chunks.
+            # Earlier R4 builds and R4b share the release tag. Never mix their chunks.
             match = re.fullmatch(
-                rf"(furros(?:-offline)?)-{re.escape(version)}-r4a-x86_64[.]iso([.]sha256|[.]r4a[.]part[1-9][0-9]*)",
+                rf"(furros(?:-offline)?)-{re.escape(version)}-r4b-x86_64[.]iso([.]sha256|[.]r4b[.]part[1-9][0-9]*)",
                 entry["name"],
             )
             if not match:
                 continue
-            name = f"{match[1]}-{version}-x86_64.iso" + match[2].replace(".r4a.part", ".part")
+            name = f"{match[1]}-{version}-x86_64.iso" + match[2].replace(".r4b.part", ".part")
         else:
             name = entry["name"].replace(".iso.preview", ".iso", 1)
         if name == entry["name"] and not name.endswith(".iso.sha256"):
@@ -62,7 +62,7 @@ def select_release(version, release):
         iso = f"{prefix}-{version}-x86_64.iso"
         variant = build.select_variant(offline)
         if pins:
-            expected_size, parts = (4872273920, 7) if offline else (2338062336, 4)
+            expected_size, parts = (4865916928, 7) if offline else (2445475840, 4)
             if variant.size != expected_size or len(variant.pieces) != parts:
                 raise unavailable()
         if variant.iso_name != iso or iso+".sha256" not in assets:

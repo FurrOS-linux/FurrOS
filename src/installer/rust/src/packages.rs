@@ -119,3 +119,72 @@ mod tests {
         );
     }
 }
+
+/// Resolve selected bundles using the compiled installer data, not caller-provided package definitions.
+pub fn selected(input: &Value) -> Result<Value> {
+    use super::{postinstall, preflight::CATALOG};
+    let p = &input["plan"];
+    let de = postinstall::desktop(p)?;
+    let locale = p["locale"].as_str().unwrap_or_default();
+    let method = CATALOG["system_languages"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r[0] == locale))
+        .and_then(|r| r[3].as_str())
+        .map(|key| &CATALOG["inputs"][key]);
+    let wanted = strings(&input["bundles"])?;
+    let choices = CATALOG["apps"]
+        .as_array()
+        .ok_or("missing application catalog")?;
+    let bundles = wanted
+        .iter()
+        .map(|name| {
+            choices
+                .iter()
+                .find(|row| row["id"] == *name)
+                .map(|r| &r["packages"])
+                .ok_or("unknown application")
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let video = CATALOG["video"]
+        .as_array()
+        .is_some_and(|ids| ids.contains(&de["id"]));
+    let gpu = if p["offline"] == true {
+        &CATALOG["graphics"]
+    } else {
+        &input["gpu"]
+    };
+    resolve(
+        &json!({"plan":p,"base":CATALOG["base"],"desktop_packages":de["packages"],
+        "x11":if de["x11"]==true{CATALOG["x11"].clone()}else{json!([])},
+        "bundles":bundles,"gpu":gpu,"bios":input["bios"],"video":video,"input_method":method}),
+    )
+}
+
+#[cfg(test)]
+mod selected_tests {
+    use super::*;
+    #[test]
+    fn offline_installs_international_fonts_and_ignores_foreign_gpu() {
+        let args = json!({"plan":{"desktop":"xfce","offline":true,"locale":"ja_JP.UTF-8"},"bundles":[],"bios":true,"gpu":["bogus-driver"]});
+        let list = selected(&args).unwrap();
+        let names = strings(&list).unwrap();
+        for name in [
+            "firefox",
+            "linux",
+            "limine",
+            "fcitx5",
+            "mesa",
+            "xorg-server",
+        ] {
+            assert!(names.contains(&name), "{name}")
+        }
+        assert!(!names.contains(&"bogus-driver"));
+    }
+    #[test]
+    fn catalog_only() {
+        assert!(selected(
+            &json!({"plan":{"desktop":"xfce"},"bundles":["unlisted"],"bios":false,"gpu":[]})
+        )
+        .is_err())
+    }
+}

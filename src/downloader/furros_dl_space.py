@@ -23,13 +23,28 @@ $v=Get-Volume -DriveLetter C
 if ($v.FileSystem -ne 'NTFS' -or $v.HealthStatus -ne 'Healthy') {throw 'Windows filesystem'}
 """
 READ = DISK + r"""
-$min=$c.Size
-try { $min=(Get-PartitionSupportedSize -DriveLetter C).SizeMin } catch {}
+$min=0
+$since=Get-Date
+try { $min=(Get-PartitionSupportedSize -DriveLetter C -ErrorAction Stop).SizeMin } catch {}
+$blocker=''
+$fresh=$false
+try {
+    $items=Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Microsoft-Windows-Defrag';Id=259;StartTime=$since.AddMinutes(-30)} -MaxEvents 16 -ErrorAction Stop
+    foreach ($event in $items) {
+        $fields=$event.Properties.Value
+        if ($fields.Count -ge 3 -and $fields[1] -eq $v.Path.TrimEnd('\')) {
+            $blocker=[string]$fields[2]
+            $fresh=$event.TimeCreated -ge $since
+            break
+        }
+    }
+} catch {}
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
 $parts = @(Get-Partition -DiskNumber $d.Number | Sort-Object Offset | ForEach-Object {
     @{ offset=$_.Offset; size=$_.Size; guid=[string]$_.Guid }
 })
 if ($parts.Count -ne $d.NumberOfPartitions) {throw 'Partition list changed'}
-@{parts=$parts; capacity=$d.Size; number=$d.Number; disk=[string]$d.Guid; guid=[string]$c.Guid; size=$c.Size; minimum=$min; free=$v.SizeRemaining; gap=$d.LargestFreeExtent; offset=$c.Offset} | ConvertTo-Json -Compress
+@{blocker=$blocker; fresh=$fresh; parts=$parts; capacity=$d.Size; number=$d.Number; disk=[string]$d.Guid; guid=[string]$c.Guid; size=$c.Size; minimum=$min; free=$v.SizeRemaining; gap=$d.LargestFreeExtent; offset=$c.Offset} | ConvertTo-Json -Compress
 """
 # On stripped Windows builds the BitLocker cmdlet and WMI provider may both be missing.
 # Only accept a direct plain NTFS boot sector on the active OS disk without an FVE driver.
@@ -54,7 +69,7 @@ SHRINK = DISK + r"""
 if ([guid]$d.Guid -ne [guid]$diskId -or [guid]$c.Guid -ne [guid]$partitionId -or
     $c.Size -ne $oldSize -or $c.Offset -ne $oldOffset -or $d.Number -ne $diskNumber -or
     $newSize -ge $c.Size -or $newSize -lt (Get-PartitionSupportedSize -DriveLetter C).SizeMin -or
-    $c.Size - $newSize -lt 1GB -or $v.SizeRemaining -lt ($c.Size - $newSize + 20GB)) {throw 'Layout changed'}
+    $c.Size - $newSize -lt 1GB -or $v.SizeRemaining -lt ($c.Size - $newSize + 20GB + $pagingReserve)) {throw 'Layout changed'}
 Resize-Partition -InputObject $c -Size $newSize -Confirm:$false -ErrorAction Stop
 """
 
@@ -91,6 +106,8 @@ class Layout:
     # Each entry contains the byte offset, length and unique partition GUID.
     parts: tuple
     capacity: int
+    blocker: str = ""
+    fresh: bool = False
 
     def extent(self, amount=0):
         """Conservative MiB boundaries, matching Live's first largest aligned gap."""
@@ -138,6 +155,10 @@ class Layout:
             return 0
         return max(0, min(self.size - self.minimum, self.free - RESERVE - staging) // GIB)
 
+    def request_limit(self, staging):
+        # A request is only a target for another Windows boot, never write authorization.
+        return max(0, (self.free - RESERVE - staging) // GIB)
+
     def validate(self, amount, staging):
         if type(amount) is not int:
             raise ValueError("Invalid size")
@@ -150,13 +171,13 @@ class Layout:
         if not expected <= start < expected + checks.MIB or length < checks.MIN_UNALLOCATED:
             raise ValueError("Not enough contiguous space")
 
-    def shrink_script(self, amount):
-        self.validate(amount, 0)
+    def shrink_script(self, amount, reserve=0):
+        self.validate(amount, reserve)
         if not amount:
             raise ValueError("No shrink requested")
         return (f"$diskId='{uuid.UUID(self.disk)}';$partitionId='{uuid.UUID(self.guid)}';"
                 f"$oldSize={self.size:d};$oldOffset={self.offset:d};$diskNumber={self.number:d};"
-                f"$newSize={self.size - amount * GIB:d}\n" + SHRINK)
+                f"$pagingReserve={reserve:d};$newSize={self.size - amount * GIB:d}\n" + SHRINK)
 
 
 def inspect():
@@ -171,14 +192,63 @@ def inspect():
     return state
 
 
-def apply(plan, amount):
+def blocker_hint(path, ru):
+    if not path:
+        return ""
+    name = path.split(":", 1)[0].split("\\")[-1][:80]
+    key = name.casefold()
+    if key.endswith(".evtx"):
+        ru_msg, en_msg = "Журнал Windows. Не очищай его. Для большего сжатия используй загрузочную флешку.", "Windows log. Keep it intact. Use a bootable USB for a larger offline shrink."
+    elif key in ("pagefile.sys", "swapfile.sys"):
+        ru_msg, en_msg = "Подкачка Windows. Во время работы системы переместить её нельзя.", "Windows paging file. It cannot be moved while in use."
+    elif key == "hiberfil.sys":
+        ru_msg, en_msg = "Файл гибернации. Консолидация его не переместит.", "Hibernation file. Consolidation cannot move it."
+    elif "\\system volume information\\" in path.casefold():
+        name = "System Volume Information"
+        ru_msg, en_msg = "Системные данные. Точки восстановления сохранятся.", "System data. Restore points will be preserved."
+    elif key.startswith("$"):
+        ru_msg, en_msg = "Метаданные NTFS. Может потребоваться сжатие вне Windows.", "NTFS metadata. Offline shrinking may be needed."
+    elif "\\_mei" in path.casefold():
+        ru_msg, en_msg = "Временные файлы. Закрой другие копии мастера и повтори проверку.", "Temporary files. Close other wizard instances and check again."
+    else:
+        ru_msg, en_msg = "Закрой приложение, которое использует файл, и повтори проверку.", "Close the app using this file and check again."
+    return name + " · " + (ru_msg if ru else en_msg)
+
+
+# The elevated process gets a fixed command. No event data or external paths are executed.
+CONSOLIDATE = r"""
+$ErrorActionPreference='Stop'
+$tool=Join-Path ([Environment]::SystemDirectory) 'defrag.exe'
+try {
+    $job=Start-Process -FilePath $tool -ArgumentList 'C:','/X' -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+    exit $job.ExitCode
+} catch {
+    if ($_.Exception.NativeErrorCode -eq 1223 -or $_.Exception.InnerException.NativeErrorCode -eq 1223) {exit 1223}
+    exit 1
+}
+"""
+
+
+def consolidate(plan):
+    try:
+        current = inspect()
+        if (current.identity() != plan.identity() or not current.minimum
+                or current.free < RESERVE or current.free * 100 < current.size * 15):
+            return 414
+        return subprocess.run(boot.powershell(boot.system_directory(), CONSOLIDATE),
+                              creationflags=subprocess.CREATE_NO_WINDOW).returncode
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
+        return 1
+
+
+def apply(plan, amount, reserve=0):
     current = inspect()
     if plan.identity() != current.identity():
         raise ValueError("Disk changed")
-    current.validate(amount, 0)
+    current.validate(amount, reserve)
     if amount:
         # Never kill a running Windows storage transaction or retry it automatically.
-        run(current.shrink_script(amount), timeout=None)
+        run(current.shrink_script(amount, reserve), timeout=None)
         result = inspect()
         if (result.guid != plan.guid or result.disk != plan.disk or result.size != plan.size - amount * GIB
                 or result.offset != plan.offset or result.number != plan.number
@@ -209,7 +279,7 @@ def pagefile_limit():
         return False
 
 
-def choose(plan, size, lang):
+def choose(plan, size, lang, requested=None, can_retry=False, offline=False):
     from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QPushButton, QRadioButton,
                                    QSpinBox, QVBoxLayout, QCheckBox, QMessageBox)
     app = QApplication.instance() or QApplication([])
@@ -245,53 +315,38 @@ def choose(plan, size, lang):
     limit = plan.limit(size)
     gap.setEnabled(plan.can_use_gap())
     minimum = plan.shrink_min()
-    shrink.setEnabled(limit >= minimum)
+    if offline:
+        shrink.setText(t("Выбрать размер для проверки в FurrOS Live", "Request a size for FurrOS Live"))
+        minimum = 24
+        limit = plan.request_limit(size)
+    ceiling = plan.request_limit(size) if can_retry and requested is None else limit
+    shrink.setEnabled(ceiling >= minimum)
     layout.addWidget(gap)
     layout.addWidget(shrink)
     amount = QSpinBox()
-    amount.setRange(minimum, max(minimum, limit))
-    amount.setValue(min(32, max(MIN_GIB, limit)))
+    if requested is not None:
+        ceiling = max(ceiling, requested)
+    amount.setRange(minimum, max(minimum, ceiling))
+    amount.setValue(requested if requested is not None else min(32, max(minimum, limit)))
     amount.setSuffix(t(" ГиБ", " GiB"))
     layout.addWidget(amount)
     summary = label("")
-    label(t("Windows уменьшает том с конца. Файл подкачки или теневые копии могут ограничить размер даже при большом объёме свободного места. Оставим Windows минимум 20 ГиБ свободными при сжатии.",
+    if offline:
+        label(t("Сейчас мастер только скопирует образ и загрузчик. После загрузки в память Live проверит NTFS. Подтверди выбранный размер после проверки. Оставь место для подкачки и обновлений Windows.",
+                "Only the ISO and loader will be copied now. Live will check NTFS after booting to RAM. Confirm the selected size after verification. Allow space for Windows paging and updates."))
+    else:
+        label(t("Windows уменьшает том с конца. Файл подкачки или теневые копии могут ограничить размер даже при большом объёме свободного места. Оставим Windows минимум 20 ГиБ свободными при сжатии.",
             "Windows shrinks from the end. Paging files or shadow copies can limit the amount. We reserve 20 GiB of free space for Windows when shrinking."))
-    if plan.size - plan.minimum < plan.free - RESERVE - size:
-        help_button = QPushButton(t(f"Нужно больше {limit} ГиБ?", f"Need more than {limit} GiB?"))
-        help_button.setAutoDefault(False)
-        layout.addWidget(help_button)
-
-        def explain():
-            reason = (t("По последнему отчёту Windows сжатию мешал файл подкачки на C:.",
-                        "Windows last reported a paging file on C: blocking the shrink.")
-                      if pagefile_limit() else
-                      t("Точная причина ограничения неизвестна.", "The exact cause is unknown."))
-            message = reason + t(
-                "\n\nСохрани резервную копию. Если неразмеченного места мало, загрузи FurrOS с флешки в UEFI "
-                "и выбери «Рядом с Windows». Если Live предложит уменьшить раздел, проверь доступный размер и план. "
-                "Не выбирай «Весь диск».\n\nБез флешки можно временно перенести подкачку на другой внутренний том "
-                "с достаточным местом. Запиши исходные настройки. В разделе «Дополнительно» → «Виртуальная память» "
-                "сначала задай размер по выбору системы на другом томе. Не оставляй ПК без подкачки. "
-                "После переноса перезагрузи Windows и заново открой мастер. После разметки верни настройки и перезагрузи Windows."
-                "\n\nОткрыть параметры быстродействия? Мастер закроет текущий план без изменений.",
-                "\n\nMake a backup. If unallocated space is insufficient, boot the USB in UEFI mode and choose Install alongside Windows. "
-                "If Live offers resizing, review the size and plan. Avoid the whole-disk option."
-                "\n\nWithout USB you can temporarily move paging to another internal volume with enough space. "
-                "Record your settings. Under Advanced → Virtual memory, enable system-managed paging on the other volume first. "
-                "Keep paging enabled. Restart Windows after moving and reopen the wizard. Restore settings and restart after partitioning."
-                "\n\nOpen Performance Options and discard this plan?")
-            if QMessageBox.question(dialog, "FurrOS", message, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
-                try:
-                    subprocess.Popen([str(boot.system_directory() / "SystemPropertiesPerformance.exe")])
-                except OSError:
-                    QMessageBox.warning(dialog, "FurrOS", t("Не удалось открыть параметры.", "Could not open settings."))
-                else:
-                    dialog.reject()
-        help_button.clicked.connect(explain)
+    if can_retry and ceiling > limit:
+        label(t(f"Можно запросить больше {limit} ГиБ. Если мешает подкачка, мастер предложит перезапуск. Точный предел станет известен после проверки.",
+                f"You can request more than {limit} GiB. If paging is the blocker, restart to check the actual limit."))
+    if requested is not None:
+        label(t(f"Запрошено {requested} ГиБ. После перезапуска доступно до {limit} ГиБ. Изменить размер можно только вручную.",
+                f"Requested {requested} GiB. Up to {limit} GiB available after restart. Only you can change the request."))
     label(t("Загрузчик займёт меньше 1 МиБ в EFI/FurrOS-Live. Образ останется в C:\\FurrOS. "
-            "Для запуска нужен Boot from File в UEFI. Разделы Linux создаст Live-установщик после отдельного подтверждения.",
+            "Ручной запуск через Boot from File в UEFI. Разделы Linux создаст Live-установщик после отдельного подтверждения.",
             "The loader uses less than 1 MiB in EFI/FurrOS-Live. The ISO stays in C:\\FurrOS. "
-            "UEFI Boot from File is required. The live installer creates Linux partitions after separate confirmation."))
+            "Manual boot uses UEFI Boot from File. The live installer creates Linux partitions after separate confirmation."))
     backup = QCheckBox(t("Важные файлы сохранены отдельно, питание подключено", "I backed up my files and connected power"))
     layout.addWidget(backup)
     go = QPushButton()
@@ -304,6 +359,19 @@ def choose(plan, size, lang):
     def update():
         resize = shrink.isChecked()
         amount.setEnabled(resize)
+        if offline:
+            summary.setText(t(f"Запрос на уменьшение C: на {amount.value()} ГиБ. Предварительный максимум {limit} ГиБ. Точный предел определит Live.",
+                              f"Request to shrink C: by {amount.value()} GiB. Estimated maximum {limit} GiB. Live will check the actual limit."))
+            go.setEnabled(backup.isChecked() and resize and minimum <= amount.value() <= limit)
+            go.setText(t("Подготовить установку", "Prepare Live boot"))
+            return
+        if resize and amount.value() > limit:
+            retry = can_retry and requested is None
+            summary.setText(t(f"Сейчас доступно до {limit} ГиБ. Раздел пока не изменится.",
+                              f"Up to {limit} GiB available now. No resize will occur yet."))
+            go.setEnabled(backup.isChecked() and retry)
+            go.setText(t("Проверить подкачку", "Check paging") if retry else t("Выбери меньший размер", "Choose a smaller size"))
+            return
         if resize:
             remaining = plan.size / GIB - amount.value()
             summary.setText(t(f"После уменьшения C: останется {remaining:.1f} ГиБ. Доступно для выделения до {limit} ГиБ.",
@@ -322,6 +390,16 @@ def choose(plan, size, lang):
         go.setText(t("Проверить план", "Review plan"))
     def confirm():
         n = amount.value() if shrink.isChecked() else 0
+        if offline:
+            prompt = t(f"Скопировать ISO на C: и загрузчик в EFI? В Live будет предложено освободить {n} ГиБ. Сейчас разделы не изменятся.",
+                       f"Copy the ISO to C: and loader to EFI? Live will offer to release {n} GiB. No partitions will be resized now.")
+            if go.isEnabled() and QMessageBox.question(dialog, "FurrOS", prompt, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
+                dialog.accept()
+            return
+        if n > limit:
+            if can_retry and requested is None and n <= ceiling and backup.isChecked():
+                dialog.accept()
+            return
         plan.validate(n, size)
         text = (t(f"Уменьшить C: на диске {plan.number} на {n} ГиБ? Изменение сохранится даже при отмене установки.",
                   f"Shrink C: on disk {plan.number} by {n} GiB? This change persists if you cancel installation.")
@@ -331,8 +409,13 @@ def choose(plan, size, lang):
             dialog.accept()
     for signal in (gap.toggled, shrink.toggled, amount.valueChanged, backup.toggled):
         signal.connect(update)
-    if gap.isEnabled():
+    if requested is not None:
+        if shrink.isEnabled():
+            shrink.setChecked(True)
+    elif gap.isEnabled():
         gap.setChecked(True)
+    elif shrink.isEnabled():
+        shrink.setChecked(True)
     update()
     go.clicked.connect(confirm)
     if dialog.exec() == QDialog.Accepted:

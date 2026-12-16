@@ -18,7 +18,7 @@ stage=$(mktemp -d -- "$out/.migration.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 mkdir -- "$stage/bundle"
 install -m 0755 "$src/furros-migrate-4.3.sh" "$stage/bundle/"
-install -m 0644 "$src/migrate.py" "$src/../../src/installer/repo_urls.py" "$src/../../src/installer/mirrors.py" "$stage/bundle/"
+install -m 0644 "$src/migrate.py" "$src/../../tools/furros_data/repo_urls.py" "$src/../../tools/furros_data/mirrors.py" "$stage/bundle/"
 if [[ $mode == --prepare ]]; then
     : "${FURROS_REPO_PUBLIC_KEY:?}"
     bash "$src/../repository.sh" export "$FURROS_REPO_PUBLIC_KEY" "$repo" "$revoked" > "$stage/bundle/furros-repo-signing.gpg"

@@ -1,4 +1,4 @@
-"""Bridge to the stateless Rust planner shipped in the Live image."""
+"""Read-only CLI helpers for Rust installer tests. Never shipped in Live."""
 import json
 import os
 from pathlib import Path
@@ -6,11 +6,8 @@ import subprocess
 
 import catalog
 
-BINARY = Path(__file__).resolve().with_name("furros-installer-backend")
-REQUIRED = BINARY.parent == Path("/usr/lib/furros/installer")
-if not REQUIRED and not BINARY.is_file():
-    target = Path(os.environ.get("CARGO_TARGET_DIR", BINARY.parent / "rust/target"))
-    BINARY = target / "debug" / ("furros-installer-backend.exe" if os.name == "nt" else "furros-installer-backend")
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR", Path(__file__).resolve().parents[1] / "src/installer/rust/target"))
+BINARY = TARGET / "debug" / ("furros-installer-backend.exe" if os.name == "nt" else "furros-installer-backend")
 
 PLAN_FIELDS = ("mode", "disk", "root_part", "boot_part", "esp", "manual_luks_format",
                "desktop", "kernel", "apps", "live_apps", "offline", "autologin", "encrypt",
@@ -19,10 +16,6 @@ PLAN_FIELDS = ("mode", "disk", "root_part", "boot_part", "esp", "manual_luks_for
 
 class PlanningError(Exception):
     pass
-
-
-def enabled():
-    return REQUIRED or BINARY.is_file()
 
 
 def call(operation, data):
@@ -59,19 +52,11 @@ def validate(plan, uefi, keep_windows=None):
 
 
 def packages(plan, gpu, bundles, bios):
-    desktop = catalog.desktop(plan["desktop"])
-    method = catalog.system_language(plan.get("locale", ""))[3]
-    fields = {k: plan[k] for k in ("desktop", "kernel", "ui_lang", "encrypt", "offline") if k in plan}
-    return call("--packages", dict(plan=fields, base=catalog.BASE_PACKAGES,
-                desktop_packages=desktop["packages"], x11=catalog.X11_PACKAGES if desktop["x11"] else [],
-                bundles=[bundle["packages"] for bundle in bundles], gpu=gpu, bios=bios,
-                video=desktop["id"] in catalog.VIDEO_DESKTOPS, input_method=catalog.INPUT_METHODS.get(method)))
+    fields = {k: plan[k] for k in ("desktop", "kernel", "locale", "ui_lang", "encrypt", "offline") if k in plan}
+    return call("--selected-packages", dict(plan=fields, gpu=gpu, bios=bios,
+                                           bundles=[bundle["id"] for bundle in bundles]))
 
 
 def largest_gap(gaps, unit):
-    if enabled():
-        result = call("--largest-gap", {"gaps": gaps, "unit": unit})
-        return tuple(result["range"] or (0, -1))
-    align = 1024 ** 2 // unit
-    aligned = ((-(-start // align) * align, (end + 1) // align * align - 1) for start, end in gaps)
-    return max(((a, b) for a, b in aligned if a <= b), key=lambda gap: gap[1] - gap[0], default=(0, -1))
+    result = call("--largest-gap", {"gaps": gaps, "unit": unit})
+    return tuple(result["range"] or (0, -1))

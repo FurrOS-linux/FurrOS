@@ -2,14 +2,13 @@
 import os
 from pathlib import Path
 import sys
-import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src/installer"))
+sys.path.insert(0, str(ROOT / "tools/furros_data"))
 import catalog
-import planner
+import installer_cli as planner
 
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "src/installer/rust/target"))
 BINARY = planner.BINARY if planner.BINARY.is_file() else (
@@ -29,7 +28,6 @@ def app_bundle_packages(plan, bundle):
 
 
 def reference_packages(plan):
-    import backend
     de = catalog.desktop(plan["desktop"])
     pk = list(catalog.BASE_PACKAGES) + list(de["packages"])
     kernel = plan.get("kernel", "linux")
@@ -38,9 +36,9 @@ def reference_packages(plan):
         pk.insert(pk.index("linux") + 1, kernel)
     if de["x11"]:
         pk += catalog.X11_PACKAGES
-    for bundle in backend.selected_app_bundles(plan):
+    for bundle in (b for b in catalog.APP_BUNDLES if b["id"] in plan["apps"]):
         pk += app_bundle_packages(plan, bundle)
-    pk += backend.gpu_packages(plan)
+    pk += catalog.OFFLINE_GRAPHICS if plan.get("offline") else ["mesa"]
     if plan.get("offline"):
         # Firmware updates can wait for a connection, and Nano is available for offline editing.
         pk = [package for package in pk if package not in ("fwupd", "vim")]
@@ -58,8 +56,6 @@ def reference_packages(plan):
         pk += ["ibus", m["ibus"][0]] if de["id"] == "gnome" else ["fcitx5", "fcitx5-configtool", "fcitx5-gtk", "fcitx5-qt", *m["fcitx5"]]
     if plan.get("encrypt"):
         pk.append("cryptsetup")
-    if not backend.is_uefi() and not backend.DRY:
-        pk.append("limine")  # the boot menu of PCs without UEFI (bootloader())
     seen, res = set(), []
     for p in pk:
         if p not in seen:
@@ -136,46 +132,6 @@ class PlannerTests(unittest.TestCase):
             self.assertEqual(result["files"]["/etc/furros/keyboard.conf"],
                              f"LAYOUTS={kb}\nVARIANTS={var}\nTOGGLE=grp:alt_shift_toggle\n")
 
-    @unittest.skipUnless(sys.platform == "linux", "the reference backend uses Linux system APIs")
-    def test_failed_mount_records_only_acquired_resources(self):
-        import backend
-        actions = []
-
-        def run(cmd, **kwargs):
-            actions.append(cmd)
-            if cmd[:2] == ["btrfs", "subvolume"]:
-                raise backend.InstallError("subvolume failed")
-
-        p = dict(self.plan, filesystem="btrfs", encrypt=True, encrypt_password="unused-value",
-                 _mounted_target=None, _crypt_open=False)
-        with (patch.object(backend, "run", side_effect=run), patch.object(backend, "require_unused_device"),
-              patch.object(backend, "progress"), patch.object(planner, "call", wraps=planner.call) as calls):
-            with self.assertRaisesRegex(backend.InstallError, "subvolume failed"):
-                backend.make_filesystems(p, "/dev/vda1", "/dev/vda2", None)
-            self.assertTrue(p["_crypt_open"])
-            self.assertEqual(p["_mounted_target"], "/dev/mapper/cryptroot")
-            self.assertNotIn("unused-value", repr(calls.call_args_list))
-            self.assertNotIn("unused-value", repr(actions))
-            self.assertFalse(any(cmd[0] == "mkfs.fat" for cmd in actions))
-
-    @unittest.skipUnless(sys.platform == "linux", "the reference backend uses Linux system APIs")
-    def test_busy_cryptroot_prevents_wipe(self):
-        import backend
-        with (patch.object(backend, "DRY", False), patch.object(backend, "verify_installation_devices"),
-              patch.object(backend, "step"), patch.object(Path, "exists", return_value=True),
-              patch.object(backend, "run") as run):
-            with self.assertRaises(backend.InstallError):
-                backend.partition(dict(self.plan, encrypt=True))
-            run.assert_not_called()
-
-    @unittest.skipUnless(sys.platform == "linux", "the reference backend uses Linux system APIs")
-    def test_unavailable_ntfs_probe_stops_install(self):
-        import backend
-        with (patch.object(backend, "DRY", False), patch.object(backend, "run", return_value="/dev/vda2 ntfs"),
-              patch.object(backend.shutil, "which", return_value=None)):
-            with self.assertRaises(backend.InstallError):
-                backend.check_windows_shut_down("/dev/vda")
-
     def test_manifest(self):
         file = "test-1-1-x86_64.pkg.tar.zst"
         digest = "a"*64
@@ -185,42 +141,14 @@ class PlannerTests(unittest.TestCase):
             planner.call("--manifest", line+"\n"+line.replace(digest, "b"*64))
         self.assertEqual(planner.call("--download-size", "FURROS-DOWNLOAD-SIZE 3000000000\n"*2), 6000000000)
 
-    @unittest.skipUnless(sys.platform == "linux", "the reference backend uses Linux system APIs")
-    def test_package_snapshot_is_independent_of_the_preview_version(self):
-        import backend
-        with tempfile.TemporaryDirectory() as tmp, patch.object(backend, "SHARE", Path(tmp)):
-            mirrorlist = Path(tmp)/"mirrorlist"
-            mirrorlist.write_text("Server = https://furros.xyz/repo/x86_64\n")
-            (Path(tmp)/"build-version").write_text("1.0-beta.4.3.2.1")
-            (Path(tmp)/"repository-version").write_text("1.0-beta.4.3.2")
-            backend.pin_project_mirrors(mirrorlist)
-            self.assertEqual(mirrorlist.read_text(), "Server = https://furros.xyz/repo/1.0-beta.4.3.2/x86_64\n")
-
-    @unittest.skipUnless(sys.platform == "linux", "the reference backend uses Linux system APIs")
     def test_invalid_plan_does_not_start_installation(self):
-        import backend
-        import io
-        import json
-        with (patch.object(backend, "DRY", True), patch.object(backend, "INTERACTIVE", False),
-              patch.object(backend, "installation_lock") as lock, patch.object(backend, "out"),
-              patch.object(sys, "argv", ["backend.py"])):
-            for change in (dict(_base_packages=["linux"]), dict(mode="unknown"),
-                           dict(swap="unknown"), dict(layouts=[]), dict(apps=["missing"]),
-                           dict(fullname="bad:name"), dict(lock_root="false"), dict(timezone=""), dict(hostname="-")):
-                request = dict(self.plan, username="tester", password="temporary", **change)
-                with patch.object(sys, "stdin", io.StringIO(json.dumps(request))):
-                    self.assertEqual(backend.main(), 2)
-            lock.assert_not_called()
-
-    @unittest.skipUnless(sys.platform == "linux", "the reference backend uses Linux system APIs")
-    def test_shrink_preflight(self):
-        import backend
-        for unit in (512, 4096):
-            aligned = 2**20 // unit
-            backend.check_shrink_gap(aligned, 40 << 30, 20 << 30, unit)
-            with self.assertRaises(backend.InstallError):
-                backend.check_shrink_gap(aligned + 1, 40 << 30, 20 << 30, unit)
-            backend.check_shrink_gap(aligned + 1, 40 << 30, 19 << 30, unit)
+        plan = dict(self.plan, username="tester", password="temporary", layouts=["us"])
+        planner.call("--preflight", plan)
+        for change in (dict(_base_packages=["linux"]), dict(mode="unknown"),
+                       dict(swap="unknown"), dict(layouts=[]), dict(apps=["missing"]),
+                       dict(fullname="bad:name"), dict(lock_root="false"), dict(timezone=""), dict(hostname="-")):
+            with self.subTest(change=change), self.assertRaises(planner.PlanningError):
+                planner.call("--preflight", dict(plan, **change))
 
     def test_alignment_at_threshold(self):
         for unit in (1, 512, 4096):
@@ -242,16 +170,14 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaises(planner.PlanningError):
             planner.validate(p, False)
 
-    @unittest.skipUnless(sys.platform == "linux", "the reference backend uses Linux system APIs")
-    def test_backend_accepts_exact_manual_confirmation(self):
-        import backend
-        plan = dict(self.plan, mode="manual", encrypt=True, root_part="/dev/vda3",
-                    boot_part="/dev/vda2", esp="/dev/vda1", username="tester", password="temporary",
-                    encrypt_password="temporary", manual_luks_format=["/dev/vda3", "/dev/vda2"])
-        with patch.object(backend, "DRY", True):
-            backend.validate_plan(plan)
-            with self.assertRaises(backend.InstallError):
-                backend.validate_plan(dict(plan, manual_luks_format=list(reversed(plan["manual_luks_format"]))))
+        with self.assertRaises(planner.PlanningError):
+            planner.validate(dict(p, manual_luks_format=list(reversed(p["manual_luks_format"]))), True)
+
+    def test_live_selection(self):
+        plan = dict(self.plan, offline=True, desktop="xfce", live_apps=["bypass-zapret2", "bypass-tgwsproxy"])
+        planner.validate(plan, True)
+        with self.assertRaises(planner.PlanningError):
+            planner.validate(dict(plan, live_apps=["unlisted-package"]), True)
 
     def test_bad_options(self):
         for changes in (dict(offline=True), dict(offline="false"), dict(apps=["unknown"]),
@@ -277,17 +203,17 @@ class PlannerTests(unittest.TestCase):
         self.assertIn("firefox", packages)
         self.assertNotIn("vim", packages)
 
-    @unittest.skipUnless(sys.platform == "linux", "the reference backend uses Linux system APIs")
     def test_package_parity(self):
-        import backend
-        with patch.object(backend, "DRY", True):
-            for desktop in catalog.DESKTOPS:
-                for kernel in sorted(catalog.KERNEL_IDS):
-                    for lang, locale in (("ru", "ru_RU.UTF-8"), ("es", "zh_CN.UTF-8"),
-                                         ("pl", "ja_JP.UTF-8"), ("en", "en_US.UTF-8")):
-                        p = dict(self.plan, desktop=desktop["id"], locale=locale, kernel=kernel,
-                                 ui_lang=lang, apps=[b["id"] for b in catalog.APP_BUNDLES], encrypt=True)
-                        with self.subTest(desktop=p["desktop"], kernel=kernel, lang=lang):
-                            self.assertEqual(backend.packages_for(p), reference_packages(p))
-            p = dict(self.plan, offline=True, desktop="xfce")
-            self.assertEqual(backend.packages_for(p), reference_packages(p))
+        def selected(p):
+            return planner.call("--selected-packages", dict(plan=p, gpu=["mesa"], bios=False, bundles=p["apps"]))
+
+        for desktop in catalog.DESKTOPS:
+            for kernel in sorted(catalog.KERNEL_IDS):
+                for lang, locale in (("ru", "ru_RU.UTF-8"), ("es", "zh_CN.UTF-8"),
+                                     ("pl", "ja_JP.UTF-8"), ("en", "en_US.UTF-8")):
+                    p = dict(self.plan, desktop=desktop["id"], locale=locale, kernel=kernel,
+                             ui_lang=lang, apps=[b["id"] for b in catalog.APP_BUNDLES], encrypt=True)
+                    with self.subTest(desktop=p["desktop"], kernel=kernel, lang=lang):
+                        self.assertEqual(selected(p), reference_packages(p))
+        p = dict(self.plan, offline=True, desktop="xfce")
+        self.assertEqual(selected(p), reference_packages(p))

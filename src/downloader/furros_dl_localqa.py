@@ -105,11 +105,15 @@ def parse_cli(args):
 
 def main(name, sha256, size):
     identity = LocalImage(name, sha256, size)
-    if sys.argv[1:2] == ["--prepare-live"] and len(sys.argv) == 4:
-        import furros_dl_live as live
+    import furros_dl_live as live
+    live.DIRECT = sha256 == live.SHA and size == live.SIZE
+    if sha256 == "18d579f3e7db4ed48059a69bad06b76c85a21483d8ec4fdfd6693248e514c824" and size == 4962385920:
+        live.DIRECT = True
+        live.SIZE, live.SHA, live.RAM_RESIZE = size, sha256, True
+    if len(sys.argv) == 4 and sys.argv[1] in ("--prepare-live", *live.INLINE):
         if identity.sha256 != live.SHA or identity.size != live.SIZE:
             return 2
-        return live.worker(sys.argv[2], sys.argv[3])
+        return live.worker(sys.argv[2], sys.argv[3], action=sys.argv[1] if sys.argv[1] in live.INLINE else None)
     if sys.argv[1:2] == ["--usb-worker"]:
         return usb_worker(identity, sys.argv[2:])
     args = parse_cli(sys.argv[1:])

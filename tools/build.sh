@@ -129,7 +129,6 @@ grep -Eq '^After=.*etc-pacman\.d-gnupg\.mount' "$key_unit" || {
     echo 'Missing archiso keyring mount dependency' >&2
     exit 1
 }
-python3 "$SRC/src/installer/backend.py" --verify-desktop-templates "$AIR/usr/share/furros/skel"
 mkdir -p "$AIR/usr/lib/furros"
 printf '%s\n' "$BUILD_VERSION" > "$AIR/usr/share/furros/build-version"
 if [[ $REPOSITORY_VERSION != "$BUILD_VERSION" ]]; then
@@ -138,13 +137,15 @@ fi
 bash "$AIR/usr/local/bin/furros-brand" --write-os-release \
     "$AIR/usr/share/furros/build-version" "$AIR/etc/os-release"
 installer="$AIR/usr/lib/furros/installer"
-installer_options=()
-if [[ $STAGE_PACKAGES = 1 ]]; then installer_options+=(--python-only); fi
-bash "$SRC/tools/build-installer.sh" "$installer" "$WORK/rust" "${installer_options[@]}"
+if [[ $STAGE_PACKAGES != 1 ]]; then
+    bash "$SRC/tools/build-installer.sh" "$installer" "$WORK/rust"
+    install -Dm755 "$installer/furros-installer" "$AIR/usr/local/bin/furros-installer"
+    "$installer/furros-installer-backend" --verify-desktop-templates "$AIR/usr/share/furros/skel"
+fi
 cp -r "$SRC/src/academy" "$AIR/usr/lib/furros/academy"
 cp -r "$SRC/src/drivers" "$AIR/usr/lib/furros/drivers"
 cp -r "$SRC/src/wallpapers" "$AIR/usr/lib/furros/wallpapers"
-install -m 0644 -t "$AIR/usr/lib/furros/wallpapers" "$SRC/src/installer/catalog.py" "$SRC/src/installer/profile_config.py"
+install -m 0644 -t "$AIR/usr/lib/furros/wallpapers" "$SRC/tools/furros_data/catalog.py" "$SRC/tools/furros_data/profile_config.py"
 find "$AIR/usr/lib/furros" -name __pycache__ -prune -exec rm -rf {} +
 # Normalize CRLF from Windows checkouts.
 while IFS= read -r -d '' file; do
@@ -159,21 +160,7 @@ for po in "$SRC"/src/update/locale/*.po; do
     msgfmt --check-format -o "$dir/furros-update.mo" "$po"
 done
 
-log "Terms of use as a file"
-python3 - "$AIR/usr/lib/furros/installer" "$AIR/usr/share/furros/TERMS.md" <<'EOF'
-import re, sys
-sys.path.insert(0, sys.argv[1])
-from terms import TERMS
-md = []
-for lang in ("ru", "en", "pl", "es"):
-    t = TERMS[lang]
-    t = re.sub(r"<h3>(.*?)</h3>", r"# \1", t)
-    t = re.sub(r"</?b>", "**", t)
-    t = re.sub(r"</?code>", "`", t)
-    t = re.sub(r"</?p>", "", t)
-    md.append(t.strip())
-open(sys.argv[2], "w").write("\n\n---\n\n".join(md) + "\n")
-EOF
+test -s "$AIR/usr/share/furros/TERMS.md"
 
 log "Wallpaper link, services"
 backgrounds="$AIR/usr/share/backgrounds/furros"
@@ -197,7 +184,7 @@ if [[ -n ${FURROS_WALLPAPERS_DIR:-} ]]; then
         done
     fi
     read -r -a wallpaper_mirrors <<< "${FURROS_WALLPAPER_MIRRORS:-$default_mirrors}"
-    PYTHONPATH="$SRC/src/wallpapers:$SRC/src/installer" python3 -B - "$FURROS_WALLPAPERS_DIR" "$backgrounds/animated/video-manifest.json" "${wallpaper_mirrors[@]}" <<'EOF'
+    PYTHONPATH="$SRC/src/wallpapers:$SRC/tools/furros_data" python3 -B - "$FURROS_WALLPAPERS_DIR" "$backgrounds/animated/video-manifest.json" "${wallpaper_mirrors[@]}" <<'EOF'
 import hashlib
 import json
 import re
@@ -340,7 +327,6 @@ file_permissions+=(
   ["/usr/lib/systemd/user-environment-generators/60-furros-vm-graphics"]="0:0:755"
   ["/usr/lib/furros/drivers/furros_hw.py"]="0:0:755"
   ["/usr/lib/furros/installer/furros-installer-backend"]="0:0:755"
-  ["/usr/lib/furros/installer/backend.py"]="0:0:755"
   ["/usr/lib/furros/installer/furros-installer"]="0:0:755"
   ["/usr/lib/furros/academy/furros_academy.py"]="0:0:755"
 )
@@ -483,7 +469,7 @@ if [[ $ISO_EDITION == offline ]]; then
     mkdir -p "$offline_repo" "$offline_db"
     # The temporary build directory and its caches are private to the root build process.
     sed -E '/^[[:space:]]*(DownloadUser|SandboxUser)[[:space:]]*=/d' "$PROFILE/pacman.conf" > "$offline_conf"
-    offline_targets=$(python3 "$installer/backend.py" --list-offline-packages "$embedded_repo")
+    offline_targets=$("$installer/furros-installer-backend" --list-offline-packages "$embedded_repo")
     mapfile -t offline_packages <<< "$offline_targets"
     download_arch_packages "$offline_conf" "$offline_db" --cachedir "$offline_repo" "${offline_packages[@]}"
     for repository in core extra; do
@@ -492,7 +478,7 @@ if [[ $ISO_EDITION == offline ]]; then
             cp -L "$offline_db/sync/$repository.db.sig" "$offline_repo/$repository.db.sig"
         fi
     done
-    unshare --net python3 "$installer/backend.py" --verify-offline-packages "$offline_repo" "$embedded_repo"
+    unshare --net "$installer/furros-installer-backend" --verify-offline-packages "$offline_repo" "$embedded_repo"
 fi
 
 if [[ -n ${FURROS_ARCH_SNAPSHOT:-} ]]; then
