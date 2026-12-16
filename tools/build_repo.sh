@@ -141,7 +141,7 @@ if [[ -z $only || $only == furros-mirrorlist ]]; then
         0)
             : "${FURROS_REPO_URL:?Set the primary HTTPS repository URL or FURROS_REPO_OFFLINE=1}"
             read -r -a mirrors <<< "${FURROS_REPO_MIRRORS:-}"
-            PYTHONPATH="$tool_dir/../src/installer" python3 -c \
+            PYTHONPATH="$tool_dir/../tools/furros_data" python3 -c \
                 'import sys; from repo_urls import mirrorlist_text; sys.stdout.write(mirrorlist_text(sys.argv[1:]))' \
                 "$FURROS_REPO_URL" "${mirrors[@]}" > "$B/mirrorlist.txt"
             ;;

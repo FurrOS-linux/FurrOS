@@ -211,10 +211,13 @@ impl Wizard {
                         )
                     })
                     .collect();
-                let disk_msg = if !inv.error.is_empty() {
-                    inv.error.clone()
-                } else if disks.is_empty() {
-                    tr(l, "Нет подходящих дисков").into()
+                let disk_msg = if !inv.error.is_empty() || disks.is_empty() {
+                    format!(
+                        "{}\n{}",
+                        tr(l, inv.disk_problem()),
+                        tr(l, "Для помощи пришли вывод команды: {0}")
+                            .replace("{0}", "lsblk -o NAME,TYPE,SIZE,RO,TRAN,MODEL,FSTYPE")
+                    )
                 } else {
                     tr(l, "Нашла {0} шт.: ").replace("{0}", &disks.len().to_string())
                         + &disks.join(", ")
@@ -352,6 +355,7 @@ impl Wizard {
                 {
                     self.f.edition(true);
                 }
+                self.live_controls(ui);
                 if classic::button(ui, tr(l, "Повторить все проверки"), 244., CARD, !busy)
                 {
                     self.f.clear_disk();
@@ -841,6 +845,7 @@ impl Wizard {
     }
 
     fn disk(&mut self, ui: &mut egui::Ui) {
+        self.live_controls(ui);
         let f = &mut self.f;
         let lang = f.lang.clone();
         let l = lang.as_str();
@@ -1071,6 +1076,10 @@ impl Wizard {
                 }
             }
         }
+        if let Some(layout) = f.layout_preview(d, self.uefi) {
+            ui.separator();
+            ui.colored_label(AQUA, layout);
+        }
     }
 
     fn look(&mut self, ui: &mut egui::Ui) {
@@ -1202,6 +1211,19 @@ impl Wizard {
     fn summary(&mut self, ui: &mut egui::Ui) {
         let f = &mut self.f;
         let l = f.lang.as_str();
+        if !f.offline {
+            if self.recheck.is_some() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(tr(l, "Проверяю…"));
+                });
+            } else if !self.inventory.network {
+                ui.colored_label(BAD, tr(l, network_check(false, false).1));
+                if ui.button(tr(l, "Повторить все проверки")).clicked() {
+                    self.recheck = Some(process::recheck(ui.ctx().clone()));
+                }
+            }
+        }
         let target = f.target().to_owned();
         let disk = f.disk_row(&self.inventory.disks);
         let mode = match f.mode.as_str() {
@@ -1397,7 +1419,10 @@ impl Wizard {
                                 f.esp
                             ),
                         );
-                        if !f.ntfs.is_empty() {
+                        if !f.ntfs.is_empty()
+                            && disk
+                                .is_some_and(|d| d["free"].as_u64().unwrap_or_default() < 20 * GIB)
+                        {
                             ui.colored_label(
                                 WARN,
                                 format!(

@@ -252,10 +252,30 @@ class NoUsbUiTests(unittest.TestCase):
             self.assertTrue(done.install_here.isVisible())
             self.app.processEvents()
             self.assertLess(done.install_here.y(), done.usb.y())
-            with patch.object(gui.QMessageBox, "question", return_value=gui.QMessageBox.No), \
-                    patch.object(live, "launch") as launch:
+            with (patch.object(gui.QMessageBox, "question") as question,
+                  patch.object(live.layout, "inspect") as inspect,
+                  patch.object(live, "DIRECT", True),
+                  patch.object(live, "launch", side_effect=[410, 1223]) as launch):
                 done.install_here.click()
+                page = win.pages["live"]
+                self.assertIs(win.current, page)
+                self.assertTrue(page.go.isEnabled())
+                self.assertTrue(page.consent.isHidden())
                 launch.assert_not_called()
+                page.go.click()
+                self.wait_for(lambda: page.job is None)
+                launch.assert_called_once_with(win.iso, "en", action="--stage-live")
+                self.assertFalse(page.go.isEnabled())
+                self.assertTrue(page.restart)
+                page.consent.click()
+                page.go.click()
+                self.wait_for(lambda: page.job is None)
+                launch.assert_called_with(win.iso, "en", action="--restart-live")
+                self.assertFalse(page.go.isEnabled())
+                page.back.click()
+                self.assertIs(win.current, done)
+                question.assert_not_called()
+                inspect.assert_not_called()
             done.enter(written=True)
             self.assertTrue(done.install_here.isHidden())
             done.enter()

@@ -1,71 +1,24 @@
-//! The supervisor advances only after the previous stage has completed. Package
-//! questions share the input channel, never the command line or a plan file.
+//! Single Rust entry point. Plans and optional prompts share stdin. Never
+//! pass account or encryption secrets through argv, environment or a file.
 use super::Result;
-use std::io::{self, BufRead, BufReader, Read, Write};
-use std::process::{Command, Stdio};
+use std::io::{self, BufRead, Read, Write};
 
-const STAGES: [&str; 16] = [
-    "capture_installation_devices",
-    "prepare",
-    "check_package_plan",
-    "prefetch_base_packages",
-    "release_previous_installation",
-    "partition",
-    "install_packages",
-    "copy_furros_files",
-    "nvidia_legacy_driver",
-    "broadcom_driver",
-    "configure",
-    "users",
-    "desktop_setup",
-    "extras",
-    "bootloader",
-    "finish",
-];
-fn dispatch(
-    lines: impl BufRead,
-    mut worker: impl Write,
-    mut input: impl BufRead,
-    mut report: impl Write,
-    interactive: bool,
-) -> Result<()> {
-    let mut stages = STAGES.iter();
-    let mut done = false;
-    for line in lines.lines() {
-        let line = line.map_err(|_| "worker connection lost")?;
-        if let Some(stage) = line.strip_prefix("@@READY ") {
-            if stages.next().copied() != Some(stage) {
-                return Err("unexpected installer stage");
-            }
-            writeln!(worker, "run {stage}").map_err(|_| "worker stopped")?;
-        } else if line == "@@COMPLETE" {
-            if stages.len() != 0 || done {
-                return Err("incomplete installation");
-            }
-            done = true;
-        } else {
-            // Closing the GUI must not interrupt a filesystem operation.
-            let shown = writeln!(report, "{line}")
-                .and_then(|_| report.flush())
-                .is_ok();
-            if line.starts_with("@@C ") {
-                let mut answer = String::new();
-                let skip = interactive
-                    && shown
-                    && input.by_ref().take(32).read_line(&mut answer).is_ok()
-                    && answer.trim() == "skip";
-                writeln!(worker, "{}", if skip { "skip" } else { "abort" })
-                    .map_err(|_| "worker stopped")?;
-            }
-        }
-    }
-    if done {
-        Ok(())
-    } else {
-        Err("installer stopped before completion")
-    }
+#[cfg(target_os = "linux")]
+pub(crate) fn lock() -> Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(0o400000)
+        .open("/run/furros-install.lock")
+        .map_err(|_| "cannot open installation lock")?;
+    file.try_lock()
+        .map_err(|_| "another installation is active")?;
+    Ok(file)
 }
-
 pub fn start(interactive: bool, dry: bool) -> Result<()> {
     if !cfg!(target_os = "linux") {
         return Err("Linux required");
@@ -89,80 +42,62 @@ pub fn start(interactive: bool, dry: bool) -> Result<()> {
     if request.is_empty() || request.len() > LIMIT as usize {
         return Err("invalid installation request");
     }
-    let plan: serde_json::Value =
+    let mut plan: serde_json::Value =
         serde_json::from_slice(&request).map_err(|_| "invalid installation request")?;
     if !plan.is_object() {
         return Err("expected installation plan");
     }
-    let mut cmd = Command::new("/usr/bin/python3");
-    cmd.args([
-        "-I",
-        "-u",
-        "/usr/lib/furros/installer/backend.py",
-        "--worker",
-    ]);
-    if interactive {
-        cmd.arg("--interactive");
-    }
-    if dry {
-        cmd.arg("--dry-run");
-    }
-    let mut worker = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|_| "cannot start installer worker")?;
-    let mut channel = worker.stdin.take().ok_or("missing worker input")?;
-    let written = writeln!(channel, "{plan}");
-    drop(plan);
+    let checked = super::preflight::normalize(&mut plan, dry)?;
+    let targets = super::identity::Targets::capture(&plan, &checked, dry)?;
+    let mut session = super::session::Session::new(&plan, targets, dry);
     request.fill(0);
-    let status = if written.is_ok() {
-        let events = BufReader::new(worker.stdout.take().ok_or("missing worker output")?);
-        dispatch(events, channel, input, io::stdout().lock(), interactive)
+    let mut out = io::stdout().lock();
+    let _ = writeln!(
+        out,
+        "Native FurrOS {} installation{}",
+        if plan["offline"] == true {
+            "offline"
+        } else {
+            "Lite"
+        },
+        if dry { " · dry run" } else { "" }
+    );
+    drop(plan);
+    let result = if dry {
+        session.preview(&mut out)
     } else {
-        drop(channel);
-        Err("cannot send installation plan")
+        #[cfg(target_os = "linux")]
+        let _guard = lock()?;
+        session.native_install(
+            &mut out,
+            &mut super::extras::Questions {
+                interactive,
+                input: &mut input,
+            },
+        )
     };
-    let exit = worker
-        .wait()
-        .map_err(|_| "cannot wait for installer worker")?;
-    if !exit.success() {
-        return Err("installation failed");
-    }
-    status
+    result.inspect_err(|e| {
+        let _ = writeln!(out, "@@E {e}");
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::{json, session::Session};
     #[test]
-    fn rejects_stage_jumps_and_premature_success() {
-        for raw in [
-            "@@READY partition\n",
-            "@@COMPLETE\n",
-            "@@READY capture_installation_devices\n",
-        ] {
-            assert!(dispatch(raw.as_bytes(), Vec::new(), io::empty(), io::sink(), false).is_err());
+    fn simulated_install_never_exposes_secrets() {
+        for offline in [true, false] {
+            for mode in ["whole", "alongside", "manual"] {
+                let p = json!({"mode":mode,"disk":"/dev/vda","esp":"/dev/vda1","root_part":"/dev/vda3","username":"tester","password":"testing-only","desktop":"xfce","offline":offline,"filesystem":"btrfs","layouts":["us"]});
+                crate::preflight::check(&p, true).unwrap();
+                let mut out = vec![];
+                Session::new(&p, Default::default(), true)
+                    .preview(&mut out)
+                    .unwrap();
+                let log = String::from_utf8(out).unwrap();
+                assert!(log.contains("@@S boot") && log.contains("@@P 100.0"));
+                assert!(!log.contains("testing-only"));
+            }
         }
-    }
-    #[test]
-    fn choices_are_separate_from_stages() {
-        let mut raw = String::from("@@C {}\n");
-        for name in STAGES {
-            raw += &format!("@@READY {name}\n");
-        }
-        raw += "@@COMPLETE\n";
-        let mut replies = Vec::new();
-        dispatch(
-            raw.as_bytes(),
-            &mut replies,
-            &b"skip\n"[..],
-            io::sink(),
-            true,
-        )
-        .unwrap();
-        let data = String::from_utf8(replies).unwrap();
-        assert!(data.starts_with("skip\nrun capture_installation_devices\n"));
-        assert!(data.ends_with("run finish\n"));
     }
 }

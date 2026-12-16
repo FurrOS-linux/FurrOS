@@ -23,7 +23,7 @@ for item in repository.json furros-repo-signing.gpg; do
     tar -xOzf "$archive" "$item" >"$stage/payload/$item"
 done
 chmod 0644 "$stage/payload/repository.json" "$stage/payload/furros-repo-signing.gpg"
-install -m 0644 "$src/migrate.py" "$src/../../src/installer/repo_urls.py" "$src/../../src/installer/mirrors.py" "$stage/payload/"
+install -m 0644 "$src/migrate.py" "$src/../../tools/furros_data/repo_urls.py" "$src/../../tools/furros_data/mirrors.py" "$stage/payload/"
 tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner -C "$stage/payload" -cf - . |
     gzip -n > "$stage/payload.tar.gz"
 digest=$(sha256sum "$stage/payload.tar.gz")

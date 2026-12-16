@@ -143,6 +143,53 @@ impl Form {
         }
         mode == "whole" || (uefi && matches!(mode, "alongside" | "manual"))
     }
+    pub fn layout_preview(&self, d: &Value, uefi: bool) -> Option<String> {
+        let fs = if self.encrypt {
+            format!("LUKS2 · {}", self.fs)
+        } else {
+            self.fs.clone()
+        };
+        match self.mode.as_str() {
+            "whole" => {
+                let bios = if uefi { "" } else { "BIOS boot 1 MiB   ·   " };
+                Some(format!("{bios}EFI 1 GiB (FAT32)   ·   / {fs}"))
+            }
+            "alongside" if uefi && !self.esp.is_empty() => {
+                let free = d["free"].as_u64()?;
+                let (size, ntfs) = if free >= 20 * GIB {
+                    (free, String::new())
+                } else {
+                    let bytes = self.give.checked_mul(GIB)?;
+                    let row = rows(&d["parts"])
+                        .iter()
+                        .find(|r| r["path"] == self.ntfs && r["fstype"] == "ntfs")?;
+                    if self.keep_windows || bytes < 20 * GIB || row["room"].as_u64()? < bytes {
+                        return None;
+                    }
+                    let remaining = row["size"].as_u64()?.checked_sub(bytes)?;
+                    (
+                        bytes,
+                        format!(
+                            "{} NTFS → {:.1} GiB   ·   ",
+                            self.ntfs,
+                            remaining as f64 / GIB as f64
+                        ),
+                    )
+                };
+                let (boot, root) = if self.fs == "btrfs" && !self.encrypt {
+                    ("", size)
+                } else {
+                    ("/boot 1 GiB   ·   ", size - GIB)
+                };
+                Some(format!(
+                    "{ntfs}EFI {}   ·   {boot}/ {fs} ≈ {:.1} GiB",
+                    self.esp,
+                    root as f64 / GIB as f64
+                ))
+            }
+            _ => None,
+        }
+    }
     pub fn disk_valid(&self, disks: &[Value], uefi: bool) -> bool {
         if !self.mode_allowed(&self.mode, uefi) || (self.keep_windows && !self.ntfs.is_empty()) {
             return false;
@@ -326,6 +373,55 @@ mod tests {
         f.typed = f.disk.clone();
         f.accepted = false;
         assert!(f.plan(&demo(), true).is_none());
+    }
+    #[test]
+    fn partition_preview_tracks_current_limits() {
+        let mut f = ready();
+        let mut disks = demo();
+        assert!(f
+            .layout_preview(&disks[0], false)
+            .unwrap()
+            .contains("BIOS boot 1 MiB   ·   EFI 1 GiB"));
+        f.mode = "alongside".into();
+        f.esp = "/dev/vda1".into();
+        f.ntfs = "/dev/vda2".into();
+        f.give = 40;
+        f.fs = "ext4".into();
+        let layout = f.layout_preview(&disks[0], true).unwrap();
+        assert!(
+            layout.contains("NTFS → 80.0 GiB")
+                && layout.contains("/boot 1 GiB")
+                && layout.contains("39.0 GiB")
+        );
+        disks[0]["parts"][1]["room"] = json!(25 * GIB);
+        assert!(f.layout_preview(&disks[0], true).is_none());
+        assert!(f.plan(&disks, true).is_none());
+        f.give = 25;
+        assert_eq!(f.plan(&disks, true).unwrap()["shrink"]["bytes"], 25 * GIB);
+        disks[0]["free"] = json!(40 * GIB);
+        assert!(!f.layout_preview(&disks[0], true).unwrap().contains("NTFS"));
+        assert!(f.plan(&disks, true).unwrap().get("shrink").is_none());
+    }
+    #[test]
+    fn edition_change_clears_optional_apps() {
+        let mut f = ready();
+        f.fs = "ext4".into();
+        for offline in [false, true, false] {
+            f.edition(offline);
+            for name in ["bypass-zapret2", "bypass-tgwsproxy"] {
+                assert!(!f.apps.iter().any(|a| a == name));
+                f.apps.push(name.into());
+            }
+            assert!(!f.apps.iter().any(|a| a == "snapshots"));
+            let p = f.plan(&demo(), true).unwrap();
+            assert_eq!(p[if offline { "apps" } else { "live_apps" }], json!([]));
+            if offline {
+                assert_eq!(
+                    p["live_apps"],
+                    json!(["bypass-zapret2", "bypass-tgwsproxy"])
+                );
+            }
+        }
     }
     #[test]
     fn dual_boot() {

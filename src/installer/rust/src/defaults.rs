@@ -82,7 +82,6 @@ pub(super) fn files(host: &str) -> Result<Vec<(&'static str, String)>> {
     Ok(files)
 }
 
-#[cfg(any(target_os = "linux", test))]
 pub(super) fn write_file(
     root: &std::path::Path,
     name: &str,
@@ -152,7 +151,6 @@ pub(super) fn write_file(
     result
 }
 
-#[cfg(any(target_os = "linux", test))]
 pub(super) fn write_files(root: &std::path::Path, files: &[(&str, String)]) -> std::io::Result<()> {
     for (name, data) in files {
         write_file(root, name, data.as_bytes(), None)?;

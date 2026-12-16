@@ -14,8 +14,23 @@ pub struct Inventory {
     pub battery: bool,
     pub secure: bool,
     pub error: String,
+    pub read_only: bool,
+    pub live_media: bool,
 }
 impl Inventory {
+    pub fn disk_problem(&self) -> &'static str {
+        if !self.error.is_empty() {
+            "Не удалось получить список дисков. Нажми «Проверить снова»."
+        } else if !self.disks.is_empty() {
+            "Доступные для записи диски меньше 20 ГиБ. Это размер всего диска."
+        } else if self.read_only {
+            "Диски найдены, но доступны только для чтения. Проверь подключение диска."
+        } else if self.live_media {
+            "Вижу только установочный носитель. Проверь, виден ли внутренний диск в UEFI."
+        } else {
+            "Linux не видит дисков. Проверь, виден ли внутренний диск в UEFI."
+        }
+    }
     pub fn suitable(&self) -> impl Iterator<Item = &Value> {
         self.disks
             .iter()
@@ -32,6 +47,19 @@ fn list(path: &str) -> Vec<std::path::PathBuf> {
         .flatten()
         .map(|d| d.path())
         .collect()
+}
+pub fn recheck(ctx: egui::Context) -> Receiver<bool> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let ok = Command::new("timeout")
+            .args(["15", BACKEND, "--check-mirrors"])
+            .stdin(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        let _ = tx.send(ok);
+        ctx.request_repaint();
+    });
+    rx
 }
 pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
     let (send, recv) = channel();
@@ -103,13 +131,7 @@ pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
             let probe = |mode: &str| {
                 let attempt = || {
                     Command::new("timeout")
-                        .args([
-                            "15",
-                            "/usr/bin/python3",
-                            "-I",
-                            "/usr/lib/furros/installer/backend.py",
-                            mode,
-                        ])
+                        .args(["15", BACKEND, mode])
                         .output()
                         .ok()
                 };
@@ -134,7 +156,7 @@ pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
                     .starts_with("SecureBoot-")
                     && std::fs::read(p).is_ok_and(|b| b.get(4) == Some(&1))
             });
-            let scan = (|| -> Result<Vec<Value>, String> {
+            let scan = (|| -> Result<Value, String> {
                 let mut child = Command::new("sudo")
                     .args(["-n", BACKEND, "--scan"])
                     .stdin(Stdio::piped())
@@ -146,7 +168,7 @@ pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
                     .stdin
                     .take()
                     .unwrap()
-                    .write_all(b"{}")
+                    .write_all(br#"{"diagnostics":true}"#)
                     .map_err(|e| e.to_string())?;
                 let out = child.wait_with_output().map_err(|e| e.to_string())?;
                 if !out.status.success() {
@@ -156,7 +178,16 @@ pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
             })();
             v.network = mirrors.join().unwrap_or(false);
             match scan {
-                Ok(ds) => v.disks = ds,
+                Ok(mut data) => {
+                    v.read_only = data["read_only"] == true;
+                    v.live_media = data["live_media"] == true;
+                    match data["disks"].take() {
+                        Value::Array(ds) if !ds.is_empty() || data["unavailable"] != true => {
+                            v.disks = ds
+                        }
+                        _ => v.error = "Disk inventory unavailable".into(),
+                    }
+                }
                 Err(e) => v.error = e,
             }
         }
@@ -232,4 +263,25 @@ pub fn install(ctx: egui::Context, plan: Value, dry: bool) -> Job {
         ctx.request_repaint();
     });
     Job { events, reply }
+}
+
+#[cfg(test)]
+mod inventory_tests {
+    use super::*;
+    #[test]
+    fn distinguishes_filtered_disks_from_scan_failure() {
+        let mut v = Inventory::default();
+        assert!(v.disk_problem().starts_with("Linux"));
+        v.live_media = true;
+        assert!(v.disk_problem().contains("установочный носитель"));
+        v.read_only = true;
+        assert!(v.disk_problem().contains("только для чтения"));
+        v.disks.push(json!({"size":19 * GIB}));
+        assert!(v.suitable().next().is_none());
+        assert!(v.disk_problem().contains("20 ГиБ"));
+        v.error = "lsblk failed".into();
+        assert!(v.disk_problem().starts_with("Не удалось"));
+        v.disks.push(json!({"size":20 * GIB}));
+        assert_eq!(v.suitable().count(), 1);
+    }
 }

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src/installer"))
+sys.path.insert(0, str(ROOT / "tools/furros_data"))
 from profile_config import terminal_settings  # noqa: E402
 
 

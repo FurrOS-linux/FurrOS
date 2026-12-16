@@ -11,6 +11,8 @@ mod classic;
 mod model;
 mod pages;
 mod process;
+mod live_tools;
+mod launch;
 use model::*;
 use process::{Event, Inventory, Job};
 
@@ -24,9 +26,8 @@ const PINK: Color = Color::from_rgb(255, 140, 190);
 const WARN: Color = Color::from_rgb(255, 191, 100);
 const BAD: Color = Color::from_rgb(255, 113, 124);
 fn cat() -> &'static Value {
-    static DATA: LazyLock<Value> = LazyLock::new(|| {
-        serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/catalog.json"))).unwrap()
-    });
+    static DATA: LazyLock<Value> =
+        LazyLock::new(|| serde_json::from_str(include_str!("../resources/catalog.json")).unwrap());
     &DATA
 }
 fn tr<'a>(lang: &str, word: &'a str) -> &'a str {
@@ -100,6 +101,9 @@ struct Wizard {
     page: usize,
     inventory: Inventory,
     scan: Option<Receiver<Inventory>>,
+    tool: Option<Receiver<bool>>,
+    tool_failed: bool,
+    recheck: Option<Receiver<bool>>,
     job: Option<Job>,
     started: std::time::Instant,
     stages: Vec<String>,
@@ -140,8 +144,11 @@ impl Wizard {
             show_passwords: false,
             filters: Default::default(),
             page: 0,
+            recheck: None,
             inventory: Inventory::default(),
             scan: Some(process::scan(ctx.clone(), dry)),
+            tool: None,
+            tool_failed: false,
             job: None,
             started: std::time::Instant::now(),
             stages: Vec::new(),
@@ -158,7 +165,7 @@ impl Wizard {
                 .unwrap_or_default(),
             textures: HashMap::new(),
             version: std::fs::read_to_string(assets().join("build-version"))
-                .unwrap_or_else(|_| s(&cat()["version"]).into())
+                .unwrap_or_else(|_| include_str!("../../../../VERSION").trim().into())
                 .trim()
                 .to_owned(),
         }
@@ -236,14 +243,26 @@ impl Wizard {
                     && (f.offline || self.inventory.network)
             }
             3 => !f.layouts.is_empty() && self.inventory.zones.contains(&f.timezone),
-            4 => f.disk_valid(&self.inventory.disks, self.uefi),
+            4 => self.scan.is_none() && self.tool.is_none() && f.disk_valid(&self.inventory.disks, self.uefi),
             5 => f.offline || self.inventory.network,
-            9 => f.plan(&self.inventory.disks, self.uefi).is_some(),
+            9 => {
+                (f.offline || (self.recheck.is_none() && self.inventory.network))
+                    && f.plan(&self.inventory.disks, self.uefi).is_some()
+            }
             8 => f.account_valid(),
             _ => true,
         }
     }
     fn poll(&mut self) {
+        if let Some(rx) = &self.recheck {
+            match rx.try_recv() {
+                Err(std::sync::mpsc::TryRecvError::Empty) => (),
+                result => {
+                    self.inventory.network = result.unwrap_or(false);
+                    self.recheck = None;
+                }
+            }
+        }
         if let Some(v) = self.scan.as_ref().and_then(|r| r.try_recv().ok()) {
             self.inventory = v;
             if self.f.keep_windows && self.f.disk.is_empty() && self.inventory.disks.len() == 1 {
@@ -305,6 +324,7 @@ impl Wizard {
     }
     fn back_to(&mut self, page: usize) {
         self.show_passwords = false;
+        self.recheck = None;
         self.page = page;
         self.f.confirmed = false;
         self.f.typed.clear();
@@ -315,6 +335,9 @@ impl Wizard {
         }
         if self.page < 9 {
             self.page += 1;
+            if self.page == 9 && !self.dry && !self.f.offline {
+                self.recheck = Some(process::recheck(ctx.clone()));
+            }
             return;
         }
         if self.page == 9 {
@@ -361,8 +384,11 @@ impl eframe::App for Wizard {
             }
             ctx.request_repaint();
         }
-        if self.job.is_some() && ctx.input(|i| i.viewport().close_requested()) {
+        if (self.job.is_some() || self.tool.is_some()) && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        if self.wait_for_tool(ctx) {
+            return;
         }
         self.shell(ctx);
     }
@@ -379,6 +405,9 @@ fn main() -> eframe::Result {
         || args.iter().any(|a| a == "--dry-run")
         || !cfg!(target_os = "linux")
         || !Path::new("/run/archiso").is_dir();
+    if !dry && !launch::ready(&args) {
+        std::process::exit(1);
+    }
     let lang = args
         .windows(2)
         .find(|a| a[0] == "--lang")
@@ -487,6 +516,38 @@ mod tests {
         wizard.inventory.disks.truncate(1);
         wizard.inventory.disks[0]["size"] = json!(19 * GIB);
         assert!(!wizard.valid());
+    }
+    #[test]
+    fn summary_requires_a_current_mirror_check() {
+        let ctx = egui::Context::default();
+        let mut wizard = Wizard::new(&ctx, true, "en");
+        wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+        wizard.page = 9;
+        let f = &mut wizard.f;
+        f.edition(false);
+        f.disk = "/dev/vda".into();
+        f.mode = "whole".into();
+        f.username = "tester".into();
+        f.password = "test-pass".into();
+        f.again = f.password.clone();
+        f.accepted = true;
+        f.confirmed = true;
+        f.typed = f.disk.clone();
+        wizard.inventory.network = true;
+        assert!(wizard.valid());
+        let (tx, rx) = std::sync::mpsc::channel();
+        wizard.recheck = Some(rx);
+        assert!(!wizard.valid());
+        tx.send(false).unwrap();
+        wizard.poll();
+        assert!(!wizard.valid());
+        wizard.f.edition(true);
+        assert!(wizard.valid());
+        wizard.f.edition(false);
+        let (tx, rx) = std::sync::mpsc::channel();
+        wizard.recheck = Some(rx);
+        wizard.back_to(8);
+        assert!(tx.send(false).is_err());
     }
     #[test]
     fn check_all_pages() {

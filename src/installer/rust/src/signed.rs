@@ -1,0 +1,252 @@
+//! Validate the ISO trust anchor, revocations and detached signatures before
+//! extracting metadata. A temporary keyring never inherits user configuration.
+use crate::{
+    bootstrap::{capture, Scratch},
+    json, repository, Result, Value,
+};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub const REPO: &str = "/usr/share/furros/repo";
+pub fn names(boot: bool) -> Result<Vec<&'static str>> {
+    names_at(Path::new(REPO), boot)
+}
+fn names_at(repo: &Path, boot: bool) -> Result<Vec<&'static str>> {
+    let mut names = vec![
+        "furros-keyring",
+        "furros-mirrorlist",
+        "furros-branding",
+        "furros-wallpapers",
+        "furros-staya",
+        "furros-academy",
+        "furros-drivers",
+    ];
+    if boot && !entries(repo, "furrboot", true)?.is_empty() {
+        names.push("furrboot")
+    }
+    Ok(names)
+}
+fn matches(file: &str, name: &str, sig: bool) -> bool {
+    let file = if sig {
+        file.strip_suffix(".sig").unwrap_or(file)
+    } else {
+        file
+    };
+    file.strip_prefix(name)
+        .and_then(|v| v.strip_prefix('-'))
+        .and_then(|v| v.strip_suffix(".pkg.tar.zst"))
+        .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit() || c == 'r'))
+}
+pub(super) fn entries(repo: &Path, name: &str, sig: bool) -> Result<Vec<PathBuf>> {
+    let mut list = Vec::new();
+    for file in fs::read_dir(repo).map_err(|_| "missing FurrOS repository")? {
+        let file = file.map_err(|_| "cannot inspect repository")?;
+        if matches(&file.file_name().to_string_lossy(), name, sig) {
+            list.push(file.path())
+        }
+    }
+    Ok(list)
+}
+pub fn archive(repo: &Path, name: &str) -> Result<PathBuf> {
+    let files = entries(repo, name, true)?;
+    let regular = |p: &Path| p.symlink_metadata().is_ok_and(|m| m.is_file());
+    let packages: Vec<_> = files
+        .iter()
+        .filter(|p| p.extension().is_some_and(|ext| ext == "zst"))
+        .collect();
+    if files.len() != 2
+        || packages.len() != 1
+        || !regular(packages[0])
+        || !regular(&packages[0].with_extension("zst.sig"))
+    {
+        return Err("missing or ambiguous FurrOS archive or signature");
+    }
+    Ok(packages[0].clone())
+}
+pub struct Trust {
+    home: Scratch,
+    key: Value,
+}
+impl Trust {
+    pub fn fingerprint(&self) -> Result<&str> {
+        self.key["fingerprint"]
+            .as_str()
+            .ok_or("missing fingerprint")
+    }
+    fn gpg(&self, flags: &[&str]) -> Result<String> {
+        // Reading a compressed driver archive from the Live medium can take
+        // much longer than small keyring operations, particularly under TCG.
+        let timeout = if flags.contains(&"--verify") {
+            let path = flags.last().ok_or("missing verification target")?;
+            let bytes = fs::metadata(path)
+                .map_err(|_| "missing verification target")?
+                .len();
+            format!("{}s", 30 + bytes.div_ceil(1 << 20).min(570))
+        } else {
+            "20s".to_owned()
+        };
+        let pre = [
+            timeout.as_str(),
+            "/usr/bin/gpg",
+            "--no-options",
+            "--homedir",
+            self.home.0.to_str().ok_or("invalid keyring path")?,
+            "--batch",
+            "--no-autostart",
+            "--no-auto-key-retrieve",
+        ];
+        capture("/usr/bin/timeout", &[&pre[..], flags].concat())
+    }
+    pub fn new() -> Result<Self> {
+        Self::at(Path::new(REPO))
+    }
+    pub fn at(repo: &Path) -> Result<Self> {
+        let fingerprint = fs::read_to_string(repo.join("furros.fingerprint"))
+            .map_err(|_| "missing pinned fingerprint")?;
+        let revoked = fs::read_to_string(
+            repo.parent()
+                .ok_or("missing share directory")?
+                .join("revoked-signers"),
+        )
+        .map_err(|_| "missing revocation list")?;
+        let mut trust = Self {
+            home: Scratch::new(Path::new("/tmp"))?,
+            key: json!({"fingerprint":fingerprint.trim().to_ascii_uppercase(),"revoked":revoked.lines().collect::<Vec<_>>()}),
+        };
+        let cert = repo.join("furros.gpg");
+        let cert = cert.to_str().ok_or("invalid certificate path")?;
+        trust.key["records"] = json!(trust.gpg(&["--with-colons", "--show-keys", "--", cert])?);
+        repository::certificate(&trust.key)?;
+        trust.gpg(&["--import", "--", cert])?;
+        Ok(trust)
+    }
+    pub fn verify(&self, path: &Path) -> Result<()> {
+        let file = path.to_str().ok_or("invalid signed path")?;
+        let mut key = self.key.clone();
+        let fingerprint = key["fingerprint"].as_str().ok_or("missing fingerprint")?;
+        key["status"] = json!(self
+            .gpg(&[
+                "--assert-signer",
+                fingerprint,
+                "--status-fd",
+                "1",
+                "--verify",
+                &format!("{file}.sig"),
+                file
+            ])
+            .map_err(|e| {
+                eprintln!("Signature verification failed: {file}");
+                e
+            })?);
+        repository::signature(&key)?;
+        Ok(())
+    }
+    pub fn dependencies(&self, names: &[&str]) -> Result<Value> {
+        self.dependencies_at(Path::new(REPO), names)
+    }
+    pub fn dependencies_at(&self, repo: &Path, names: &[&str]) -> Result<Value> {
+        verified_dependencies(
+            repo,
+            names,
+            |path| self.verify(path),
+            |path| {
+                capture(
+                    "/usr/bin/bsdtar",
+                    &[
+                        "-xOf",
+                        path.to_str().ok_or("invalid package filename")?,
+                        ".PKGINFO",
+                    ],
+                )
+            },
+        )
+    }
+}
+fn verified_dependencies(
+    repo: &Path,
+    names: &[&str],
+    verify: impl Fn(&Path) -> Result<()>,
+    read: impl Fn(&Path) -> Result<String>,
+) -> Result<Value> {
+    let mut meta = Vec::new();
+    for name in names {
+        let path = archive(repo, name)?;
+        verify(&path)?;
+        let rows = read(&path)?;
+        if !rows
+            .lines()
+            .filter_map(|line| line.strip_prefix("pkgname = "))
+            .eq([*name])
+        {
+            return Err("signed package name mismatch");
+        }
+        meta.push(rows);
+    }
+    repository::dependencies(&json!(meta))
+}
+#[test]
+fn detect_orphan_signature_and_reject_prefix_collision() {
+    assert!(matches(
+        "furrboot-1-2-any.pkg.tar.zst.sig",
+        "furrboot",
+        true
+    ));
+    assert!(!matches(
+        "furrboot-1-2-any.pkg.tar.zst.sig",
+        "furrboot",
+        false
+    ));
+    assert!(!matches(
+        "furrboot-tools-1-any.pkg.tar.zst",
+        "furrboot",
+        false
+    ));
+    assert!(matches(
+        "xwinwrap-git-r2-any.pkg.tar.zst",
+        "xwinwrap-git",
+        false
+    ));
+}
+
+#[test]
+fn optional_boot_archive_is_unambiguous_and_verified_before_read() {
+    let repo = std::env::temp_dir().join(format!("furros-boot-test-{}", std::process::id()));
+    fs::create_dir(&repo).unwrap();
+    let pkg = repo.join("furrboot-1.0-1-x86_64.pkg.tar.zst");
+    let sig = pkg.with_extension("zst.sig");
+    let other = repo.join("furrboot-1.1-1-x86_64.pkg.tar.zst");
+    assert!(!names_at(&repo, true).unwrap().contains(&"furrboot"));
+    fs::write(&sig, "fixture").unwrap();
+    assert!(names_at(&repo, true).unwrap().contains(&"furrboot"));
+    assert!(!names_at(&repo, false).unwrap().contains(&"furrboot"));
+    assert!(archive(&repo, "furrboot").is_err());
+    fs::write(&pkg, "fixture").unwrap();
+    assert_eq!(archive(&repo, "furrboot").unwrap(), pkg);
+    let list = &["furrboot"];
+    assert_eq!(
+        verified_dependencies(&repo, list, |_| Err("invalid signature"), |_| panic!()),
+        Err("invalid signature")
+    );
+    assert!(
+        verified_dependencies(&repo, list, |_| Ok(()), |_| Ok("pkgname = wrong".into())).is_err()
+    );
+    assert_eq!(
+        verified_dependencies(
+            &repo,
+            list,
+            |_| Ok(()),
+            |_| Ok("pkgname = furrboot\ndepend = limine\n".into())
+        )
+        .unwrap(),
+        json!(["limine"])
+    );
+    fs::write(&other, "second").unwrap();
+    assert!(archive(&repo, "furrboot").is_err());
+    fs::remove_file(other).unwrap();
+    fs::remove_file(sig).unwrap();
+    assert!(archive(&repo, "furrboot").is_err());
+    fs::remove_file(pkg).unwrap();
+    fs::remove_dir(repo).unwrap();
+}

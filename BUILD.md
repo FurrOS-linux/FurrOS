@@ -13,7 +13,7 @@ sudo bash tools/build.sh "$PWD" "$PWD/out"
 
 ### Экспериментальный установщик 4.3.2.1
 
-Сборка создаёт два исполняемых файла в /usr/lib/furros/installer. Интерфейс furros-installer использует Rust, eframe и X11. При сборке Python и fontTools подготавливают каталог, переводы и начертания Nunito. Бэкенд furros-installer-backend проверяет план, опрашивает диски, рассчитывает разметку и монтирование, проверяет кэш и запускает pacstrap. Он управляет последовательностью этапов через канал ввода и вывода. Для выполнения системных команд и записи настроек в Live по-прежнему нужен backend.py.
+В Live устанавливаются два бинарника Rust в `/usr/lib/furros/installer`. Интерфейс `furros-installer` использует eframe и X11. Исполнитель `furros-installer-backend` проверяет план и пакеты, готовит диски, запускает pacstrap и настраивает систему. Для запуска установщика Python не требуется. Готовые ресурсы лежат в `src/installer/ui/resources`. Интерфейс и бэкенд читают один файл `src/installer/ui/resources/catalog.json` при компиляции. Переводы редактируйте в нём. Статические шрифты лежат рядом. Условия в каталоге и в `profile/airootfs/usr/share/furros/TERMS.md` проверяются командой `cargo test --locked --manifest-path src/installer/ui/Cargo.toml --test resources`. Входная точка `/usr/local/bin/furros-installer` использует тот же бинарник Rust, что и графический мастер.
 
 Для совместимого тестового образа 4.3.2.1 со старыми подписанными пакетами задайте `FURROS_REPOSITORY_VERSION=1.0-beta.4.3.2` вместе с `FURROS_SIGNED_REPO_DIR` и передайте обе переменные через `sudo --preserve-env`. Тестовый Live будет показывать 4.3.2.1, а версия установленной системы и зеркало будут взяты из набора 4.3.2. Для нового подписанного набора оставьте `FURROS_REPOSITORY_VERSION` пустой. Версия репозитория тогда совпадёт с версией ISO.
 
@@ -28,9 +28,16 @@ python3 -m unittest discover -s tools/migration
 python3 -m unittest discover -s src/downloader/tests
 ~~~
 
-Для отдельной Windows-сборки установите PyInstaller, PySide6 и certifi в окружение Python. Запустите `./tools/build-preview.ps1 -Output ../preview-dist` из PowerShell. Команда пишет EXE и SHA-256 локально.
+Для единого EXE под Windows подготовьте в Live R4 шаблон загрузчика командой `python3 tools/build_live_efi.py live.efi`. Перенесите файл в корень рабочей копии на Windows. В PowerShell с Python 3.13 x64 выполните
 
-Тестовый EXE читает `VERSION` из ветки `rust-installer`. Для 1.0-beta.4.3.2.1 используется тег `v1.0-beta.4.3.2.1-r4`. В этом выпуске доступна только редакция Offline. Загрузчик проверяет размер образа, число частей и встроенную контрольную сумму SHA-256. Для последующих версий 1.0-beta.4.3.2.N загрузчик ожидает обе редакции в предварительном выпуске `v<версия>`. Если выпуск недоступен, загрузчик сообщает об ошибке. У тестовой сборки отдельные настройки и история загрузок.
+```powershell
+python -m pip install --only-binary=:all: -r src/downloader/requirements-build.txt
+./tools/build-preview.ps1 -Output ../preview-dist -LiveEfiTemplate ./live.efi
+```
+
+Сборка проверит SHA-256 шаблона и создаст EXE и файл контрольной суммы. [Порядок проверки запуска без флешки](docs/windows-live-qa.md).
+
+Тестовый EXE читает `VERSION` из ветки `main`. Для 1.0-beta.4.3.2.1 используется тег `v1.0-beta.4.3.2.1-r4`. По умолчанию выбран Offline. Чтобы скачать Lite, снимите галочку Offline. Мастер использует только файлы R4a этого тега. Он проверяет размер образа, число частей и встроенную контрольную сумму SHA-256. Для последующих версий 1.0-beta.4.3.2.N загрузчик ожидает обе редакции в предварительном выпуске `v<версия>`. Если выпуск недоступен, загрузчик сообщает об ошибке. У тестовой сборки отдельные настройки и история загрузок.
 
 Для каждого ISO используйте части `<имя>.iso.preview.part1`, `<имя>.iso.preview.part2` и далее. Контрольная сумма и подпись сохраняют имена `<имя>.iso.sha256` и `<имя>.iso.sig`. Не включайте в такой выпуск обычные `.iso` и `.iso.partN`, иначе старый загрузчик может предложить тестовую сборку. Проверить локальный каталог можно командой `python3 tools/release_downloads.py out/preview --preview --keyring ./furros-iso-signing.gpg`. Проверка не публикует файлы.
 

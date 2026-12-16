@@ -18,8 +18,8 @@ mkdir -p "$DB" || exit 1
 chmod 0711 "$TMP" "$DB" || exit 1
 pacman --config "$CONF" --dbpath "$DB" -Sy >/dev/null || { echo "FAIL pacman -Sy"; exit 1; }
 FAILS=0
-apps=$(python3 -c 'import sys; sys.path.insert(0,sys.argv[1]); import catalog; print(" ".join(b["id"] for b in catalog.APP_BUNDLES if b["id"] not in ("browser-none","aur","snapshots")))' "$SRC/src/installer") || exit 1
-desktops=$(python3 -c 'import sys; sys.path.insert(0,sys.argv[1]); import catalog; print(" ".join(d["id"] for d in catalog.DESKTOPS))' "$SRC/src/installer") || exit 1
+apps=$(python3 -c 'import sys; sys.path.insert(0,sys.argv[1]); import catalog; print(" ".join(b["id"] for b in catalog.APP_BUNDLES if b["id"] not in ("browser-none","aur","snapshots")))' "$SRC/tools/furros_data") || exit 1
+desktops=$(python3 -c 'import sys; sys.path.insert(0,sys.argv[1]); import catalog; print(" ".join(d["id"] for d in catalog.DESKTOPS))' "$SRC/tools/furros_data") || exit 1
 for de in $desktops; do
     for lang in ru pl; do
         plan=$TMP/plan.json
@@ -29,7 +29,7 @@ de, lang, apps = sys.argv[1], sys.argv[2], sys.argv[3].split()
 print(json.dumps({"desktop": de, "apps": apps, "ui_lang": lang, "kernel": "linux", "filesystem": "btrfs",
                   "wallpaper_video": "anim-two.mp4", "encrypt": True}))
 EOF
-        pk=$(python3 "$SRC/src/installer/backend.py" --list-packages "$plan" | tail -1) || exit 1
+        pk=$("$CARGO_TARGET_DIR/debug/furros-installer-backend" --list-packages "$plan") || exit 1
         # the FurrOS packages themselves come from [furros], not from Arch
         pk=$(tr ' ' '\n' <<<"$pk" | grep -v '^furros-' | grep -v '^$' | tr '\n' ' ')
         if ! out=$(pacman --config "$CONF" --dbpath "$DB" -Sp --print-format '%n' $pk 2>&1 >/dev/null); then

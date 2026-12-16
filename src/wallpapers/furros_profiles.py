@@ -8,7 +8,7 @@ import sys
 from pathlib import Path, PurePosixPath
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE if (HERE / "catalog.py").is_file() else HERE.parent / "installer"))
+sys.path.insert(0, str(HERE if (HERE / "catalog.py").is_file() else HERE.parents[1] / "tools/furros_data"))
 import catalog
 from profile_config import awesome_config
 

@@ -1302,6 +1302,105 @@ class DownloadPage(Page):
         self.tip.hide()
 
 
+class LivePage(Page):
+    """Prepare a desktop boot without opening Windows partition tools."""
+    def __init__(self, win):
+        super().__init__(win)
+        self.job = None
+        self.restart = False
+        box = QVBoxLayout(self)
+        box.setContentsMargins(52, 48, 52, 32)
+        box.setSpacing(16)
+        self.title = label("", "title")
+        box.addWidget(self.title)
+        box.addWidget(label(T("Разметка в установщике FurrOS", "Partition in the FurrOS installer"), "stage"))
+        box.addWidget(label(T(
+            "После перезагрузки откроется рабочий стол Live со стандартным установщиком. "
+            "Выбери «Рядом с Windows» или ручную разметку. Проверь диск и разделы перед применением.",
+            "The Live desktop starts the standard installer. Choose alongside Windows or manual partitioning. "
+            "Check the disk and partitions before applying changes.")))
+        warning = label(T("Режим «Весь диск» удалит Windows и файлы на выбранном диске. Сделай резервную копию.",
+                          "Whole disk mode erases Windows and files on the selected disk. Back up your files."))
+        warning.setStyleSheet("color: #FFD396")
+        box.addWidget(warning)
+        self.status = label("")
+        box.addWidget(self.status)
+        box.addStretch()
+        self.consent = QCheckBox(T("Работа сохранена, можно перезагрузить ПК", "Work saved, ready to restart"))
+        box.addWidget(self.consent)
+        row = QHBoxLayout()
+        self.back = QPushButton(T("Назад", "Back"))
+        self.back.clicked.connect(lambda: self.win.show_page("done"))
+        self.go = QPushButton()
+        self.go.setObjectName("go")
+        self.go.clicked.connect(self.proceed)
+        self.consent.toggled.connect(self.go.setEnabled)
+        row.addWidget(self.back)
+        row.addStretch()
+        row.addWidget(self.go)
+        self.adapt_row(row)
+        box.addLayout(row)
+
+    def enter(self):
+        self.restart = False
+        self.title.setText(T("Запуск FurrOS Live", "Start FurrOS Live"))
+        self.status.setText(T(
+            "Мастер проверит ISO в C:\\FurrOS или скопирует его туда и подготовит загрузчик в EFI. "
+            "Размеры разделов Windows не изменятся.",
+            "The wizard verifies or copies the ISO in C:\\FurrOS and prepares the EFI loader. Windows partitions stay the same size."))
+        self.consent.hide()
+        self.consent.setChecked(False)
+        self.go.setText(T("Подготовить Live", "Prepare Live"))
+        self.go.show()
+        self.go.setEnabled(True)
+
+    def proceed(self):
+        import furros_dl_live as live
+        from furros_dl_boot_ui import BootWorker
+        if self.job or (self.restart and not self.consent.isChecked()):
+            return
+        self.win.live_busy = True
+        self.back.setEnabled(False)
+        self.consent.setEnabled(False)
+        self.go.setEnabled(False)
+        self.status.setText(T("Проверяю файлы загрузки…", "Checking boot files…"))
+        self.job = BootWorker(self, live.launch, self.win.iso, LANG,
+                              action="--restart-live" if self.restart else "--stage-live")
+        self.job.finished.connect(self.finished)
+        self.job.start()
+
+    def finished(self):
+        import furros_dl_live as live
+        job, self.job = self.job, None
+        code = job.result
+        job.deleteLater()
+        self.win.live_busy = False
+        self.back.setEnabled(True)
+        self.consent.setEnabled(True)
+        self.consent.setChecked(False)
+        if code == 410 and live.DIRECT:
+            self.restart = True
+            self.title.setText(T("Live готов к запуску", "Live is ready"))
+            self.status.setText(T("Сохрани работу. Мастер выберет FurrOS на одну перезагрузку через UEFI.",
+                                  "Save your work. The wizard selects FurrOS for one UEFI boot."))
+            self.consent.show()
+            self.go.setText(T("Перезагрузиться в FurrOS", "Restart into FurrOS"))
+        elif code == 411:
+            self.status.setText(T("Перезагрузка в FurrOS…", "Restarting into FurrOS…"))
+            self.go.hide()
+            self.consent.hide()
+        elif code in (410, 412):
+            self.status.setText(T("Для ручного запуска выбери ", "For manual boot select ") +
+                                r"UEFI → Boot from File → EFI\FurrOS-Live\live.efi")
+            self.go.hide()
+            self.consent.hide()
+        else:
+            self.status.setText(T("Запуск отменён." if code == 1223 else "Проверка не пройдена. Проверь ISO, место на C: и права администратора.",
+                                  "Cancelled." if code == 1223 else "Check ISO, free space on C: and administrator permissions."))
+            self.go.setEnabled(not self.restart)
+        self.win.page_frames["live"].fit_contents()
+
+
 class DonePage(Page):
     def __init__(self, win):
         super().__init__(win)
@@ -1322,10 +1421,10 @@ class DonePage(Page):
         row.addStretch()
         self.open = QPushButton(T("Открыть папку", "Open folder"))
         self.open.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.win.folder)))
-        self.live_check = self.live_job = None
+        self.live_check = None
         self.live_ready = False
-        self.install_here = QPushButton(T("Установить на этот ПК рядом с Windows",
-                                          "Install on this PC alongside Windows"))
+        self.install_here = QPushButton(T("Запустить FurrOS Live без флешки",
+                                          "Start FurrOS Live without USB"))
         self.install_here.setObjectName("go")
         self.install_here.hide()
         self.install_here.clicked.connect(self.prepare_live)
@@ -1407,58 +1506,18 @@ class DonePage(Page):
             for actor, spot in zip(self.actors, self.actor_spots()):
                 actor.place(spot)
         if ready:
-            self.next_steps.setText(T("Выбери установку на этом ПК или запись на флешку.",
-                                      "Install on this PC or write a USB stick."))
+            self.next_steps.setText(T("Запусти Live на этом ПК или запиши образ на флешку.",
+                                      "Start Live on this PC or write a USB stick."))
             self.win.page_frames["done"].fit_contents()
 
     def prepare_live(self):
         import furros_dl_live as live
-        from furros_dl_boot_ui import BootWorker
-        if (self.live_job is not None or not self.install_here.isVisible() or not self.live_ready
+        if (not self.install_here.isVisible() or not self.live_ready
                 or self.win.iso_sha256 not in (live.SHA, live.LITE_SHA) or self.windows_written or self.win.current is not self):
             return
-        text = T("Сохрани важные файлы отдельно. Для запуска понадобится пункт Boot from File в UEFI. "
-                 "Если его нет, выбери флешку. Мастер перепроверит диск и образ, затем предложит выбрать "
-                 "свободное место или уменьшение C:. Установка начнётся только после загрузки Live и подтверждения в установщике. Продолжить?",
-                 "Back up important files. You need Boot from File in UEFI. If unavailable, use USB. "
-                 "The wizard will check the disk and ISO again and offer existing space or shrinking C:. "
-                 "Installation requires a separate confirmation in the live installer. Continue?")
-        if QMessageBox.question(self, "FurrOS", text, QMessageBox.Yes | QMessageBox.No,
-                                QMessageBox.No) != QMessageBox.Yes:
-            return
-        self.win.live_busy = True
-        self.win.setEnabled(False)
-        self.next_steps.setText(T("Проверяю образ и готовлю файлы…", "Checking the image and preparing files…"))
-        self.live_job = BootWorker(self, live.launch, self.win.iso, LANG)
-        self.live_job.finished.connect(self.live_finished)
-        self.live_job.start()
-
-    def live_finished(self):
-        job, self.live_job = self.live_job, None
-        code = job.result
-        job.deleteLater()
-        self.win.live_busy = False
-        self.win.setEnabled(True)
-        if code == 1223:
-            self.update_live()
-            return
-        self.install_here.hide()
-        self.live_ready = False
-        if code != 0:
-            self.next_steps.setText(T("Подготовка не завершена. Проверь разметку в «Управлении дисками» перед повтором.",
-                                      "Preparation incomplete. Check Disk Management before retrying."))
-            return
-        instructions = T(
-            r"В UEFI выбери Boot from File → EFI → FurrOS-Live → live.efi. В установщике выбери свободное место рядом с Windows.",
-            r"In UEFI select Boot from File → EFI → FurrOS-Live → live.efi. Install in unallocated space alongside Windows.")
-        self.next_steps.setText(instructions)
-        if QMessageBox.question(self, "FurrOS", instructions + "\n\n" + T(
-                "Сохрани работу. Перезагрузить компьютер в UEFI сейчас?",
-                "Save your work. Restart into UEFI now?"), QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No) == QMessageBox.Yes:
-            from furros_dl_boot import run_power_action
-            if run_power_action("firmware", elevated=True) != "accepted":
-                QMessageBox.information(self, "FurrOS", T("Открой UEFI вручную.", "Open UEFI manually."))
+        if "live" not in self.win.pages:
+            self.win.set_page("live", LivePage(self.win))
+        self.win.show_page("live")
 
     def open_boot_guide(self):
         if not self.windows_written or self.boot.isHidden():
@@ -1584,6 +1643,7 @@ class UsbPage(Page):
             return
         for b in self.buttons:
             self.list.removeWidget(b)
+            b.hide()
             b.deleteLater()
         self.buttons, self.chosen = [], None
         self.scan_status.clear()
@@ -1609,6 +1669,10 @@ class UsbPage(Page):
             self.list.addWidget(b)
             self.buttons.append(b)
         self.sync()
+        # A USB scan can finish after the page was laid out, especially under TCG.
+        self.win.page_frames["usb"].fit_contents()
+        self.layout().activate()
+        self.updateGeometry()
 
     def pick(self, d, btn):
         if d != self.chosen:
@@ -1977,6 +2041,13 @@ class Window(QWidget):
 
 def main(preview=False):
     global LANG, RU
+    if WINDOWS and len(sys.argv) == 2 and sys.argv[1] in ("--finish-paging", "--cancel-paging"):
+        from furros_dl_live import worker
+        sys.exit(worker(None, None, resume=True, cancel=sys.argv[1] == "--cancel-paging"))
+    if WINDOWS and len(sys.argv) == 4:
+        import furros_dl_live as live
+        if sys.argv[1] in live.INLINE:
+            sys.exit(live.worker(sys.argv[2], sys.argv[3], action=sys.argv[1]))
     if WINDOWS and len(sys.argv) == 4 and sys.argv[1] == "--prepare-live":
         from furros_dl_live import worker
         sys.exit(worker(sys.argv[2], sys.argv[3]))
@@ -1984,6 +2055,7 @@ def main(preview=False):
         from furros_dl_repair import worker
         sys.exit(worker(sys.argv[2]))
     ap = argparse.ArgumentParser()
+    ap.add_argument("--resume-live", action="store_true", help=argparse.SUPPRESS)
     try:
         import furros_dl_build  # written by the testers' build script: REPO = "owner/name"
         default_repo = furros_dl_build.REPO
@@ -2006,6 +2078,11 @@ def main(preview=False):
     QFontDatabase.addApplicationFont(str(ASSETS / "Nunito.ttf"))
     app.setFont(QFont("Nunito", 11))
     app.setStyleSheet(QSS)
+    if WINDOWS and getattr(sys, "frozen", False) and not args.demo:
+        import furros_dl_paging as paging
+        if args.resume_live or paging.pending():
+            paging.resume_dialog(app, RU)
+            return
     w = Window(args)
     if preview:
         w.setWindowTitle("FurrOS Downloader · FurrOS Beta")
