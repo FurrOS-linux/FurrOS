@@ -70,8 +70,8 @@ jobs:
             dist/*.sha256
             dist/commit.txt
 
-  signpath-45-test:
-    if: github.repository == 'FurrOS-linux/FurrOS' && github.ref == 'refs/heads/release/4.5' && github.event_name == 'push'
+  signpath-channels-test:
+    if: github.repository == 'FurrOS-linux/FurrOS' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
@@ -86,29 +86,36 @@ jobs:
           python-version: '3.13'
       - run: 'python -m pip install --only-binary=:all: -r src/downloader/requirements-build.txt'
       - run: python -m unittest discover -s src/downloader/tests
-      - name: Build preview with pinned boot templates and image manifest
+      - name: Build stable and preview channels with pinned boot templates
         shell: pwsh
         run: |
           New-Item -ItemType Directory images | Out-Null
-          foreach ($base in 'arch', 'ubuntu') {
+          foreach ($base in 'arch', 'ubuntu', 'r4-live') {
+            $tag = if ($base -eq 'r4-live') { 'v1.0-beta.4.3.2.1-r4' } else { 'v1.0-beta.4.5' }
+            $expected = @{
+              'arch' = '583a39fbeb8f787ec4f693b7f34740770e98e307fb3c37b432b356742c5d692e'
+              'ubuntu' = '9486c819957ad7439410589731bfcd53e2abbbebe7179bcc7fc7aa256a1a0ee2'
+              'r4-live' = 'd9ff7b709a21629022195f8d79ad01dcfc1317bf7f524d4c2c499d65b9b38662'
+            }[$base]
             foreach ($domain in 'furros.ru','furros.online','furros.xyz') {
               try {
-                Invoke-WebRequest "https://$domain/downloads/releases/v1.0-beta.4.5/$base.efi" -OutFile "images/$base.efi" -TimeoutSec 20 -ErrorAction Stop
+                Invoke-WebRequest "https://$domain/downloads/releases/$tag/$base.efi" -OutFile "images/$base.efi" -TimeoutSec 20 -ErrorAction Stop
+                if ((Get-FileHash "images/$base.efi").Hash -ne $expected) { throw "Invalid $base template" }
                 break
               } catch {
                 if ($domain -eq 'furros.xyz') { throw }
               }
             }
           }
-          ./tools/build-preview.ps1 -Output dist -LiveBundle "$PWD/images" -UseReleaseManifest
-          $exe = Get-Item dist/FurrOS-Downloader-Rust-1.0-beta.4.5.exe
+          ./tools/build-preview.ps1 -Output dist -LiveBundle "$PWD/images" -UseReleaseManifest -PublicChannel -CombinedChannels -LiveEfiTemplate "$PWD/images/r4-live.efi"
+          $exe = Get-Item dist/FurrOS-Downloader-4.3.2.1-4.5.exe
           $proc = Start-Process $exe.FullName -ArgumentList '--help' -WindowStyle Hidden -PassThru
           if (!$proc.WaitForExit(30000) -or $proc.ExitCode -ne 0) { throw 'Smoke test failed' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: unsigned
         with:
           archive: false
-          path: dist/FurrOS-Downloader-Rust-1.0-beta.4.5.exe
+          path: dist/FurrOS-Downloader-4.3.2.1-4.5.exe
           if-no-files-found: error
       - uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
         with:
@@ -131,6 +138,6 @@ jobs:
           $sig | Format-List Status,StatusMessage,SignerCertificate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: test-only-signed-45
+          name: test-only-signed-channels
           path: signed/
           if-no-files-found: error

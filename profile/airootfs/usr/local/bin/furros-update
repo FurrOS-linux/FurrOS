@@ -106,6 +106,10 @@ require_current_key
 require_repo_signatures
 require_boot_mounts
 
+if ! has_furros_repo && pacman -Qq furros-branding >/dev/null 2>&1; then
+    error "No FurrOS repository is configured. This run can only update packages from other configured repositories."
+fi
+
 # Pacman owns its lock, verifies the downloads and falls back through the configured mirrors.
 # Refresh and upgrade together to avoid a partial system upgrade.
 missing=()

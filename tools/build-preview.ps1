@@ -6,12 +6,16 @@ param(
     [string]$LiveBundle,
     [switch]$UseReleaseManifest,
     [switch]$FolderBuild,
-    [switch]$PublicChannel
+    [switch]$PublicChannel,
+    [switch]$CombinedChannels
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $src = Join-Path $root 'src/downloader'
 $local = $PSBoundParameters.ContainsKey('LocalIso')
+if ($CombinedChannels -and (-not $PublicChannel -or -not $LiveBundle -or -not $LiveEfiTemplate)) {
+    throw 'CombinedChannels requires PublicChannel, LiveBundle, and LiveEfiTemplate'
+}
 if ($PublicChannel) {
     if ($local) { throw 'Public builds cannot pin a Local QA ISO' }
     $version = (Get-Content (Join-Path $src 'VERSION') -Raw).Trim()
@@ -20,7 +24,7 @@ if ($PublicChannel) {
     }
     $numbers = @($version.Split('.') | ForEach-Object { [int]$_ }) + 0
     $flags = 0
-    $name = "FurrOS-Downloader-$version"
+    $name = if ($CombinedChannels) { 'FurrOS-Downloader-4.3.2.1-4.5' } else { "FurrOS-Downloader-$version" }
 } else {
     $version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
     if ($version -eq '1.0-beta.4.5') {
@@ -51,6 +55,7 @@ if ($FolderBuild -and (Test-Path -LiteralPath (Join-Path $dist $name))) { throw 
 if (Test-Path (Join-Path $dist "$name.exe")) { throw 'Choose a new output directory' }
 $entry = Join-Path $src 'preview_entry.py'
 $osVersion = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
+if ($CombinedChannels -and $osVersion -ne '1.0-beta.4.5') { throw 'CombinedChannels requires the 4.5 source tree' }
 if ($osVersion -eq '1.0-beta.4.5' -and -not $local -and (-not $PublicChannel -or $LiveBundle)) {
     if (-not $LiveBundle) { throw '4.5 needs verified ISO and EFI inputs in -LiveBundle' }
     if ($UseReleaseManifest) {
@@ -59,6 +64,7 @@ if ($osVersion -eq '1.0-beta.4.5' -and -not $local -and (-not $PublicChannel -or
     $pinLines = @()
     $hashLines = @()
     $sizes = @()
+    if ($CombinedChannels) { $sizes += 4865916928L, 2445475840L }
     foreach ($prefix in 'furros', 'furros-offline', 'furros-ubuntu') {
         $base = if ($prefix -eq 'furros-ubuntu') { 'ubuntu' } else { 'arch' }
         $imageName = "$prefix-$osVersion-x86_64.iso"
@@ -80,11 +86,13 @@ if ($osVersion -eq '1.0-beta.4.5' -and -not $local -and (-not $PublicChannel -or
     }
     if ($PublicChannel) {
         $entry = Join-Path $work 'public45.py'
+        $combined = if ($CombinedChannels) { 'True' } else { 'False' }
         @"
 import furros_dl_core
 import furros_dl_live
 from furros_downloader_gui import public_entry
 furros_dl_live.DIRECT = True
+furros_dl_live.COMBINED = $combined
 furros_dl_live.PINS = {
 $($pinLines -join [Environment]::NewLine)
 }
@@ -92,7 +100,7 @@ furros_dl_core.BUNDLED_HASHES = {
 $($hashLines -join [Environment]::NewLine)
 }
 if __name__ == "__main__":
-    public_entry()
+    public_entry(combined=$combined)
 "@ | Set-Content -Encoding utf8 -LiteralPath $entry
     } else {
     $sourceEntry = Get-Content -Raw -LiteralPath $entry
@@ -147,7 +155,9 @@ if ($LiveBundle) {
     }
 }
 if ($LiveEfiTemplate) {
-    if ($PublicChannel -or $version -ne '1.0-beta.4.3.2.1') { throw 'Live template requires R4 Preview' }
+    if (-not $CombinedChannels -and ($PublicChannel -or $version -ne '1.0-beta.4.3.2.1')) {
+        throw 'R4 Live template requires R4 Preview or CombinedChannels'
+    }
     if ((Get-FileHash -LiteralPath $LiveEfiTemplate).Hash -ne 'd9ff7b709a21629022195f8d79ad01dcfc1317bf7f524d4c2c499d65b9b38662') {
         throw 'Unexpected compact R4 Live template'
     }

@@ -771,10 +771,14 @@ class Job:
 
     def _iso_sources(self, want):
         b = self.b
-        if not getattr(b, "whole_mirrors", False) or b.token or b._release.get("draft") is not False or b._release.get("prerelease") is not True:
+        if not getattr(b, "whole_mirrors", False) or b.token or b._release.get("draft") is not False:
+            return []
+        r4 = b.tag == "v1.0-beta.4.3.2.1-r4"
+        prerelease = b._release.get("prerelease")
+        if prerelease is not True and not (r4 and prerelease is False):
             return []
         name = b.iso_name
-        if b.tag == "v1.0-beta.4.3.2.1-r4":
+        if r4:
             name = name.replace("-x86_64.iso", "-r4b-x86_64.iso")
         if not ISO_NAME.fullmatch(name) or not re.fullmatch(r"[a-zA-Z0-9.-]+", b.tag):
             return []

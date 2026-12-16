@@ -42,8 +42,9 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-# Only the compiled preview entry populates this map, never downloaded metadata.
+# Only compiled entries populate this map, never downloaded metadata.
 PINS = {}
+COMBINED = False
 TEMPLATES = {
     "arch": "583a39fbeb8f787ec4f693b7f34740770e98e307fb3c37b432b356742c5d692e",
     "ubuntu": "9486c819957ad7439410589731bfcd53e2abbbebe7179bcc7fc7aa256a1a0ee2",
@@ -51,17 +52,17 @@ TEMPLATES = {
 
 
 def pinned(size):
-    if PINS:
-        return PINS.get(size, (None, None))[0]
-    return {SIZE: SHA, LITE_SIZE: LITE_SHA}.get(size)
+    if size in PINS:
+        return PINS[size][0]
+    return {SIZE: SHA, LITE_SIZE: LITE_SHA}.get(size) if COMBINED or not PINS else None
 
 
 def recognized(sha):
-    return any(sha == item[0] for item in PINS.values()) if PINS else sha in (SHA, LITE_SHA)
+    return ((COMBINED or not PINS) and sha in (SHA, LITE_SHA)) or any(sha == item[0] for item in PINS.values())
 
 
 def desktop_loader(size, guid):
-    if not PINS:
+    if size not in PINS and pinned(size):
         return live_efi(None, guid, desktop=True)
     base = PINS[size][1]
     header = Path(__file__).with_name(base + ".efi").read_bytes()
@@ -77,11 +78,11 @@ def desktop_loader(size, guid):
 
 def available(size):
     try:
-        if PINS:
-            return (size in PINS and getattr(sys, "frozen", False)
+        if size in PINS:
+            return (getattr(sys, "frozen", False)
                     and bool(desktop_loader(size, MARKER.decode()))
                     and (not os.path.lexists(DEST) or (DIRECT and candidate(DEST))))
-        return (size in (SIZE, LITE_SIZE) and getattr(sys, "frozen", False) and HEADER.stat().st_size == 724992
+        return (bool(pinned(size)) and getattr(sys, "frozen", False) and HEADER.stat().st_size == 724992
                 and digest(HEADER) == HEADER_SHA and (not os.path.lexists(DEST) or (DIRECT and candidate(DEST))))
     except OSError:
         return False
@@ -162,7 +163,7 @@ def stage(source, destination, efi, guid, finalize=None, expected_size=None, res
         if digest(image) != pinned(image.stat().st_size):
             raise ValueError("Staged ISO verification failed")
         if desktop:
-            data = desktop_loader(image.stat().st_size, guid) if PINS else live_efi(image, guid, desktop=True)
+            data = desktop_loader(image.stat().st_size, guid)
         else:
             data = live_efi(image, guid, resize) if resize else live_efi(image, guid)
         with loader.open("xb") as dst:
@@ -198,7 +199,7 @@ def single(folder, name):
 def candidate(folder):
     try:
         size = single(folder, "live.iso").stat().st_size
-        return size in PINS if PINS else size in (4962385920, SIZE, LITE_SIZE)
+        return bool(pinned(size)) or ((COMBINED or not PINS) and size == 4962385920)
     except (OSError, ValueError):
         return False
 
@@ -206,14 +207,16 @@ def candidate(folder):
 def verify_pair(folder, efi, guid, *, current=False):
     image = single(folder, "live.iso")
     loader = single(efi, "live.efi")
-    if PINS:
-        size = image.stat().st_size
-        if current or not pinned(size):
+    size = image.stat().st_size
+    if size in PINS:
+        if current:
             raise ValueError("Unknown desktop image")
         expected = desktop_loader(size, guid)
         if loader.stat().st_size != len(expected) or loader.read_bytes() != expected or digest(image) != pinned(size):
             raise ValueError("Unknown Live files")
         return pinned(size)
+    if PINS and not COMBINED:
+        raise ValueError("Unknown desktop image")
     if loader.stat().st_size != HEADER.stat().st_size:
         raise ValueError("Unknown EFI")
     data = loader.read_bytes()

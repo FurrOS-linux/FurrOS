@@ -5,6 +5,13 @@ tool="$(dirname "$0")/overlay/usr/local/bin/furros-update"
 box=$(mktemp -d)
 trap 'rm -rf -- "$box"' EXIT
 export PATH="$box:$PATH" LANG=C.UTF-8 HOME="$box" LOG="$box/log"
+sed -e 's@/etc/@fixture-etc/@g' -e 's@find /etc @find fixture-etc @g' \
+    -e 's@/usr/local/bin/@fixture-local-bin/@g' \
+    -e 's@/usr/bin/@fixture-bin/@g' -e 's@/sys/firmware/@fixture-sys/@g' \
+    -e 's@/usr/share/furros/ubuntu-live@fixture-live@g' \
+    -e 's@/var/run/@fixture-run/@g' "$tool" > "$box/update"
+cd "$box"
+tool="$box/update"
 cat > "$box/sudo" <<'EOF'
 #!/bin/bash
 echo "$*" >> "$LOG"
@@ -13,6 +20,12 @@ EOF
 printf '#!/bin/sh\nexit 0\n' > "$box/sleep"
 cp "$box/sudo" "$box/flatpak"
 chmod +x "$box/"*
+if bash "$tool" --udpate; then exit 1; else [[ $? == 2 ]]; fi
+env -u LANG bash "$tool" --help >/dev/null
+touch fixture-live
+if bash "$tool"; then exit 1; else [[ $? == 1 ]]; fi
+[[ ! -e $LOG ]]
+rm -- fixture-live
 for fail in 'dpkg --configure' 'Error-Mode=any update' '--download-only' '--no-download full-upgrade' 'update-flatpak'; do
     : > "$LOG"
     if [[ $fail == update-flatpak ]]; then

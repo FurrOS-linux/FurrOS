@@ -39,6 +39,11 @@ class UbuntuPreviewTests(unittest.TestCase):
             with self.subTest(i=i), self.assertRaises(preview.core.DLError):
                 preview.select_release(self.version, dict(self.release, assets=assets))
 
+    def test_preview_requires_published_prerelease(self):
+        for change in (dict(prerelease=False), dict(draft=True)):
+            with self.subTest(change=change), self.assertRaises(preview.core.DLError):
+                preview.select_release(self.version, dict(self.release, **change))
+
     def test_pins_cannot_be_swapped_between_bases(self):
         import furros_dl_live as live
         with patch.object(live, "PINS", {125: ("a"*64, "ubuntu"), 250: ("b"*64, "arch")}):

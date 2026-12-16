@@ -107,3 +107,35 @@ class EditionTests(unittest.TestCase):
         self.discover(self.dual())
         self.assertEqual(self.win.build.base, "arch")
         self.assertFalse(self.win.build.offline)
+
+    def test_channel_defaults(self):
+        self.win.channel = "stable"
+        self.discover(self.build)
+        self.assertEqual(self.win.build.base, "arch")
+        self.assertTrue(self.page.bases.isHidden())
+        self.win.channel = "preview"
+        self.discover(self.dual())
+        self.assertEqual(self.win.build.base, "ubuntu")
+        self.assertFalse(self.page.bases.isHidden())
+
+    def test_unavailable_preview_allows_return_to_stable(self):
+        self.win.args.combined = True
+        self.win.channel = "stable"
+        self.win.find_build = Mock()
+        page = self.gui.SetupPage(self.win)
+        self.addCleanup(page.deleteLater)
+        self.win.current = page
+        self.win.build = self.build
+        self.win.resume_on_open = True
+        page.channels.setCurrentIndex(page.channels.findData("preview"))
+        self.assertIsNone(self.win.build)
+        self.assertFalse(self.win.resume_on_open)
+        self.assertEqual(self.win.channel, "preview")
+        page.loading_channel()
+        page.channel_failed("Нет сборки", "Release unavailable", False)
+        self.assertFalse(page.retry_release.isHidden())
+        self.assertFalse(page.go.isEnabled())
+        page.channels.setEnabled(True)
+        page.channels.setCurrentIndex(page.channels.findData("stable"))
+        self.assertEqual(self.win.channel, "stable")
+        self.assertEqual(self.win.find_build.call_count, 2)

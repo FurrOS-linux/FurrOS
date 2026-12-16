@@ -1,4 +1,4 @@
-"""Resolve only the experimental channel. Check mirrors against the selected prerelease."""
+"""Resolve the pinned R4b and preview ISO assets from GitHub Releases."""
 import json
 import re
 import urllib.error
@@ -6,6 +6,7 @@ import urllib.error
 import furros_dl_core as core
 
 R4_VERSION = "1.0-beta.4.3.2.1"
+PREVIEW_VERSION = "1.0-beta.4.5"
 R4_SHA256 = "e317c3ecc1117bbcdd4782b70897b13bded7d6b46936ce5e3659ed2c877751bc"
 
 
@@ -23,14 +24,16 @@ VERSION_PATTERN = re.compile(r"1\.0-beta\.4\.(?:3\.2\.[1-9][0-9]{0,5}|5)")
 
 
 def unavailable():
-    return core.DLError("Тестовая сборка FurrOS ещё не готова. Повторите позже.",
-                        "The FurrOS preview is not ready yet. Please try again later.")
+    return core.DLError("Выбранный выпуск FurrOS пока недоступен. Повторите позже.",
+                        "The selected FurrOS release is unavailable. Please try again later.")
 
 
 def select_release(version, release):
     if (not VERSION_PATTERN.fullmatch(version) or not isinstance(release, dict)
             or release.get("tag_name") != preview_tag(version) or release.get("draft") is not False
-            or release.get("prerelease") is not True or not isinstance(release.get("assets"), list)):
+            or type(release.get("prerelease")) is not bool
+            or (version != R4_VERSION and release["prerelease"] is not True)
+            or not isinstance(release.get("assets"), list)):
         raise unavailable()
     assets = {}
     for entry in release["assets"]:
@@ -73,10 +76,10 @@ def select_release(version, release):
         for file in [*variant.pieces, iso+".sha256"]:
             if not isinstance(assets[file].get("browser_download_url"), str):
                 raise unavailable()
-    build.ubuntu = core.ubuntu_image(release)
-    if version == "1.0-beta.4.5" and build.ubuntu is None:
+    build.ubuntu = core.ubuntu_image(release) if version != R4_VERSION else None
+    if version == PREVIEW_VERSION and build.ubuntu is None:
         raise unavailable()
-    if version == "1.0-beta.4.5":
+    if version == PREVIEW_VERSION:
         import furros_dl_live as live
         if live.PINS:
             for image in (build, build.select_variant(True), build.ubuntu):
@@ -90,10 +93,10 @@ def select_release(version, release):
     return build
 
 
-def find_preview():
+def find_preview(version=None):
     stage = "main/VERSION"
     try:
-        version = PINNED_VERSION
+        version = version or PINNED_VERSION
         if version is None:
             with core._request(VERSION_URL, timeout=15) as response:
                 version = response.read(128).decode("ascii").strip()
@@ -107,8 +110,8 @@ def find_preview():
     except urllib.error.HTTPError as error:
         if error.code == 404:
             raise unavailable() from error
-        raise core.DLError(f"Ошибка загрузки бета-версии (HTTP {error.code})",
-                           f"Preview lookup failed (HTTP {error.code})") from error
+        raise core.DLError(f"Не удалось получить данные о выпуске (HTTP {error.code})",
+                           f"Release lookup failed (HTTP {error.code})") from error
     except (ValueError, OSError) as error:
         raise core.DLError(f"Не удалось получить данные из {stage} ({type(error).__name__})",
                            f"Could not read {stage} ({type(error).__name__})") from error

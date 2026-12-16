@@ -20,7 +20,7 @@ from PySide6.QtCore import (QEvent, QEasingCurve, QPoint, QPointF, QPropertyAnim
                             QUrl, QVariantAnimation, Signal)
 from PySide6.QtGui import (QColor, QConicalGradient, QDesktopServices, QFont, QFontDatabase, QIcon, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPixmap, QTransform)
-from PySide6.QtWidgets import (QApplication, QBoxLayout, QCheckBox, QFileDialog, QGraphicsDropShadowEffect,
+from PySide6.QtWidgets import (QApplication, QBoxLayout, QCheckBox, QComboBox, QFileDialog, QGraphicsDropShadowEffect,
                                QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QStackedLayout,
                                QVBoxLayout, QWidget)
 
@@ -648,16 +648,18 @@ class FindWorker(QThread):
     found = Signal(object)
     failed = Signal(str, str, bool)
 
-    def __init__(self, repo, tag, token, preview=False):
+    def __init__(self, repo, tag, token, preview=False, channel=None):
         super().__init__()
         self.preview = preview
+        self.channel = channel
         self.args = (repo, tag, token)
 
     def run(self):
         try:
-            if self.preview:
-                from furros_dl_preview import find_preview
-                self.found.emit(find_preview())
+            if self.preview or self.channel:
+                from furros_dl_preview import PREVIEW_VERSION, R4_VERSION, find_preview
+                version = {"stable": R4_VERSION, "preview": PREVIEW_VERSION}.get(self.channel)
+                self.found.emit(find_preview(version))
             else:
                 self.found.emit(core.find_build(*self.args))
         except core.DLError as e:
@@ -955,6 +957,21 @@ class SetupPage(Page):
         cl = QVBoxLayout(self.card)
         cl.setContentsMargins(24, 20, 24, 22)
         cl.setSpacing(10)
+        if getattr(self.win.args, "combined", False):
+            release_label = label(T("Канал выпуска", "Release channel"), "dim")
+            self.channels = QComboBox()
+            release_label.setBuddy(self.channels)
+            self.channels.setAccessibleName(release_label.text())
+            self.channels.addItem(T("Стабильный · 4.3.2.1 R4b", "Stable · 4.3.2.1 R4b"), "stable")
+            self.channels.addItem(T("Предрелизный · 4.5", "Preview · 4.5"), "preview")
+            self.channels.setCurrentIndex(self.channels.findData(self.win.channel))
+            self.channels.currentIndexChanged.connect(self.change_channel)
+            cl.addWidget(release_label)
+            cl.addWidget(self.channels)
+            self.retry_release = QPushButton(T("Попробовать снова", "Try again"))
+            self.retry_release.clicked.connect(self.win.find_build)
+            self.retry_release.hide()
+            cl.addWidget(self.retry_release)
         self.bases = QWidget()
         choices = QHBoxLayout(self.bases)
         choices.setContentsMargins(0, 0, 0, 0)
@@ -1057,6 +1074,33 @@ class SetupPage(Page):
         self.win.build = self.win.ubuntu_build if base == "ubuntu" else self.win.arch_build
         self.show_build(self.win.build)
 
+    def change_channel(self, _):
+        self.win.channel = self.channels.currentData()
+        self.win.resume_on_open = False
+        self.win.build = None
+        self.win.arch_build = None
+        self.win.ubuntu_build = None
+        self.win.find_build()
+
+    def loading_channel(self):
+        self.leave()
+        self.channels.setEnabled(False)
+        self.retry_release.hide()
+        self.bases.hide()
+        self.base_title.hide()
+        self.build.setText(T("Проверяю доступность выпуска…", "Checking release availability…"))
+        self.size.clear()
+        self.saved.hide()
+        self.offline.hide()
+        self.edition_hint.hide()
+        self.bubble.hide()
+        self.go.setEnabled(False)
+        self.local_iso.setEnabled(False)
+
+    def channel_failed(self, ru, en, _):
+        self.build.setText(T(ru, en))
+        self.retry_release.show()
+
     def show_build(self, b):
         choice = getattr(self.win, "ubuntu_build", None) is not None
         self.bases.setVisible(choice)
@@ -1072,9 +1116,13 @@ class SetupPage(Page):
         self.go.setEnabled(True)
         self.local_iso.setEnabled(not self.win.args.demo)
         self.queue_scan()
-        QTimer.singleShot(500, lambda: self.bubble.say(self.lapa, T("Лапа", "Lapa"),
-                                                       T("Сборка нашлась! Выбери папку и жми кнопку.",
-                                                         "Found the build! Pick a folder and press the button.")))
+        QTimer.singleShot(500, lambda: self.build_found_tip(b))
+
+    def build_found_tip(self, build):
+        if self.win.current is self and self.win.build is build:
+            self.bubble.say(self.lapa, T("Лапа", "Lapa"),
+                            T("Сборка нашлась! Выбери папку и жми кнопку.",
+                              "Found the build! Pick a folder and press the button."))
 
     def show_size(self, b):
         only = getattr(b, "offline_only", False)
@@ -1126,7 +1174,7 @@ class SetupPage(Page):
         self.scan_timer.start(250)
 
     def scan_saved(self):
-        if self.win.current is not self or (self.scan and self.scan.isRunning()):
+        if self.win.current is not self or not self.win.build or (self.scan and self.scan.isRunning()):
             return
         build, folder = self.scan_request()
         self.scan = SavedDownloadWorker(build, folder, self.win.args.sha256)
@@ -1134,7 +1182,8 @@ class SetupPage(Page):
         self.scan.start()
 
     def show_saved(self):
-        if self.win.close_timer.isActive() or self.win.current is not self or self.sender() is not self.scan:
+        if (self.win.close_timer.isActive() or self.win.current is not self
+                or not self.win.build or self.sender() is not self.scan):
             return
         if self.scan.cancelled or self.scan.request != self.scan_request():
             self.scan_timer.start(0)
@@ -1885,6 +1934,11 @@ class Window(QWidget):
         self.settings = QSettings("FurrOS", "Downloader-Rust" if args.preview else "Downloader")
         self.resume_on_open = (not args.demo and self.settings.value("resumeDownload", False, type=bool)
                                and self.settings.value("resumeRepository", "", type=str) == args.repo)
+        self.channel = None
+        if getattr(args, "combined", False):
+            from furros_dl_preview import PREVIEW_VERSION, preview_tag
+            saved_tag = self.settings.value("resumeTag", "", type=str) if self.resume_on_open else ""
+            self.channel = "preview" if saved_tag == preview_tag(PREVIEW_VERSION) else "stable"
         self.token = None if args.preview else os.environ.get("GITHUB_TOKEN")
         self.build = None
         self.folder = "."
@@ -2002,10 +2056,28 @@ class Window(QWidget):
         if self.args.demo:
             QTimer.singleShot(900, lambda: self._found(DemoBuild()))
             return
-        self._finder = FindWorker(self.args.repo, self.args.tag, self.token, self.args.preview)
+        if self._finder is not None:
+            return
+        self._finder = FindWorker(self.args.repo, self.args.tag, self.token, self.args.preview, self.channel)
         self._finder.found.connect(self._found)
-        self._finder.failed.connect(lambda ru, en, need: self.show_page("error", ru, en, need))
+        if self.channel:
+            setup = self.pages["setup"]
+            setup.loading_channel()
+            setup.retry_release.setEnabled(False)
+            self._finder.failed.connect(setup.channel_failed)
+        else:
+            self._finder.failed.connect(lambda ru, en, need: self.show_page("error", ru, en, need))
+        self._finder.finished.connect(self.find_finished)
         self._finder.start()
+
+    def find_finished(self):
+        self._finder.deleteLater()
+        self._finder = None
+        if self.channel:
+            setup = self.pages["setup"]
+            setup.channels.setEnabled(True)
+            setup.retry_release.setEnabled(True)
+            self.page_frames["setup"].fit_contents()
 
     def _found(self, b):
         if self.resume_on_open and self.settings.value("resumeTag", "", type=str) != b.tag:
@@ -2014,7 +2086,8 @@ class Window(QWidget):
         if b.has_offline and self.args.sha256 is None and not getattr(b, "offline_only", False):
             b = b.select_variant(self.settings.value("offline", True, type=bool))
         self.arch_build = b
-        base = self.settings.value("resumeBase", "arch", type=str) if self.resume_on_open else "ubuntu"
+        default_base = "arch" if getattr(self, "channel", None) == "stable" else "ubuntu"
+        base = self.settings.value("resumeBase", "arch", type=str) if self.resume_on_open else default_base
         if base == "ubuntu" and self.ubuntu_build is None:
             self.resume_on_open = False
         self.build = self.ubuntu_build if base == "ubuntu" and self.ubuntu_build else b
@@ -2119,7 +2192,7 @@ class Window(QWidget):
         e.accept()
 
 
-def main(preview=False):
+def main(preview=False, combined=False):
     global LANG, RU
     if WINDOWS and len(sys.argv) == 2 and sys.argv[1] in ("--finish-paging", "--cancel-paging"):
         from furros_dl_live import worker
@@ -2149,8 +2222,11 @@ def main(preview=False):
     ap.add_argument("--lang", choices=[c for c, _ in I18N.LANGS])
     args = ap.parse_args()
     args.preview = preview
+    args.combined = WINDOWS and combined and not args.demo
     if preview and (args.repo != core.REPO or args.tag or args.sha256):
         ap.error("Preview channel is fixed to main")
+    if args.combined and (args.repo != core.REPO or args.tag or args.sha256):
+        ap.error("The Stable and Preview channels use fixed public releases")
     app = QApplication(sys.argv)
     from PySide6.QtCore import QLocale
     LANG = QLocale.system().name()[:2] if QLocale.system().name()[:2] in dict(I18N.LANGS) else "en"
@@ -2170,11 +2246,11 @@ def main(preview=False):
     sys.exit(app.exec())
 
 
-def public_entry():
+def public_entry(combined=False):
     if WINDOWS and len(sys.argv) == 6 and sys.argv[1] == "--usb-worker":
         from furros_dl_winusb import worker_main
         sys.exit(worker_main(*sys.argv[2:]))
-    main()
+    main(combined=combined)
 
 
 if __name__ == "__main__":

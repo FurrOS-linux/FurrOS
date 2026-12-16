@@ -52,3 +52,18 @@ class Editions(unittest.TestCase):
             self.invoke(self.lite)
         self.restart.assert_not_called()
         self.assertEqual((self.dest / "live.iso").read_bytes(), b"xxxxxxx")
+
+    def test_combined_bundle_stages_both_channels(self):
+        preview = self.full.with_name("preview.iso")
+        preview.write_bytes(b"preview iso")
+        preview_sha = live.digest(preview)
+        ubuntu_header = self.full.with_name("ubuntu.efi")
+        ubuntu_header.write_bytes(b"Ubuntu " + live.MARKER)
+        with patch.multiple(live, COMBINED=True, PINS={11: (preview_sha, "ubuntu")},
+                            TEMPLATES={"ubuntu": live.digest(ubuntu_header)}, __file__=str(self.full)):
+            self.assertTrue(live.recognized(preview_sha))
+            self.assertTrue(live.recognized(live.LITE_SHA))
+            for path, template in [(self.full, b"copytoram"), (preview, b"Ubuntu"), (self.lite, b"copytoram")]:
+                self.assertEqual(self.invoke(path), 410)
+                self.assertTrue((self.efi / "live.efi").read_bytes().startswith(template))
+                self.assertEqual(self.invoke(path, "--restart-live"), 411)

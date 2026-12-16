@@ -131,6 +131,20 @@ class PreviewChannelTests(unittest.TestCase):
             self.assertEqual(build.iso_sha256(), preview.R4_SHA256)
             self.assertEqual(build.iso_name, iso)
             self.assertTrue(build.url(build.pieces[0])[0].endswith(updated+".r4b.part1"))
-        for change in (dict(tag_name="v"+version), dict(draft=True), dict(assets=files[:-2]+files[-1:])):
+        for change in (dict(tag_name="v"+version), dict(draft=True), dict(prerelease=None),
+                       dict(assets=files[:-2]+files[-1:])):
             with self.assertRaises(core.DLError):
                 preview.select_release(version, dict(data, **change))
+        released = dict(data, prerelease=False, published_at="2026-12-17")
+        for offline, digest in [(True, preview.R4_SHA256), (False, preview.R4_LITE_SHA256)]:
+            build = preview.select_release(version, released).select_variant(offline)
+            self.assertEqual(build.iso_sha256(), digest)
+            with patch.object(core, "PROJECT_MIRRORS", ("example.invalid",)), patch.object(
+                core, "_request", return_value=io.BytesIO(digest.encode())
+            ), patch.object(core, "open_range", return_value=io.BytesIO(b"x" * 32)):
+                self.assertEqual(core.Job(build, ".")._iso_sources(digest),
+                                 [f"https://example.invalid/downloads/releases/{build.tag}/"
+                                  + build.iso_name.replace("-x86_64", "-r4b-x86_64")])
+        with patch.object(core, "_request", return_value=io.BytesIO(json.dumps([released]).encode())):
+            with self.assertRaises(core.DLError):
+                core.find_build()

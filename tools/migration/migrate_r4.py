@@ -45,8 +45,12 @@ def fetch(dest):
                                  "--max-filesize", "580940316", "-o", str(dest),
                                  f"{mirror}/{TAG}/{ARCHIVE}"])
         if result.returncode == 0:
-            return
-    raise RuntimeError("Не удалось скачать репозиторий R4.")
+            with dest.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() == DIGEST:
+                    return
+            print(f"SHA-256 репозитория не совпадает на {mirror}.", file=sys.stderr)
+        dest.unlink(missing_ok=True)
+    raise RuntimeError("Не удалось скачать проверенный репозиторий R4.")
 
 
 def verify(path):
@@ -87,7 +91,7 @@ def main():
         return
     if shutil.disk_usage("/var/tmp").free < 2 * 1024**3:
         raise RuntimeError("Освободите 2 ГиБ в /var/tmp.")
-    print("Тестовое обновление R4. Перед подтверждением pacman сохраните резервную копию данных.")
+    print("Обновление базовых пакетов R4. Перед подтверждением pacman сохраните резервную копию данных.")
     with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
         folder = Path(tmp)
         archive = folder / ARCHIVE

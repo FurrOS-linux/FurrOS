@@ -137,6 +137,12 @@ class UpdateTests(unittest.TestCase):
                 self.assertNotIn("flatpak update\n", run.stdout)
                 self.assertNotIn("finished", run.stdout)
 
+    def test_branding_without_furros_repository_reports_limited_update(self):
+        run = self.invoke(INSTALLED=" furros-branding ")
+        self.assertEqual(run.returncode, 0)
+        self.assertIn("No FurrOS repository is configured", run.stderr)
+        self.assertIn("transaction -Syu\n", run.stdout)
+
     def test_attached_boot_partitions_and_ext4_default(self):
         run = self.invoke(FSTAB_FIXTURE="/\n/boot\n/boot/efi", MOUNTS=" /boot /boot/efi ")
         self.assertEqual(run.returncode, 0)
