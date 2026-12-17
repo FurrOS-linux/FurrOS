@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = *
+
+[Action]
+Description = Creating a FurrOS system snapshot
+When = PreTransaction
+Exec = /usr/lib/furros/snapshot-before-upgrade
+AbortOnFail

@@ -320,6 +320,7 @@ file_permissions+=(
   ["/usr/lib/furros/academy/furros_welcome.py"]="0:0:755"
   ["/usr/local/bin/furros-drivers"]="0:0:755"
   ["/usr/local/bin/furros-update"]="0:0:755"
+  ["/usr/lib/furros/snapshot-before-upgrade"]="0:0:755"
   ["/usr/local/bin/furros-report"]="0:0:755"
   ["/usr/local/bin/furros-report-gui"]="0:0:755"
   ["/usr/local/bin/furros-gpu-soft"]="0:0:755"

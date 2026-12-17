@@ -325,6 +325,8 @@ pgrep -u furqa -x kwin_wayland
         checks += f'test "$(blockdev --getss /dev/vda)" = {args.sector_size}\n'
         checks += "test -x /usr/lib/furros/update-center/center.py\n"
         checks += "test -s /usr/share/applications/furros-update-center.desktop\n"
+        checks += "test -s /etc/pacman.d/hooks/05-furros-snapshot.hook\n"
+        checks += "test -x /usr/lib/furros/snapshot-before-upgrade\n"
         checks += "test ! -e /etc/sudoers.d/99-furros-install\n"
     if args.mode == "offline":
         checks += "pacman -Q firefox xfce4-session\n"

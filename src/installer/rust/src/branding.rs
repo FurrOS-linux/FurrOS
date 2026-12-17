@@ -229,6 +229,8 @@ pub fn apply(p: &Value, devices: &Value, report: &mut impl Write) -> Result<()> 
         for (path, mode) in [
             ("usr/lib/furros/update-center/center.py", 0o755),
             ("usr/share/applications/furros-update-center.desktop", 0o644),
+            ("etc/pacman.d/hooks/05-furros-snapshot.hook", 0o644),
+            ("usr/lib/furros/snapshot-before-upgrade", 0o755),
         ] {
             let contents =
                 fs::read(Path::new("/").join(path)).map_err(|_| "missing update center asset")?;

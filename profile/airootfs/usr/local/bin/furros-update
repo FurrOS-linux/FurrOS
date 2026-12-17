@@ -137,23 +137,11 @@ if (( ${#missing[@]} )); then
 fi
 
 uid=$(id -u)
-elevate=()
-if (( uid != 0 )); then elevate=(sudo); fi
-
-if [[ $(findmnt -n -o FSTYPE --target /) == btrfs ]] && command -v snapper >/dev/null; then
-    if (( uid != 0 )); then sudo -v; fi
-    if "${elevate[@]}" test -s /etc/snapper/configs/root; then
-        printf '%s\n' "$(gettext "Creating a system snapshot before updating.")"
-        "${elevate[@]}" snapper -c root create -c number -d "furros-update $(date -u '+%Y-%m-%d %H:%M')" || {
-            status=$?
-            error "Could not create the pre-update snapshot."
-            exit "$status"
-        }
-    fi
-fi
+pacman_cmd=(pacman)
+if (( uid != 0 )); then pacman_cmd=(sudo pacman); fi
 
 printf "%s\n" "$(gettext "Updating system packages…")"
-"${elevate[@]}" pacman -Syu "${repair[@]}" || {
+"${pacman_cmd[@]}" -Syu "${repair[@]}" || {
     status=$?
     error "System update failed. Read the pacman output before retrying."
     exit "$status"

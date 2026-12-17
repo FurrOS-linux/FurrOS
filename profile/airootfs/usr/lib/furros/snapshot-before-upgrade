@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ ! -d /run/archiso && -s /etc/snapper/configs/root && -x /usr/bin/snapper ]] || exit 0
+[[ $(findmnt -n -o FSTYPE --target /) == btrfs ]] || exit 0
+exec /usr/bin/snapper --no-dbus -c root create -c number -d "FurrOS upgrade $(date -u '+%Y-%m-%d %H:%M')"
