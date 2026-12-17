@@ -70,11 +70,11 @@ jobs:
             ' 2>&1 | tee "$RUNNER_TEMP/ubuntu-build.log"
           sudo mv -T "$RUNNER_TEMP/ubuntu-work/verified-input" "$RUNNER_TEMP/ubuntu-iso"
           sudo find "$RUNNER_TEMP/ubuntu-work" -mindepth 1 -delete
-      - name: Verify the image and boot Casper offline
+      - name: Boot Casper, install alongside NTFS and boot from disk offline
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends acl python3-pexpect qemu-system-x86 squashfs-tools xorriso
+          sudo apt-get install -y --no-install-recommends acl python3-pexpect qemu-system-x86 ovmf squashfs-tools xorriso
           sudo setfacl -m "u:$USER:rw" /dev/kvm
           bash ubuntu/test-iso.sh "$RUNNER_TEMP/ubuntu-iso" "$RUNNER_TEMP/ubuntu-live.log"
       - name: Upload QA logs

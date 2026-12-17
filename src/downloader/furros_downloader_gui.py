@@ -645,16 +645,17 @@ def label(text="", name=None, wrap=True):
 # ------------------------------------------------------------------ workers
 
 class DownloaderUpdateWorker(QThread):
-    def __init__(self, operation, *args):
+    def __init__(self, operation, combined, *args):
         super().__init__()
         self.operation = operation
+        self.combined = combined
         self.args = args
         self.result = None
         self.error = None
 
     def run(self):
         try:
-            self.result = self.operation(Path(sys.executable), *self.args)
+            self.result = self.operation(Path(sys.executable), *self.args, combined=self.combined)
         except Exception as exc:
             self.error = str(exc)
 
@@ -1063,8 +1064,10 @@ class SetupPage(Page):
             from furros_dl_repair_ui import add_repair
             add_repair(self, outer, LANG, T)
         args = self.win.args
-        if (WINDOWS and getattr(sys, "frozen", False) and args.repo == core.REPO
-                and not (args.demo or args.preview or getattr(args, "combined", False) or args.tag or args.sha256)):
+        from furros_dl_update import COMBINED_PUBLISHER_SHA256
+        combined_updates = not getattr(args, "combined", False) or bool(COMBINED_PUBLISHER_SHA256)
+        if (WINDOWS and getattr(sys, "frozen", False) and args.repo == core.REPO and combined_updates
+                and not (args.demo or args.preview or args.tag or args.sha256)):
             self.downloader_update = QPushButton(T("Проверить обновления загрузчика", "Check for downloader updates"))
             self.downloader_update.clicked.connect(self.check_downloader_update)
             outer.addWidget(self.downloader_update, 0, Qt.AlignLeft)
@@ -1091,7 +1094,7 @@ class SetupPage(Page):
         self.downloader_update.setEnabled(False)
         if args:
             self.setEnabled(False)
-        self.update_worker = DownloaderUpdateWorker(operation, *args)
+        self.update_worker = DownloaderUpdateWorker(operation, getattr(self.win.args, "combined", False), *args)
         self.update_worker.finished.connect(self.finish_downloader_update)
         self.update_worker.start()
 

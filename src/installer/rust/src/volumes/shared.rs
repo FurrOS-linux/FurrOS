@@ -195,15 +195,22 @@ fn confirmed_gap(p: &Value, table: &Value, mut gap: Value) -> Result<Value> {
             }
         }
         if let Some(requested) = p.get("allocation_bytes") {
-            let unit = gap["unit"].as_u64().filter(|n| matches!(n, 512 | 1024 | 2048 | 4096))
+            let unit = gap["unit"]
+                .as_u64()
+                .filter(|n| matches!(n, 512 | 1024 | 2048 | 4096))
                 .ok_or("invalid sector size")?;
             let first = gap["range"][0].as_u64().ok_or("missing gap start")?;
-            let size = requested.as_u64()
+            let size = requested
+                .as_u64()
                 .filter(|n| *n >= disk::MIN && n % (1 << 20) == 0)
                 .ok_or("invalid requested size")?;
-            let last = first.checked_add(size / unit - 1).ok_or("invalid gap end")?;
+            let last = first
+                .checked_add(size / unit - 1)
+                .ok_or("invalid gap end")?;
             if gap["range"][1].as_u64().is_none_or(|end| end < last)
-                || gap["bytes"].as_u64().is_none_or(|available| available < size)
+                || gap["bytes"]
+                    .as_u64()
+                    .is_none_or(|available| available < size)
             {
                 return Err("insufficient free space for selected size");
             }
@@ -302,6 +309,9 @@ pub(super) fn free(
     if table(disk)? != request["preserve"] {
         return Err("partition table changed before creating Linux partitions");
     }
+    if p["shrink"].is_null() {
+        super::super::recovery::begin(false)?;
+    }
     run(&strings(&recipe["cmd"])?, None)?;
     settle(disk, targets)?;
     if keep_windows::detect()?.as_ref() != protected {
@@ -340,14 +350,20 @@ fn limits_allocation_to_the_selected_free_region() {
         let gap = json!({"range":[start,start+(30u64<<30)/unit-1],"unit":unit,"bytes":30u64<<30});
         let mut plan = json!({"confirmed_gap":gap,"allocation_bytes":22u64<<30});
         let result = confirmed_gap(&plan, &Value::Null, gap.clone()).unwrap();
-        assert_eq!(result["range"], json!([start,start+(22u64<<30)/unit-1]));
+        assert_eq!(
+            result["range"],
+            json!([start, start + (22u64 << 30) / unit - 1])
+        );
         assert_eq!(result["bytes"], 22u64 << 30);
-        assert_eq!(confirmed_gap(&json!({}), &Value::Null, gap.clone()).unwrap(), gap);
-        for size in [0, (22u64<<30)+1, 31u64<<30] {
+        assert_eq!(
+            confirmed_gap(&json!({}), &Value::Null, gap.clone()).unwrap(),
+            gap
+        );
+        for size in [0, (22u64 << 30) + 1, 31u64 << 30] {
             plan["allocation_bytes"] = json!(size);
             assert!(confirmed_gap(&plan, &Value::Null, gap.clone()).is_err());
         }
-        plan["allocation_bytes"] = json!(22u64<<30);
+        plan["allocation_bytes"] = json!(22u64 << 30);
         plan["confirmed_gap"]["range"][0] = json!(start + 1);
         assert!(confirmed_gap(&plan, &Value::Null, gap).is_err());
     }

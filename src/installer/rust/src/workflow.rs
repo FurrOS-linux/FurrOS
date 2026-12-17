@@ -68,6 +68,7 @@ pub fn start(interactive: bool, dry: bool) -> Result<()> {
     } else {
         #[cfg(target_os = "linux")]
         let _guard = lock()?;
+        super::recovery::require_clear()?;
         session.native_install(
             &mut out,
             &mut super::extras::Questions {

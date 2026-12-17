@@ -1,0 +1,42 @@
+name: Publish signed FurrOS preview
+on:
+  workflow_dispatch:
+    inputs:
+      draft_id:
+        description: Numeric ID of the sealed 4.5 RC prerelease draft
+        required: true
+        type: string
+  workflow_run:
+    workflows: ['Build FurrOS ISO', 'Build and test FurrOS Ubuntu ISO', 'Windows downloader']
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+concurrency:
+  group: preview-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'FurrOS-linux/FurrOS' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (vars.FURROS_PREVIEW_DRAFT_ID != '' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_sha == github.sha &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the draft and publish only a signed prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ inputs.draft_id || vars.FURROS_PREVIEW_DRAFT_ID }}
+        run: python3 tools/publish_preview.py "$DRAFT" "$GITHUB_SHA" --publish

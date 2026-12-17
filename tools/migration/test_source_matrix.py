@@ -12,10 +12,16 @@ import migrate_r4
 
 
 class LegacySourceTests(unittest.TestCase):
-    def test_beta_3_beta_4_and_4_2_enter_the_4_3_migration(self):
-        for version in ("1.0-beta.3.0", "1.0-beta.4.0", "1.0-beta.4.2"):
+    def test_legacy_sources_enter_the_4_3_migration(self):
+        for version in ("1.0-beta.1.0", "1.0-beta.2.0", "1.0-beta.3.0",
+                        "1.0-beta.4.0", "1.0-beta.4.1", "1.0-beta.4.2"):
             with self.subTest(version=version):
                 migrate.check_source_version(f'ID=furros\nVERSION_ID="{version}"\n', version)
+
+    def test_reject_unknown_newer_and_conflicting_sources(self):
+        for version in ("unknown", "1.0-beta.4.3", "1.0-beta.4.5"):
+            with self.subTest(version=version), self.assertRaises(migrate.MigrationError):
+                migrate.check_source_version("VERSION_ID=1.0-beta.4.2", version)
 
 
 class R4SourceTests(unittest.TestCase):

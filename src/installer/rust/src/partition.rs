@@ -118,6 +118,7 @@ pub fn apply(p: &Value) -> Result<Value> {
         inspect(p, disk)?;
         partition(&guard, disk, layout, false)?;
         inspect(p, disk)?;
+        super::recovery::begin(false)?;
         partition(&guard, disk, layout, true)?;
     }
     Ok(json!({"boot":table["boot"],"root":table["root"]}))

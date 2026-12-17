@@ -77,7 +77,60 @@ fn windows_boot_entry(entries: &str, partuuid: &str) -> bool {
     })
 }
 
+const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
+const MSR: &str = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
+const WINDOWS_RECOVERY: &str = "de94bba4-06d1-4d40-a16a-bfd50179d6ac";
+
+fn part_type(part: &Value, kind: &str) -> bool {
+    part["type"] == "part"
+        && part["parttype"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case(kind))
+}
+
+pub(super) fn windows_reserved(part: &Value) -> bool {
+    [ESP, MSR, WINDOWS_RECOVERY, "0x27"]
+        .iter()
+        .any(|kind| part_type(part, kind))
+}
+
+fn windows_layout(disk: &Value) -> bool {
+    let Some(parts) = disk["children"].as_array() else {
+        return false;
+    };
+    let windows_volume = parts.iter().any(|part| {
+        part["type"] == "part"
+            && part["fstype"].as_str().is_some_and(|fs| {
+                fs.eq_ignore_ascii_case("ntfs") || fs.eq_ignore_ascii_case("bitlocker")
+            })
+            && part["size"].as_u64().unwrap_or_default() >= disk::MIN
+    });
+    windows_volume
+        && match disk["pttype"].as_str() {
+            Some("gpt") => parts
+                .iter()
+                .any(|part| part_type(part, MSR) || part_type(part, WINDOWS_RECOVERY)),
+            Some("dos") => parts.iter().any(|part| part_type(part, "0x27")),
+            _ => false,
+        }
+}
+
+fn furros_signatures(disk: &Value) -> bool {
+    disk["children"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|part| {
+            part["type"] == "part"
+                && (matches!(
+                    part["partlabel"].as_str(),
+                    Some("FurrOS" | "FurrOS-boot" | "FurrOS boot")
+                ) || matches!(part["label"].as_str(), Some("FurrOS" | "FurrOS-boot")))
+        })
+}
+
 pub fn scan(diagnostics: bool) -> Result<Value> {
+    let recovery = super::recovery::status()?;
     let keep_windows = super::keep_windows::detect()?;
     let source = if keep_windows.is_some() {
         "tmpfs".to_owned()
@@ -89,16 +142,17 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
         &[
             "-Jb",
             "-o",
-            "NAME,PATH,SIZE,START,MODEL,TRAN,TYPE,RO,FSTYPE,LABEL,PTTYPE,PARTTYPE,PARTUUID,MOUNTPOINT",
+            "NAME,PATH,SIZE,START,MODEL,TRAN,TYPE,RO,FSTYPE,LABEL,PTTYPE,PARTTYPE,PARTLABEL,PARTUUID,MOUNTPOINT",
         ],
     )
     .ok_or("lsblk failed")?;
     let data: Value = serde_json::from_str(&raw).map_err(|_| "invalid disk inventory")?;
-    let boot_entries = if keep_windows.is_none() && std::path::Path::new("/sys/firmware/efi").exists() {
-        output("efibootmgr", &["-v"]).unwrap_or_default()
-    } else {
-        String::new()
-    };
+    let boot_entries =
+        if keep_windows.is_none() && std::path::Path::new("/sys/firmware/efi").exists() {
+            output("efibootmgr", &["-v"]).unwrap_or_default()
+        } else {
+            String::new()
+        };
     let mut disks = Vec::new();
     let (mut read_only, mut live_media, mut unavailable) = (false, false, false);
     for row in data["blockdevices"]
@@ -140,9 +194,8 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
             if part["type"] != "part" {
                 continue;
             }
-            windows |= part["parttype"].as_str().is_some_and(|kind| {
-                kind.eq_ignore_ascii_case("c12a7328-f81f-11d2-ba4b-00a0c93ec93b")
-            }) && windows_boot_entry(&boot_entries, part["partuuid"].as_str().unwrap_or(""));
+            windows |= part_type(part, ESP)
+                && windows_boot_entry(&boot_entries, part["partuuid"].as_str().unwrap_or(""));
             if part["ro"] != false {
                 read_only_parts.push(part.clone());
                 continue;
@@ -150,9 +203,11 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
             let dev = super::plan::device(&part["path"])?;
             let mut item = part.clone();
             let size = part["size"].as_u64().unwrap_or(0);
-            if keep_windows.is_none()
+            if recovery.is_none()
+                && keep_windows.is_none()
                 && row["pttype"] == "gpt"
                 && part["fstype"] == "ntfs"
+                && !windows_reserved(part)
                 && free < disk::MIN
                 && size >= 30 << 30
                 && output("ntfs-3g.probe", &["--readwrite", dev]).is_some()
@@ -172,12 +227,12 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
             }
             parts.push(item);
         }
-        disks.push(json!({"path":path,"seq":seq,"model":row["model"],"tran":row["tran"],"size":row["size"],"gpt":row["pttype"]=="gpt","free":free,"gap":gap,"parts":parts,"read_only_parts":read_only_parts,"windows":windows}));
+        disks.push(json!({"path":path,"seq":seq,"model":row["model"],"tran":row["tran"],"size":row["size"],"gpt":row["pttype"]=="gpt","free":free,"gap":gap,"parts":parts,"read_only_parts":read_only_parts,"windows":windows,"windows_layout":windows_layout(row),"furros_signatures":furros_signatures(row)}));
     }
     if diagnostics {
         Ok(
             json!({"disks":disks,"read_only":read_only,"live_media":live_media,
-                  "unavailable":unavailable || (keep_windows.is_some() && disks.is_empty())}),
+                  "recovery":recovery, "unavailable":unavailable || (keep_windows.is_some() && disks.is_empty())}),
         )
     } else {
         Ok(json!(disks))
@@ -189,11 +244,51 @@ mod tests {
     #[test]
     fn windows_entry_requires_microsoft_loader_on_the_selected_efi_partition() {
         let id = "198129d7-0801-41b4-8828-c200b3a67406";
-        let entries = format!(r"Boot0001* Windows Boot Manager HD(1,GPT,{id},0x800,0x100000)/File(\EFI\Microsoft\Boot\bootmgfw.efi)");
+        let entries = format!(
+            r"Boot0001* Windows Boot Manager HD(1,GPT,{id},0x800,0x100000)/File(\EFI\Microsoft\Boot\bootmgfw.efi)"
+        );
         assert!(windows_boot_entry(&entries, id));
         assert!(!windows_boot_entry(&entries, ""));
         assert!(!windows_boot_entry(&entries, "198129d7"));
-        assert!(!windows_boot_entry(&entries.replace("Microsoft", "Linux"), id));
+        assert!(!windows_boot_entry(
+            &entries.replace("Microsoft", "Linux"),
+            id
+        ));
+    }
+
+    #[test]
+    fn windows_layout_requires_a_windows_volume_and_a_reserved_partition() {
+        let volume = json!({"type":"part","fstype":"BitLocker","size":80u64<<30});
+        for (pttype, partition_type) in [("gpt", MSR), ("gpt", WINDOWS_RECOVERY), ("dos", "0x27")] {
+            let reserved = json!({"type":"part","parttype":partition_type.to_uppercase()});
+            assert!(windows_reserved(&reserved));
+            assert!(!windows_reserved(&volume));
+            assert!(windows_layout(
+                &json!({"pttype":pttype,"children":[volume, reserved]})
+            ));
+            assert!(!windows_layout(
+                &json!({"pttype":pttype,"children":[volume]})
+            ));
+            assert!(!windows_layout(
+                &json!({"pttype":pttype,"children":[reserved]})
+            ));
+        }
+        assert!(!windows_layout(&json!({"pttype":"gpt","children":[volume,
+            {"type":"part","parttype":ESP}]})));
+    }
+
+    #[test]
+    fn installer_signatures_include_unformatted_partition_tables() {
+        for part in [
+            json!({"type":"part","partlabel":"FurrOS","fstype":null}),
+            json!({"type":"part","partlabel":"data","label":"FurrOS"}),
+            json!({"type":"part","partlabel":"FurrOS boot","fstype":"ext4"}),
+        ] {
+            assert!(furros_signatures(&json!({"children":[part]})));
+        }
+        assert!(!furros_signatures(&json!({"children":[
+            {"type":"part","partlabel":"old FurrOS backup","label":"My Data"}
+        ]})));
     }
 
     #[test]

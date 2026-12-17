@@ -230,6 +230,44 @@ impl Wizard {
                         )
                     })
                     .collect();
+                if !inv.recovery.is_empty() {
+                    let msg = match (l, inv.recovery.as_str()) {
+                        ("en", "audited") => "The previous installation passed verification. Open a terminal and check that its volumes have been released before rebooting.",
+                        ("en", "verified") => "The previous installation passed verification and its volumes were released. You can reboot into FurrOS.",
+                        ("en", "windows-resize") => "Windows resizing was interrupted. Check the NTFS filesystem and partition layout before installing.",
+                        ("en", _) => "Installation was interrupted during disk changes. Check the partition layout and filesystems before installing again.",
+                        ("pl", "audited") => "Poprzednia instalacja przeszła weryfikację. Przed ponownym uruchomieniem sprawdź, czy jej woluminy odmontowano.",
+                        ("pl", "verified") => "Poprzednia instalacja przeszła weryfikację. Możesz uruchomić FurrOS.",
+                        ("pl", _) => "Przerwano zmiany na dysku. Sprawdź partycje i systemy plików przed ponowną instalacją.",
+                        ("es", "audited") => "La instalación anterior pasó la verificación. Comprueba que sus volúmenes estén desmontados antes de reiniciar.",
+                        ("es", "verified") => "La instalación anterior pasó la verificación. Puedes iniciar FurrOS.",
+                        ("es", _) => "Se interrumpieron los cambios en el disco. Comprueba las particiones y los sistemas de archivos antes de reinstalar.",
+                        (_, "audited") => "Предыдущая установка прошла проверку. Перед перезагрузкой проверь в терминале, что её разделы размонтированы.",
+                        (_, "verified") => "Предыдущая установка прошла проверку, разделы размонтированы. Можно загрузить FurrOS.",
+                        (_, "windows-resize") => "Сжатие Windows было прервано. Проверь файловую систему NTFS и разметку перед установкой.",
+                        (_, _) => "Установка прервалась на этапе работы с диском. Проверь разметку и файловые системы перед повторной установкой.",
+                    };
+                    ui.colored_label(WARN, msg);
+                    if !self.dry
+                        && !busy
+                        && self.job.is_none()
+                        && matches!(inv.recovery.as_str(), "audited" | "verified")
+                    {
+                        let label = match l {
+                            "en" => "Check unmounts and finish without reinstalling",
+                            "es" => "Comprobar el desmontaje y finalizar sin reinstalar",
+                            "pl" => "Sprawdź odmontowanie i zakończ bez ponownej instalacji",
+                            _ => "Проверить размонтирование и завершить без переустановки",
+                        };
+                        if ui.button(label).clicked() {
+                            self.error.clear();
+                            self.job = Some(process::finish_recovery(ui.ctx().clone()));
+                            self.started = std::time::Instant::now();
+                            self.page = 10;
+                            return;
+                        }
+                    }
+                }
                 let disk_msg = if !inv.error.is_empty() || disks.is_empty() {
                     format!(
                         "{}\n{}",
@@ -952,6 +990,21 @@ impl Wizard {
                     });
                     if d["windows"] == true {
                         ui.colored_label(AQUA, tr(l, "Обнаружена загрузка Windows"));
+                    } else if d["windows_layout"] == true {
+                        ui.colored_label(WARN, match l {
+                            "en" => "Possible Windows installation",
+                            "pl" => "Możliwa instalacja Windows",
+                            "es" => "Posible instalación de Windows",
+                            _ => "Возможно, здесь установлена Windows",
+                        });
+                    }
+                    if d["furros_signatures"] == true {
+                        ui.colored_label(WARN, match l {
+                            "en" => "FurrOS partition or filesystem labels found. Check the existing installation before formatting.",
+                            "pl" => "Znaleziono etykiety FurrOS. Sprawdź istniejącą instalację przed formatowaniem.",
+                            "es" => "Se detectaron etiquetas de FurrOS. Revisa la instalación existente antes de formatear.",
+                            _ => "Найдены метки FurrOS. Проверь существующую установку перед форматированием.",
+                        });
                     }
                     let parts = rows(&d["parts"])
                         .iter()
@@ -1095,11 +1148,19 @@ impl Wizard {
             if free >= 20 * GIB {
                 let max = free / GIB;
                 let mut all = f.allocation_gib.is_none();
-                if free > 20 * GIB && ui.checkbox(&mut all, tr(l, "Использовать всю свободную область")).changed() {
+                if free > 20 * GIB
+                    && ui
+                        .checkbox(&mut all, tr(l, "Использовать всю свободную область"))
+                        .changed()
+                {
                     f.allocation_gib = (!all).then_some(max);
                 }
                 if let Some(size) = &mut f.allocation_gib {
-                    ui.add(egui::Slider::new(size, 20..=max).text("FurrOS").suffix(" GiB"));
+                    ui.add(
+                        egui::Slider::new(size, 20..=max)
+                            .text("FurrOS")
+                            .suffix(" GiB"),
+                    );
                 }
             } else if f.keep_windows {
                 ui.colored_label(BAD, tr(l, "Освободи не менее 20 ГиБ нераспределённого места через управление дисками Windows и запусти установку снова."));
@@ -1480,8 +1541,12 @@ impl Wizard {
                         if let Some(d) = disk {
                             if let Some(amount) = allocation {
                                 let left = d["free"].as_u64().unwrap_or_default() - amount;
-                                ui.label(format!("FurrOS · {:.1} GiB · {} · {:.1} GiB",
-                                    amount as f64 / GIB as f64, tr(l, "Нераспределено"), left as f64 / GIB as f64));
+                                ui.label(format!(
+                                    "FurrOS · {:.1} GiB · {} · {:.1} GiB",
+                                    amount as f64 / GIB as f64,
+                                    tr(l, "Нераспределено"),
+                                    left as f64 / GIB as f64
+                                ));
                             }
                         }
                         if !f.ntfs.is_empty()
@@ -1676,7 +1741,10 @@ impl Wizard {
             ui.colored_label(BAD, &self.error);
             if self.job.is_none() && self.page == 11 {
                 ui.colored_label(WARN,tr(l,"Установка прервалась. Проверь существующие разделы перед повтором. Пароли и выбор диска не сохранялись."));
-                if ui.button(tr(l,"Повторить с новой проверкой дисков")).clicked() {
+                if ui
+                    .button(tr(l, "Повторить с новой проверкой дисков"))
+                    .clicked()
+                {
                     self.retry(ui.ctx());
                     return;
                 }
@@ -1750,7 +1818,11 @@ fn software_estimate(ui: &mut egui::Ui, lang: &str, form: &Form, disk: Option<&V
     );
     if let Some(capacity) = disk.and_then(|disk| form.estimated_root_bytes(disk)) {
         ui.colored_label(
-            if capacity / (1 << 20) < estimated { WARN } else { DIM },
+            if capacity / (1 << 20) < estimated {
+                WARN
+            } else {
+                DIM
+            },
             tr(lang, "Раздел FurrOS: ≈ {0}").replace("{0}", &gib(&json!(capacity))),
         );
     }

@@ -159,12 +159,16 @@ pub fn start() -> Result<()> {
     #[cfg(target_os = "linux")]
     let _guard = crate::workflow::lock()?;
     let marker = Path::new("/run/furros-resize-complete");
+    crate::recovery::require_clear()?;
     if marker.exists() {
         return Err("resize already completed");
     }
     let cmd = std::fs::read_to_string("/proc/cmdline").map_err(|_| "missing cmdline")?;
     prepare(requested(&cmd)?)?;
     std::fs::File::create_new(marker).map_err(|_| "cannot record completion")?;
+    if crate::recovery::status()? == Some("windows-resize") {
+        crate::recovery::clear()?;
+    }
     Ok(())
 }
 #[cfg(test)]

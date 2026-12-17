@@ -19,6 +19,7 @@ RELEASES = f"https://api.github.com/repos/{core.REPO}/releases"
 DOWNLOADS = f"https://github.com/{core.REPO}/releases/download"
 MAX_EXE_SIZE = 512 * 1024 * 1024
 MAX_RELEASE_PAGE = 4 * 1024 * 1024
+COMBINED_PUBLISHER_SHA256 = ""  # Embedded by the combined production build.
 VERSION = r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}"
 
 
@@ -33,6 +34,16 @@ class Update:
     url: str
     size: int
     digest: str
+    combined: bool = False
+
+
+def release_namespace(combined):
+    return "downloader-combined" if combined else "downloader"
+
+
+def asset_name(version, combined):
+    prefix = "FurrOS-Downloader-4.3.2.1-4.5" if combined else "FurrOS-Downloader"
+    return f"{prefix}-{version}.exe"
 
 
 def version_number(version):
@@ -59,30 +70,32 @@ def request(url, accept):
     return OPENER.open(Request(url, headers={"User-Agent": core.UA, "Accept": accept}), timeout=20)
 
 
-def validate_update(update, installed):
+def validate_update(update, installed, combined=False):
     number = version_number(update.version)
-    name = f"FurrOS-Downloader-{update.version}.exe"
-    urls = {f"{DOWNLOADS}/downloader{separator}v{update.version}/{name}" for separator in ("/", "%2F")}
-    if (number <= version_number(installed) or update.name != name or update.url not in urls
+    name = asset_name(update.version, combined)
+    namespace = release_namespace(combined)
+    urls = {f"{DOWNLOADS}/{namespace}{separator}v{update.version}/{name}" for separator in ("/", "%2F")}
+    if (update.combined != combined or number <= version_number(installed) or update.name != name or update.url not in urls
             or type(update.size) is not int or not 0 < update.size <= MAX_EXE_SIZE
             or not isinstance(update.digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", update.digest)):
         raise UpdateError("Invalid downloader asset")
 
 
-def select_update(releases, installed):
+def select_update(releases, installed, combined=False):
+    prefix = release_namespace(combined) + "/v"
     current = version_number(installed)
     updates = {}
     for release in releases:
         if release.get("draft") is not False or release.get("prerelease") is not False:
             continue
         tag = release.get("tag_name")
-        if not isinstance(tag, str) or not re.fullmatch(r"downloader/v" + VERSION, tag):
+        if not isinstance(tag, str) or not re.fullmatch(prefix + VERSION, tag):
             continue
-        version = tag.removeprefix("downloader/v")
+        version = tag.removeprefix(prefix)
         number = version_number(version)
         if number <= current:
             continue
-        name = f"FurrOS-Downloader-{version}.exe"
+        name = asset_name(version, combined)
         assets = [asset for asset in release.get("assets", []) if asset.get("name") == name]
         if not assets:
             continue
@@ -91,8 +104,8 @@ def select_update(releases, installed):
         asset, = assets
         if asset.get("state") != "uploaded":
             raise UpdateError("Invalid downloader asset")
-        update = Update(version, name, asset.get("browser_download_url"), asset.get("size"), asset.get("digest"))
-        validate_update(update, installed)
+        update = Update(version, name, asset.get("browser_download_url"), asset.get("size"), asset.get("digest"), combined)
+        validate_update(update, installed, combined)
         updates[number] = update
     return updates[max(updates)] if updates else None
 
@@ -109,16 +122,19 @@ if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or !$sig.
 }
 $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($path)
 @{
+    subject = $sig.SignerCertificate.Subject
     certificate = [Convert]::ToBase64String($sig.SignerCertificate.RawData)
     name = $info.OriginalFilename
     product = $info.ProductName
     version = $info.ProductVersion
     fileVersion = $info.FileVersion
+    fileParts = @($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart)
+    productParts = @($info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart, $info.ProductPrivatePart)
 } | Microsoft.PowerShell.Utility\ConvertTo-Json -Compress
 """
 
 
-def inspect_signed(path):
+def inspect_signed(path, combined=False):
     if os.name != "nt":
         raise UpdateError("Windows Authenticode is required")
     shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
@@ -132,17 +148,26 @@ def inspect_signed(path):
         info = json.loads(result.stdout)
         certificate = base64.b64decode(info["certificate"], validate=True)
         version = info["version"]
-        version_number(version)
+        number = version_number(version)
+        publisher = hashlib.sha256(certificate).hexdigest()
+        if combined:
+            subject = info["subject"]
+            if (publisher != COMBINED_PUBLISHER_SHA256 or not isinstance(subject, str)
+                    or "test certificate" in subject.casefold()):
+                raise UpdateError("The combined downloader requires the pinned release publisher")
+            parts = [*number, 0]
+            if info["fileParts"] != parts or info["productParts"] != parts:
+                raise UpdateError("Unexpected fixed version for the combined downloader")
         if (not certificate or info["product"] != "FurrOS" or info["fileVersion"] != version
-                or info["name"] != f"FurrOS-Downloader-{version}.exe"):
+                or info["name"] != asset_name(version, combined)):
             raise UpdateError("Unexpected signed downloader metadata")
-        return version, hashlib.sha256(certificate).hexdigest()
+        return version, publisher
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         raise UpdateError("Windows could not verify the downloader signature") from exc
 
 
-def check(installed):
-    version, _ = inspect_signed(installed)
+def check(installed, *, combined=False):
+    version, _ = inspect_signed(installed, combined)
     releases = []
     for page in range(1, 21):
         with request(f"{RELEASES}?per_page=100&page={page}", "application/vnd.github+json") as response:
@@ -154,7 +179,7 @@ def check(installed):
             raise UpdateError("Invalid release index")
         releases.extend(entries)
         if len(entries) < 100:
-            return select_update(releases, version)
+            return select_update(releases, version, combined)
     raise UpdateError("Could not enumerate all downloader releases")
 
 
@@ -180,7 +205,7 @@ def verify_update(path, update, expected):
         digest = hashlib.file_digest(image, "sha256").hexdigest()
     if "sha256:" + digest != update.digest:
         raise UpdateError("The downloader checksum differs from the release index")
-    if inspect_signed(path) != expected:
+    if inspect_signed(path, update.combined) != expected:
         raise UpdateError("The update publisher or signed version is incorrect")
 
 
@@ -209,12 +234,12 @@ def launch_verified(path, update, expected):
         close_handle(handle)
 
 
-def install(installed, update):
+def install(installed, update, *, combined=False):
     if os.name != "nt":
         raise UpdateError("Downloader updates require Windows")
     installed = installed.resolve(strict=True)
-    version, publisher = inspect_signed(installed)
-    validate_update(update, version)
+    version, publisher = inspect_signed(installed, combined)
+    validate_update(update, version, combined)
     expected = update.version, publisher
     target = installed.parent / update.name
     if not target.exists():

@@ -47,6 +47,10 @@ impl Handle {
             }
     }
 
+    fn uses_entire_region(&self, boundary: f64) -> bool {
+        !self.reverse && boundary >= self.boundary(self.size) as f64
+    }
+
     fn allocation(&self, boundary: f64) -> u64 {
         let offset = boundary - self.start as f64;
         let bytes = if self.reverse {
@@ -74,6 +78,13 @@ fn existing(disk: &Value, size: u64, lang: &str) -> Option<Vec<Segment>> {
                 ("EFI", EFI_COLOR)
             } else if s(&part["parttype"]).eq_ignore_ascii_case(MSR) {
                 ("MSR", NTFS_COLOR)
+            } else if s(&part["parttype"])
+                .eq_ignore_ascii_case("de94bba4-06d1-4d40-a16a-bfd50179d6ac")
+                || s(&part["parttype"]).eq_ignore_ascii_case("0x27")
+            {
+                ("Windows RE", OTHER_COLOR)
+            } else if fs.eq_ignore_ascii_case("bitlocker") {
+                ("BitLocker", NTFS_COLOR)
             } else if fs == "ntfs" {
                 ("NTFS", NTFS_COLOR)
             } else {
@@ -310,7 +321,7 @@ pub(super) fn show(ui: &mut egui::Ui, lang: &str, form: &mut Form, disk: &Value,
     let Some((handle, amount)) = adjust else {
         return;
     };
-    if handle.max_gib <= 20 && amount == MIN {
+    if handle.max_gib <= 20 && (handle.reverse || handle.size == MIN) {
         return;
     }
     let id = ui.make_persistent_id(("partition-boundary", &form.disk, &form.ntfs));
@@ -352,7 +363,7 @@ pub(super) fn show(ui: &mut egui::Ui, lang: &str, form: &mut Form, disk: &Value,
                     if handle.reverse {
                         form.give = gib;
                     } else {
-                        form.allocation_gib = Some(gib);
+                        form.allocation_gib = (!handle.uses_entire_region(bytes)).then_some(gib);
                     }
                 }
             }
@@ -379,6 +390,20 @@ mod tests {
         assert!(after.contains(&before[1]));
         assert_eq!(handle.allocation(0.), 20);
         assert_eq!(handle.allocation((300 * GIB) as f64), 30);
+    }
+
+    #[test]
+    fn dragging_to_end_restores_the_fractional_free_region() {
+        let handle = Handle {
+            start: 5 * GIB,
+            size: 20 * GIB + MIB,
+            reverse: false,
+            max_gib: 20,
+        };
+        let end = (handle.start + handle.size) as f64;
+        assert!(handle.uses_entire_region(end));
+        assert!(!handle.uses_entire_region(end - MIB as f64));
+        assert_eq!(handle.allocation(end), 20);
     }
 
     #[test]

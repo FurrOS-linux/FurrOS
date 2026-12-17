@@ -75,8 +75,9 @@ pub(super) fn resize(
         return Err("invalid NTFS resize target");
     }
     child(&p["shrink"]["part"], disk)?;
-    if probe::info(&p["shrink"]["part"])?["fstype"] != "ntfs" {
-        return Err("expected NTFS");
+    let volume = probe::info(&p["shrink"]["part"])?;
+    if volume["fstype"] != "ntfs" || inventory::windows_reserved(&volume) {
+        return Err("expected a non-reserved NTFS data partition");
     }
     unused(path)?;
     run(&["ntfs-3g.probe", "--readwrite", path], None)?;
@@ -123,6 +124,7 @@ pub(super) fn resize(
             "Сжимаю раздел Windows. Не выключай компьютер."
         }
     );
+    super::super::recovery::begin(source.is_some())?;
     run(&["ntfsresize", "--force", "--size", &bytes, path], None)?;
     targets.verify()?;
     unused(path)?;

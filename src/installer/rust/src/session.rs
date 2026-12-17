@@ -51,11 +51,16 @@ impl Session {
                 .ok_or("missing Ubuntu volumes")?
                 .clone();
             super::ubuntu::deploy(&self.plan, &devices, prepared, out)?;
+            super::recovery::audited()?;
             self.volumes
                 .as_mut()
                 .ok_or("missing Ubuntu volumes")?
                 .release()?;
-            let _ = writeln!(out, "@@S finish\n@@P 100.0 OK");
+            super::recovery::verified()?;
+            writeln!(out, "@@S finish\n@@P 100.0 OK")
+                .and_then(|_| out.flush())
+                .map_err(|_| "cannot report verified installation")?;
+            super::recovery::clear()?;
             return Ok(());
         }
         let mut pending = None;
@@ -173,11 +178,13 @@ impl Session {
             self.devices.as_ref().ok_or("missing mounted target")?,
             out,
         )?;
+        super::recovery::audited()?;
         self.volumes
             .as_mut()
             .ok_or("missing installation volumes")?
             .release()?;
-        let _ = writeln!(
+        super::recovery::verified()?;
+        writeln!(
             out,
             "@@P 100.0 {}",
             if self.english {
@@ -185,7 +192,10 @@ impl Session {
             } else {
                 "Готово! Гав!"
             }
-        );
+        )
+        .and_then(|_| out.flush())
+        .map_err(|_| "cannot report verified installation")?;
+        super::recovery::clear()?;
         Ok(())
     }
     pub fn bootloader(&self, snapshots: bool, report: &mut impl Write) -> Result<bool> {
@@ -399,27 +409,6 @@ fn wait_keyring(
         pause(Duration::from_secs(2))
     }
 }
-fn mounted() -> Result<Option<String>> {
-    let out = execute(
-        "/usr/bin/findmnt",
-        &["-nro", "SOURCE", "--mountpoint", ROOT],
-    )?;
-    if out.status.code() == Some(1) && out.stdout.is_empty() && out.stderr.is_empty() {
-        return Ok(None);
-    }
-    if !out.status.success() {
-        return Err("cannot inspect target mount");
-    }
-    let value = String::from_utf8(out.stdout).map_err(|_| "invalid target mount")?;
-    if value.lines().count() != 1 {
-        return Err("ambiguous installation mount");
-    }
-    let path = value.trim().split('[').next().unwrap_or("");
-    if !path.starts_with("/dev/") {
-        return Err("unexpected target mount");
-    }
-    Ok(Some(path.to_owned()))
-}
 fn release_previous() -> Result<()> {
     for name in ["/mnt", ROOT] {
         match Path::new(name).symlink_metadata() {
@@ -428,36 +417,7 @@ fn release_previous() -> Result<()> {
             _ => return Err("unsafe target mount directory"),
         }
     }
-    if let Some(device) = mounted()? {
-        let _ = execute(
-            "/usr/bin/gpgconf",
-            &[
-                "--homedir",
-                "/mnt/furros/etc/pacman.d/gnupg",
-                "--kill",
-                "all",
-            ],
-        );
-        for attempt in 0..2 {
-            if mounted()?.as_ref() != Some(&device) {
-                return Err("installation mount changed");
-            }
-            if execute("/usr/bin/umount", &["-R", ROOT])?.status.success() {
-                break;
-            }
-            if attempt == 1 {
-                return Err("cannot release previous installation");
-            }
-            sleep(Duration::from_secs(1))
-        }
-        if mounted()?.is_some() {
-            return Err("target still mounted");
-        }
-        if device == "/dev/mapper/cryptroot" {
-            checked("/usr/bin/cryptsetup", &["close", "cryptroot"])
-                .map_err(|_| "cannot close previous encrypted target")?;
-        }
-    }
+    super::recovery::check_detached()?;
     storage::prepare_mountpoint()?;
     Ok(())
 }

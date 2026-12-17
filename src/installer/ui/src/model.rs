@@ -150,9 +150,19 @@ impl Form {
         let estimates = &cat()["storage_estimates_mib"];
         let base = if super::ubuntu() { "ubuntu" } else { "arch" };
         estimates["base"][base].as_u64().unwrap_or(0)
-            + estimates["desktops"][self.desktop.as_str()].as_u64().unwrap_or(0)
-            + rows(&cat()["apps"]).iter()
+            + estimates["desktops"][self.desktop.as_str()]
+                .as_u64()
+                .unwrap_or(0)
+            + rows(&cat()["apps"])
+                .iter()
                 .filter(|app| self.apps.iter().any(|id| app["id"] == id.as_str()))
+                .filter(|app| app["needs_btrfs"] != true || self.fs == "btrfs")
+                .filter(|app| {
+                    app["id"] != "aur"
+                        || !self.apps.iter().any(|id| {
+                            matches!(id.as_str(), "dev" | "bypass-zapret2" | "bypass-tgwsproxy")
+                        })
+                })
                 .map(|app| estimates["apps"][s(&app["id"])].as_u64().unwrap_or(0))
                 .sum::<u64>()
             + if self.swap == "file" { self.swap_mb } else { 0 }
@@ -161,8 +171,10 @@ impl Form {
     pub fn estimated_root_bytes(&self, disk: &Value) -> Option<u64> {
         match self.mode.as_str() {
             "whole" => disk["size"].as_u64()?.checked_sub(GIB + (2 << 20)),
-            "manual" => rows(&disk["parts"]).iter()
-                .find(|part| part["path"] == self.root && self.eligible(part, "root"))?["size"].as_u64(),
+            "manual" => rows(&disk["parts"])
+                .iter()
+                .find(|part| part["path"] == self.root && self.eligible(part, "root"))?["size"]
+                .as_u64(),
             "alongside" => {
                 let amount = if disk["free"].as_u64().unwrap_or(0) >= 20 * GIB {
                     self.free_allocation(disk)?
@@ -171,14 +183,19 @@ impl Form {
                         return None;
                     }
                     let source = rows(&disk["parts"]).iter().find(|part| {
-                        part["path"] == self.ntfs && part["fstype"] == "ntfs"
+                        part["path"] == self.ntfs
+                            && part["fstype"] == "ntfs"
                             && part["room"].as_u64().unwrap_or(0) / GIB >= self.give
                     })?;
                     let bytes = self.give.checked_mul(GIB)?;
                     source["size"].as_u64()?.checked_sub(bytes)?;
                     bytes
                 };
-                amount.checked_sub(if self.fs == "btrfs" && !self.encrypt { 0 } else { GIB })
+                amount.checked_sub(if self.fs == "btrfs" && !self.encrypt {
+                    0
+                } else {
+                    GIB
+                })
             }
             _ => None,
         }
@@ -427,6 +444,18 @@ mod tests {
         assert_eq!(f.estimated_install_mib(), apps);
         f.swap = "file".into();
         assert_eq!(f.estimated_install_mib(), apps + 4096);
+    }
+
+    #[test]
+    fn estimate_excludes_overlapping_build_tools_and_unavailable_snapshots() {
+        let mut f = ready();
+        f.fs = "ext4".into();
+        f.apps = vec!["dev".into()];
+        let development = f.estimated_install_mib();
+        f.apps.extend(["aur".into(), "snapshots".into()]);
+        assert_eq!(f.estimated_install_mib(), development);
+        f.fs = "btrfs".into();
+        assert!(f.estimated_install_mib() > development);
     }
 
     #[test]

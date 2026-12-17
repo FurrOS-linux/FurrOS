@@ -16,6 +16,7 @@ pub struct Inventory {
     pub error: String,
     pub read_only: bool,
     pub live_media: bool,
+    pub recovery: String,
 }
 impl Inventory {
     pub fn disk_problem(&self) -> &'static str {
@@ -181,6 +182,7 @@ pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
                 Ok(mut data) => {
                     v.read_only = data["read_only"] == true;
                     v.live_media = data["live_media"] == true;
+                    v.recovery = s(&data["recovery"]).to_owned();
                     match data["disks"].take() {
                         Value::Array(ds) if !ds.is_empty() || data["unavailable"] != true => {
                             v.disks = ds
@@ -205,6 +207,35 @@ pub struct Job {
     pub events: Receiver<Event>,
     pub reply: Sender<bool>,
 }
+
+/// This path never passes a plan or credentials to the installer.
+pub fn finish_recovery(ctx: egui::Context) -> Job {
+    let (tx, events) = channel();
+    let (reply, _) = channel();
+    std::thread::spawn(move || {
+        let result = Command::new("/usr/bin/sudo")
+            .args(["-n", BACKEND, "--finish-recovery"])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| e.to_string())
+            .and_then(|output| {
+                if output.status.success() {
+                    let _ = tx.send(Event::Line("@@P 100.0 OK".into()));
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "{} {}",
+                        output.status,
+                        String::from_utf8_lossy(&output.stderr)
+                    ))
+                }
+            });
+        let _ = tx.send(Event::Done(result));
+        ctx.request_repaint();
+    });
+    Job { events, reply }
+}
+
 pub fn install(ctx: egui::Context, plan: Value, dry: bool) -> Job {
     let (tx, events) = channel();
     let (reply, rx) = channel();

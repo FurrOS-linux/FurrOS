@@ -140,7 +140,7 @@ echo RAM_BOOT_OK
 
 
 def install(offline, test_aur=False, desktop="xfce", alongside=None, *, filesystem="ext4", sector_size=512,
-            fixed_iso=False):
+            fixed_iso=False, ubuntu=False):
     plan = dict(mode="whole", disk="/dev/vda", filesystem=filesystem, username="furqa",
                 password=secrets.token_hex(16), hostname="furqa", desktop=desktop,
                 offline=offline, kernel="linux", apps=[], live_apps=[], locale="en_US.UTF-8",
@@ -176,8 +176,9 @@ echo ALLOCATION_OK
             raise ValueError("fixed ISO tests require an offline installation in free space")
         guard = FIXED_SOURCE + Path(__file__).with_name("check-windows-live.sh").read_text(encoding="utf-8")
         setup = ""
+    live_check = "test -f /usr/share/furros/ubuntu-live" if ubuntu else "test -d /run/archiso"
     return f"""
-test -d /run/archiso
+{live_check}
 test -x /usr/lib/furros/installer/furros-installer
 test -x /usr/local/bin/furros-installer
 cmp -s /usr/lib/furros/installer/furros-installer /usr/local/bin/furros-installer ||
@@ -192,7 +193,7 @@ test "$(blockdev --getss /dev/vda)" = {sector_size}
 {setup}
 set -o pipefail
 submit_plan() {{
-    python -c '{CONFIRM_TARGET}' "${{installer[0]}}" | "${{installer[@]}}"
+    {"python3" if ubuntu else "python"} -c '{CONFIRM_TARGET}' "${{installer[0]}}" | "${{installer[@]}}"
 }}
 submit_plan <<'PLAN'
 {json.dumps(plan)}

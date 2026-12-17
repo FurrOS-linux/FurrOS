@@ -224,6 +224,9 @@ fn format(p: &Value, layout: &Value, targets: &Targets, dry: bool) -> Result<Vol
             }
         }
     }
+    if p["mode"] == "manual" {
+        super::recovery::begin(false)?;
+    }
     apply_recipe(p, &recipe, &mut guard.crypt, &mut guard.mounted, run)?;
     #[cfg(target_os = "linux")]
     super::transaction::check_mount(&guard.state)?;

@@ -36,6 +36,7 @@ mod postinstall;
 mod preflight;
 mod probe;
 mod readiness;
+mod recovery;
 mod repository;
 mod resolution;
 mod session;
@@ -85,7 +86,17 @@ fn run(mode: &str, data: &Value) -> Result<Value> {
         "--free-space" => probe::free(data),
         "--desktop" => desktop::setup(data),
         "--whole" => storage::whole(data),
-        "--partition-whole" => partition::apply(data),
+        "--partition-whole" => {
+            #[cfg(target_os = "linux")]
+            let _guard = if data["dry_run"] == true {
+                None
+            } else {
+                let guard = workflow::lock()?;
+                recovery::require_clear()?;
+                Some(guard)
+            };
+            partition::apply(data)
+        }
         "--prepare-mountpoint" => storage::prepare_mountpoint(),
         "--filesystems" => storage::filesystems(data),
         "--account" => system::account(data),
@@ -118,6 +129,16 @@ fn main() {
         if let Err(message) = image::run(&std::env::args().skip(1).collect::<Vec<_>>()) {
             eprintln!("{message}");
             std::process::exit(2)
+        }
+        return;
+    }
+    if mode == "--finish-recovery" {
+        match recovery::finish() {
+            Ok(()) => println!("Verified installation complete"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(2);
+            }
         }
         return;
     }

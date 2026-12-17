@@ -35,10 +35,14 @@ fn cat() -> &'static Value {
         let mut catalog: Value =
             serde_json::from_str(include_str!("../resources/catalog.json")).unwrap();
         if ubuntu() {
-            catalog["desktops"].as_array_mut().unwrap().retain(|d| d["id"] != "deepin");
+            catalog["desktops"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|d| d["id"] != "deepin");
             catalog["kernels"].as_array_mut().unwrap().truncate(1);
             catalog["kernels"][0]["blurb"] = Value::from("Ubuntu LTS · linux-generic");
-            let package_tip = "Дополнительные программы из репозиториев Ubuntu можно установить через apt.";
+            let package_tip =
+                "Дополнительные программы из репозиториев Ubuntu можно установить через apt.";
             catalog["tip"][6] = Value::from(package_tip);
             catalog["strings"][package_tip] = serde_json::json!({
                 "en": "You can install more software from the Ubuntu repositories with apt.",
@@ -46,9 +50,27 @@ fn cat() -> &'static Value {
                 "es": "Puedes instalar más programas de los repositorios de Ubuntu con apt."
             });
             for (id, ru, en, pl, es) in [
-                ("dev", "Сборка, Python, Node.js, rustup и VS Code из Flathub.", "Build tools, Python, Node.js, rustup and VS Code from Flathub.", "Narzędzia kompilacji, Python, Node.js, rustup i VS Code z Flathub.", "Herramientas de compilación, Python, Node.js, rustup y VS Code de Flathub."),
-                ("gaming", "Lutris, Wine, GameMode, MangoHud, Gamescope и Steam из Flathub.", "Lutris, Wine, GameMode, MangoHud, Gamescope and Steam from Flathub.", "Lutris, Wine, GameMode, MangoHud, Gamescope i Steam z Flathub.", "Lutris, Wine, GameMode, MangoHud, Gamescope y Steam de Flathub."),
-                ("chat", "Telegram и Discord из Flathub.", "Telegram and Discord from Flathub.", "Telegram i Discord z Flathub.", "Telegram y Discord de Flathub."),
+                (
+                    "dev",
+                    "Сборка, Python, Node.js, rustup и VS Code из Flathub.",
+                    "Build tools, Python, Node.js, rustup and VS Code from Flathub.",
+                    "Narzędzia kompilacji, Python, Node.js, rustup i VS Code z Flathub.",
+                    "Herramientas de compilación, Python, Node.js, rustup y VS Code de Flathub.",
+                ),
+                (
+                    "gaming",
+                    "Lutris, Wine, GameMode, MangoHud, Gamescope и Steam из Flathub.",
+                    "Lutris, Wine, GameMode, MangoHud, Gamescope and Steam from Flathub.",
+                    "Lutris, Wine, GameMode, MangoHud, Gamescope i Steam z Flathub.",
+                    "Lutris, Wine, GameMode, MangoHud, Gamescope y Steam de Flathub.",
+                ),
+                (
+                    "chat",
+                    "Telegram и Discord из Flathub.",
+                    "Telegram and Discord from Flathub.",
+                    "Telegram i Discord z Flathub.",
+                    "Telegram y Discord de Flathub.",
+                ),
             ] {
                 for app in catalog["apps"].as_array_mut().unwrap() {
                     if app["id"] == id {
@@ -182,7 +204,7 @@ impl Wizard {
         if f.keep_windows {
             f.mode = "alongside".into();
         }
-        let mut wizard=Self {
+        let mut wizard = Self {
             capture: None,
             preferred_zoom: ctx.zoom_factor(),
             applied_zoom: ctx.zoom_factor(),
@@ -220,7 +242,8 @@ impl Wizard {
                 .to_owned(),
         };
         if !dry {
-            wizard.recover = recovery::load(&wizard.version, offline_available, wizard.f.keep_windows);
+            wizard.recover =
+                recovery::load(&wizard.version, offline_available, wizard.f.keep_windows);
         }
         wizard
     }
@@ -291,6 +314,7 @@ impl Wizard {
             1 => f.accepted,
             2 => {
                 self.scan.is_none()
+                    && self.inventory.recovery.is_empty()
                     && self.inventory.ram >= 1536
                     && self.inventory.suitable().next().is_some()
                     && !self.inventory.secure
@@ -300,11 +324,13 @@ impl Wizard {
             4 => {
                 self.scan.is_none()
                     && self.tool.is_none()
+                    && self.inventory.recovery.is_empty()
                     && f.disk_valid(&self.inventory.disks, self.uefi)
             }
             5 => f.offline || self.inventory.network,
             9 => {
-                (f.offline || (self.recheck.is_none() && self.inventory.network))
+                self.inventory.recovery.is_empty()
+                    && (f.offline || (self.recheck.is_none() && self.inventory.network))
                     && f.plan(&self.inventory.disks, self.uefi).is_some()
             }
             8 => f.account_valid(),
@@ -345,7 +371,9 @@ impl Wizard {
                             self.error = e;
                         }
                     }
-                    if !self.dry && self.error.is_empty() { recovery::clear(); }
+                    if !self.dry && self.error.is_empty() {
+                        recovery::clear();
+                    }
                     self.job = None;
                     self.page = 11;
                     self.show_log = !self.error.is_empty();
@@ -403,7 +431,13 @@ impl Wizard {
             if let Some(plan) = self.f.plan(&self.inventory.disks, self.uefi) {
                 if !self.dry && recovery::save(&self.f, &self.version).is_err() {
                     recovery::clear();
-                    self.warnings.push(tr(&self.f.lang,"Не удалось сохранить выбор программ для повтора.").into());
+                    self.warnings.push(
+                        tr(
+                            &self.f.lang,
+                            "Не удалось сохранить выбор программ для повтора.",
+                        )
+                        .into(),
+                    );
                 }
                 self.recover = None;
                 self.job = Some(process::install(ctx.clone(), plan, self.dry));

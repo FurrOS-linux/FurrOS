@@ -62,3 +62,4 @@ cmp "$tmp/plain" "$tmp/Release"
 )
 rm -- "$squash"
 python3 "$src/test-live-boot.py" "$PWD/$iso" "$tmp/casper" "$log"
+python3 "$src/test-installed.py" "$PWD/$iso" "$tmp/casper" "$log"

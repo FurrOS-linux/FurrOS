@@ -15,49 +15,12 @@ const PAGES: [&str; 9] = [
     "Производительность",
     "Восстановление",
 ];
-type Item = (&'static str, &'static str, &'static str);
-const APPS: &[Item] = &[
-    ("Firefox", "firefox", "firefox"),
-    ("Chromium", "chromium", "chromium-browser"),
-    ("VLC", "vlc", "vlc"),
-    ("OBS Studio", "obs-studio", "obs-studio"),
-    ("GIMP", "gimp", "gimp"),
-    ("Krita", "krita", "krita"),
-    ("Inkscape", "inkscape", "inkscape"),
-    ("Blender", "blender", "blender"),
-    ("LibreOffice", "libreoffice-fresh", "libreoffice"),
-    ("Thunderbird", "thunderbird", "thunderbird"),
-    ("FileZilla", "filezilla", "filezilla"),
-    ("Git", "git", "git"),
-    ("GameMode", "gamemode", "gamemode"),
-    (
-        "Профили питания",
-        "power-profiles-daemon",
-        "power-profiles-daemon",
-    ),
-];
-const SESSIONS: &[Item] = &[
-    (
-        "KDE Plasma",
-        "plasma-desktop plasma-nm konsole dolphin",
-        "kde-plasma-desktop",
-    ),
-    (
-        "GNOME",
-        "gnome-shell gnome-session nautilus gnome-terminal",
-        "gnome-session gnome-shell nautilus gnome-terminal",
-    ),
-    ("Xfce", "xfce4 xfce4-terminal", "xfce4 xfce4-terminal"),
-    (
-        "Hyprland",
-        "hyprland waybar kitty xdg-desktop-portal-hyprland",
-        "hyprland waybar kitty xdg-desktop-portal-hyprland",
-    ),
-    ("Cinnamon", "cinnamon nemo", "cinnamon-desktop-environment"),
-    ("MATE", "mate mate-terminal", "mate-desktop-environment"),
-    ("LXQt", "lxqt", "lxqt"),
-    ("Sway", "sway waybar foot", "sway waybar foot"),
-];
+#[path = "control_center/catalog.rs"]
+mod catalog;
+#[path = "control_center/firmware.rs"]
+mod firmware;
+use std::collections::BTreeSet;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Base {
     Arch,
@@ -97,7 +60,11 @@ fn live() -> bool {
     Path::new("/run/archiso").exists() || Path::new("/usr/share/furros/ubuntu-live").exists()
 }
 fn install(base: Base, index: usize) -> Option<Vec<&'static str>> {
-    let &(_, arch, ubuntu) = APPS.iter().chain(SESSIONS).nth(index)?;
+    let item = catalog::items()
+        .0
+        .iter()
+        .chain(&catalog::items().1)
+        .nth(index)?;
     let (mut cmd, pkgs) = match base {
         Base::Ubuntu => (
             vec![
@@ -106,22 +73,47 @@ fn install(base: Base, index: usize) -> Option<Vec<&'static str>> {
                 "--no-remove",
                 "install",
             ],
-            ubuntu,
+            &item.ubuntu,
         ),
         Base::Arch => (
             vec!["/usr/bin/sudo", "/usr/bin/pacman", "-S", "--needed"],
-            arch,
+            &item.arch,
         ),
         _ => return None,
     };
-    cmd.extend(pkgs.split_whitespace());
+    if pkgs.is_empty() {
+        return None;
+    }
+    if let [package] = pkgs.as_slice() {
+        if let Some(id) = package.strip_prefix('@') {
+            return Some(vec!["/usr/bin/flatpak", "install", "--user", "flathub", id]);
+        }
+    }
+    cmd.extend(pkgs.iter().map(String::as_str));
     Some(cmd)
 }
 fn action(id: &str, b: Base) -> Option<Vec<&'static str>> {
     if let Some(i) = id.strip_prefix("pkg-") {
         return install(b, i.parse().ok()?);
     }
+    if let Some(command) = firmware::action(id) {
+        return Some(command);
+    }
     Some(match id {
+        "logout" => logout_command()?,
+        "game-status" => vec!["/usr/bin/gamemoded", "-s"],
+        "hardware" => vec!["/usr/bin/lspci", "-nnk"],
+        "firmware" => vec!["/usr/bin/fwupdmgr", "get-devices"],
+        "disk-info" => vec!["/usr/bin/lsblk", "-o", "NAME,FSTYPE,SIZE,MOUNTPOINTS"],
+        "power-saver" | "balanced" | "performance" => vec![
+            "/usr/bin/powerprofilesctl",
+            "set",
+            match id {
+                "power-saver" => "power-saver",
+                "balanced" => "balanced",
+                _ => "performance",
+            },
+        ],
         "history" => vec![
             "/usr/bin/tail",
             "-n",
@@ -167,7 +159,15 @@ fn terminal(id: &str) -> io::Result<()> {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     println!("{}", cmd.join(" "));
-    if cmd[0] == "/usr/bin/sudo" {
+    if (cmd[0] == "/usr/bin/sudo" && !matches!(id, "snapshots" | "boot-check" | "repair-check"))
+        || id == "logout"
+        || matches!(cmd[0], "/usr/bin/flatpak" | "/usr/bin/powerprofilesctl")
+    {
+        if id == "logout" {
+            println!("Перед выходом сохрани открытые документы.");
+        } else if id == "repair" {
+            println!("FurrBoot обновит файлы на системном разделе EFI. Новая запись может стать первой в порядке загрузки.");
+        }
         println!("Подтвердить действие? [y/N]");
         let mut answer = String::new();
         io::stdin().read_line(&mut answer)?;
@@ -175,6 +175,7 @@ fn terminal(id: &str) -> io::Result<()> {
             return Ok(());
         }
     }
+    firmware::check(id)?;
     let status = Command::new(cmd[0]).args(&cmd[1..]).status()?;
     if !status.success() {
         return Err(io::Error::other(format!(
@@ -198,7 +199,10 @@ fn console(id: &str) -> io::Result<()> {
         ("/usr/bin/xfce4-terminal", "-x"),
         ("/usr/bin/x-terminal-emulator", "-e"),
         ("/usr/bin/kitty", "-e"),
-        ("/usr/bin/foot", "--"),
+        ("/usr/bin/foot", "-e"),
+        ("/usr/bin/alacritty", "-e"),
+        ("/usr/bin/kgx", "--"),
+        ("/usr/bin/mate-terminal", "-x"),
         ("/usr/bin/xterm", "-e"),
     ] {
         if Path::new(p).is_file() {
@@ -222,10 +226,61 @@ fn sessions() -> Vec<String> {
     names.dedup();
     names
 }
+fn logout_command() -> Option<Vec<&'static str>> {
+    let desktop = env::var("XDG_CURRENT_DESKTOP").ok()?.to_ascii_lowercase();
+    if desktop.contains("kde") {
+        let qdbus = ["/usr/bin/qdbus6", "/usr/lib/qt6/bin/qdbus"]
+            .into_iter()
+            .find(|p| Path::new(p).is_file())?;
+        Some(vec![
+            qdbus,
+            "org.kde.LogoutPrompt",
+            "/LogoutPrompt",
+            "promptLogout",
+        ])
+    } else if desktop.contains("cinnamon") {
+        Some(vec!["/usr/bin/cinnamon-session-quit", "--logout"])
+    } else if desktop.contains("gnome") {
+        Some(vec!["/usr/bin/gnome-session-quit", "--logout"])
+    } else if desktop.contains("xfce") {
+        Some(vec!["/usr/bin/xfce4-session-logout"])
+    } else {
+        None
+    }
+}
+fn appearance_tools() -> &'static [&'static str] {
+    let desktop = env::var("XDG_CURRENT_DESKTOP")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if desktop.contains("kde") {
+        &["/usr/bin/systemsettings"]
+    } else if desktop.contains("gnome") {
+        &["/usr/bin/gnome-control-center", "/usr/bin/gnome-tweaks"]
+    } else if desktop.contains("xfce") {
+        &["/usr/bin/xfce4-appearance-settings"]
+    } else if desktop.contains("cinnamon") {
+        &["/usr/bin/cinnamon-settings"]
+    } else if desktop.contains("lxqt") {
+        &["/usr/bin/lxqt-config-appearance"]
+    } else if desktop.contains("mate") {
+        &["/usr/bin/mate-appearance-properties"]
+    } else if desktop.contains("cosmic") {
+        &["/usr/bin/cosmic-settings"]
+    } else {
+        &["/usr/bin/nwg-look", "/usr/bin/lxappearance"]
+    }
+}
+
 struct Center {
     page: usize,
     query: String,
     note: String,
+    installed: Option<(BTreeSet<String>, BTreeSet<String>)>,
+    inventory: Option<std::sync::mpsc::Receiver<(BTreeSet<String>, BTreeSet<String>)>>,
+    power: String,
+    boot_entry: usize,
+    timeout: usize,
+    theme: usize,
     info: Vec<(&'static str, String)>,
     base: Base,
     live: bool,
@@ -236,6 +291,12 @@ impl Center {
             page: 0,
             query: String::new(),
             note: String::new(),
+            installed: None,
+            inventory: None,
+            power: String::new(),
+            boot_entry: 0,
+            timeout: 0,
+            theme: 0,
             info: vec![],
             base: base(),
             live: live(),
@@ -271,8 +332,36 @@ impl Center {
                     .into(),
             ),
             ("Сеанс", env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()),
+            (
+                "Тип сеанса",
+                env::var("XDG_SESSION_TYPE").unwrap_or_default(),
+            ),
+            (
+                "Режим загрузки",
+                if Path::new("/sys/firmware/efi").is_dir() {
+                    "UEFI"
+                } else {
+                    "BIOS"
+                }
+                .into(),
+            ),
+            (
+                "Файловая система",
+                output("/usr/bin/findmnt", &["-n", "-o", "FSTYPE", "/"]),
+            ),
             ("Диск", output("/usr/bin/df", &["-h", "/"])),
         ];
+    }
+    fn refresh_inventory(&mut self) {
+        if self.inventory.is_some() {
+            return;
+        }
+        let base = self.base;
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.inventory = Some(receiver);
+        std::thread::spawn(move || {
+            let _ = sender.send(catalog::installed(base));
+        });
     }
     fn result(&mut self, r: io::Result<()>) {
         self.note = match r {
@@ -282,8 +371,10 @@ impl Center {
     }
     fn task(&mut self, ui: &mut egui::Ui, label: &str, id: &str) {
         if let Some(cmd) = action(id, self.base) {
-            let enabled =
-                !self.live && Path::new(cmd[usize::from(cmd[0] == "/usr/bin/sudo")]).is_file();
+            let enabled = !self.live
+                && firmware::check(id).is_ok()
+                && Path::new(cmd[usize::from(cmd[0] == "/usr/bin/sudo")]).is_file()
+                && Path::new(cmd[0]).is_file();
             if ui
                 .add_enabled(enabled, egui::Button::new(label))
                 .on_hover_text(cmd.join(" "))
@@ -303,6 +394,63 @@ impl Center {
             if let Some(path) = found {
                 self.result(launch(path, &[]));
             }
+        }
+    }
+    fn boot_settings(&mut self, ui: &mut egui::Ui) {
+        let entries = firmware::loader_var("LoaderEntries");
+        if entries.is_empty() || !firmware::loader_var("LoaderInfo").starts_with("FurrBoot ") {
+            ui.label("Чтобы менять систему по умолчанию и таймер, загрузись через FurrBoot.");
+        } else {
+            for (label, variable, choices, selected) in [
+                (
+                    "Система по умолчанию",
+                    "LoaderEntryDefault",
+                    firmware::ENTRIES,
+                    &mut self.boot_entry,
+                ),
+                (
+                    "Таймер",
+                    "LoaderConfigTimeout",
+                    firmware::TIMEOUTS,
+                    &mut self.timeout,
+                ),
+            ] {
+                let current = firmware::loader_var(variable);
+                let current = choices
+                    .iter()
+                    .find(|row| row.2 == current)
+                    .map_or(current.as_str(), |row| row.1);
+                ui.label(format!("{label} · {current}"));
+                egui::ComboBox::from_id_salt(label)
+                    .selected_text(choices[*selected].1)
+                    .show_ui(ui, |ui| {
+                        for (i, row) in choices.iter().enumerate() {
+                            if choices != firmware::ENTRIES
+                                || row.2.is_empty()
+                                || entries.split('\0').any(|entry| row.2 == entry)
+                            {
+                                ui.selectable_value(selected, i, row.1);
+                            }
+                        }
+                    });
+            }
+            self.task(
+                ui,
+                "Применить систему",
+                firmware::ENTRIES[self.boot_entry].0,
+            );
+            self.task(ui, "Применить таймер", firmware::TIMEOUTS[self.timeout].0);
+        }
+        if Path::new("/sys/firmware/efi/efivars").is_dir() {
+            ui.label(format!("Тема при загрузке · {}", firmware::theme()));
+            egui::ComboBox::from_id_salt("boot-theme")
+                .selected_text(firmware::THEMES[self.theme].1)
+                .show_ui(ui, |ui| {
+                    for (i, row) in firmware::THEMES.iter().enumerate() {
+                        ui.selectable_value(&mut self.theme, i, row.1);
+                    }
+                });
+            self.task(ui, "Применить тему", firmware::THEMES[self.theme].0);
         }
     }
     fn show(&mut self, ui: &mut egui::Ui) {
@@ -326,6 +474,8 @@ impl Center {
                 self.task(ui, "Показать снимки Snapper", "snapshots");
             }
             2 => {
+                self.task(ui, "Устройства PCI и используемые модули", "hardware");
+                self.task(ui, "Поддерживаемые устройства fwupd", "firmware");
                 if self.base == Base::Ubuntu {
                     self.task(ui, "Найти совместимые драйверы", "drivers");
                     self.task(ui, "Установить рекомендованные драйверы", "driver-install");
@@ -341,28 +491,85 @@ impl Center {
                 let desktop = self.page == 4;
                 if desktop {
                     ui.label(format!("Доступные сеансы · {}", sessions().join(", ")));
-                    ui.label("После установки выйди из системы и выбери сеанс на экране входа. Сохрани текущий менеджер входа, если появится запрос. Для автологина сначала отключи автоматический вход.");
+                    ui.label("На экране входа открой меню сеансов и выбери рабочий стол. Сохрани текущий менеджер входа, если при установке появится запрос. Если настроен автовход, сначала отключи его в настройках экрана входа.");
+                    self.task(ui, "Выйти к экрану входа", "logout");
                 } else {
-                    ui.text_edit_singleline(&mut self.query);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.query)
+                            .hint_text("Название или имя пакета"),
+                    );
                 }
-                ui.label("Установка из подключённых репозиториев. Проверь список зависимостей в терминале. Доступность зависит от основы и подключённых источников.");
-                let items = if desktop { SESSIONS } else { APPS };
-                for (i, (name, _, _)) in items.iter().enumerate() {
-                    if !desktop && !name.to_lowercase().contains(&self.query.to_lowercase()) {
+                if self.installed.is_none() && self.inventory.is_none() {
+                    self.refresh_inventory();
+                }
+                if ui
+                    .add_enabled(
+                        self.inventory.is_none(),
+                        egui::Button::new("Обновить состояние пакетов"),
+                    )
+                    .clicked()
+                {
+                    self.refresh_inventory();
+                }
+                ui.label("Пакеты из подключённых репозиториев и Flathub. Проверь зависимости в терминале.");
+                let (apps, sessions) = catalog::items();
+                let items = if desktop { sessions } else { apps };
+                let query = self.query.to_lowercase();
+                let mut count = 0;
+                for (i, item) in items.iter().enumerate() {
+                    let pkgs = match self.base {
+                        Base::Arch => &item.arch,
+                        Base::Ubuntu => &item.ubuntu,
+                        Base::Unknown => continue,
+                    };
+                    if !desktop
+                        && !item.name.to_lowercase().contains(&query)
+                        && !pkgs.iter().any(|name| name.to_lowercase().contains(&query))
+                    {
                         continue;
                     }
-                    let idx = if desktop { APPS.len() + i } else { i };
-                    ui.horizontal_wrapped(|ui| {
-                        self.task(ui, &format!("Установить · {name}"), &format!("pkg-{idx}"));
-                        if let Some(cmd) = install(self.base, idx) {
-                            ui.weak(cmd[4..].join(" "));
+                    if pkgs.is_empty() && !desktop {
+                        continue;
+                    }
+                    count += 1;
+                    let idx = if desktop { apps.len() + i } else { i };
+                    let status = match (&self.installed, pkgs.is_empty()) {
+                        (_, true) => "Для этой основы нет набора пакетов",
+                        (None, false) => "Проверка…",
+                        (Some((system, flatpak)), false) => {
+                            let n = pkgs
+                                .iter()
+                                .filter(|name| {
+                                    name.strip_prefix('@').map_or_else(
+                                        || system.contains(name.as_str()),
+                                        |id| flatpak.contains(id),
+                                    )
+                                })
+                                .count();
+                            if n == pkgs.len() {
+                                "Установлено"
+                            } else if n > 0 {
+                                "Установлено частично"
+                            } else {
+                                "Доступно к установке при наличии в источнике"
+                            }
                         }
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(&item.name);
+                        ui.weak(status);
+                        if status != "Установлено" && !pkgs.is_empty() {
+                            self.task(ui, "Установить", &format!("pkg-{idx}"));
+                        }
+                        ui.weak(pkgs.join(" · "));
                     });
+                }
+                if count == 0 {
+                    ui.label("Совпадений нет.");
                 }
             }
             5 => {
-                self.gui(ui, "Система по умолчанию и таймер", &[UPDATE]);
-                ui.label("Для выбора темы нажми T в меню FurrBoot при загрузке. Выбор сохраняется в UEFI.");
+                self.boot_settings(ui);
                 self.task(ui, "Проверить меню", "boot-check");
             }
             6 => {
@@ -371,46 +578,44 @@ impl Center {
                     "Обои и оформление FurrOS",
                     &["/usr/local/bin/furros-customization"],
                 );
-                self.gui(
-                    ui,
-                    "Цвета, курсоры и темы",
-                    &[
-                        "/usr/bin/systemsettings",
-                        "/usr/bin/gnome-control-center",
-                        "/usr/bin/xfce4-settings-manager",
-                        "/usr/bin/lxqt-config",
-                        "/usr/bin/mate-control-center",
-                    ],
-                );
+                self.gui(ui, "Цвета, курсоры и темы", appearance_tools());
+                if env::var("XDG_CURRENT_DESKTOP")
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+                    .contains("gnome")
+                {
+                    self.gui(
+                        ui,
+                        "Курсор, значки и оформление GNOME",
+                        &["/usr/bin/gnome-tweaks"],
+                    );
+                }
             }
             7 => {
-                ui.label("Профиль питания");
+                ui.label(format!(
+                    "Текущий профиль · {}",
+                    if self.power.is_empty() {
+                        "—"
+                    } else {
+                        &self.power
+                    }
+                ));
+                if ui.button("Проверить профиль").clicked() {
+                    self.power = output("/usr/bin/powerprofilesctl", &["get"]);
+                }
                 for (label, mode) in [
                     ("Экономия", "power-saver"),
                     ("Баланс", "balanced"),
                     ("Производительность", "performance"),
                 ] {
-                    if ui
-                        .add_enabled(
-                            !self.live && Path::new("/usr/bin/powerprofilesctl").exists(),
-                            egui::Button::new(label),
-                        )
-                        .clicked()
-                    {
-                        self.note = match Command::new("/usr/bin/powerprofilesctl")
-                            .args(["set", mode])
-                            .output()
-                        {
-                            Ok(o) if o.status.success() => label.into(),
-                            Ok(o) => String::from_utf8_lossy(&o.stderr).into_owned(),
-                            Err(e) => e.to_string(),
-                        };
-                    }
+                    self.task(ui, label, mode);
                 }
                 ui.label("Для игры в Steam задай параметры запуска gamemoderun %command%. GameMode и профили питания доступны в разделе приложений.");
+                self.task(ui, "Активность GameMode", "game-status");
                 self.task(ui, "Проверить GameMode", "game");
             }
             _ => {
+                ui.label("Для снимков нужен корневой раздел Btrfs с конфигурацией Snapper root.");
                 self.task(ui, "Создать снимок Btrfs", "snapshot");
                 self.task(ui, "Список снимков", "snapshots");
                 self.gui(
@@ -419,15 +624,37 @@ impl Center {
                     &["/usr/bin/btrfs-assistant"],
                 );
                 self.task(ui, "Ошибки текущей загрузки", "diagnose");
+                self.task(ui, "Диски и точки монтирования", "disk-info");
                 self.task(ui, "Проверить меню FurrBoot", "boot-check");
                 self.task(ui, "Пересобрать меню FurrBoot", "boot");
-                ui.label("Пересборка обновляет меню и копии ядер. Для восстановления удалённой записи UEFI используй мастер FurrBoot в Windows.");
+                self.task(
+                    ui,
+                    "Проверить восстановление файла и записи UEFI",
+                    "repair-check",
+                );
+                self.task(ui, "Восстановить файл и запись FurrBoot в UEFI", "repair");
+                ui.label("На BIOS доступна пересборка меню. Восстановление BIOS с повреждённым загрузочным сектором выполняется из Live USB.");
             }
         }
     }
 }
 impl eframe::App for Center {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        if let Some(receiver) = &self.inventory {
+            match receiver.try_recv() {
+                Ok(data) => {
+                    self.installed = Some(data);
+                    self.inventory = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.installed = Some(Default::default());
+                    self.inventory = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(150))
+                }
+            }
+        }
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading(
                 RichText::new("FurrOS  /  Центр управления")
@@ -494,15 +721,16 @@ mod tests {
             assert!(action(id, Base::Arch).is_none());
         }
         assert!(install(Base::Unknown, 0).is_none());
-        for idx in 0..APPS.len() + SESSIONS.len() {
-            for b in [Base::Arch, Base::Ubuntu] {
-                let cmd = install(b, idx).unwrap();
-                assert!(cmd.len() > 4);
-                assert!(cmd[4..]
-                    .iter()
-                    .all(|p| p.bytes().all(|v| v.is_ascii_alphanumeric() || v == b'-')));
-            }
+        let (apps, sessions) = catalog::items();
+        for idx in 0..apps.len() + sessions.len() {
+            let cmd = install(Base::Arch, idx).unwrap();
+            assert_eq!(
+                cmd[..4],
+                ["/usr/bin/sudo", "/usr/bin/pacman", "-S", "--needed"]
+            );
         }
+        assert!(action("timeout-15", Base::Arch).is_none());
+        assert!(action("theme-neon;reboot", Base::Arch).is_none());
     }
     #[test]
     fn render_pages() {

@@ -2,7 +2,7 @@ name: Build FurrOS ISO
 
 on:
   push:
-    tags-ignore: ['downloader/**', 'packages/**', 'installer/**', 'furrboot/**']
+    tags-ignore: ['downloader/**', 'downloader-combined/**', 'packages/**', 'installer/**', 'furrboot/**']
     branches: ['**']
     paths-ignore:
       - 'src/downloader/**'
@@ -65,6 +65,33 @@ jobs:
           python-version: '3.13'
       - run: 'python -m pip install --only-binary=:all: -r src/downloader/requirements-build.txt'
       - run: python -m unittest discover -s src/downloader/tests
+
+  package-transitions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        versions:
+          - "4.2 4.3 4.3.2 4.3.2.1 4.5"
+          - "4.3 4.3.2.1 4.5"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check signed updates in a disposable Arch container
+        env:
+          VERSIONS: ${{ matrix.versions }}
+        run: |
+          set -euo pipefail
+          image=archlinux@sha256:25f10772416c8021a1a6bbdc2598c76b71645cc405335b52c02d13bdf37059a3
+          if ! docker pull "$image"; then
+            image="mirror.gcr.io/library/$image"
+            docker pull "$image"
+          fi
+          read -ra chain <<< "$VERSIONS"
+          docker run --rm --pull=never --mount "type=bind,source=$PWD/tools/migration/test_signed_chain.sh,target=/check.sh,readonly" \
+            "$image" bash /check.sh --disposable-container "${chain[@]}"
 
   iso:
     needs: [tests, windows-downloader]

@@ -7,7 +7,8 @@ param(
     [switch]$UseReleaseManifest,
     [switch]$FolderBuild,
     [switch]$PublicChannel,
-    [switch]$CombinedChannels
+    [switch]$CombinedChannels,
+    [string]$CombinedPublisherSha256
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -16,15 +17,22 @@ $local = $PSBoundParameters.ContainsKey('LocalIso')
 if ($CombinedChannels -and (-not $PublicChannel -or -not $LiveBundle -or -not $LiveEfiTemplate)) {
     throw 'CombinedChannels requires PublicChannel, LiveBundle, and LiveEfiTemplate'
 }
+if ($PSBoundParameters.ContainsKey('CombinedPublisherSha256') -and
+    (-not $CombinedChannels -or $FolderBuild -or $CombinedPublisherSha256 -cnotmatch '^[0-9a-f]{64}$')) {
+    throw 'CombinedPublisherSha256 requires a combined portable build and a lowercase SHA-256 certificate fingerprint'
+}
 if ($PublicChannel) {
     if ($local) { throw 'Public builds cannot pin a Local QA ISO' }
-    $version = (Get-Content (Join-Path $src 'VERSION') -Raw).Trim()
+    $versionFile = if ($CombinedChannels) { 'VERSION.combined' } else { 'VERSION' }
+    $version = (Get-Content (Join-Path $src $versionFile) -Raw).Trim()
     if ($version -cnotmatch '^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$') {
         throw 'Expected a three-part downloader version'
     }
     $numbers = @($version.Split('.') | ForEach-Object { [int]$_ }) + 0
     $flags = 0
-    $name = if ($CombinedChannels) { 'FurrOS-Downloader-4.3.2.1-4.5' } else { "FurrOS-Downloader-$version" }
+    $name = if ($CombinedPublisherSha256) { "FurrOS-Downloader-4.3.2.1-4.5-$version" }
+    elseif ($CombinedChannels) { 'FurrOS-Downloader-4.3.2.1-4.5' }
+    else { "FurrOS-Downloader-$version" }
 } else {
     $version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
     if ($version -eq '1.0-beta.4.5') {
@@ -90,7 +98,9 @@ if ($osVersion -eq '1.0-beta.4.5' -and -not $local -and (-not $PublicChannel -or
         @"
 import furros_dl_core
 import furros_dl_live
+import furros_dl_update
 from furros_downloader_gui import public_entry
+furros_dl_update.COMBINED_PUBLISHER_SHA256 = "$CombinedPublisherSha256"
 furros_dl_live.DIRECT = True
 furros_dl_live.COMBINED = $combined
 furros_dl_live.PINS = {

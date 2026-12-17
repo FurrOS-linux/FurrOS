@@ -1,19 +1,24 @@
+import base64
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import furros_dl_update as updater
 
 
-def release(version, *, draft=False, prerelease=False):
-    tag = f"downloader/v{version}"
-    name = f"FurrOS-Downloader-{version}.exe"
+def release(version, *, draft=False, prerelease=False, combined=False):
+    namespace = "downloader-combined" if combined else "downloader"
+    prefix = "FurrOS-Downloader-4.3.2.1-4.5" if combined else "FurrOS-Downloader"
+    tag = f"{namespace}/v{version}"
+    name = f"{prefix}-{version}.exe"
     return {"tag_name": tag, "draft": draft, "prerelease": prerelease, "assets": [{
         "name": name, "state": "uploaded", "size": 6,
         "browser_download_url": f"{updater.DOWNLOADS}/{tag}/{name}",
@@ -39,6 +44,22 @@ class UpdateSelectionTests(unittest.TestCase):
         item["assets"][0]["browser_download_url"] = "https://example.com/update.exe"
         with self.assertRaises(updater.UpdateError):
             updater.select_update([item], "1.0.0")
+
+    def test_combined_and_standalone_versions_are_independent(self):
+        combined = release("1.2.0", combined=True)
+        standalone = release("10.0.0")
+        update = updater.select_update([combined, standalone], "1.1.0", combined=True)
+        self.assertEqual(update.version, "1.2.0")
+        self.assertEqual(updater.select_update([combined, standalone], "1.1.0").version, "10.0.0")
+        self.assertIsNone(updater.select_update([combined], "1.2.0", combined=True))
+        with self.assertRaises(updater.UpdateError):
+            updater.validate_update(update, "1.1.0")
+
+    def test_combined_rejects_missing_digest(self):
+        item = release("2.0.0", combined=True)
+        del item["assets"][0]["digest"]
+        with self.assertRaises(updater.UpdateError):
+            updater.select_update([item], "1.0.0", combined=True)
 
     def test_download_size_must_match(self):
         update = updater.select_update([release("2.0.0")], "1.0.0")
@@ -113,6 +134,36 @@ class UpdateInstallationTests(unittest.TestCase):
         ):
             with self.assertRaises(updater.UpdateError):
                 updater.install(self.installed, self.update)
-        inspect.assert_called_once_with(self.installed.resolve())
+        inspect.assert_called_once_with(self.installed.resolve(), False)
         launch.assert_not_called()
         self.assertFalse(self.target.exists())
+
+
+@unittest.skipUnless(os.name == "nt", "Windows Authenticode inspection")
+class CombinedSignatureTests(unittest.TestCase):
+    def test_requires_pinned_release_certificate_and_signed_version_metadata(self):
+        certificate = b"example DER certificate"
+        publisher = hashlib.sha256(certificate).hexdigest()
+        info = {
+            "certificate": base64.b64encode(certificate).decode(),
+            "name": "FurrOS-Downloader-4.3.2.1-4.5-2.0.0.exe",
+            "subject": "CN=Release publisher",
+            "product": "FurrOS",
+            "version": "2.0.0",
+            "fileVersion": "2.0.0",
+            "fileParts": [2, 0, 0, 0],
+            "productParts": [2, 0, 0, 0],
+        }
+        with patch.object(updater, "COMBINED_PUBLISHER_SHA256", publisher), patch.object(updater.subprocess, "run") as run:
+            run.return_value = SimpleNamespace(stdout=json.dumps(info))
+            self.assertEqual(updater.inspect_signed(Path("update.exe"), True), ("2.0.0", publisher))
+            for bad in (
+                {"subject": "CN=Test Certificate for FurrOS Downloader"},
+                {"certificate": base64.b64encode(b"other publisher").decode()},
+                {"name": "FurrOS-Downloader-2.0.0.exe"},
+                {"fileVersion": "1.0.0"},
+                {"fileParts": [1, 0, 0, 0]},
+            ):
+                with self.subTest(bad=bad), self.assertRaises(updater.UpdateError):
+                    run.return_value = SimpleNamespace(stdout=json.dumps({**info, **bad}))
+                    updater.inspect_signed(Path("update.exe"), True)
