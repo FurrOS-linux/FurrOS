@@ -82,7 +82,7 @@ class UpdateInstallationTests(unittest.TestCase):
         ):
             with self.assertRaises(OSError):
                 updater.install(self.installed, self.update)
-        launch.assert_called_once_with(self.target, self.update, ("2.0.0", "publisher"))
+        launch.assert_called_once_with(self.target.resolve(strict=True), self.update, ("2.0.0", "publisher"))
         self.assertEqual(self.target.read_bytes(), b"signed")
         self.assertEqual(self.installed.read_bytes(), b"old")
 
