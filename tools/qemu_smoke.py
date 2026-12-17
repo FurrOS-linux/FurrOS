@@ -14,7 +14,7 @@ ExecStart=/bin/bash -c "modprobe qemu_fw_cfg && bash /sys/firmware/qemu_fw_cfg/b
 """
 HEADER = """set -eu
 echo QA_STARTED
-trap 'echo QA_FAILED; systemctl poweroff; exit 1' ERR
+trap 'if [ $? -ne 0 ]; then echo QA_FAILED; systemctl poweroff; fi' EXIT
 """
 SYSTEM_CHECK = """
 test ! -d /run/archiso

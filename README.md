@@ -29,7 +29,7 @@ EXE 4.5 подписан тестовым сертификатом SignPath. Win
 
 ## Обновление установленной системы
 
-С FurrOS 4.3.2 можно обновить семь базовых пакетов Arch до R4b по [инструкции мигратора](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4). В FurrOS 4.2 штатное обновление оставляет систему на закреплённом репозитории. Для FurrOS 4.2 и более ранних версий проверьте совместимость в [инструкции к выпуску 4.3.2](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2). Переход на Ubuntu 26.04 LTS выполняется установкой из образа 4.5.
+С FurrOS 4.3 и 4.3.2 можно [обновить семь базовых пакетов Arch до R4b](tools/migration/R4.md). На 4.2 команда `furros-update` использует закреплённый репозиторий. Для 4.2 и более ранних установок сначала [проверьте совместимость и завершите переход на 4.3](tools/migration/README.md), затем перезагрузитесь и запустите мигратор R4b. Переход на Ubuntu 26.04 LTS выполняется установкой из образа 4.5.
 
 [furros.xyz](https://furros.xyz/) · [Telegram](https://t.me/FurrOS_Linux) · [Discord](https://discord.gg/ZA3GuBYKwG)
 

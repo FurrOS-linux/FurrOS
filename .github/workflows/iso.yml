@@ -79,11 +79,38 @@ jobs:
         run: |
           set -euo pipefail
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          # Keep the same digest if Docker Hub rate-limits the runner.
+          if ! docker pull --platform linux/amd64 "$ARCH_IMAGE"; then
+            ARCH_IMAGE="mirror.gcr.io/library/$ARCH_IMAGE"
+            docker pull --platform linux/amd64 "$ARCH_IMAGE"
+          fi
+          test "$(tr -d '\r\n' < VERSION)" = 1.0-beta.4.5
+          fetch_repo() {
+            local edition=$1 digest=$2 zone
+            local dest="$RUNNER_TEMP/packages-$1" archive="$RUNNER_TEMP/packages-$1.tar"
+            mkdir "$dest"
+            for zone in xyz ru online; do
+              if curl --proto '=https' -fsSL --connect-timeout 12 --max-time 900 --speed-limit 102400 --speed-time 45 \
+                "https://furros.$zone/downloads/releases/v1.0-beta.4.5/arch-$edition-4.5-r4.tar" -o "$archive" &&
+                echo "$digest  $archive" | sha256sum -c -; then
+                tar -xf "$archive" --no-same-owner -C "$dest"
+                rm -- "$archive"
+                return 0
+              fi
+            done
+            echo "Failed to fetch verified $edition packages" >&2
+            return 1
+          }
+          fetch_repo lite 3f44e5583a732399bd8ec2dba286e8bfcc0c5a4ed5068cae81ca02882bb60f43
+          fetch_repo offline b8f23185fb725cf4d1b7b80ca41a4415215598f70c7cb4d14ef10951e90cd507
           build() {
             mkdir -p "$1"
-            docker run --rm --privileged --platform linux/amd64 \
+            docker run --pull=never --rm --privileged --platform linux/amd64 \
               --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
               --mount "type=bind,source=$1,target=/out" \
+              --mount "type=bind,source=$RUNNER_TEMP/packages-$2,target=/packages,readonly" \
+              --env FURROS_SIGNED_REPO_DIR=/packages \
+              --env FURROS_REPO_SIGNER=5F0751FABFB70AB57362FFB4B72F620D0762C85A \
               --env SOURCE_DATE_EPOCH --env FURROS_ARCH_SNAPSHOT --env "FURROS_ISO_EDITION=$2" "$ARCH_IMAGE" bash -euo pipefail -c '
                 printf "Server = https://archive.archlinux.org/repos/%s/\$repo/os/\$arch\n" "$FURROS_ARCH_SNAPSHOT" > /etc/pacman.d/mirrorlist
                 pacman-key --init
@@ -110,7 +137,7 @@ jobs:
           for edition in lite offline; do
             directory="$RUNNER_TEMP/furros-iso/$edition"
             python3 tools/verify_release_payload.py --iso "$directory/"*.iso --version "$version" \
-              --repository source --against-checkout > "$directory/release-payload.json"
+              --repository signed --against-checkout > "$directory/release-payload.json"
           done
       - name: Check installation and first boot
         if: inputs.smoke || startsWith(github.ref, 'refs/tags/v')

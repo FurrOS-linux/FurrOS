@@ -1,6 +1,6 @@
 {
   "pkgver": "1.0.r202612150306",
-  "pkgrel": 3,
+  "pkgrel": 4,
   "description": "FurrOS look: themes, boot splash, login screen, fonts, settings",
   "dependencies": [
     "bash",
