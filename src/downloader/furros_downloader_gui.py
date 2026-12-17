@@ -1388,6 +1388,8 @@ class DownloadPage(Page):
             self.disc.set_value(frac)
 
     def set_mode(self, stage):
+        if stage != "download":
+            self.note.clear()
         if stage == "download":
             self.stage.setText(self.download_title)
             self.lapa.set_image("lapa-timer.png")
@@ -1432,7 +1434,7 @@ class DownloadPage(Page):
         text = T(ru, en)
         if en.startswith("Connection"):
             self.note.setText("⚠ " + text)
-        elif en.startswith("Checking ISO download mirrors"):
+        elif en.startswith(("Checking ISO download mirrors", "Available mirrors", "Source speeds")):
             self.note.setText(text)
         else:
             self.note.setText("")

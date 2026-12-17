@@ -814,20 +814,26 @@ class Job:
                       "Mirrors unavailable. Trying GitHub. Check proxy or VPN settings.")
         return urls
 
-    def _mirror_piece(self, urls, base, size, dest, report, check, failed=None, asset_url=None, slow=None):
+    def _mirror_piece(self, urls, base, size, dest, report, check, failed=None, asset_url=None,
+                      slow=None, source=None, allowed=None):
         # The mirrors serve one ISO. Convert part-relative resume offsets to ISO offsets.
         # A CDN can ignore Range transiently. Retry once after rotating
         # through all verified mirrors, keeping the strict Content-Range check.
         for url in ([asset_url] if asset_url else []) + urls * 2:
             check()
+            if allowed and not allowed(url):
+                continue
             have = dest.stat().st_size if dest.is_file() else 0
             if have >= size:
                 return have == size
             try:
                 offset, length = (0, size) if url == asset_url else (base, self.b.size)
                 with open_range(url, None, offset + have, offset + size - 1, length, timeout=12) as response:
+                    if source:
+                        source(urllib.parse.urlsplit(url).hostname)
                     with dest.open("ab") as stream:
-                        start = last = time.monotonic()
+                        start = time.monotonic()
+                        last = 0.0
                         got = 0
                         while have + got < size:
                             check()
@@ -849,6 +855,9 @@ class Job:
             except TRANSFER_ERRORS as exc:
                 if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EACCES, errno.EPERM, errno.EROFS):
                     raise
+            finally:
+                if source:
+                    source(None)
             if failed:
                 failed(url)
         return False
@@ -860,6 +869,9 @@ class Job:
         counts = {n: min(path.stat().st_size, self.b.assets[n]["size"]) if path.is_file() else 0
                   for n, path in transfers.items()}
         rates = {}
+        sources = {}
+        excluded = set()
+        last_sources = 0.0
         urls = self._iso_sources(want) if any(SHA256.fullmatch(self.part_hash(n, want)) for n in pending) else []
         offsets = {}
         pos = 0
@@ -891,11 +903,47 @@ class Job:
                 failures[url] += 1
 
         def fetch(name):
-            def report(stage, count, total, speed):
+            contributors = set()
+
+            def source(host):
                 with lock:
+                    sources[name] = host
+                    rates[name] = 0
+
+            def allowed(url):
+                with lock:
+                    return urllib.parse.urlsplit(url).hostname not in excluded
+
+            def report(stage, count, total, speed):
+                nonlocal last_sources
+                with lock:
+                    host = sources.get(name)
+                    if host and host != "github.com" and count > counts[name]:
+                        contributors.add(host)
                     counts[name] = count
                     rates[name] = speed
                     self.progress("download", sum(counts.values()), total, sum(rates.values()))
+                    now = time.monotonic()
+                    if now - last_sources >= 1:
+                        grouped = {}
+                        for part, host in sources.items():
+                            if host:
+                                rate, streams = grouped.get(host, (0, 0))
+                                grouped[host] = (rate + rates.get(part, 0), streams + 1)
+                        if grouped:
+                            def stats(ru):
+                                unit = "с" if ru else "s"
+                                return " · ".join(f"{host} {human(rate, ru)}/{unit} (×{streams})"
+                                                  for host, (rate, streams) in sorted(grouped.items()))
+                            self.note(f"Скорость по источникам · {stats(True)}", f"Source speeds · {stats(False)}")
+                        last_sources = now
+
+            def github():
+                source("github.com")
+                try:
+                    self._download(name, dest, 0, report=report, check=check)
+                finally:
+                    source(None)
 
             dest = transfers[name]
             size = self.b.assets[name]["size"]
@@ -916,20 +964,25 @@ class Job:
                 mirrored = self._mirror_piece(
                     candidates, base, size, dest, report, check,
                     lambda url: failed("github" if url == asset else url),
-                    asset if primary == "github" else None, slow)
+                    asset if primary == "github" else None, slow, source, allowed)
             finally:
                 with lock:
                     if primary:
                         active[primary] -= 1
             if not mirrored:
-                self._download(name, dest, 0, report=report, check=check)
+                github()
             report("download", size, self.b.size, 0)
             if not digest or sha256_file(dest, lambda *_: check()) == digest:
                 return
+            with lock:
+                # A mixed part cannot identify which contributor supplied the
+                # bad bytes. Use GitHub for the retry and quarantine those
+                # sources for the rest of this download.
+                excluded.update(contributors)
             dest.unlink(missing_ok=True)
             if candidates:
                 check()
-                self._download(name, dest, 0, report=report, check=check)
+                github()
                 if sha256_file(dest, lambda *_: check()) == digest:
                     report("download", size, self.b.size, 0)
                     return

@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QPoint, QProcess, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPixmap
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
@@ -17,6 +17,11 @@ from furros_academy import SHARE, ui_lang  # noqa: E402
 from furros_ssh_setup import SshSetup, setup_available, translate  # noqa: E402
 
 DISCORD, TELEGRAM = "https://discord.gg/ZA3GuBYKwG", "https://t.me/FurrOS_Linux"
+UPDATE_CENTER = "/usr/lib/furros/update-center/center.py"
+UPDATE_LABEL = {
+    "ru": "Центр обновлений FurrOS", "en": "FurrOS Update Center",
+    "pl": "Centrum aktualizacji FurrOS", "es": "Centro de actualizaciones de FurrOS",
+}
 
 # (image, title, text) per page; the last page also gets the Discord / Telegram links
 T = {
@@ -168,6 +173,10 @@ class Welcome(QDialog):
                                      or "--all" in sys.argv])
         for index, (img, title, text) in enumerate(self.t["pages"]):
             page = self.page(img, title, text)
+            if index == 1 and os.access(UPDATE_CENTER, os.X_OK):
+                update = QPushButton(UPDATE_LABEL.get(lang, UPDATE_LABEL["en"]), cursor=Qt.PointingHandCursor)
+                update.clicked.connect(lambda: QProcess.startDetached(UPDATE_CENTER))
+                page.layout().insertWidget(page.layout().count() - 1, update, 0, Qt.AlignLeft)
             if index == 1 and setup_available():
                 setup = QPushButton(translate(lang, "title"), cursor=Qt.PointingHandCursor)
                 setup.clicked.connect(lambda: SshSetup(lang, self).exec())

@@ -1110,6 +1110,12 @@ impl Wizard {
                                 .text(tr(l, "Уменьшить NTFS на"))
                                 .suffix(" GiB"),
                         );
+                        if let Some(size) = part["size"].as_u64() {
+                            let allocated = f.give.saturating_mul(GIB);
+                            if allocated > 0 && allocated < size && f.give <= max {
+                                ntfs_allocation(ui, l, size, allocated);
+                            }
+                        }
                     }
                 }
             }
@@ -1706,6 +1712,29 @@ impl Wizard {
             });
         }
     }
+}
+
+fn ntfs_allocation(ui: &mut egui::Ui, lang: &str, size: u64, allocated: u64) {
+    let remaining = size - allocated;
+    ui.label(format!("{} · NTFS · {:.1} GiB", tr(lang, "До установки"), size as f64 / GIB as f64));
+    let (before, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 8.0), egui::Sense::hover());
+    ui.painter().rect_filled(before, 0.0, DIM);
+    ui.label(tr(lang, "После установки"));
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(DIM, format!("NTFS · {:.1} GiB", remaining as f64 / GIB as f64));
+        ui.colored_label(AQUA, format!("FurrOS · {:.1} GiB", allocated as f64 / GIB as f64));
+    });
+    let (bar, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 8.0), egui::Sense::hover());
+    let split = bar.left() + bar.width() * (remaining as f64 / size as f64) as f32;
+    ui.painter().rect_filled(bar, 0.0, AQUA);
+    ui.painter().rect_filled(
+        egui::Rect::from_min_max(bar.min, egui::pos2(split, bar.bottom())),
+        0.0,
+        DIM,
+    );
+    response.on_hover_text(tr(lang, "Размер разделов после уменьшения NTFS"));
 }
 
 #[cfg(test)]

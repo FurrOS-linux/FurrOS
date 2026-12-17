@@ -64,6 +64,28 @@ class BuildEditionTests(unittest.TestCase):
             self.assertEqual(job._iso_sources(want), [])
             req.assert_not_called()
 
+    def test_corrupted_part_excludes_the_source_for_later_parts(self):
+        pieces = [b"abc", b"def"]
+        self.add_parts(self.lite, [len(piece) for piece in pieces])
+        for asset, piece in zip(self.release["assets"], pieces):
+            asset["digest"] = "sha256:" + hashlib.sha256(piece).hexdigest()
+        build = core.Build(self.release, None)
+        mirror = "https://mirror.test/example.iso"
+        with tempfile.TemporaryDirectory() as folder:
+            job = core.Job(build, folder)
+            targets = {name: Path(folder) / name for name in build.pieces}
+
+            def github(name, dest, *_args, **_kwargs):
+                dest.write_bytes(pieces[build.pieces.index(name)])
+
+            with patch.object(core, "RANGE_WORKERS", 1), patch.object(job, "_iso_sources", return_value=[mirror]), \
+                    patch.object(core, "open_range", return_value=io.BytesIO(b"bad")) as read, \
+                    patch.object(job, "_download", side_effect=github) as fallback:
+                job._download_parts(build.pieces, targets, hashlib.sha256(b"".join(pieces)).hexdigest())
+            read.assert_called_once()
+            self.assertEqual(fallback.call_count, 2)
+            self.assertEqual([path.read_bytes() for path in targets.values()], pieces)
+
     def test_nonconsecutive_resume_spreads_requests_across_mirrors(self):
         data = bytes(range(100))
         self.add_parts(self.lite, [25] * 4)

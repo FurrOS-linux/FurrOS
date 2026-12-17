@@ -88,6 +88,12 @@ def readiness():
 
 COPY = {
     "title": ("FurrOS Update Center", "Центр обновлений FurrOS"),
+    "drivers": ("Driver recommendations", "Рекомендации по драйверам"),
+    "no_drivers": ("No additional drivers were recommended.", "Дополнительные драйверы не рекомендованы."),
+    "apps": ("Open app store", "Открыть магазин приложений"),
+    "appearance": ("Appearance", "Оформление"),
+    "mirrors": ("Mirror status", "Состояние зеркал"),
+    "open_failed": ("Could not open the selected tool.", "Не удалось открыть выбранную программу."),
     "check": ("&Check for updates", "&Проверить обновления"),
     "install": ("&Open update in terminal", "&Открыть обновление в терминале"),
     "guide": ("&Recovery and rollback", "&Восстановление и откат"),
@@ -240,10 +246,11 @@ def terminal_snapshots():
 
 
 def gui():
-    from PySide6.QtCore import QProcess, QThread, Qt, Slot
-    from PySide6.QtGui import QIcon
+    from PySide6.QtCore import QProcess, QThread, Qt, QUrl, Slot
+    from PySide6.QtGui import QDesktopServices, QIcon
     from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QLabel,
-                                   QMessageBox, QPushButton, QPlainTextEdit, QVBoxLayout, QWidget)
+                                   QMessageBox, QPushButton, QPlainTextEdit, QVBoxLayout, QWidget,
+                                   QHBoxLayout)
 
     class Probe(QThread):
         def run(self):
@@ -290,6 +297,25 @@ def gui():
             help_button = QPushButton(tr("guide"))
             for button in (self.check_button, self.install_button, help_button):
                 layout.addWidget(button)
+            tools = QHBoxLayout()
+            layout.addLayout(tools)
+            for label, paths in (
+                ("appearance", ("/usr/local/bin/furros-customization",)),
+                ("apps", ("/usr/bin/plasma-discover", "/usr/bin/gnome-software", "/usr/bin/pamac-manager")),
+            ):
+                path = next((path for path in paths if os.access(path, os.X_OK)), None)
+                if path:
+                    launch = QPushButton(tr(label))
+                    launch.clicked.connect(lambda _, program=path: self.launch(program))
+                    tools.addWidget(launch)
+            mirrors = QPushButton(tr("mirrors"))
+            mirrors.clicked.connect(lambda: QDesktopServices.openUrl(
+                QUrl("https://furros.xyz/downloads/status/index.html")))
+            tools.addWidget(mirrors)
+            self.drivers = QPushButton(tr("drivers"))
+            self.drivers.hide()
+            self.drivers.clicked.connect(self.driver_report)
+            layout.addWidget(self.drivers)
             self.worker = Probe(self)
             self.worker.finished.connect(self.complete)
             self.check_button.clicked.connect(lambda: self.probe(True))
@@ -315,6 +341,45 @@ def gui():
             self.link.setVisible(state in {"migration", "no_repo", "signatures"})
             self.check_button.setEnabled(state in {"arch", "ubuntu"})
             self.install_button.setEnabled(state in {"arch", "ubuntu"})
+            driver_command = {
+                "arch": ("/usr/local/bin/furros-drivers",),
+                "ubuntu": ("/usr/bin/ubuntu-drivers", "devices"),
+            }.get(state)
+            self.driver_command = driver_command
+            self.drivers.setVisible(driver_command is not None and os.access(driver_command[0], os.X_OK))
+
+        def launch(self, program):
+            opened, _ = QProcess.startDetached(program)
+            if not opened:
+                QMessageBox.warning(self, tr("title"), tr("open_failed"))
+
+        @Slot()
+        def driver_report(self):
+            dialog = QDialog(self)
+            dialog.setWindowTitle(tr("drivers"))
+            dialog.resize(640, 430)
+            layout = QVBoxLayout(dialog)
+            report = QPlainTextEdit(tr("working"))
+            report.setReadOnly(True)
+            layout.addWidget(report)
+            actions = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+            actions.rejected.connect(dialog.reject)
+            layout.addWidget(actions)
+            probe = QProcess(dialog)
+            probe.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+
+            def finish(code, _status):
+                result = bytes(probe.readAllStandardOutput()).decode("utf-8", errors="replace").strip()
+                report.setPlainText(result or (tr("open_failed") if code else tr("no_drivers")))
+
+            probe.finished.connect(finish)
+            probe.errorOccurred.connect(lambda _: report.setPlainText(tr("open_failed")))
+            program, *args = self.driver_command
+            probe.start(program, args)
+            dialog.exec()
+            if probe.state() != QProcess.ProcessState.NotRunning:
+                probe.kill()
+                probe.waitForFinished(1000)
 
         @Slot()
         def install(self):

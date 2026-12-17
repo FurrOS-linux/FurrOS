@@ -492,6 +492,17 @@ if [[ -n ${FURROS_ARCH_SNAPSHOT:-} ]]; then
     sed -i "/^\[options\]$/a CacheDir = $cache" "$PROFILE/pacman.conf"
     mapfile -t live_packages < <(awk '!/^[[:space:]]*(#|$)/ { print $1 }' "$PROFILE/packages.x86_64")
     download_arch_packages "$PROFILE/pacman.conf" "$database" "${live_packages[@]}"
+
+    # pacstrap refreshes repository databases in the new root even when all
+    # package archives are already cached. Use the same snapshot locally.
+    repositories=$(pacman-conf --config "$PROFILE/pacman.conf" --repo-list)
+    while IFS= read -r repository; do
+        cp -L -- "$database/sync/$repository.db" "$cache/$repository.db"
+        if [[ -f $database/sync/$repository.db.sig ]]; then
+            cp -L -- "$database/sync/$repository.db.sig" "$cache/$repository.db.sig"
+        fi
+    done <<< "$repositories"
+    printf 'Server = file://%s\n' "$cache" > "$WORK/mirrorlist"
 fi
 
 log 'Building the ISO'
