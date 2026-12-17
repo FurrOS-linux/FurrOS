@@ -6,7 +6,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import furros_dl_boot as boot
 import furros_dl_space as space
 
 MEM = r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management"
@@ -177,7 +176,7 @@ def once(enable):
 
 def start(plan, source, size, amount, lang):
     from PySide6.QtWidgets import QApplication, QMessageBox
-    app = QApplication.instance() or QApplication([])
+    QApplication.instance() or QApplication([])
     ru = lang == "ru"
     try:
         original, status = settings(), probe()
