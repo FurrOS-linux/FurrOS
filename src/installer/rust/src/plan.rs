@@ -54,6 +54,13 @@ pub fn validate(input: &Value) -> Result<Value> {
         return Err("invalid swap size");
     }
     let manual = p["mode"] == "manual";
+    if let Some(size) = p.get("allocation_bytes") {
+        if p["mode"] != "alongside" || !p["shrink"].is_null()
+            || !size.as_u64().is_some_and(|n| n >= disk::MIN && n % (1 << 20) == 0)
+        {
+            return Err("invalid free space allocation");
+        }
+    }
     let encrypted = p["encrypt"] == true;
     let mut targets = Vec::new();
     match p["mode"].as_str() {

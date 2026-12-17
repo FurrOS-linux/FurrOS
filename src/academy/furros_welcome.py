@@ -29,7 +29,7 @@ T = {
         ("mascot/mascot-small.png", "Добро пожаловать в FurrOS!",
          "Привет, я <b>Данёк</b>! 🐾 Система установлена и готова к работе. Давай я быстро покажу, что тут есть."),
         (None, "Всё уже настроено",
-         "⟳ &nbsp;<b>Обновления</b> одной командой <code>furros-update</code>, перед ними делается снимок системы<br>"
+         "⟳ &nbsp;<b>Обновления</b> одной командой <code>furros-update</code>. Снимок перед обновлением пакетов доступен на Btrfs с настроенным профилем root в Snapper.<br>"
          "⏪ &nbsp;<b>Снимки системы</b>: если что-то сломалось, откатись прямо из меню загрузки<br>"
          "🎮 &nbsp;<b>Драйверы</b> видеокарты подскажет <code>furros-drivers</code><br>"
          "🛡 &nbsp;<b>Фаервол</b> уже включён"),
@@ -44,7 +44,7 @@ T = {
         ("mascot/mascot-small.png", "Welcome to FurrOS!",
          "Hi, I'm <b>Danyok</b>! 🐾 The system is installed and ready. Let me quickly show you around."),
         (None, "Everything is already set up",
-         "⟳ &nbsp;<b>Updates</b> with one command, <code>furros-update</code>, with a system snapshot first<br>"
+         "⟳ &nbsp;<b>Updates</b> with one command, <code>furros-update</code>. Pre-upgrade snapshots require Btrfs and the root profile in Snapper.<br>"
          "⏪ &nbsp;<b>System snapshots</b>: if something breaks, roll back right from the boot menu<br>"
          "🎮 &nbsp;<b>Graphics drivers</b>: <code>furros-drivers</code> tells you what you need<br>"
          "🛡 &nbsp;<b>Firewall</b> is already on"),
@@ -59,7 +59,7 @@ T = {
         ("mascot/mascot-small.png", "Witaj w FurrOS!",
          "Cześć, jestem <b>Danyok</b>! 🐾 System jest zainstalowany i gotowy. Pokażę ci szybko, co tu jest."),
         (None, "Wszystko jest już ustawione",
-         "⟳ &nbsp;<b>Aktualizacje</b> jednym poleceniem <code>furros-update</code>, najpierw migawka systemu<br>"
+         "⟳ &nbsp;<b>Aktualizacje</b> jednym poleceniem <code>furros-update</code>. Migawka przed aktualizacją wymaga Btrfs i profilu root w Snapperze.<br>"
          "⏪ &nbsp;<b>Migawki systemu</b>: jeśli coś się zepsuje, wróć prosto z menu startowego<br>"
          "🎮 &nbsp;<b>Sterowniki grafiki</b> podpowie <code>furros-drivers</code><br>"
          "🛡 &nbsp;<b>Zapora</b> jest już włączona"),
@@ -74,7 +74,7 @@ T = {
         ("mascot/mascot-small.png", "¡Bienvenido a FurrOS!",
          "¡Hola, soy <b>Danyok</b>! 🐾 El sistema está instalado y listo. Te enseño rápido lo que hay."),
         (None, "Todo está ya configurado",
-         "⟳ &nbsp;<b>Actualizaciones</b> con un solo comando, <code>furros-update</code>, con una instantánea antes<br>"
+         "⟳ &nbsp;<b>Actualizaciones</b> con un solo comando, <code>furros-update</code>. Las instantáneas previas requieren Btrfs y el perfil root de Snapper.<br>"
          "⏪ &nbsp;<b>Instantáneas</b>: si algo se rompe, vuelve atrás desde el menú de arranque<br>"
          "🎮 &nbsp;<b>Drivers gráficos</b>: <code>furros-drivers</code> te dice cuál necesitas<br>"
          "🛡 &nbsp;El <b>cortafuegos</b> ya está activado"),

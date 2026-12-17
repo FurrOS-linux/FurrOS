@@ -906,6 +906,7 @@ impl Wizard {
                             f.ntfs.clear();
                             f.boot.clear();
                             f.give = 20;
+                            f.allocation_gib = None;
                         }
                         ui.add_space(14.);
                         ui.label(Text::new(tr(l, desc)).color(DIM).font(normal(13.)));
@@ -998,6 +999,7 @@ impl Wizard {
                 f.boot.clear();
                 f.ntfs.clear();
                 f.give = 20;
+                f.allocation_gib = None;
             }
         }
         let Some(d) = f.disk_row(&self.inventory.disks) else {
@@ -1085,7 +1087,20 @@ impl Wizard {
                 tr(l, "Доступно"),
                 gib(&d["free"])
             ));
-            if d["free"].as_u64().unwrap_or(0) < 20 * GIB && f.keep_windows {
+            let free = d["free"].as_u64().unwrap_or(0);
+            if free >= 20 * GIB {
+                let max = free / GIB;
+                let mut all = f.allocation_gib.is_none();
+                if free > 20 * GIB && ui.checkbox(&mut all, tr(l, "Использовать всю свободную область")).changed() {
+                    f.allocation_gib = (!all).then_some(max);
+                }
+                if let Some(size) = &mut f.allocation_gib {
+                    ui.add(egui::Slider::new(size, 20..=max).text("FurrOS").suffix(" GiB"));
+                }
+                if let Some(amount) = f.free_allocation(d) {
+                    allocation_preview(ui, l, free, amount, tr(l, "Нераспределено"));
+                }
+            } else if f.keep_windows {
                 ui.colored_label(BAD, tr(l, "Освободи не менее 20 ГиБ нераспределённого места через управление дисками Windows и запусти установку снова."));
             } else if d["free"].as_u64().unwrap_or(0) < 20 * GIB {
                 for part in parts {
@@ -1113,7 +1128,7 @@ impl Wizard {
                         if let Some(size) = part["size"].as_u64() {
                             let allocated = f.give.saturating_mul(GIB);
                             if allocated > 0 && allocated < size && f.give <= max {
-                                ntfs_allocation(ui, l, size, allocated);
+                                allocation_preview(ui, l, size, allocated, "NTFS");
                             }
                         }
                     }
@@ -1422,6 +1437,7 @@ impl Wizard {
                     });
                 });
         }
+        let allocation = disk.and_then(|d| f.free_allocation(d));
         let danger = Color::from_rgb(59, 20, 24);
         egui::Frame::NONE
             .fill(danger)
@@ -1463,6 +1479,13 @@ impl Wizard {
                                 f.esp
                             ),
                         );
+                        if let Some(d) = disk {
+                            if let Some(amount) = allocation {
+                                let left = d["free"].as_u64().unwrap_or_default() - amount;
+                                ui.label(format!("FurrOS · {:.1} GiB · {} · {:.1} GiB",
+                                    amount as f64 / GIB as f64, tr(l, "Нераспределено"), left as f64 / GIB as f64));
+                            }
+                        }
                         if !f.ntfs.is_empty()
                             && disk
                                 .is_some_and(|d| d["free"].as_u64().unwrap_or_default() < 20 * GIB)
@@ -1714,15 +1737,15 @@ impl Wizard {
     }
 }
 
-fn ntfs_allocation(ui: &mut egui::Ui, lang: &str, size: u64, allocated: u64) {
+fn allocation_preview(ui: &mut egui::Ui, lang: &str, size: u64, allocated: u64, source: &str) {
     let remaining = size - allocated;
-    ui.label(format!("{} · NTFS · {:.1} GiB", tr(lang, "До установки"), size as f64 / GIB as f64));
+    ui.label(format!("{} · {source} · {:.1} GiB", tr(lang, "До установки"), size as f64 / GIB as f64));
     let (before, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 8.0), egui::Sense::hover());
     ui.painter().rect_filled(before, 0.0, DIM);
     ui.label(tr(lang, "После установки"));
     ui.horizontal_wrapped(|ui| {
-        ui.colored_label(DIM, format!("NTFS · {:.1} GiB", remaining as f64 / GIB as f64));
+        ui.colored_label(DIM, format!("{source} · {:.1} GiB", remaining as f64 / GIB as f64));
         ui.colored_label(AQUA, format!("FurrOS · {:.1} GiB", allocated as f64 / GIB as f64));
     });
     let (bar, response) =
@@ -1730,11 +1753,15 @@ fn ntfs_allocation(ui: &mut egui::Ui, lang: &str, size: u64, allocated: u64) {
     let split = bar.left() + bar.width() * (remaining as f64 / size as f64) as f32;
     ui.painter().rect_filled(bar, 0.0, AQUA);
     ui.painter().rect_filled(
-        egui::Rect::from_min_max(bar.min, egui::pos2(split, bar.bottom())),
+        if source == "NTFS" {
+            egui::Rect::from_min_max(bar.min, egui::pos2(split, bar.bottom()))
+        } else {
+            egui::Rect::from_min_max(egui::pos2(bar.right() - (split - bar.left()), bar.top()), bar.max)
+        },
         0.0,
         DIM,
     );
-    response.on_hover_text(tr(lang, "Размер разделов после уменьшения NTFS"));
+    response.on_hover_text(tr(lang, "После установки"));
 }
 
 #[cfg(test)]

@@ -293,7 +293,7 @@ window.CONTENT.pl = {
       lessons: [
         { title: "Regularne aktualizacje", blocks: [
           { p: "FurrOS to „rolling release”: nie ma wielkich wersji raz na rok, system aktualizuje się po trochu każdego dnia. Najlepszy rytm: aktualizacja <b>raz w tygodniu</b>." },
-          { p: "Najprościej przez centrum aktualizacji FurrOS. Jedno polecenie aktualizuje wszystko: pakiety z repozytoriów, AUR i Flatpak, a wcześniej (jeśli migawki są włączone) zapisuje migawkę systemu. Raz dziennie FurrOS przypomni, jeśli czekają aktualizacje." },
+          { p: "Na bazie Arch polecenie furros-update aktualizuje system przez pacman, a następnie sprawdza AUR przez yay i aplikacje Flatpak, jeśli te narzędzia są zainstalowane." },
           { cmd: "furros-update" },
           { p: "Pod spodem to zwykły pacman:" },
           { cmd: "sudo pacman -Syu" },
@@ -312,7 +312,8 @@ window.CONTENT.pl = {
           { cmd: "sudo pacman -Rns $(pacman -Qdtq)" },
           { p: "Odśwież listę najszybszych serwerów lustrzanych:" },
           { cmd: "sudo reflector --latest 20 --sort rate --protocol https --save /etc/pacman.d/mirrorlist" },
-          { tip: "Jeśli przy instalacji wybrałeś(-aś) Btrfs i „Migawki systemu”, przed każdą aktualizacją robi się migawka. Gdy coś się zepsuje, możesz cofnąć zmiany (zob. „Gdy coś się zepsuje”)." },
+          { tip: "W zainstalowanym systemie pacman uruchamia Snappera przed aktualizacją pakietów. Jeśli migawka się nie uda, sprawdź wolne miejsce i konfigurację Snappera. Migawka przed aktualizacją wymaga Btrfs i profilu root w Snapperze." },
+          { cmd: "sudo snapper -c root list" },
         ] },
       ],
       quiz: [
@@ -502,8 +503,8 @@ window.CONTENT.pl = {
           { p: "Dyski się psują, a ludzie przypadkiem usuwają pliki. Zasada 3-2-1: <b>3</b> kopie, na <b>2</b> różnych nośnikach, <b>1</b> poza domem (chmura)." },
           { p: "Skopiuj folder domowy na dysk zewnętrzny (ponowne uruchomienie kopiuje tylko zmiany):" },
           { cmd: "rsync -aAX --info=progress2 ~/ /run/media/$USER/NAZWA_DYSKU/backup-home/" },
-          { p: "Z Btrfs i Snapperem migawki systemu robią się automatycznie. Lista:" },
-          { cmd: "sudo snapper list" },
+          { p: "Migawka przed aktualizacją wymaga Btrfs i profilu root w Snapperze." },
+          { cmd: "sudo snapper -c root list" },
           { tip: "Do wygodnych kopii myszką jest Pika Backup (przez Flatpak) i Timeshift (z AUR: <code>yay -S timeshift</code>)." },
         ] },
       ],
@@ -532,7 +533,7 @@ window.CONTENT.pl = {
         ] },
         { title: "Cofanie zmian i naprawa z pendrive'a", blocks: [
           { p: "<b>Jeśli masz migawki</b> (Btrfs): uruchom ponownie i w menu rozruchu wybierz <b>„FurrOS: снимки системы”</b> (migawki FurrOS), a w nim migawkę sprzed awarii. System uruchomi się taki, jaki był wtedy. Jeśli działa, cofnij na stałe: otwórz <b>Btrfs Assistant</b> → karta <b>Snapper</b> → wybierz tę samą migawkę → <b>Restore</b> i uruchom ponownie." },
-          { cmd: "sudo snapper list", note: "Lista migawek: przed każdą aktualizacją powstaje para pre/post." },
+          { cmd: "sudo snapper -c root list", note: "Migawka przed aktualizacją wymaga Btrfs i profilu root w Snapperze." },
           { tip: "Jądro leży na partycji rozruchowej i migawki go nie obejmują. Jeśli cofnąłeś(-aś) się do migawki sprzed aktualizacji jądra, od razu uruchom <code>sudo pacman -Syu</code>, żeby jądro i sterowniki znów pasowały." },
           { p: "<b>Jeśli system w ogóle się nie uruchamia</b>: uruchom komputer z pendrive'a instalacyjnego FurrOS, otwórz terminal i wejdź do zainstalowanego systemu:" },
           { cmd: "sudo mount -o subvol=@ /dev/sdX2 /mnt && sudo mount /dev/sdX1 /mnt/boot && sudo arch-chroot /mnt", noRun: true,

@@ -293,7 +293,7 @@ window.CONTENT.es = {
       lessons: [
         { title: "Actualizaciones regulares", blocks: [
           { p: "FurrOS es «rolling release»: no hay grandes versiones anuales, el sistema se actualiza un poco cada día. El mejor ritmo es actualizar <b>una vez por semana</b>." },
-          { p: "Lo más fácil es el centro de actualizaciones de FurrOS. Un solo comando lo actualiza todo: paquetes de los repositorios, AUR y Flatpak, y antes (si las instantáneas están activadas) guarda una instantánea del sistema. Una vez al día FurrOS te avisa si hay actualizaciones pendientes." },
+          { p: "En la edición Arch, furros-update actualiza el sistema con pacman y luego comprueba AUR mediante yay y las aplicaciones Flatpak si están instaladas esas herramientas." },
           { cmd: "furros-update" },
           { p: "Por dentro es pacman de siempre:" },
           { cmd: "sudo pacman -Syu" },
@@ -312,7 +312,8 @@ window.CONTENT.es = {
           { cmd: "sudo pacman -Rns $(pacman -Qdtq)" },
           { p: "Actualiza la lista de espejos más rápidos:" },
           { cmd: "sudo reflector --latest 20 --sort rate --protocol https --save /etc/pacman.d/mirrorlist" },
-          { tip: "Si al instalar elegiste Btrfs e «Instantáneas del sistema», se hace una instantánea antes de cada actualización. Si algo se rompe, puedes volver atrás (ver «Si algo se rompe»)." },
+          { tip: "En el sistema instalado, pacman ejecuta Snapper antes de actualizar paquetes. Si falla la instantánea configurada, revisa el espacio libre y la configuración de Snapper antes de volver a intentarlo. Las instantáneas previas requieren Btrfs y el perfil root de Snapper." },
+          { cmd: "sudo snapper -c root list" },
         ] },
       ],
       quiz: [
@@ -502,8 +503,8 @@ window.CONTENT.es = {
           { p: "Los discos fallan y la gente borra archivos sin querer. La regla 3-2-1: <b>3</b> copias, en <b>2</b> soportes distintos, <b>1</b> de ellas fuera de casa (la nube)." },
           { p: "Copia tu carpeta personal a un disco externo (al repetirlo solo copia los cambios):" },
           { cmd: "rsync -aAX --info=progress2 ~/ /run/media/$USER/NOMBRE_DISCO/backup-home/" },
-          { p: "Con Btrfs y Snapper las instantáneas del sistema se hacen solas. Lístalas:" },
-          { cmd: "sudo snapper list" },
+          { p: "Las instantáneas previas requieren Btrfs y el perfil root de Snapper." },
+          { cmd: "sudo snapper -c root list" },
           { tip: "Para copias cómodas con el ratón están Pika Backup (vía Flatpak) y Timeshift (de AUR: <code>yay -S timeshift</code>)." },
         ] },
       ],
@@ -532,7 +533,7 @@ window.CONTENT.es = {
         ] },
         { title: "Volver atrás y reparar desde el USB", blocks: [
           { p: "<b>Si tienes instantáneas</b> (Btrfs): reinicia y en el menú de arranque elige <b>«FurrOS: снимки системы»</b> (instantáneas de FurrOS) y una instantánea de antes del fallo. El sistema arrancará tal como estaba entonces. Si funciona, haz la vuelta atrás definitiva: abre <b>Btrfs Assistant</b> → pestaña <b>Snapper</b> → elige la misma instantánea → <b>Restore</b> y reinicia." },
-          { cmd: "sudo snapper list", note: "Lista de instantáneas: antes de cada actualización se crea un par pre/post." },
+          { cmd: "sudo snapper -c root list", note: "Las instantáneas previas requieren Btrfs y el perfil root de Snapper." },
           { tip: "El kernel está en la partición de arranque y las instantáneas no lo incluyen. Si volviste a una instantánea anterior a una actualización del kernel, ejecuta enseguida <code>sudo pacman -Syu</code> para que el kernel y sus controladores vuelvan a coincidir." },
           { p: "<b>Si el sistema no arranca en absoluto</b>: arranca desde el USB de instalación de FurrOS, abre una terminal y entra en el sistema instalado:" },
           { cmd: "sudo mount -o subvol=@ /dev/sdX2 /mnt && sudo mount /dev/sdX1 /mnt/boot && sudo arch-chroot /mnt", noRun: true,

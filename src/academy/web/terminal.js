@@ -35,7 +35,7 @@ window.FurrTerminal = (() => {
       (s) => s.flags.copyRemoved,
     ],
     packages: [
-      (s, a) => a[0] === "pacman" && /^-Ss/.test(a[1] || "") && a.includes("cowsay"),
+      (s, a) => a.includes("cowsay") && ((a[0] === "pacman" && a[1] === "-Ss") || (a[0] === "apt" && a[1] === "search")),
       (s) => s.installed.has("cowsay"),
       (s, a) => a[0] === "cowsay",
       (s) => s.flags.updated,
@@ -169,7 +169,7 @@ window.FurrTerminal = (() => {
         print(`<span class="c-acc">   ▄█▄ ▄█▄</span>      <b style="color:#7FF0F0">furry@furros</b>
 <span class="c-acc"> ▄▄ ▀ ▄ ▀ ▄▄</span>    OS: FurrOS 1.0
 <span class="c-acc"> ▀▀ ▄███▄ ▀▀</span>    Shell: bash 5.3
-<span class="c-acc">   ███<span class="c-err">⚡</span>███</span>     Packages: ${st.installed.size + 1100} (pacman)
+<span class="c-acc">   ███<span class="c-err">⚡</span>███</span>     Packages: ${st.installed.size + 1100} (${C.apt ? "dpkg" : "pacman"})
 <span class="c-acc">    ▀▀▀▀▀</span>      💖 good dogs only 💖`, "html");
       },
       cowsay(a) {
@@ -183,6 +183,10 @@ window.FurrTerminal = (() => {
         print("      ====        ________                ___________\n  _D _|  |_______/        \\__I_I_____===__|_________|\n   |(_)---  |   H\\________/ |   |        =|___ ___|\n   /     |  |   H  |  |     |   |         ||_| |_||   🚂 choo choo", "c-ok");
       },
       treat() { cmds.sudo(["pacman", "-Syu"]); },
+      "furros-update"() {
+        print(T.upgraded, "c-ok");
+        st.flags.updated = true;
+      },
       pacman(a, sudo) {
         const op = a[0] || "";
         const pk = a.slice(1).filter((x) => !x.startsWith("-"));
@@ -230,6 +234,25 @@ window.FurrTerminal = (() => {
       },
       exit() { print(T.noExit, "c-dim"); },
     };
+
+    if (C.apt) {
+      const packages = cmds.pacman;
+      delete cmds.pacman;
+      delete cmds.yay;
+      delete cmds.treat;
+      cmds.apt = ([op, ...names], sudo) => {
+        if (op === "search") {
+          Object.keys(REPO).filter(n => n.includes(names[0] || "")).forEach(n => print(n + " " + (T.pkgDesc[n] || "")));
+        } else if (op === "install" || op === "remove") {
+          if (!names.length) return print(T.missing.replace("{0}", "apt " + op), "c-err");
+          packages([op === "install" ? "-S" : "-R", ...names], sudo);
+        } else if (op === "update" && sudo) {
+          print("Reading package lists... Done", "c-ok");
+        } else {
+          print(op === "update" ? T.needRoot : "apt search | sudo apt install | sudo apt remove | furros-update", "c-dim");
+        }
+      };
+    }
 
     function move(a, isMove) {
       const [src, dst] = a.filter((x) => !x.startsWith("-"));

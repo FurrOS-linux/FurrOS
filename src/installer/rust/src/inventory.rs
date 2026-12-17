@@ -105,14 +105,12 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
             unavailable = true;
             continue;
         };
-        let free = if row["pttype"] == "gpt" {
-            probe::free(&row["path"])
-                .ok()
-                .and_then(|v| v["bytes"].as_u64())
-                .unwrap_or(0)
+        let gap = if row["pttype"] == "gpt" {
+            probe::free(&row["path"]).ok()
         } else {
-            0
+            None
         };
+        let free = gap.as_ref().and_then(|v| v["bytes"].as_u64()).unwrap_or(0);
         let mut parts = Vec::new();
         for part in row["children"].as_array().into_iter().flatten() {
             if part["type"] != "part" || part["ro"] != false {
@@ -143,7 +141,7 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
             }
             parts.push(item);
         }
-        disks.push(json!({"path":path,"seq":seq,"model":row["model"],"tran":row["tran"],"size":row["size"],"gpt":row["pttype"]=="gpt","free":free,"parts":parts}));
+        disks.push(json!({"path":path,"seq":seq,"model":row["model"],"tran":row["tran"],"size":row["size"],"gpt":row["pttype"]=="gpt","free":free,"gap":gap,"parts":parts}));
     }
     if diagnostics {
         Ok(

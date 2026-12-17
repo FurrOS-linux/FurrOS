@@ -37,6 +37,7 @@ pub struct Form {
     pub esp: String,
     pub ntfs: String,
     pub give: u64,
+    pub allocation_gib: Option<u64>,
     pub fs: String,
     pub swap: String,
     pub swap_mb: u64,
@@ -71,6 +72,7 @@ impl Form {
             academy: true,
             fastfetch: true,
             give: 20,
+            allocation_gib: None,
             ..Self::default()
         };
         f.language(lang);
@@ -108,6 +110,7 @@ impl Form {
         self.confirmed = false;
         self.typed.clear();
         self.give = 20;
+        self.allocation_gib = None;
     }
     pub fn disk_row<'a>(&self, disks: &'a [Value]) -> Option<&'a Value> {
         disks.iter().find(|d| d["path"] == self.disk)
@@ -143,6 +146,15 @@ impl Form {
         }
         mode == "whole" || (uefi && matches!(mode, "alongside" | "manual"))
     }
+    pub fn free_allocation(&self, d: &Value) -> Option<u64> {
+        let free = d["free"].as_u64()?;
+        let size = match self.allocation_gib {
+            Some(gib) => gib.checked_mul(GIB)?,
+            None => free,
+        };
+        (size >= 20 * GIB && size <= free && size % (1 << 20) == 0).then_some(size)
+    }
+
     pub fn layout_preview(&self, d: &Value, uefi: bool) -> Option<String> {
         let fs = if self.encrypt {
             format!("LUKS2 · {}", self.fs)
@@ -157,7 +169,7 @@ impl Form {
             "alongside" if uefi && !self.esp.is_empty() => {
                 let free = d["free"].as_u64()?;
                 let (size, ntfs) = if free >= 20 * GIB {
-                    (free, String::new())
+                    (self.free_allocation(d)?, String::new())
                 } else {
                     let bytes = self.give.checked_mul(GIB)?;
                     let row = rows(&d["parts"])
@@ -223,14 +235,17 @@ impl Form {
             }
             "alongside" => {
                 d["gpt"] == true
-                    && (d["free"].as_u64().unwrap_or(0) >= 20 * GIB
-                        || (!self.keep_windows
+                    && if d["free"].as_u64().unwrap_or(0) >= 20 * GIB {
+                        self.free_allocation(d).is_some()
+                    } else {
+                        !self.keep_windows
                             && parts.iter().any(|part| {
                                 part["path"] == self.ntfs
                                     && part["fstype"] == "ntfs"
                                     && self.give >= 20
                                     && part["room"].as_u64().unwrap_or(0) / GIB >= self.give
-                            })))
+                            })
+                    }
             }
             _ => false,
         }
@@ -315,6 +330,11 @@ impl Form {
             } else if d["free"].as_u64().unwrap_or(0) < 20 * GIB {
                 targets.push(part(&self.ntfs)?);
                 plan["shrink"] = json!({"part":self.ntfs,"bytes":self.give.checked_mul(GIB)?});
+            } else {
+                plan["allocation_bytes"] = json!(self.free_allocation(d)?);
+                if d["gap"].is_object() {
+                    plan["confirmed_gap"] = d["gap"].clone();
+                }
             }
         }
         let mut devices = json!({});
@@ -454,7 +474,20 @@ mod tests {
         let plan = f.plan(&disks, true).unwrap();
         assert_eq!(plan["mode"], "alongside");
         assert!(plan.get("shrink").is_none());
+        assert_eq!(plan["allocation_bytes"], 30 * GIB);
+        disks[0]["gap"] = json!({"unit":512,"range":[2048,62916607],"bytes":30*GIB});
+        f.allocation_gib = Some(24);
+        let partial = f.plan(&disks, true).unwrap();
+        assert_eq!(partial["allocation_bytes"], 24 * GIB);
+        assert_eq!(partial["confirmed_gap"], disks[0]["gap"]);
+        assert!(f.layout_preview(&disks[0], true).is_some());
+        for invalid in [19, 31, u64::MAX] {
+            f.allocation_gib = Some(invalid);
+            assert!(f.plan(&disks, true).is_none());
+            assert!(f.layout_preview(&disks[0], true).is_none());
+        }
         f.clear_disk();
+        assert!(f.allocation_gib.is_none());
         assert_eq!(f.mode, "alongside");
     }
     #[test]

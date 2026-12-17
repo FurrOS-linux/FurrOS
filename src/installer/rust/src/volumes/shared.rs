@@ -189,6 +189,27 @@ pub(super) fn manual(
 fn confirmed_gap(p: &Value, table: &Value, mut gap: Value) -> Result<Value> {
     let shrink = &p["shrink"];
     if shrink.is_null() {
+        if let Some(expected) = p.get("confirmed_gap") {
+            if expected != &gap {
+                return Err("free space changed; refresh the disk selection");
+            }
+        }
+        if let Some(requested) = p.get("allocation_bytes") {
+            let unit = gap["unit"].as_u64().filter(|n| matches!(n, 512 | 1024 | 2048 | 4096))
+                .ok_or("invalid sector size")?;
+            let first = gap["range"][0].as_u64().ok_or("missing gap start")?;
+            let size = requested.as_u64()
+                .filter(|n| *n >= disk::MIN && n % (1 << 20) == 0)
+                .ok_or("invalid requested size")?;
+            let last = first.checked_add(size / unit - 1).ok_or("invalid gap end")?;
+            if gap["range"][1].as_u64().is_none_or(|end| end < last)
+                || gap["bytes"].as_u64().is_none_or(|available| available < size)
+            {
+                return Err("insufficient free space for selected size");
+            }
+            gap["range"][1] = json!(last);
+            gap["bytes"] = json!(size);
+        }
         return Ok(gap);
     }
     let unit = gap["unit"]
@@ -312,6 +333,26 @@ fn mountability_skips_only_protected_source_and_propagates_failures() {
     assert!(check_windows_volumes(listing, None, &mut vec![], |_| Err("probe missing")).is_err());
     assert!(check_windows_volumes("", None, &mut vec![], |_| Ok(())).is_err());
 }
+#[test]
+fn limits_allocation_to_the_selected_free_region() {
+    for unit in [512u64, 4096] {
+        let start = (80u64 << 30) / unit;
+        let gap = json!({"range":[start,start+(30u64<<30)/unit-1],"unit":unit,"bytes":30u64<<30});
+        let mut plan = json!({"confirmed_gap":gap,"allocation_bytes":22u64<<30});
+        let result = confirmed_gap(&plan, &Value::Null, gap.clone()).unwrap();
+        assert_eq!(result["range"], json!([start,start+(22u64<<30)/unit-1]));
+        assert_eq!(result["bytes"], 22u64 << 30);
+        assert_eq!(confirmed_gap(&json!({}), &Value::Null, gap.clone()).unwrap(), gap);
+        for size in [0, (22u64<<30)+1, 31u64<<30] {
+            plan["allocation_bytes"] = json!(size);
+            assert!(confirmed_gap(&plan, &Value::Null, gap.clone()).is_err());
+        }
+        plan["allocation_bytes"] = json!(22u64<<30);
+        plan["confirmed_gap"]["range"][0] = json!(start + 1);
+        assert!(confirmed_gap(&plan, &Value::Null, gap).is_err());
+    }
+}
+
 #[test]
 fn uses_only_confirmed_ntfs_space() {
     for unit in [512u64, 4096] {

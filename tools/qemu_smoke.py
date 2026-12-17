@@ -151,12 +151,19 @@ def install(offline, test_aur=False, desktop="xfce", alongside=None, *, filesyst
         release = 24 * 1024**3 if alongside == "shrink" else 0
         if release:
             plan["shrink"] = {"part": "/dev/vda3", "bytes": release}
+        elif not fixed_iso:
+            plan["allocation_bytes"] = 22 * 1024**3
         setup = NTFS_SETUP.replace("NTFS_END", "+38G" if release else "+14G")
         if sector_size == 512 and not fixed_iso:
             # Common Windows layout: 100 MiB EFI, 16 MiB MSR, then NTFS.
             setup = setup.replace("1:0:+512M", "1:0:+100M")
         verify = NTFS_CHECK.replace("RELEASE_BYTES", str(release))
         if not fixed_iso:
+            if not release:
+                verify += """allocated=$(lsblk -bnro NAME,SIZE /dev/vda | awk '$1=="vda4" || $1=="vda5" {sum+=$2} END {printf "%.0f",sum}')
+test "$allocated" -eq 23622320128
+echo ALLOCATION_OK
+"""
             layout = "lsblk -bnro PARTUUID,START,SIZE /dev/vda1 /dev/vda2"
             setup += f'original_system_parts=$({layout})\ntest -n "$original_system_parts"\n'
             verify += f'test "$original_system_parts" = "$({layout})"\necho ESP_MSR_OK\n'

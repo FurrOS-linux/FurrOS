@@ -293,7 +293,7 @@ window.CONTENT.en = {
       lessons: [
         { title: "Regular updates", blocks: [
           { p: "FurrOS is a “rolling release”: no big yearly versions, the system updates a little every day. The best rhythm is to update <b>once a week</b>." },
-          { p: "The easiest way is the FurrOS update center. One command updates everything: repository packages, AUR and Flatpak, and first (if snapshots are on) saves a system snapshot. Once a day FurrOS reminds you if updates are waiting." },
+          { p: "On Arch, furros-update runs a full pacman upgrade, then checks the AUR via yay and Flatpak apps if those tools are installed." },
           { cmd: "furros-update" },
           { p: "Under the hood it's plain pacman:" },
           { cmd: "sudo pacman -Syu" },
@@ -312,7 +312,8 @@ window.CONTENT.en = {
           { cmd: "sudo pacman -Rns $(pacman -Qdtq)" },
           { p: "Refresh the list of fastest mirrors:" },
           { cmd: "sudo reflector --latest 20 --sort rate --protocol https --save /etc/pacman.d/mirrorlist" },
-          { tip: "If you chose Btrfs and “System snapshots” during installation, a snapshot is taken before every update. If something breaks, you can roll back (see “If something breaks”)." },
+          { tip: "On the installed system a pacman hook runs Snapper before package upgrades. If a configured snapshot fails, check disk space and Snapper settings before retrying. Pre-upgrade snapshots require Btrfs and the root profile in Snapper." },
+          { cmd: "sudo snapper -c root list" },
         ] },
       ],
       quiz: [
@@ -502,8 +503,8 @@ window.CONTENT.en = {
           { p: "Disks fail and people delete files by accident. The 3-2-1 rule: <b>3</b> copies, on <b>2</b> different media, <b>1</b> of them off-site (cloud)." },
           { p: "Copy your home folder to an external disk (running it again copies only changes):" },
           { cmd: "rsync -aAX --info=progress2 ~/ /run/media/$USER/DISK_NAME/backup-home/" },
-          { p: "With Btrfs and Snapper, system snapshots are taken automatically. List them:" },
-          { cmd: "sudo snapper list" },
+          { p: "Pre-upgrade snapshots require Btrfs and the root profile in Snapper." },
+          { cmd: "sudo snapper -c root list" },
           { tip: "For easy mouse-driven backups there's Pika Backup (via Flatpak) and Timeshift (from the AUR: <code>yay -S timeshift</code>)." },
         ] },
       ],
@@ -532,7 +533,7 @@ window.CONTENT.en = {
         ] },
         { title: "Rollbacks and fixing from USB", blocks: [
           { p: "<b>If you have snapshots</b> (Btrfs): reboot and in the boot menu pick <b>“FurrOS: снимки системы”</b> (FurrOS snapshots), then a snapshot from before the breakage. The system boots exactly as it was back then. If it works, make the rollback permanent: open <b>Btrfs Assistant</b> → <b>Snapper</b> tab → select the same snapshot → <b>Restore</b> and reboot." },
-          { cmd: "sudo snapper list", note: "List snapshots: a pre/post pair is taken before every update." },
+          { cmd: "sudo snapper -c root list", note: "Pre-upgrade snapshots require Btrfs and the root profile in Snapper." },
           { tip: "The kernel lives on the boot partition, and snapshots don't include it. If you rolled back to a snapshot taken before a kernel update, run <code>sudo pacman -Syu</code> right away so the kernel and its drivers match again." },
           { p: "<b>If the system doesn't boot at all</b>: boot the FurrOS install USB, open a terminal and enter the installed system:" },
           { cmd: "sudo mount -o subvol=@ /dev/sdX2 /mnt && sudo mount /dev/sdX1 /mnt/boot && sudo arch-chroot /mnt", noRun: true,
