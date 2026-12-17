@@ -1,8 +1,43 @@
 import os
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 import center
+
+
+class FurrBootSettingsTests(unittest.TestCase):
+    def setUp(self):
+        self.vars = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def publish(self, name, value):
+        (self.vars / f"{name}-{center.LOADER_GUID}").write_bytes(
+            b"\x06\0\0\0" + (value + "\0").encode("utf-16-le")
+        )
+
+    def test_only_a_running_furrboot_makes_settings_available(self):
+        self.assertIsNone(center.furrboot_choices(self.vars))
+        self.publish("LoaderInfo", "systemd-boot 258")
+        self.publish("LoaderEntries", "furros.conf\0auto-windows")
+        self.assertIsNone(center.furrboot_choices(self.vars))
+        self.publish("LoaderInfo", "FurrBoot 1.0")
+        self.assertEqual(center.furrboot_choices(self.vars),
+                         {"": "boot_reset", "furros.conf": "FurrOS", "auto-windows": "Windows"})
+
+    def test_default_and_timeout_only_use_supported_values(self):
+        self.publish("LoaderInfo", "FurrBoot 1.0")
+        self.publish("LoaderEntries", "furros.conf\0rescue.conf")
+        self.assertEqual(center.furrboot_command("default", "furros.conf", self.vars),
+                         [center.BOOTCTL, "set-default", "furros.conf"])
+        self.assertEqual(center.furrboot_command("timeout", "20", self.vars),
+                         [center.BOOTCTL, "set-timeout", "20"])
+        self.assertEqual(center.furrboot_command("timeout", "", self.vars),
+                         [center.BOOTCTL, "set-timeout", ""])
+        for field, value in (("default", "auto-windows"), ("default", "rescue.conf"),
+                             ("default", "*"), ("timeout", "0"), ("install", "")):
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                center.furrboot_command(field, value, self.vars)
 
 
 class ReadinessTests(unittest.TestCase):

@@ -14,6 +14,11 @@ CENTER = "/usr/lib/furros/update-center/center.py"
 SNAPPER = "/usr/bin/snapper"
 BTRFS_ASSISTANT = "/usr/share/applications/btrfs-assistant.desktop"
 MIGRATION = "https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4"
+EFI_VARS = Path("/sys/firmware/efi/efivars")
+LOADER_GUID = "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"
+BOOTCTL = "/usr/bin/bootctl"
+PKEXEC = "/usr/bin/pkexec"
+BOOT_TIMEOUTS = ("5", "10", "20", "30", "60")
 TERMINALS = {
     "alacritty": "-e", "kitty": "--", "foot": "-e", "konsole": "-e",
     "kgx": "--", "gnome-terminal": "--", "xfce4-terminal": "-x",
@@ -21,6 +26,42 @@ TERMINALS = {
     "cosmic-term": "-e", "xterm": "-e",
     "x-terminal-emulator": "-e",
 }
+
+
+def loader_var(name, directory=EFI_VARS):
+    try:
+        # efivarfs starts each file with four bytes of EFI attributes.
+        with (directory / f"{name}-{LOADER_GUID}").open("rb") as stream:
+            data = stream.read(65537)
+        if not 4 < len(data) <= 65536 or len(data) % 2:
+            return ""
+        return data[4:].decode("utf-16-le").rstrip("\0")
+    except (OSError, UnicodeError):
+        return ""
+
+
+def furrboot_choices(directory=EFI_VARS):
+    if not loader_var("LoaderInfo", directory).startswith("FurrBoot "):
+        return None
+    entries = frozenset(loader_var("LoaderEntries", directory).split("\0"))
+    if not entries.difference({""}):
+        return None
+    choices = {"": "boot_reset"}
+    for entry, label in (("furros.conf", "FurrOS"), ("auto-windows", "Windows")):
+        if entry in entries:
+            choices[entry] = label
+    return choices
+
+
+def furrboot_command(field, value, directory=EFI_VARS):
+    choices = furrboot_choices(directory)
+    if choices is None:
+        raise ValueError("FurrBoot did not publish boot entries")
+    if field == "default" and value in choices:
+        return [BOOTCTL, "set-default", value]
+    if field == "timeout" and (value in BOOT_TIMEOUTS or value == ""):
+        return [BOOTCTL, "set-timeout", value]
+    raise ValueError("Unsupported FurrBoot setting")
 
 
 def run(*args, timeout=8):
@@ -94,6 +135,18 @@ COPY = {
     "appearance": ("Appearance", "Оформление"),
     "mirrors": ("Mirror status", "Состояние зеркал"),
     "open_failed": ("Could not open the selected tool.", "Не удалось открыть выбранную программу."),
+    "boot_settings": ("FurrBoot settings", "Настройки FurrBoot"),
+    "boot_default": ("Default system", "Система по умолчанию"),
+    "boot_timeout": ("Time to choose a system", "Время на выбор системы"),
+    "boot_reset": ("Use FurrBoot configuration", "Использовать настройки FurrBoot"),
+    "boot_choose": ("Choose a setting", "Выберите значение"),
+    "boot_save": ("Apply", "Применить"),
+    "boot_confirm": ("Apply “{}” for future starts?", "Применить «{}» для следующих запусков?"),
+    "boot_saved": ("FurrBoot setting saved.", "Настройка FurrBoot сохранена."),
+    "boot_failed": ("Could not change the FurrBoot setting.", "Не удалось изменить настройку FurrBoot."),
+    "boot_unavailable": ("Boot into FurrOS through FurrBoot to see these settings.",
+                         "Запустите FurrOS через FurrBoot, чтобы открыть эти настройки."),
+    "boot_seconds": ("{} s", "{} с"),
     "check": ("&Check for updates", "&Проверить обновления"),
     "install": ("&Open update in terminal", "&Открыть обновление в терминале"),
     "guide": ("&Recovery and rollback", "&Восстановление и откат"),
@@ -248,7 +301,7 @@ def terminal_snapshots():
 def gui():
     from PySide6.QtCore import QProcess, QThread, Qt, QUrl, Slot
     from PySide6.QtGui import QDesktopServices, QIcon
-    from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QLabel,
+    from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox, QLabel,
                                    QMessageBox, QPushButton, QPlainTextEdit, QVBoxLayout, QWidget,
                                    QHBoxLayout)
 
@@ -312,6 +365,10 @@ def gui():
             mirrors.clicked.connect(lambda: QDesktopServices.openUrl(
                 QUrl("https://furros.xyz/downloads/status/index.html")))
             tools.addWidget(mirrors)
+            self.boot = QPushButton(tr("boot_settings"))
+            self.boot.clicked.connect(self.boot_settings)
+            self.boot.hide()
+            layout.addWidget(self.boot)
             self.drivers = QPushButton(tr("drivers"))
             self.drivers.hide()
             self.drivers.clicked.connect(self.driver_report)
@@ -347,11 +404,92 @@ def gui():
             }.get(state)
             self.driver_command = driver_command
             self.drivers.setVisible(driver_command is not None and os.access(driver_command[0], os.X_OK))
+            self.boot.setVisible(state in {"arch", "ubuntu"} and os.access(BOOTCTL, os.X_OK)
+                                 and os.access(PKEXEC, os.X_OK) and bool(furrboot_choices()))
 
         def launch(self, program):
             opened, _ = QProcess.startDetached(program)
             if not opened:
                 QMessageBox.warning(self, tr("title"), tr("open_failed"))
+
+        @Slot()
+        def boot_settings(self):
+            entries = furrboot_choices()
+            if not entries:
+                QMessageBox.warning(self, tr("boot_settings"), tr("boot_unavailable"))
+                return
+            class BootDialog(QDialog):
+                def reject(self):
+                    if process.state() == QProcess.ProcessState.NotRunning:
+                        super().reject()
+
+            dialog = BootDialog(self)
+            dialog.setWindowTitle(tr("boot_settings"))
+            layout = QVBoxLayout(dialog)
+            rows = QWidget(dialog)
+            fields = QVBoxLayout(rows)
+            layout.addWidget(rows)
+            status = QLabel()
+            status.setTextFormat(Qt.TextFormat.PlainText)
+            status.setWordWrap(True)
+            layout.addWidget(status)
+            actions = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+            actions.rejected.connect(dialog.reject)
+            layout.addWidget(actions)
+            process = QProcess(dialog)
+            process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+
+            def finish(code, _status):
+                output = bytes(process.readAllStandardOutput()).decode("utf-8", errors="replace").strip()
+                status.setText(tr("boot_saved") if code == 0 else "\n".join(filter(None, (tr("boot_failed"), output[:2000]))))
+                rows.setEnabled(True)
+                actions.setEnabled(True)
+
+            process.finished.connect(finish)
+            process.errorOccurred.connect(lambda _: finish(1, None))
+
+            def apply(field, value, label):
+                if value is None:
+                    return
+                try:
+                    args = furrboot_command(field, value)
+                except ValueError:
+                    status.setText(tr("boot_unavailable"))
+                    return
+                if QMessageBox.question(dialog, tr("boot_settings"), tr("boot_confirm").format(label),
+                                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                        QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                    return
+                rows.setEnabled(False)
+                actions.setEnabled(False)
+                status.clear()
+                process.start(PKEXEC, args)
+
+            for field, options in (
+                ("default", [(value, tr(label) if label in COPY else label) for value, label in entries.items()]),
+                ("timeout", [("", tr("boot_reset")), *((value, tr("boot_seconds").format(value))
+                                                       for value in BOOT_TIMEOUTS)]),
+            ):
+                title = QLabel(tr(f"boot_{field}"))
+                fields.addWidget(title)
+                row = QHBoxLayout()
+                fields.addLayout(row)
+                combo = QComboBox()
+                title.setBuddy(combo)
+                combo.addItem(tr("boot_choose"), None)
+                for value, label in options:
+                    combo.addItem(label, value)
+                variable = "LoaderEntryDefault" if field == "default" else "LoaderConfigTimeout"
+                current = combo.findData(loader_var(variable))
+                combo.setCurrentIndex(max(0, current))
+                row.addWidget(combo, 1)
+                save = QPushButton(tr("boot_save"))
+                save.setEnabled(False)
+                combo.currentIndexChanged.connect(lambda index, button=save: button.setEnabled(index > 0))
+                save.clicked.connect(lambda _, setting=field, selection=combo:
+                                     apply(setting, selection.currentData(), selection.currentText()))
+                row.addWidget(save)
+            dialog.exec()
 
         @Slot()
         def driver_report(self):
