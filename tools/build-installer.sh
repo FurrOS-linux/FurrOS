@@ -12,7 +12,7 @@ mkdir -p -- "$out"
 for project in ui rust; do
     cargo build --locked --release --manifest-path "$src/$project/Cargo.toml" --target-dir "$target"
 done
-for binary in furros-installer furros-installer-backend; do
+for binary in furros-installer furros-installer-backend furros-control-center; do
     [[ $(head -c 4 "$target/release/$binary") == $'\x7fELF' ]] || { echo "Expected native Linux executable: $binary" >&2; exit 1; }
     install -m 0755 "$target/release/$binary" "$out/"
 done

@@ -146,6 +146,44 @@ impl Form {
         }
         mode == "whole" || (uefi && matches!(mode, "alongside" | "manual"))
     }
+    pub fn estimated_install_mib(&self) -> u64 {
+        let estimates = &cat()["storage_estimates_mib"];
+        let base = if super::ubuntu() { "ubuntu" } else { "arch" };
+        estimates["base"][base].as_u64().unwrap_or(0)
+            + estimates["desktops"][self.desktop.as_str()].as_u64().unwrap_or(0)
+            + rows(&cat()["apps"]).iter()
+                .filter(|app| self.apps.iter().any(|id| app["id"] == id.as_str()))
+                .map(|app| estimates["apps"][s(&app["id"])].as_u64().unwrap_or(0))
+                .sum::<u64>()
+            + if self.swap == "file" { self.swap_mb } else { 0 }
+    }
+
+    pub fn estimated_root_bytes(&self, disk: &Value) -> Option<u64> {
+        match self.mode.as_str() {
+            "whole" => disk["size"].as_u64()?.checked_sub(GIB + (2 << 20)),
+            "manual" => rows(&disk["parts"]).iter()
+                .find(|part| part["path"] == self.root && self.eligible(part, "root"))?["size"].as_u64(),
+            "alongside" => {
+                let amount = if disk["free"].as_u64().unwrap_or(0) >= 20 * GIB {
+                    self.free_allocation(disk)?
+                } else {
+                    if self.keep_windows || self.give < 20 {
+                        return None;
+                    }
+                    let source = rows(&disk["parts"]).iter().find(|part| {
+                        part["path"] == self.ntfs && part["fstype"] == "ntfs"
+                            && part["room"].as_u64().unwrap_or(0) / GIB >= self.give
+                    })?;
+                    let bytes = self.give.checked_mul(GIB)?;
+                    source["size"].as_u64()?.checked_sub(bytes)?;
+                    bytes
+                };
+                amount.checked_sub(if self.fs == "btrfs" && !self.encrypt { 0 } else { GIB })
+            }
+            _ => None,
+        }
+    }
+
     pub fn free_allocation(&self, d: &Value) -> Option<u64> {
         let free = d["free"].as_u64()?;
         let size = match self.allocation_gib {
@@ -347,16 +385,16 @@ impl Form {
 }
 pub fn demo() -> Vec<Value> {
     vec![
-        json!({"path":"/dev/vda","model":"VBOX HARDDISK","tran":"sata","seq":"1","size":256*GIB,"gpt":true,"free":0,"parts":[
-        {"path":"/dev/vda1","size":GIB,"fstype":"vfat","parttype":ESP},
-        {"path":"/dev/vda2","size":120*GIB,"fstype":"ntfs","room":60*GIB},
-        {"path":"/dev/vda3","size":100*GIB,"fstype":"ext4","parttype":"83"},
-        {"path":"/dev/vda4","size":2*GIB,"fstype":"ext4","parttype":"83"}]}),
+        json!({"path":"/dev/vda","model":"VBOX HARDDISK","tran":"sata","seq":"1","size":256*GIB,"windows":true,"gpt":true,"free":0,"parts":[
+        {"path":"/dev/vda1","start":2048,"size":GIB,"fstype":"vfat","parttype":ESP},
+        {"path":"/dev/vda2","start":GIB/512 + 2048,"size":120*GIB,"fstype":"ntfs","room":60*GIB},
+        {"path":"/dev/vda3","start":121*GIB/512 + 2048,"size":100*GIB,"fstype":"ext4","parttype":"83"},
+        {"path":"/dev/vda4","start":221*GIB/512 + 2048,"size":2*GIB,"fstype":"ext4","parttype":"83"}]}),
         json!({"path":"/dev/nvme0n1","model":"Samsung SSD 980","tran":"nvme","seq":"2","size":512*GIB,"gpt":false,"free":512*GIB,"parts":[]}),
-        json!({"path":"/dev/sdb","model":"Crucial MX500","tran":"sata","seq":"3","size":476*GIB,"gpt":true,"free":0,"parts":[
-            {"path":"/dev/sdb1","size":GIB,"fstype":"vfat","parttype":ESP},
-            {"path":"/dev/sdb2","size":300*GIB,"fstype":"ext4","label":"arch"},
-            {"path":"/dev/sdb3","size":175*GIB,"fstype":"ext4"}]}),
+        json!({"path":"/dev/sdb","model":"Crucial MX500","tran":"sata","seq":"3","size":512*GIB,"gpt":true,"free":35*GIB,"gap":{"unit":512,"range":[477*GIB/512,512*GIB/512-1]},"parts":[
+            {"path":"/dev/sdb1","start":2048,"size":GIB,"fstype":"vfat","parttype":ESP},
+            {"path":"/dev/sdb2","start":GIB/512 + 2048,"size":300*GIB,"fstype":"ext4","label":"arch"},
+            {"path":"/dev/sdb3","start":301*GIB/512 + 2048,"size":175*GIB,"fstype":"ext4"}]}),
     ]
 }
 #[cfg(test)]
@@ -374,6 +412,23 @@ mod tests {
         f.typed = f.disk.clone();
         f
     }
+    #[test]
+    fn estimate_tracks_selected_options_and_counts_each_bundle_once() {
+        let mut f = ready();
+        f.desktop = "console".into();
+        f.apps.clear();
+        f.swap = "none".into();
+        let base = f.estimated_install_mib();
+        f.desktop = "kde".into();
+        assert!(f.estimated_install_mib() > base);
+        f.apps = vec!["office".into(), "office".into()];
+        let apps = f.estimated_install_mib();
+        f.apps.pop();
+        assert_eq!(f.estimated_install_mib(), apps);
+        f.swap = "file".into();
+        assert_eq!(f.estimated_install_mib(), apps + 4096);
+    }
+
     #[test]
     fn appearance_settings_reach_the_worker() {
         let mut f = ready();

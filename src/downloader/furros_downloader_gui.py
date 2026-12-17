@@ -644,6 +644,21 @@ def label(text="", name=None, wrap=True):
 
 # ------------------------------------------------------------------ workers
 
+class DownloaderUpdateWorker(QThread):
+    def __init__(self, operation, *args):
+        super().__init__()
+        self.operation = operation
+        self.args = args
+        self.result = None
+        self.error = None
+
+    def run(self):
+        try:
+            self.result = self.operation(Path(sys.executable), *self.args)
+        except Exception as exc:
+            self.error = str(exc)
+
+
 class FindWorker(QThread):
     found = Signal(object)
     failed = Signal(str, str, bool)
@@ -1047,6 +1062,15 @@ class SetupPage(Page):
         if WINDOWS and not self.win.args.demo:
             from furros_dl_repair_ui import add_repair
             add_repair(self, outer, LANG, T)
+        args = self.win.args
+        if (WINDOWS and getattr(sys, "frozen", False) and args.repo == core.REPO
+                and not (args.demo or args.preview or getattr(args, "combined", False) or args.tag or args.sha256)):
+            self.downloader_update = QPushButton(T("Проверить обновления загрузчика", "Check for downloader updates"))
+            self.downloader_update.clicked.connect(self.check_downloader_update)
+            outer.addWidget(self.downloader_update, 0, Qt.AlignLeft)
+        self.update_worker = None
+        self.checked_at_startup = False
+        self.silent_check = False
         outer.addStretch()
         self.bubble = Bubble(self, None, 300)
         self.bubble.hide()
@@ -1055,6 +1079,54 @@ class SetupPage(Page):
         self.scan_timer.setSingleShot(True)
         self.scan_timer.timeout.connect(self.scan_saved)
         self.folder.textChanged.connect(self.folder_changed)
+
+    def check_downloader_update(self):
+        from furros_dl_update import check
+
+        self.run_downloader_update(check)
+
+    def run_downloader_update(self, operation, *args):
+        if self.update_worker is not None:
+            return
+        self.downloader_update.setEnabled(False)
+        if args:
+            self.setEnabled(False)
+        self.update_worker = DownloaderUpdateWorker(operation, *args)
+        self.update_worker.finished.connect(self.finish_downloader_update)
+        self.update_worker.start()
+
+    def finish_downloader_update(self):
+        from furros_dl_update import install
+
+        worker = self.update_worker
+        self.update_worker = None
+        silent, self.silent_check = self.silent_check, False
+        self.downloader_update.setEnabled(True)
+        if worker.operation == install:
+            self.setEnabled(True)
+        elif self.win.current is not self or (silent and (worker.error is not None or worker.result is None)):
+            return
+        if worker.error is not None:
+            dialog = QMessageBox(QMessageBox.Warning, "FurrOS Downloader",
+                                 T("Обновление загрузчика не удалось.", "The downloader update failed."),
+                                 QMessageBox.Ok, self)
+            dialog.setDetailedText(worker.error)
+            dialog.exec()
+        elif worker.operation == install:
+            self.win.close()
+        elif worker.result is None:
+            QMessageBox.information(self, "FurrOS Downloader",
+                                    T("Новых выпусков загрузчика нет.", "There is no newer downloader release."))
+        else:
+            update = worker.result
+            answer = QMessageBox.question(
+                self, "FurrOS Downloader",
+                T(f"Скачать и запустить версию {update.version}? Предыдущая версия останется в той же папке.",
+                  f"Download and launch version {update.version}? The previous version will remain in the same folder."),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            )
+            if answer == QMessageBox.Yes:
+                self.run_downloader_update(install, update)
 
     def lapa_spot(self):
         return QPoint(self.width() - self.lapa.width() - 50, self.height() - self.lapa.height() - 24)
@@ -1067,6 +1139,10 @@ class SetupPage(Page):
     def enter(self):
         end = self.lapa_spot()
         self.lapa.slide_in(QPoint(self.width() + 10, end.y()), end)
+        if hasattr(self, "downloader_update") and not self.checked_at_startup:
+            self.checked_at_startup = True
+            self.silent_check = True
+            self.check_downloader_update()
         if self.win.build is None:
             self.win.find_build()
         else:
@@ -2240,6 +2316,9 @@ class Window(QWidget):
             e.ignore()
             return
         setup = self.pages.get("setup")
+        if getattr(setup, "update_worker", None) and setup.update_worker.isRunning():
+            e.ignore()
+            return
         usb_page = self.pages.get("usb")
         if setup:
             setup.leave()

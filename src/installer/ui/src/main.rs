@@ -12,7 +12,9 @@ mod launch;
 mod live_tools;
 mod model;
 mod pages;
+mod partition_map;
 mod process;
+mod recovery;
 use model::*;
 use process::{Event, Inventory, Job};
 
@@ -136,6 +138,7 @@ struct Wizard {
     preferred_zoom: f32,
     applied_zoom: f32,
     f: Form,
+    recover: Option<Form>,
     dry: bool,
     uefi: bool,
     offline_available: bool,
@@ -179,10 +182,11 @@ impl Wizard {
         if f.keep_windows {
             f.mode = "alongside".into();
         }
-        Self {
+        let mut wizard=Self {
             capture: None,
             preferred_zoom: ctx.zoom_factor(),
             applied_zoom: ctx.zoom_factor(),
+            recover: None,
             f,
             dry,
             uefi: dry || Path::new("/sys/firmware/efi").is_dir(),
@@ -214,7 +218,11 @@ impl Wizard {
                 .unwrap_or_else(|_| include_str!("../../../../VERSION").trim().into())
                 .trim()
                 .to_owned(),
+        };
+        if !dry {
+            wizard.recover = recovery::load(&wizard.version, offline_available, wizard.f.keep_windows);
         }
+        wizard
     }
     fn load_pic(&mut self, ui: &mut egui::Ui, name: &str) -> bool {
         if !self.textures.contains_key(name) {
@@ -337,6 +345,7 @@ impl Wizard {
                             self.error = e;
                         }
                     }
+                    if !self.dry && self.error.is_empty() { recovery::clear(); }
                     self.job = None;
                     self.page = 11;
                     self.show_log = !self.error.is_empty();
@@ -392,6 +401,11 @@ impl Wizard {
         }
         if self.page == 9 {
             if let Some(plan) = self.f.plan(&self.inventory.disks, self.uefi) {
+                if !self.dry && recovery::save(&self.f, &self.version).is_err() {
+                    recovery::clear();
+                    self.warnings.push(tr(&self.f.lang,"Не удалось сохранить выбор программ для повтора.").into());
+                }
+                self.recover = None;
                 self.job = Some(process::install(ctx.clone(), plan, self.dry));
                 self.f.password.clear();
                 self.f.again.clear();

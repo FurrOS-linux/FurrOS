@@ -68,6 +68,16 @@ pub(super) fn mirrorlist(input: &str, version: &str) -> Result<String> {
     if urls.is_empty() {
         return Err("no usable project mirrors");
     }
+    if version == "1.0-beta.4.5"
+        && ["furros.xyz", "furros.ru", "furros.online"]
+            .iter()
+            .any(|host| urls.contains(&format!("https://{host}/repo/{version}/x86_64")))
+    {
+        let backup = format!("https://github.com/FurrOS-linux/FurrOS/releases/download/v{version}");
+        if !urls.contains(&backup) {
+            urls.push(backup);
+        }
+    }
     Ok(urls
         .into_iter()
         .map(|u| format!("Server = {u}\n"))
@@ -227,4 +237,22 @@ fn invalid_index_never_reaches_pacman() {
     assert_eq!(fs::read_dir(&sync).unwrap().count(), 0);
     seed_verified(root, root, |_| Ok(())).unwrap();
     assert_eq!(fs::read_dir(&sync).unwrap().count(), 2);
+}
+
+#[test]
+fn signed_backup_is_last_and_only_for_45_project_mirrors() {
+    let v = "1.0-beta.4.5";
+    let config = "Server = https://furros.ru/repo/x86_64";
+    let result = mirrorlist(config, v).unwrap();
+    assert_eq!(result.lines().count(), 2);
+    assert!(result.ends_with(
+        "Server = https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.5\n"
+    ));
+    assert_eq!(mirrorlist(&result, v).unwrap(), result);
+    assert!(!mirrorlist(config, "1.0-beta.4.3.2.1")
+        .unwrap()
+        .contains("github.com"));
+    assert!(!mirrorlist("Server = https://example.org/repo", v)
+        .unwrap()
+        .contains("github.com"));
 }

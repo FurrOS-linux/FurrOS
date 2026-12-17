@@ -1,0 +1,90 @@
+name: Build and test FurrOS Ubuntu ISO
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths-ignore:
+      - 'src/downloader/**'
+      - '.github/workflows/downloader.yml'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migration:
+    name: Migration fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: PYTHONPATH=tools/furros_data python3 -m unittest discover -v -s tools/migration
+
+  iso:
+    name: Ubuntu development ISO
+    needs: migration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      UBUNTU_IMAGE: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check Ubuntu helpers
+        run: |
+          for script in ubuntu/build.sh ubuntu/build_repo.sh ubuntu/target.sh ubuntu/test-iso.sh; do
+            bash -n "$script"
+          done
+          bash ubuntu/test-update.sh
+      - name: Build with a disposable signing key
+        run: |
+          set -euo pipefail
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          mkdir "$RUNNER_TEMP/ubuntu-work"
+          # The live root, ISO staging tree, and final ISO coexist during the build.
+          if (( $(df -B1 --output=avail "$RUNNER_TEMP" | tail -1) < 26 * 1024**3 )); then
+            sudo rm -rf -- /usr/local/lib/android
+          fi
+          df -h "$RUNNER_TEMP"
+          docker run --rm --privileged --platform linux/amd64 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/ubuntu-work,target=/work" \
+            --env SOURCE_DATE_EPOCH --env FURROS_WORK=/work "$UBUNTU_IMAGE" bash -euo pipefail -c '
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                apt-utils build-essential ca-certificates curl debootstrap dosfstools gettext gnupg \
+                grub-common grub-efi-amd64-bin isolinux mtools pkg-config python3 python3-fonttools \
+                squashfs-tools syslinux-common ubuntu-keyring xorriso zstd
+              curl --proto "=https" --tlsv1.2 -fsS https://sh.rustup.rs | sh -s -- -y --profile minimal --target x86_64-unknown-uefi
+              export PATH="/root/.cargo/bin:$PATH"
+              bash /src/ubuntu/build.sh
+            ' 2>&1 | tee "$RUNNER_TEMP/ubuntu-build.log"
+          sudo mv "$RUNNER_TEMP/ubuntu-work"/furros-ubuntu.*/out "$RUNNER_TEMP/ubuntu-iso"
+          sudo find "$RUNNER_TEMP/ubuntu-work" -mindepth 1 -delete
+      - name: Verify the image and boot Casper offline
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends acl python3-pexpect qemu-system-x86 squashfs-tools xorriso
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          bash ubuntu/test-iso.sh "$RUNNER_TEMP/ubuntu-iso" "$RUNNER_TEMP/ubuntu-live.log"
+      - name: Upload QA logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ubuntu-qa-logs
+          path: ${{ runner.temp }}/ubuntu-*.log
+      - name: Upload development ISO and verification metadata
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: furros-ubuntu-development-iso
+          path: ${{ runner.temp }}/ubuntu-iso/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5

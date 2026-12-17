@@ -21,6 +21,8 @@ permissions:
 
 jobs:
   build:
+    outputs:
+      unsigned_id: ${{ steps.stable_unsigned.outputs.artifact-id }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -69,6 +71,82 @@ jobs:
             dist/*.exe
             dist/*.sha256
             dist/commit.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/downloader/v')
+        id: stable_unsigned
+        with:
+          archive: false
+          path: dist/*.exe
+          if-no-files-found: error
+
+  sign-stable:
+    needs: build
+    if: github.repository == 'FurrOS-linux/FurrOS' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/downloader/v')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: '39644003-bd3d-4f7e-aa28-620d45d91954'
+          project-slug: FurrOS
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ needs.build.outputs.unsigned_id }}
+          wait-for-completion: true
+          skip-decompress: true
+          output-artifact-directory: signed
+      - name: Require trusted production signature and matching metadata
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^downloader/v(\d+\.\d+\.\d+)$') { throw 'Invalid version' }
+          $version = $Matches[1]
+          $expected = "FurrOS-Downloader-$version.exe"
+          $files = @(Get-ChildItem signed -File -Recurse)
+          if ($files.Count -ne 1 -or $files[0].Name -cne $expected) { throw 'Unexpected signing output' }
+          $file = $files[0]
+          $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
+          if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or
+              !$sig.SignerCertificate -or $sig.SignerCertificate.Subject -match 'Test certificate') {
+            throw 'Release certificate required'
+          }
+          $v = $file.VersionInfo
+          if ($v.ProductName -cne 'FurrOS' -or $v.OriginalFilename -cne $expected -or
+              $v.ProductVersion -cne $version -or $v.FileVersion -cne $version) { throw 'Version mismatch' }
+          New-Item -ItemType Directory verified | Out-Null
+          Copy-Item -LiteralPath $file.FullName -Destination verified
+          $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $expected" | Set-Content -Encoding ascii -NoNewline "verified/$expected.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-downloader
+          path: verified/*
+          if-no-files-found: error
+
+  publish-stable:
+    needs: sign-stable
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: verified-downloader
+          path: verified
+      - name: Publish only a new verified downloader tag
+        working-directory: verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^downloader/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          name="FurrOS-Downloader-${GITHUB_REF_NAME#downloader/v}.exe"
+          sha256sum --check "$name.sha256"
+          gh release create "$GITHUB_REF_NAME" "$name" "$name.sha256" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --latest=false --title "$name" --generate-notes
 
   signpath-channels-test:
     if: github.repository == 'FurrOS-linux/FurrOS' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

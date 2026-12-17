@@ -766,6 +766,7 @@ impl Wizard {
                         });
                     }
                 }
+                software_estimate(ui, l, &self.f, self.f.disk_row(&self.inventory.disks));
                 title(ui, tr(l, "Ядро"));
                 ui.add_enabled_ui(!self.f.offline, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -949,6 +950,9 @@ impl Wizard {
                             },
                         );
                     });
+                    if d["windows"] == true {
+                        ui.colored_label(AQUA, tr(l, "Обнаружена загрузка Windows"));
+                    }
                     let parts = rows(&d["parts"])
                         .iter()
                         .map(|p| {
@@ -1097,9 +1101,6 @@ impl Wizard {
                 if let Some(size) = &mut f.allocation_gib {
                     ui.add(egui::Slider::new(size, 20..=max).text("FurrOS").suffix(" GiB"));
                 }
-                if let Some(amount) = f.free_allocation(d) {
-                    allocation_preview(ui, l, free, amount, tr(l, "Нераспределено"));
-                }
             } else if f.keep_windows {
                 ui.colored_label(BAD, tr(l, "Освободи не менее 20 ГиБ нераспределённого места через управление дисками Windows и запусти установку снова."));
             } else if d["free"].as_u64().unwrap_or(0) < 20 * GIB {
@@ -1125,16 +1126,12 @@ impl Wizard {
                                 .text(tr(l, "Уменьшить NTFS на"))
                                 .suffix(" GiB"),
                         );
-                        if let Some(size) = part["size"].as_u64() {
-                            let allocated = f.give.saturating_mul(GIB);
-                            if allocated > 0 && allocated < size && f.give <= max {
-                                allocation_preview(ui, l, size, allocated, "NTFS");
-                            }
-                        }
                     }
                 }
             }
         }
+        super::partition_map::show(ui, l, f, d, self.uefi);
+        software_estimate(ui, l, f, Some(d));
         if let Some(layout) = f.layout_preview(d, self.uefi) {
             ui.separator();
             ui.colored_label(AQUA, layout);
@@ -1285,6 +1282,7 @@ impl Wizard {
         }
         let target = f.target().to_owned();
         let disk = f.disk_row(&self.inventory.disks);
+        software_estimate(ui, l, f, disk);
         let mode = match f.mode.as_str() {
             "manual" => "Свои разделы",
             "alongside" => "Рядом с Windows",
@@ -1676,6 +1674,13 @@ impl Wizard {
         }
         if !self.error.is_empty() {
             ui.colored_label(BAD, &self.error);
+            if self.job.is_none() && self.page == 11 {
+                ui.colored_label(WARN,tr(l,"Установка прервалась. Проверь существующие разделы перед повтором. Пароли и выбор диска не сохранялись."));
+                if ui.button(tr(l,"Повторить с новой проверкой дисков")).clicked() {
+                    self.retry(ui.ctx());
+                    return;
+                }
+            }
         }
         for w in &self.warnings {
             ui.colored_label(WARN, w);
@@ -1737,31 +1742,19 @@ impl Wizard {
     }
 }
 
-fn allocation_preview(ui: &mut egui::Ui, lang: &str, size: u64, allocated: u64, source: &str) {
-    let remaining = size - allocated;
-    ui.label(format!("{} · {source} · {:.1} GiB", tr(lang, "До установки"), size as f64 / GIB as f64));
-    let (before, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 8.0), egui::Sense::hover());
-    ui.painter().rect_filled(before, 0.0, DIM);
-    ui.label(tr(lang, "После установки"));
-    ui.horizontal_wrapped(|ui| {
-        ui.colored_label(DIM, format!("{source} · {:.1} GiB", remaining as f64 / GIB as f64));
-        ui.colored_label(AQUA, format!("FurrOS · {:.1} GiB", allocated as f64 / GIB as f64));
-    });
-    let (bar, response) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 8.0), egui::Sense::hover());
-    let split = bar.left() + bar.width() * (remaining as f64 / size as f64) as f32;
-    ui.painter().rect_filled(bar, 0.0, AQUA);
-    ui.painter().rect_filled(
-        if source == "NTFS" {
-            egui::Rect::from_min_max(bar.min, egui::pos2(split, bar.bottom()))
-        } else {
-            egui::Rect::from_min_max(egui::pos2(bar.right() - (split - bar.left()), bar.top()), bar.max)
-        },
-        0.0,
-        DIM,
+fn software_estimate(ui: &mut egui::Ui, lang: &str, form: &Form, disk: Option<&Value>) {
+    let estimated = form.estimated_install_mib();
+    ui.label(
+        tr(lang, "Оценка занятого места: ≈ {0} GiB")
+            .replace("{0}", &format!("{:.1}", estimated as f64 / 1024.)),
     );
-    response.on_hover_text(tr(lang, "После установки"));
+    if let Some(capacity) = disk.and_then(|disk| form.estimated_root_bytes(disk)) {
+        ui.colored_label(
+            if capacity / (1 << 20) < estimated { WARN } else { DIM },
+            tr(lang, "Раздел FurrOS: ≈ {0}").replace("{0}", &gib(&json!(capacity))),
+        );
+    }
+    ui.colored_label(DIM, tr(lang, "Оценка включает систему, выбранные программы и файл подкачки. Размер зависит от версий пакетов."));
 }
 
 #[cfg(test)]

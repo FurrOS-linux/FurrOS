@@ -227,6 +227,8 @@ pub fn apply(p: &Value, devices: &Value, report: &mut impl Write) -> Result<()> 
     if !crate::ubuntu::active() {
         chroot(&["/usr/local/bin/furros-brand"])?;
         for (path, mode) in [
+            ("usr/local/bin/furros-control-center", 0o755),
+            ("usr/share/applications/furros-control-center.desktop", 0o644),
             ("usr/lib/furros/update-center/center.py", 0o755),
             ("usr/share/applications/furros-update-center.desktop", 0o644),
             ("etc/pacman.d/hooks/05-furros-snapshot.hook", 0o644),

@@ -185,6 +185,7 @@ for tool in blockdev blkid sfdisk fdisk parted partprobe swapoff sgdisk mkfs.fat
 done
 cp -r "$WORK/installer" "$AIR/usr/lib/furros/installer"
 install -Dm755 "$WORK/installer/furros-installer" "$AIR/usr/local/bin/furros-installer"
+mv "$AIR/usr/lib/furros/installer/furros-control-center" "$AIR/usr/local/bin/furros-control-center"
 "$WORK/installer/furros-installer-backend" --verify-desktop-templates "$AIR/usr/share/furros/skel"
 printf '%s\n' "$VERSION" > "$AIR/usr/share/furros/ubuntu-live"
 install -Dm755 "$SRC/ubuntu/ram-live" "$AIR/etc/initramfs-tools/scripts/casper-premount/15furros_ram"

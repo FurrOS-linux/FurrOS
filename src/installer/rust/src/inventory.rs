@@ -60,6 +60,23 @@ pub(super) fn live_source() -> Option<String> {
     copied_to_ram(&cmdline, &fstype, &backing).then(|| "tmpfs".to_owned())
 }
 
+fn windows_boot_entry(entries: &str, partuuid: &str) -> bool {
+    if partuuid.is_empty() {
+        return false;
+    }
+    let marker = format!(",gpt,{},", partuuid.to_ascii_lowercase());
+    entries.lines().any(|entry| {
+        let entry = entry.to_ascii_lowercase();
+        entry.starts_with("boot")
+            && entry.split_once("hd(").is_some_and(|(_, device)| {
+                device.split_once(')').is_some_and(|(hd, loader)| {
+                    hd.contains(&marker)
+                        && loader.contains("file(\\efi\\microsoft\\boot\\bootmgfw.efi)")
+                })
+            })
+    })
+}
+
 pub fn scan(diagnostics: bool) -> Result<Value> {
     let keep_windows = super::keep_windows::detect()?;
     let source = if keep_windows.is_some() {
@@ -72,11 +89,16 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
         &[
             "-Jb",
             "-o",
-            "NAME,PATH,SIZE,MODEL,TRAN,TYPE,RO,FSTYPE,LABEL,PTTYPE,PARTTYPE,PARTUUID,MOUNTPOINT",
+            "NAME,PATH,SIZE,START,MODEL,TRAN,TYPE,RO,FSTYPE,LABEL,PTTYPE,PARTTYPE,PARTUUID,MOUNTPOINT",
         ],
     )
     .ok_or("lsblk failed")?;
     let data: Value = serde_json::from_str(&raw).map_err(|_| "invalid disk inventory")?;
+    let boot_entries = if keep_windows.is_none() && std::path::Path::new("/sys/firmware/efi").exists() {
+        output("efibootmgr", &["-v"]).unwrap_or_default()
+    } else {
+        String::new()
+    };
     let mut disks = Vec::new();
     let (mut read_only, mut live_media, mut unavailable) = (false, false, false);
     for row in data["blockdevices"]
@@ -112,8 +134,17 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
         };
         let free = gap.as_ref().and_then(|v| v["bytes"].as_u64()).unwrap_or(0);
         let mut parts = Vec::new();
+        let mut read_only_parts = Vec::new();
+        let mut windows = keep_windows.is_some();
         for part in row["children"].as_array().into_iter().flatten() {
-            if part["type"] != "part" || part["ro"] != false {
+            if part["type"] != "part" {
+                continue;
+            }
+            windows |= part["parttype"].as_str().is_some_and(|kind| {
+                kind.eq_ignore_ascii_case("c12a7328-f81f-11d2-ba4b-00a0c93ec93b")
+            }) && windows_boot_entry(&boot_entries, part["partuuid"].as_str().unwrap_or(""));
+            if part["ro"] != false {
+                read_only_parts.push(part.clone());
                 continue;
             }
             let dev = super::plan::device(&part["path"])?;
@@ -141,7 +172,7 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
             }
             parts.push(item);
         }
-        disks.push(json!({"path":path,"seq":seq,"model":row["model"],"tran":row["tran"],"size":row["size"],"gpt":row["pttype"]=="gpt","free":free,"gap":gap,"parts":parts}));
+        disks.push(json!({"path":path,"seq":seq,"model":row["model"],"tran":row["tran"],"size":row["size"],"gpt":row["pttype"]=="gpt","free":free,"gap":gap,"parts":parts,"read_only_parts":read_only_parts,"windows":windows}));
     }
     if diagnostics {
         Ok(
@@ -155,6 +186,16 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_entry_requires_microsoft_loader_on_the_selected_efi_partition() {
+        let id = "198129d7-0801-41b4-8828-c200b3a67406";
+        let entries = format!(r"Boot0001* Windows Boot Manager HD(1,GPT,{id},0x800,0x100000)/File(\EFI\Microsoft\Boot\bootmgfw.efi)");
+        assert!(windows_boot_entry(&entries, id));
+        assert!(!windows_boot_entry(&entries, ""));
+        assert!(!windows_boot_entry(&entries, "198129d7"));
+        assert!(!windows_boot_entry(&entries.replace("Microsoft", "Linux"), id));
+    }
+
     #[test]
     fn require_ram_backing() {
         let file = "/run/archiso/copytoram/airootfs.sfs";

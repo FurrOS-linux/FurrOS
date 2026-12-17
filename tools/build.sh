@@ -141,6 +141,7 @@ installer="$AIR/usr/lib/furros/installer"
 if [[ $STAGE_PACKAGES != 1 ]]; then
     bash "$SRC/tools/build-installer.sh" "$installer" "$WORK/rust"
     install -Dm755 "$installer/furros-installer" "$AIR/usr/local/bin/furros-installer"
+    mv "$installer/furros-control-center" "$AIR/usr/local/bin/furros-control-center"
     "$installer/furros-installer-backend" --verify-desktop-templates "$AIR/usr/share/furros/skel"
 fi
 cp -r "$SRC/src/academy" "$AIR/usr/lib/furros/academy"

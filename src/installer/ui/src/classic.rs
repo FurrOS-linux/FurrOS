@@ -325,6 +325,14 @@ impl Wizard {
             );
         }
         ui.label(text);
+        if self.recover.is_some() {
+            ui.colored_label(WARN,tr(l,"Установка прервалась. Проверь существующие разделы перед повтором. Пароли и выбор диска не сохранялись."));
+            if ui.button(tr(l,"Восстановить выбор программ и рабочего стола")).clicked() {
+                self.f=self.recover.take().unwrap();
+                self.back_to(1);
+                return;
+            }
+        }
         ui.label(Text::new("Язык · Language · Język · Idioma").font(bold(19.)));
         ui.horizontal_wrapped(|ui| {
             for (id, width) in [("ru", 111.), ("en", 104.), ("pl", 96.), ("es", 111.)] {

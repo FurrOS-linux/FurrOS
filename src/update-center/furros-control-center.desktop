@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=FurrOS Control Center
+Name[ru]=Центр управления FurrOS
+Comment=System, applications, desktop sessions and recovery
+Comment[ru]=Система, приложения, рабочие столы и восстановление
+Exec=/usr/local/bin/furros-control-center
+TryExec=/usr/local/bin/furros-control-center
+Icon=preferences-system
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true

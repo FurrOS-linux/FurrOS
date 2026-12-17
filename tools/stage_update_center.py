@@ -13,6 +13,7 @@ def stage(root):
 
     assets = Path(__file__).resolve().parents[1] / "src/update-center"
     for source, relative, mode in (
+        ("furros-control-center.desktop", "usr/share/applications/furros-control-center.desktop", 0o644),
         ("center.py", "usr/lib/furros/update-center/center.py", 0o755),
         ("furros-update-center.desktop", "usr/share/applications/furros-update-center.desktop", 0o644),
     ):

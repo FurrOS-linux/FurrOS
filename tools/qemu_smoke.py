@@ -330,6 +330,8 @@ pgrep -u furqa -x kwin_wayland
     if args.mode != "migration":
         checks += f'test "$(findmnt -no FSTYPE /)" = {args.filesystem}\n'
         checks += f'test "$(blockdev --getss /dev/vda)" = {args.sector_size}\n'
+        checks += "test -x /usr/local/bin/furros-control-center\n"
+        checks += "test -s /usr/share/applications/furros-control-center.desktop\n"
         checks += "test -x /usr/lib/furros/update-center/center.py\n"
         checks += "test -s /usr/share/applications/furros-update-center.desktop\n"
         checks += "test -s /etc/pacman.d/hooks/05-furros-snapshot.hook\n"
