@@ -36,7 +36,8 @@ def smoke(iso, casper, log):
                 "test -x /usr/local/bin/furros-control-center"
                 "'; printf '\\nFURROS_LIVE_RESULT=%s\\n' \"$?\""
             )
-            vm.expect(re.compile(r"\r?\nFURROS_LIVE_RESULT=(\d+)\r?\n"))
+            # The guest tty and pexpect's PTY can each expand LF to CRLF.
+            vm.expect(re.compile(r"\nFURROS_LIVE_RESULT=([0-9]+)\r*\n"))
             if vm.match[1] != "0":
                 raise RuntimeError(f"Live guest checks returned {vm.match[1]}")
             print("Casper booted offline and reached the Live display manager.")
