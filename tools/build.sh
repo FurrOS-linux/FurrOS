@@ -419,6 +419,18 @@ elif [[ -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
         python3 "$SRC/tools/staged_packages.py" --verify-revisions \
             "$FURROS_PREVIOUS_REPO_DIR" "$AIR/usr/share/furros/repo"
     fi
+    # The Live session reads the checkout, but installed systems get the signed package.
+    academy_package=("$AIR"/usr/share/furros/repo/furros-academy-[0-9]*.pkg.tar.zst)
+    if [[ ${#academy_package[@]} -ne 1 || ! -f ${academy_package[0]} ]]; then
+        echo 'Expected one signed furros-academy package.' >&2
+        exit 1
+    fi
+    mkdir "$WORK/academy-check"
+    bsdtar -xf "${academy_package[0]}" -C "$WORK/academy-check" usr/lib/furros/academy
+    diff -qr --exclude=__pycache__ "$AIR/usr/lib/furros/academy" "$WORK/academy-check/usr/lib/furros/academy" || {
+        echo 'Rebuild and sign furros-academy to match the Live lessons.' >&2
+        exit 1
+    }
     wallpaper_package=("$AIR"/usr/share/furros/repo/furros-wallpapers-[0-9]*.pkg.tar.zst)
     if [[ ${#wallpaper_package[@]} -ne 1 || ! -f ${wallpaper_package[0]} ]]; then
         echo 'Expected one signed furros-wallpapers package.' >&2

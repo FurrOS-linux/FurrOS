@@ -93,7 +93,7 @@ jobs:
             mkdir "$dest"
             for zone in xyz ru online; do
               if curl --proto '=https' -fsSL --connect-timeout 12 --max-time 900 --speed-limit 102400 --speed-time 45 \
-                "https://furros.$zone/downloads/releases/v1.0-beta.4.5/arch-$edition-4.5-r4.tar" -o "$archive" &&
+                "https://furros.$zone/downloads/releases/v1.0-beta.4.5/arch-$edition-4.5-r5.tar" -o "$archive" &&
                 echo "$digest  $archive" | sha256sum -c -; then
                 tar -xf "$archive" --no-same-owner -C "$dest"
                 rm -- "$archive"
@@ -103,8 +103,8 @@ jobs:
             echo "Failed to fetch verified $edition packages" >&2
             return 1
           }
-          fetch_repo lite 3f44e5583a732399bd8ec2dba286e8bfcc0c5a4ed5068cae81ca02882bb60f43
-          fetch_repo offline b8f23185fb725cf4d1b7b80ca41a4415215598f70c7cb4d14ef10951e90cd507
+          fetch_repo lite 69c3deb33cec022a06704700a6ddaf0035c9b239f33e6ea7ec60ba36faa83b71
+          fetch_repo offline 7fb15c687f1e118703779626efa8a7a615babdb54536252cd986b59f7d1aded4
           build() {
             mkdir -p "$1"
             docker run --pull=never --rm --privileged --platform linux/amd64 \
