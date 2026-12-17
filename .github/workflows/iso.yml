@@ -132,7 +132,7 @@ jobs:
       - name: Inspect the built ISO payloads
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xorriso squashfs-tools gettext
+          sudo apt-get install -y --no-install-recommends xorriso squashfs-tools gettext libarchive-tools
           version=$(tr -d '\r\n' < VERSION)
           for edition in lite offline; do
             directory="$RUNNER_TEMP/furros-iso/$edition"
