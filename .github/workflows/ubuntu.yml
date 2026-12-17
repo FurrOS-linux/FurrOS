@@ -64,8 +64,11 @@ jobs:
               curl --proto "=https" --tlsv1.2 -fsS https://sh.rustup.rs | sh -s -- -y --profile minimal --target x86_64-unknown-uefi
               export PATH="/root/.cargo/bin:$PATH"
               bash /src/ubuntu/build.sh
+              # mktemp creates a private parent. Resolve the glob inside the container.
+              mv -T /work/furros-ubuntu.*/out /work/verified-input
+              chmod 755 /work/verified-input
             ' 2>&1 | tee "$RUNNER_TEMP/ubuntu-build.log"
-          sudo mv "$RUNNER_TEMP/ubuntu-work"/furros-ubuntu.*/out "$RUNNER_TEMP/ubuntu-iso"
+          sudo mv -T "$RUNNER_TEMP/ubuntu-work/verified-input" "$RUNNER_TEMP/ubuntu-iso"
           sudo find "$RUNNER_TEMP/ubuntu-work" -mindepth 1 -delete
       - name: Verify the image and boot Casper offline
         run: |
