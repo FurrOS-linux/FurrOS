@@ -41,6 +41,7 @@ jobs:
       - run: cargo test --locked --manifest-path src/installer/rust/Cargo.toml
       - run: cargo test --locked --manifest-path src/installer/ui/Cargo.toml
       - run: cargo build --locked --manifest-path src/installer/rust/Cargo.toml
+      - run: '"$RUNNER_TEMP/qa/bin/python" -m unittest discover -s src/update-center'
       - name: Test FurrBoot discovery and build its EFI application
         run: |
           rustc --edition 2024 --test bootloader/furrboot/src/chainload.rs -o "$RUNNER_TEMP/test-furrboot"
@@ -140,7 +141,7 @@ jobs:
               --repository signed --against-checkout > "$directory/release-payload.json"
           done
       - name: Check installation and first boot
-        if: inputs.smoke || startsWith(github.ref, 'refs/tags/v')
+        if: inputs.smoke || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -163,7 +164,7 @@ jobs:
           smoke lite lite "${uefi[@]}"
           smoke kde lite "${uefi[@]}" --desktop kde
       - name: Upload VM logs
-        if: always() && (inputs.smoke || startsWith(github.ref, 'refs/tags/v'))
+        if: always() && (inputs.smoke || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: installation-logs
@@ -175,3 +176,4 @@ jobs:
           path: ${{ runner.temp }}/furros-iso/
           if-no-files-found: error
           compression-level: 0
+          retention-days: 5

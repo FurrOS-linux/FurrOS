@@ -71,6 +71,28 @@ class NoUsbModels(unittest.TestCase):
         sample["disks"][0]["largest_free"] -= 1
         self.assert_check(sample, "unallocated", "fail")
 
+    def test_windows_partition_details_remain_visible_with_multiple_internal_disks(self):
+        sample = model()
+        sample["disks"].append({"number": 2, "bus": "SATA"})
+        sample["physical_disks"].append(2)
+        sample["partitions"].reverse()
+        sample.update(hibernation=True, fast_startup=False)
+        report = qa.assess(sample, ISO)
+        self.assertFalse(report.compatible)
+        self.assertEqual(report.windows_disk, 0)
+        self.assertEqual([(p.number, p.drive, p.role) for p in report.windows_partitions],
+                         [(1, "", "efi"), (2, "C:", "windows"), (3, "", "recovery")])
+        self.assertIs(report.hibernation, True)
+        self.assertIs(report.fast_startup, False)
+
+    def test_inconsistent_partition_bounds_are_not_displayed(self):
+        sample = model()
+        sample["partitions"][1]["offset"] = M
+        report = qa.assess(sample, ISO)
+        self.assertEqual(report.windows_disk, 0)
+        self.assertEqual(report.windows_partitions, ())
+        self.assertIsNone(report.fast_startup)
+
     def test_ram_reservation_allowance_uses_installed_memory_first(self):
         sample = model()
         sample["visible_memory"] = 8_569_884_672
@@ -286,15 +308,34 @@ class NoUsbUiTests(unittest.TestCase):
             self.assertTrue(done.usb.isVisible())
             win.close()
 
-    def test_no_manual_check_on_setup_or_error(self):
+    def test_compatibility_is_available_before_download_and_does_not_gate_usb(self):
         with patch.object(gui, "WINDOWS", True):
             args = SimpleNamespace(lang=None, no_intro=True, preview=False, demo=False, repo="mock", sha256=None)
             ordinary = gui.Window(args)
             with patch.object(ordinary, "find_build"):
                 ordinary.show()
-                ordinary.choose_lang("es")
-                for name in ("setup", "error"):
-                    self.assertFalse(hasattr(ordinary.pages[name], "no_usb"))
+                ordinary.choose_lang("en")
+                setup = ordinary.pages["setup"]
+                sample = model()
+                sample.update(secure_boot=True, hibernation=True, fast_startup=False)
+                done = ordinary.pages["done"]
+                ordinary.iso = "test.iso"
+                ordinary.iso_sha256 = "verified"
+                with patch.object(qa, "probe", side_effect=lambda size: qa.assess(sample, size)) as probe:
+                    setup.compatibility.click()
+                    dialog = ordinary.compatibility_dialog
+                    self.assertFalse(dialog.isModal())
+                    self.wait_for(lambda: dialog.worker is None)
+                    probe.assert_called_once_with(None)
+                    self.assertIn("Secure Boot is enabled", dialog.details.toPlainText())
+                    self.assertIn("Windows disk partitions", dialog.details.toPlainText())
+                    dialog.update_size(ISO)
+                    self.wait_for(lambda: dialog.worker is None)
+                    self.assertEqual(probe.call_args.args, (ISO,))
+                    ordinary.show_page("done")
+                    self.assertTrue(done.usb.isVisible())
+                    self.assertTrue(done.usb.isEnabled())
+                    self.assertTrue(dialog.isVisible())
             ordinary.close()
 
     def test_four_languages_and_small_dialog_show_results_without_a_launch_action(self):

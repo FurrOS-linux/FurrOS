@@ -1,0 +1,15 @@
+[Unit]
+Description=Check FurrOS release mirrors
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+ExecStart=/usr/bin/python3 -I /usr/local/lib/furros-status.py /var/www/furros.xyz/downloads/status
+TimeoutStartSec=90
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/www/furros.xyz/downloads/status
+UMask=0022

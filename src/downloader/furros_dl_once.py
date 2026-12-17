@@ -6,6 +6,10 @@ import uuid
 GLOBAL = "{8BE4DF61-93CA-11D2-AA0D-00E098032B8C}"
 
 
+class RecoveryIncomplete(RuntimeError):
+    """Firmware would not confirm that the one-time setup was undone."""
+
+
 def option(info):
     unit, start, size, number = (info[key] for key in ("unit", "offset", "size", "number"))
     if (unit not in (512, 4096) or min(start, size, number) <= 0 or start % unit or size % unit
@@ -85,9 +89,18 @@ def restart(fw, entry, reboot):
         if fw.get("BootNext") != value or fw.get(key) != entry or fw.get("BootOrder") != order:
             raise ValueError("Firmware verification")
         reboot()
-    except Exception:
-        if selected and fw.get("BootNext") == value:
-            fw.put("BootNext", None)
-        if created and fw.get("BootNext") != value and fw.get("BootOrder") == order and fw.get(key) == entry:
-            fw.put(key, None)
+    except Exception as error:
+        try:
+            if selected and fw.get("BootNext") == value:
+                fw.put("BootNext", None)
+                if fw.get("BootNext") == value:
+                    raise RecoveryIncomplete("One-time boot selection remains active")
+            if created and fw.get(key) == entry:
+                if fw.get("BootNext") == value or fw.get("BootOrder") != order or fw.get("BootCurrent") == value:
+                    raise RecoveryIncomplete("Firmware entry is still in use or boot order changed")
+                fw.put(key, None)
+                if fw.get(key) == entry:
+                    raise RecoveryIncomplete("New firmware entry remains active")
+        except OSError:
+            raise RecoveryIncomplete("Could not verify firmware recovery") from error
         raise

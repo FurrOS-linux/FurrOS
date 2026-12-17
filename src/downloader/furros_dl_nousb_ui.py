@@ -11,12 +11,12 @@ from furros_dl_layout import WorkAreaDialog
 
 LANG_INDEX = {"ru": 0, "en": 1, "pl": 2, "es": 3}
 TEXT = {
-    "title": ("Совместимость без флешки", "Compatibility without USB", "Zgodność instalacji bez pendrive’a", "Compatibilidad sin USB"),
+    "title": ("Проверить совместимость Windows", "Check Windows compatibility", "Sprawdź zgodność z Windows", "Comprobar compatibilidad con Windows"),
     "experiment": (
-        "Загрузка без флешки пока доступна только на испытательном стенде. Проверка читает настройки Windows и ничего не меняет.",
-        "Booting without USB is currently available only on the test bench. This check reads Windows settings and makes no changes.",
-        "Rozruch bez pendrive’a jest obecnie dostępny tylko na stanowisku testowym. Sprawdzenie odczytuje ustawienia Windows i niczego nie zmienia.",
-        "El arranque sin USB solo está disponible en el entorno de pruebas. Esta comprobación lee la configuración de Windows y no cambia nada."),
+        "Проверка условий запуска без флешки и состояния диска Windows. Скачать ISO и записать флешку можно при любом результате.",
+        "Checks requirements for USB-free boot and the state of the Windows disk. ISO download and USB writing are available with any result.",
+        "Sprawdzenie warunków rozruchu bez pendrive’a i stanu dysku Windows. ISO można pobrać i zapisać na pendrivie przy każdym wyniku.",
+        "Comprueba los requisitos de arranque sin USB y el estado del disco de Windows. Puedes descargar la ISO y grabar un USB con cualquier resultado."),
     "working": ("Проверяю состояние Windows…", "Checking Windows…", "Sprawdzam stan Windows…", "Comprobando Windows…"),
     "standard_user": (
         "Мастер запущен с обычными правами. Если Windows ограничит чтение, соответствующие проверки останутся неизвестными.",
@@ -29,7 +29,7 @@ TEXT = {
         "Windows odmówił dostępu do części danych. Kreator nie żądał uprawnień administratora.",
         "Windows denegó el acceso a algunos datos. El asistente no solicitó permisos de administrador."),
     "unfinished": ("Не все условия подтверждены", "Some conditions could not be confirmed", "Nie potwierdzono wszystkich warunków", "Quedan requisitos sin confirmar"),
-    "supported": ("Все проверяемые условия выполнены", "The PC meets all checked conditions", "Spełniono wszystkie sprawdzone warunki", "El equipo cumple los requisitos comprobados"),
+    "supported": ("Проверяемые условия запуска без флешки выполнены", "Checked USB-free boot conditions met", "Spełniono sprawdzane warunki rozruchu bez pendrive’a", "Se cumplen las condiciones comprobadas de arranque sin USB"),
     "blocked": ("Есть неподдерживаемые условия", "Some requirements are unmet", "Niektóre wymagania nie są spełnione", "Faltan requisitos por cumplir"),
     "retry": ("Проверить ещё раз", "Check again", "Sprawdź ponownie", "Volver a comprobar"),
     "close": ("Закрыть", "Close", "Zamknij", "Cerrar"),
@@ -42,6 +42,30 @@ TEXT = {
     "reported": ("Обнаружено {}.", "Found {}.", "Wykryto {}.", "Detectado {}."),
     "mib": ("МиБ", "MiB", "MiB", "MiB"),
     "gib": ("ГиБ", "GiB", "GiB", "GiB"),
+    "power": ("Завершение работы Windows", "Windows shutdown", "Zamykanie systemu Windows", "Apagado de Windows"),
+    "hibernation": ("Гибернация", "Hibernation", "Hibernacja", "Hibernación"),
+    "fast_startup": ("Быстрый запуск", "Fast Startup", "Szybkie uruchamianie", "Inicio rápido"),
+    "enabled": ("Включено", "Enabled", "Włączone", "Activado"),
+    "disabled": ("Выключено", "Disabled", "Wyłączone", "Desactivado"),
+    "full_shutdown": (
+        "Перед установкой рядом с Windows полностью заверши её работу. Гибернация и быстрый запуск могут оставить том Windows в состоянии, при котором менять разделы небезопасно. Показаны настройки, доступные мастеру во время работы Windows.",
+        "Before installing alongside Windows, shut it down fully. Hibernation and Fast Startup can leave the Windows volume in a state where changing partitions is unsafe. The values shown are settings available while Windows is running.",
+        "Przed instalacją obok Windows zamknij go całkowicie. Hibernacja i szybkie uruchamianie mogą pozostawić wolumin w stanie, w którym zmiana partycji jest niebezpieczna. Pokazano ustawienia dostępne podczas pracy Windows.",
+        "Antes de instalar junto a Windows, apágalo por completo. La hibernación y el inicio rápido pueden dejar el volumen en un estado en el que modificar las particiones no es seguro. Se muestran los ajustes accesibles mientras Windows está en ejecución."),
+    "disk_layout": ("Разделы диска Windows", "Windows disk partitions", "Partycje dysku Windows", "Particiones del disco de Windows"),
+    "disk_number": ("Диск {}", "Disk {}", "Dysk {}", "Disco {}"),
+    "partition": ("Раздел", "Partition", "Partycja", "Partición"),
+    "role": ("Назначение", "Role", "Rola", "Función"),
+    "capacity": ("Размер", "Size", "Rozmiar", "Tamaño"),
+    "offset": ("Начало", "Start", "Początek", "Inicio"),
+    "windows": ("Windows", "Windows", "Windows", "Windows"),
+    "efi": ("EFI", "EFI", "EFI", "EFI"),
+    "reserved": ("Резерв Microsoft", "Microsoft Reserved", "Zarezerwowana Microsoft", "Reservada de Microsoft"),
+    "recovery": ("Восстановление", "Recovery", "Odzyskiwanie", "Recuperación"),
+    "other": ("Другой", "Other", "Inna", "Otra"),
+    "missing_layout": ("Не удалось подтвердить список разделов.", "The partition list could not be verified.", "Nie udało się potwierdzić listy partycji.", "No se pudo verificar la lista de particiones."),
+    "boot_conditions": ("Условия запуска без флешки", "USB-free boot conditions", "Warunki rozruchu bez pendrive’a", "Condiciones de arranque sin USB"),
+    "alongside": ("Место для установки рядом с Windows", "Space to install alongside Windows", "Miejsce na instalację obok Windows", "Espacio para instalar junto a Windows"),
 }
 
 LABELS = {
@@ -127,8 +151,10 @@ def report_html(report, lang):
     def tr(key, *args):
         return translation(TEXT, key, lang).format(*args)
 
-    chunks = []
+    chunks = [f'<h3>{tr("boot_conditions")}</h3>']
     for check in report.checks:
+        if check.key == "unallocated":
+            chunks.append(f'<h3>{tr("alongside")}</h3>')
         title = translation(LABELS, check.key, lang)
         detail = DETAILS.get(check.reason, DETAILS.get((check.key, check.state)))
         if check.actual is not None and check.key in {"disk", "esp"}:
@@ -144,6 +170,25 @@ def report_html(report, lang):
         description = " ".join(x for x in (detail[LANG_INDEX[lang]] if detail else "", values) if x)
         line = f'<b>{escape(title)}</b> · <span style="color:{STATUS_COLOR[check.state]}">{escape(tr(check.state))}</span>'
         chunks.append(f'<p>{line}<br>{escape(description)}</p>' if description else f'<p>{line}</p>')
+    chunks.append(f'<h3>{tr("power")}</h3>')
+    for key in ("hibernation", "fast_startup"):
+        value = getattr(report, key)
+        status = "unknown" if value is None else "enabled" if value else "disabled"
+        chunks.append(f'<p><b>{tr(key)}</b> · {tr(status)}</p>')
+    chunks.append(f'<p>{tr("full_shutdown")}</p>')
+    chunks.append(f'<h3>{tr("disk_layout")}</h3>')
+    if report.windows_disk is not None:
+        chunks.append(f'<p>{tr("disk_number", report.windows_disk)}</p>')
+    if report.windows_partitions:
+        headers = "".join(f'<th>{tr(key)}</th>' for key in ("partition", "role", "capacity", "offset"))
+        chunks.append(f'<table cellspacing="6"><tr>{headers}</tr>')
+        for part in report.windows_partitions:
+            chunks.append(
+                f'<tr><td>#{part.number} {escape(part.drive)}</td><td>{tr(part.role)}</td>'
+                f'<td>{byte_count(part.size, lang)}</td><td>{byte_count(part.offset, lang)}</td></tr>')
+        chunks.append('</table>')
+    else:
+        chunks.append(f'<p>{tr("missing_layout")}</p>')
     return "".join(chunks)
 
 
@@ -152,6 +197,7 @@ class NoUsbDialog(WorkAreaDialog):
         super().__init__(parent)
         self.lang = lang
         self.iso_size = iso_size
+        self.checked_size = None
         self.worker = None
         self.close_pending = False
         self.setWindowTitle(self.t("title"))
@@ -203,9 +249,15 @@ class NoUsbDialog(WorkAreaDialog):
         self.boundary.setText(self.t("experiment"))
         self.details.clear()
         self.retry.setEnabled(False)
+        self.checked_size = self.iso_size
         self.worker = BootWorker(self, nousb.probe, self.iso_size)
         self.worker.finished.connect(self.finished_check)
         self.worker.start()
+
+    def update_size(self, size):
+        if self.iso_size != size:
+            self.iso_size = size
+            self.check()
 
     def finished_check(self):
         worker, self.worker = self.worker, None
@@ -214,9 +266,13 @@ class NoUsbDialog(WorkAreaDialog):
         if self.close_pending:
             super().reject()
             return
-        if report.compatible:
+        if self.checked_size != self.iso_size:
+            self.check()
+            return
+        boot_conditions = [check.state for check in report.checks if check.key != "unallocated"]
+        if boot_conditions and all(state == "pass" for state in boot_conditions):
             code, state = "supported", "pass"
-        elif any(check.state == "fail" for check in report.checks):
+        elif "fail" in boot_conditions:
             code, state = "blocked", "fail"
         else:
             code, state = "unfinished", "unknown"

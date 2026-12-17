@@ -121,6 +121,7 @@ fi
 
 log "Overlay FurrOS files"
 cp -rT "$SRC/profile/airootfs" "$AIR"
+python3 "$SRC/tools/stage_update_center.py" "$AIR"
 # Archiso queues this local operation behind time-sync.target even without a network.
 # Keep the keyring mount and verification intact. Only change ordering in the Live image.
 key_unit="$AIR/etc/systemd/system/pacman-init.service"

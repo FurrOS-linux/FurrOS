@@ -226,6 +226,15 @@ pub fn apply(p: &Value, devices: &Value, report: &mut impl Write) -> Result<()> 
     localize(root, lang)?;
     if !crate::ubuntu::active() {
         chroot(&["/usr/local/bin/furros-brand"])?;
+        for (path, mode) in [
+            ("usr/lib/furros/update-center/center.py", 0o755),
+            ("usr/share/applications/furros-update-center.desktop", 0o644),
+        ] {
+            let contents =
+                fs::read(Path::new("/").join(path)).map_err(|_| "missing update center asset")?;
+            defaults::write_file(root, path, &contents, Some(mode))
+                .map_err(|_| "cannot install update center")?;
+        }
     }
     let _ = fs::copy(
         root.join(format!("usr/share/furros/fastfetch/config.{lang}.jsonc")),

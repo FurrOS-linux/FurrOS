@@ -36,6 +36,13 @@ fn cat() -> &'static Value {
             catalog["desktops"].as_array_mut().unwrap().retain(|d| d["id"] != "deepin");
             catalog["kernels"].as_array_mut().unwrap().truncate(1);
             catalog["kernels"][0]["blurb"] = Value::from("Ubuntu LTS · linux-generic");
+            let package_tip = "Дополнительные программы из репозиториев Ubuntu можно установить через apt.";
+            catalog["tip"][6] = Value::from(package_tip);
+            catalog["strings"][package_tip] = serde_json::json!({
+                "en": "You can install more software from the Ubuntu repositories with apt.",
+                "pl": "Dodatkowe programy z repozytoriów Ubuntu można zainstalować przez apt.",
+                "es": "Puedes instalar más programas de los repositorios de Ubuntu con apt."
+            });
             for (id, ru, en, pl, es) in [
                 ("dev", "Сборка, Python, Node.js, rustup и VS Code из Flathub.", "Build tools, Python, Node.js, rustup and VS Code from Flathub.", "Narzędzia kompilacji, Python, Node.js, rustup i VS Code z Flathub.", "Herramientas de compilación, Python, Node.js, rustup y VS Code de Flathub."),
                 ("gaming", "Lutris, Wine, GameMode, MangoHud, Gamescope и Steam из Flathub.", "Lutris, Wine, GameMode, MangoHud, Gamescope and Steam from Flathub.", "Lutris, Wine, GameMode, MangoHud, Gamescope i Steam z Flathub.", "Lutris, Wine, GameMode, MangoHud, Gamescope y Steam de Flathub."),
@@ -126,6 +133,8 @@ struct Capture {
 
 struct Wizard {
     capture: Option<Capture>,
+    preferred_zoom: f32,
+    applied_zoom: f32,
     f: Form,
     dry: bool,
     uefi: bool,
@@ -172,6 +181,8 @@ impl Wizard {
         }
         Self {
             capture: None,
+            preferred_zoom: ctx.zoom_factor(),
+            applied_zoom: ctx.zoom_factor(),
             f,
             dry,
             uefi: dry || Path::new("/sys/firmware/efi").is_dir(),
@@ -392,8 +403,32 @@ impl Wizard {
         }
     }
 }
+const MIN_LAYOUT_SIZE: egui::Vec2 = egui::vec2(760., 530.);
+
+fn fit_zoom(size: egui::Vec2, current_zoom: f32, preferred_zoom: f32) -> f32 {
+    let native_size = size * current_zoom;
+    (native_size.x / MIN_LAYOUT_SIZE.x)
+        .min(native_size.y / MIN_LAYOUT_SIZE.y)
+        .max(0.5)
+        .min(preferred_zoom)
+}
+
 impl eframe::App for Wizard {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let zoom = ctx.zoom_factor();
+        let size = ctx.screen_rect().size();
+        if size.x > 0. && size.y > 0. {
+            if zoom != self.applied_zoom {
+                self.preferred_zoom = zoom;
+            }
+            let fitted = fit_zoom(size, zoom, self.preferred_zoom);
+            if (zoom - fitted).abs() > 0.002 {
+                self.applied_zoom = fitted;
+                ctx.set_zoom_factor(fitted);
+            } else {
+                self.applied_zoom = zoom;
+            }
+        }
         self.poll();
         if let Some(cap) = &mut self.capture {
             cap.frames += 1;
@@ -458,7 +493,8 @@ fn main() -> eframe::Result {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1180., 780.])
-            .with_min_inner_size([760., 530.])
+            .with_min_inner_size([380., 265.])
+            .with_maximized(!dry)
             .with_app_id("furros-installer")
             .with_icon({
                 let img = image::load_from_memory(include_bytes!(
@@ -500,6 +536,16 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_fits_compact_and_scaled_viewports_without_accumulating() {
+        assert_eq!(fit_zoom(egui::vec2(1180., 780.), 1., 1.), 1.);
+        assert_eq!(fit_zoom(egui::vec2(608., 424.), 1., 1.), 0.8);
+        assert_eq!(fit_zoom(MIN_LAYOUT_SIZE, 0.8, 1.), 0.8);
+        assert_eq!(fit_zoom(egui::vec2(1024., 480.), 1., 1.), 480. / 530.);
+        assert_eq!(fit_zoom(egui::vec2(900., 650.), 0.9, 1.), 1.);
+        assert_eq!(fit_zoom(egui::vec2(1180., 780.), 1., 1.25), 1.25);
+    }
     #[test]
     fn cards_accept_pointer_clicks() {
         let ctx = egui::Context::default();

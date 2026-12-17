@@ -40,10 +40,9 @@ class WorkAreaDialog(QDialog):
         QTimer.singleShot(0, self, self.fit_screen)
 
     def event(self, event):
-        handled = super().event(event)
-        if self.isVisible() and event.type() in (QEvent.Type.ScreenChangeInternal, QEvent.Type.DevicePixelRatioChange):
+        if event.type() in (QEvent.Type.ScreenChangeInternal, QEvent.Type.DevicePixelRatioChange) and self.isVisible():
             QTimer.singleShot(0, self, self.fit_screen)
-        return handled
+        return super().event(event)
 
     def fit_screen(self):
         fit_work_area(self)

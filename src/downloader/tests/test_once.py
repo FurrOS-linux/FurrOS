@@ -46,6 +46,19 @@ class OnceTests(unittest.TestCase):
         self.assertIsNone(self.data["BootNext"])
         self.assertIsNone(self.data["BootF402"])
 
+    def test_abort_reports_unconfirmed_firmware_recovery(self):
+        def put(name, value):
+            if value is not None:
+                self.data[name] = value
+
+        self.fw.put = Mock(side_effect=put)
+        self.reboot.side_effect = OSError()
+        with self.assertRaises(once.RecoveryIncomplete):
+            once.restart(self.fw, b"installer", self.reboot)
+        self.assertEqual(self.data["BootNext"], b"\x02\xf4")
+        self.assertEqual(self.data["BootF402"], b"installer")
+        self.assertEqual(self.data["BootOrder"], b"\x00\xf4")
+
     def test_release_no_resize(self):
         import hashlib
         header = live.MARKER + b" furros_keep_windows=$fid\nexit\n" + b" "*54

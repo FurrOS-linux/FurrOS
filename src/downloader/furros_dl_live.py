@@ -13,6 +13,7 @@ import uuid
 import furros_dl_boot as boot
 import furros_dl_space as layout
 import furros_dl_nousb as checks
+import furros_dl_once as once
 
 SIZE = 4_865_916_928
 SHA = "e317c3ecc1117bbcdd4782b70897b13bded7d6b46936ce5e3659ed2c877751bc"
@@ -136,6 +137,13 @@ def target(details=False):
     return str(uuid.UUID(result["guid"])), Path(volume) / "EFI" / "FurrOS-Live"
 
 
+class RecoveryIncomplete(RuntimeError):
+    """Files from the previous or interrupted preparation still need attention."""
+
+
+RECOVERY_INCOMPLETE = 413
+
+
 def stage(source, destination, efi, guid, finalize=None, expected_size=None, resize=0, *, desktop=False):
     """Exclusive creation only. Roll back our own files on failure."""
     image = destination / "live.iso"
@@ -175,15 +183,20 @@ def stage(source, destination, efi, guid, finalize=None, expected_size=None, res
             raise ValueError("EFI readback mismatch")
         if finalize is not None:
             finalize()
-    except Exception:
+    except Exception as error:
+        incomplete = False
         for path in reversed(created):
             try:
                 if path in (destination, efi):
                     path.rmdir()
                 else:
                     path.unlink()
+            except FileNotFoundError:
+                continue
             except OSError:
-                pass
+                incomplete = True
+        if incomplete:
+            raise RecoveryIncomplete("Could not remove all staging files") from error
         raise
 
 
@@ -249,10 +262,18 @@ def previous(efi, guid, lang, *, confirmed=False):
             folder.rename(backup)
             moved.append((folder, backup))
         yield
-    except Exception:
+    except Exception as error:
+        incomplete = False
         for folder, backup in reversed(moved):
-            if not os.path.lexists(folder):
-                backup.rename(folder)
+            try:
+                if os.path.lexists(folder):
+                    incomplete = True
+                else:
+                    backup.rename(folder)
+            except OSError:
+                incomplete = True
+        if incomplete:
+            raise RecoveryIncomplete("Previous boot files could not be fully restored") from error
         raise
     for (_, backup), name in zip(moved, ("live.iso", "live.efi")):
         try:
@@ -267,7 +288,6 @@ def ask(lang, ru, en):
 
 
 def direct(guid, efi, size=None):
-    import furros_dl_once as once
     info = target(details=True)
     if (str(uuid.UUID(info["guid"])) != guid or Path(info["volume"]) / "EFI" / "FurrOS-Live" != efi
             or boot.secure_boot_enabled() is not False or not layout.allowed(checks.probe(size if size is not None else SIZE))):
@@ -292,6 +312,8 @@ def desktop_boot(source, size, guid, efi, lang, action):
         try:
             direct(guid, efi, size)
             return 411
+        except once.RecoveryIncomplete:
+            return RECOVERY_INCOMPLETE
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             return 412
 
@@ -434,11 +456,15 @@ def worker(path, lang, *, resume=False, cancel=False, action=None):
                 verify_pair(DEST, efi, guid)
                 direct(guid, efi)
                 return 411
+            except once.RecoveryIncomplete:
+                return RECOVERY_INCOMPLETE
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
                 return 412
         if resume and paging.settings() != saved["original"]:
             return 2
         return 0
+    except RecoveryIncomplete:
+        return RECOVERY_INCOMPLETE
     except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
         return 1
 

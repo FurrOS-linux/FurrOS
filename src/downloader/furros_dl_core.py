@@ -789,28 +789,43 @@ class Job:
                 with _request(url + ".sha256", timeout=4) as r:
                     if r.read(4096).split()[:1] != [want.encode("ascii")]:
                         return None
-                with open_range(url, None, 1, 32, b.size, timeout=4) as r:
-                    if len(r.read(32)) == 32:
-                        return url
+                # CDN edges sometimes ignore the first Range request.
+                for _ in range(2):
+                    self._check_stop()
+                    try:
+                        with open_range(url, None, 1, 32, b.size, timeout=4) as r:
+                            if len(r.read(32)) == 32:
+                                return url
+                    except TRANSFER_ERRORS:
+                        continue
             except TRANSFER_ERRORS:
                 pass
             return None
 
         self.note("Проверяю зеркала загрузки ISO…", "Checking ISO download mirrors…")
         with ThreadPoolExecutor(max_workers=RANGE_WORKERS) as pool:
-            return [url for url in pool.map(probe, PROJECT_MIRRORS) if url]
+            probes = [pool.submit(probe, host) for host in PROJECT_MIRRORS]
+            urls = [url for task in as_completed(probes) if (url := task.result())]
+        if urls:
+            hosts = ", ".join(urllib.parse.urlsplit(url).hostname for url in urls)
+            self.note(f"Доступные зеркала: {hosts}", f"Available mirrors: {hosts}")
+        else:
+            self.note("Зеркала недоступны. Пробую GitHub. Проверь настройки прокси или VPN.",
+                      "Mirrors unavailable. Trying GitHub. Check proxy or VPN settings.")
+        return urls
 
-    def _mirror_piece(self, urls, base, size, dest, report, check):
+    def _mirror_piece(self, urls, base, size, dest, report, check, failed=None, asset_url=None, slow=None):
         # The mirrors serve one ISO. Convert part-relative resume offsets to ISO offsets.
         # A CDN can ignore Range transiently. Retry once after rotating
         # through all verified mirrors, keeping the strict Content-Range check.
-        for url in [*urls, *urls]:
+        for url in ([asset_url] if asset_url else []) + urls * 2:
             check()
             have = dest.stat().st_size if dest.is_file() else 0
             if have >= size:
                 return have == size
             try:
-                with open_range(url, None, base + have, base + size - 1, self.b.size, timeout=12) as response:
+                offset, length = (0, size) if url == asset_url else (base, self.b.size)
+                with open_range(url, None, offset + have, offset + size - 1, length, timeout=12) as response:
                     with dest.open("ab") as stream:
                         start = last = time.monotonic()
                         got = 0
@@ -825,13 +840,17 @@ class Job:
                             if now - last >= 0.2:
                                 report("download", have + got, self.b.size, got / (now - start))
                                 last = now
-                                if now - start > 8 and got < (now - start) * 65536:
+                                elapsed = now - start
+                                if elapsed > 8 and have + got < size and (
+                                        got / elapsed < 65536 or (slow and slow(url, got / elapsed))):
                                     break
                         if have + got == size:
                             return True
             except TRANSFER_ERRORS as exc:
                 if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EACCES, errno.EPERM, errno.EROFS):
                     raise
+            if failed:
+                failed(url)
         return False
 
     def _download_parts(self, pending, transfers, want):
@@ -844,14 +863,32 @@ class Job:
         urls = self._iso_sources(want) if any(SHA256.fullmatch(self.part_hash(n, want)) for n in pending) else []
         offsets = {}
         pos = 0
-        for index, name in enumerate(self.b.pieces):
-            offsets[name] = (pos, index % max(1, len(urls)))
+        for name in self.b.pieces:
+            offsets[name] = pos
             pos += self.b.assets[name]["size"]
 
         def check():
             self._check_stop()
             if abort.is_set():
                 raise DLError("Загрузка прервана", "Transfer interrupted")
+
+        # Schedule by pending work, not the original ordinal. When resuming,
+        # parts 1 and 4 must not both start on the first of three mirrors.
+        active = dict.fromkeys([*urls, "github"], 0)
+        failures = active.copy()
+        speeds = {}
+
+        def slow(url, rate):
+            # Keep partial bytes. Never rotate away from the only working mirror.
+            with lock:
+                if url in active:
+                    speeds[url] = rate
+                return any(other != url and not failures[other] and speed > rate * 4
+                           for other, speed in speeds.items())
+
+        def failed(url):
+            with lock:
+                failures[url] += 1
 
         def fetch(name):
             def report(stage, count, total, speed):
@@ -862,10 +899,28 @@ class Job:
 
             dest = transfers[name]
             size = self.b.assets[name]["size"]
-            base, index = offsets[name]
+            base = offsets[name]
             digest = self.part_hash(name, want)
-            candidates = urls[index:] + urls[:index] if SHA256.fullmatch(digest) else []
-            mirrored = self._mirror_piece(candidates, base, size, dest, report, check)
+            with lock:
+                candidates = sorted(urls, key=lambda u: (failures[u], active[u], -speeds.get(u, 0))) if SHA256.fullmatch(digest) else []
+                primary = candidates[0] if candidates else None
+                # If only one mirror supports ranges, share work with GitHub.
+                # GitHub offsets are relative to the asset, not the entire ISO.
+                asset = self.b.assets[name].get("browser_download_url")
+                if (len(candidates) == 1 and active[primary] > active["github"]
+                        and not failures["github"] and asset and asset.startswith("https://github.com/")):
+                    primary = "github"
+                if primary:
+                    active[primary] += 1
+            try:
+                mirrored = self._mirror_piece(
+                    candidates, base, size, dest, report, check,
+                    lambda url: failed("github" if url == asset else url),
+                    asset if primary == "github" else None, slow)
+            finally:
+                with lock:
+                    if primary:
+                        active[primary] -= 1
             if not mirrored:
                 self._download(name, dest, 0, report=report, check=check)
             report("download", size, self.b.size, 0)

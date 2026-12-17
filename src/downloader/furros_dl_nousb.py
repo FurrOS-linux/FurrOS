@@ -33,6 +33,7 @@ $report = @{
     physical_disks = $null; disks = $null; partitions = $null; os_drive = $null
     windows_volume = $null; encryption = $null; esp_volume = $null
     memory_modules = $null; visible_memory = $null; denied = @()
+    hibernation = $null; fast_startup = $null
 }
 function NoteDenied($field, $failure) {
     if ($failure.CategoryInfo.Category -in @('PermissionDenied', 'SecurityError') -or
@@ -127,6 +128,18 @@ try {
     $pc = Get-CimInstance -ClassName Win32_ComputerSystem -Property TotalPhysicalMemory -OperationTimeoutSec 3
     $report.visible_memory = $pc.TotalPhysicalMemory
 } catch {}
+try {
+    $power = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power'
+    if ($power.HibernateEnabled -in @(0, 1)) {
+        $report.hibernation = [bool]$power.HibernateEnabled
+    }
+} catch {}
+try {
+    $power = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
+    if ($power.HiberbootEnabled -in @(0, 1)) {
+        $report.fast_startup = [bool]$power.HiberbootEnabled
+    }
+} catch {}
 $report | ConvertTo-Json -Depth 5 -Compress
 """
 
@@ -140,11 +153,31 @@ class Check:
     required: int | None = None
 
 
+GPT_ROLES = {
+    EFI_GUID: "efi",
+    "e3c9e316-0b5c-4db8-817d-f92df00215ae": "reserved",
+    "de94bba4-06d1-4d40-a16a-bfd50179d6ac": "recovery",
+}
+
+
+@dataclass(frozen=True)
+class Partition:
+    number: int
+    drive: str
+    role: str
+    offset: int
+    size: int
+
+
 @dataclass(frozen=True)
 class Report:
     checks: tuple[Check, ...]
     elevated: bool | None = None
     denied: tuple[str, ...] = ()
+    windows_disk: int | None = None
+    windows_partitions: tuple[Partition, ...] = ()
+    hibernation: bool | None = None
+    fast_startup: bool | None = None
 
     @property
     def compatible(self):
@@ -278,6 +311,34 @@ def memory_check(snapshot):
     return Check("memory", "unknown", required=MIN_RAM)
 
 
+def windows_partition_details(snapshot):
+    """Describe the disk containing the running Windows volume, even with other disks attached."""
+    drives = snapshot.get("disks")
+    rows = snapshot.get("partitions")
+    drive = folded(snapshot.get("os_drive"))
+    if (not re.fullmatch(r"[a-z]:", drive) or not isinstance(drives, list)
+            or not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows)):
+        return None, ()
+    windows = [row for row in rows if folded(row.get("drive")) == drive[0]]
+    if len(windows) != 1 or number(windows[0].get("disk")) is None:
+        return None, ()
+    disk_number = windows[0]["disk"]
+    disks = [disk for disk in drives if isinstance(disk, dict) and number(disk.get("number")) == disk_number]
+    if len(disks) != 1:
+        return None, ()
+    disk = disks[0]
+    partitions = partition_inventory(snapshot, disk)
+    if contiguous_space(partitions, disk) is None:
+        return disk_number, ()
+    details = []
+    for row in sorted(partitions, key=lambda row: row["offset"]):
+        letter = folded(row.get("drive"))
+        letter = f"{letter.upper()}:" if re.fullmatch(r"[a-z]", letter) else ""
+        role = "windows" if row is windows[0] else GPT_ROLES.get(folded(row.get("type")).strip("{}"), "other")
+        details.append(Partition(row["number"], letter, role, row["offset"], row["size"]))
+    return disk_number, tuple(details)
+
+
 def assess(snapshot, iso_size):
     """Evaluate one inventory snapshot without any system or I/O operations."""
     mode = folded(snapshot.get("firmware"))
@@ -325,8 +386,13 @@ def assess(snapshot, iso_size):
     denied = snapshot.get("denied")
     fields = {"disk", "partitions", "esp_free", "windows_volume", "encryption"}
     denied = tuple(sorted({name for name in denied if isinstance(name, str) and name in fields})) if isinstance(denied, list) else ()
+    windows_disk, windows_partitions = windows_partition_details(snapshot)
+    hibernation = snapshot.get("hibernation")
+    fast_startup = snapshot.get("fast_startup")
     return Report((firmware, secure_boot, ram, one_disk, gpt, esp, esp_space, c_ntfs, clean, encryption, c_free, gap),
-                  elevated if type(elevated) is bool else None, denied)
+                  elevated if type(elevated) is bool else None, denied, windows_disk, windows_partitions,
+                  hibernation if type(hibernation) is bool else None,
+                  fast_startup if type(fast_startup) is bool else None)
 
 
 def installed_memory():

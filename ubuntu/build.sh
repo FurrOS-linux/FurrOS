@@ -167,6 +167,7 @@ log "Overlaying FurrOS branding, themes, wallpapers, and applications..."
 cp -rT "$SRC/profile/airootfs" "$AIR"
 mkdir -p "$AIR/usr/lib/furros"
 cp -rT "$SRC/ubuntu/overlay" "$AIR"
+python3 "$SRC/tools/stage_update_center.py" "$AIR"
 rm -f "$AIR/usr/share/furros/previews/deepin.png" "$AIR/usr/local/bin/furros-dde-wm-guard" \
       "$AIR/etc/systemd/user/"{furros-dde-wm-guard.service,furros-firstrun-dde.service,dde-session@x11.service.d/furros-wm-guard.conf}
 # Shared tiling templates use Arch's path for the Polkit agent.

@@ -59,6 +59,21 @@ class LiveStageTests(unittest.TestCase):
         self.assertFalse(self.dest.exists())
         self.assertFalse(self.efi.exists())
 
+    def test_incomplete_restore_preserves_previous_files_and_restores_other_folder(self):
+        for folder, name in ((self.dest, "live.iso"), (self.efi, "live.efi")):
+            folder.mkdir()
+            (folder / name).write_bytes(b"previous")
+        with (patch.object(live, "DIRECT", True), patch.object(live, "DEST", self.dest),
+              patch.object(live, "verify_pair"), self.assertRaises(live.RecoveryIncomplete)):
+            with live.previous(self.efi, "guid", "en", confirmed=True):
+                self.efi.mkdir()
+                (self.efi / "unknown").write_bytes(b"untouched")
+                raise ValueError("Preparation failed")
+        self.assertEqual((self.efi / "unknown").read_bytes(), b"untouched")
+        previous, = self.efi.parent.glob(self.efi.name + ".previous-*")
+        self.assertEqual((previous / "live.efi").read_bytes(), b"previous")
+        self.assertEqual((self.dest / "live.iso").read_bytes(), b"previous")
+
     def test_missing_header_and_wrong_size_skip_inventory(self):
         with patch.object(live.sys, "frozen", True, create=True), patch.object(live, "HEADER", self.efi), \
                 patch.object(live.checks, "probe") as probe:

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=FurrOS Update Center
+Name[ru]=Центр обновлений FurrOS
+Comment=Check and install system updates
+Comment[ru]=Проверка и установка системных обновлений
+Exec=/usr/lib/furros/update-center/center.py
+TryExec=/usr/lib/furros/update-center/center.py
+Icon=system-software-update
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true

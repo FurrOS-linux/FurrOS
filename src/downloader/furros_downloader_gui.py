@@ -1033,6 +1033,14 @@ class SetupPage(Page):
         self.local_iso.clicked.connect(self.choose_iso)
         options = QHBoxLayout()
         options.addWidget(self.local_iso)
+        self.compatibility = None
+        if WINDOWS and not self.win.args.demo and not getattr(self.win.args, "preview", False):
+            from furros_dl_nousb_ui import TEXT, translation
+
+            self.compatibility = QPushButton(translation(TEXT, "title", LANG))
+            self.compatibility.clicked.connect(self.open_compatibility)
+            self.compatibility.setVisible(getattr(self.win, "channel", None) != "preview")
+            options.addWidget(self.compatibility)
         options.addStretch()
         outer.addLayout(options)
         self.adapt_row(options)
@@ -1084,6 +1092,8 @@ class SetupPage(Page):
 
     def loading_channel(self):
         self.leave()
+        if self.compatibility is not None:
+            self.compatibility.setVisible(self.win.channel != "preview")
         self.channels.setEnabled(False)
         self.retry_release.hide()
         self.bases.hide()
@@ -1125,6 +1135,9 @@ class SetupPage(Page):
                               "Found the build! Pick a folder and press the button."))
 
     def show_size(self, b):
+        dialog = getattr(self.win, "compatibility_dialog", None)
+        if dialog is not None:
+            dialog.update_size(b.size)
         only = getattr(b, "offline_only", False)
         choice = b.has_offline and not only and self.win.args.sha256 is None
         self.offline.setVisible(choice)
@@ -1155,6 +1168,10 @@ class SetupPage(Page):
 
     def folder_path(self):
         return self.folder.text().strip() or "."
+
+    def open_compatibility(self):
+        size = getattr(self.win.build, "size", None)
+        self.win.open_compatibility(size)
 
     def folder_changed(self, *_):
         self.win.resume_on_open = False
@@ -1448,6 +1465,12 @@ class LivePage(Page):
         box.addWidget(warning)
         self.status = label("")
         box.addWidget(self.status)
+        from furros_dl_nousb_ui import TEXT, translation
+
+        self.compatibility = QPushButton(translation(TEXT, "title", LANG))
+        self.compatibility.clicked.connect(lambda: self.win.open_compatibility(self.win.build.size))
+        self.compatibility.hide()
+        box.addWidget(self.compatibility, 0, Qt.AlignLeft)
         box.addStretch()
         self.consent = QCheckBox(T("Работа сохранена, можно перезагрузить ПК", "Work saved, ready to restart"))
         box.addWidget(self.consent)
@@ -1466,6 +1489,7 @@ class LivePage(Page):
 
     def enter(self):
         self.restart = False
+        self.compatibility.hide()
         self.title.setText(T("Запуск FurrOS Live", "Start FurrOS Live"))
         self.status.setText(T(
             "Мастер проверит ISO в C:\\FurrOS или скопирует его туда и подготовит загрузчик в EFI. "
@@ -1512,14 +1536,36 @@ class LivePage(Page):
             self.status.setText(T("Перезагрузка в FurrOS…", "Restarting into FurrOS…"))
             self.go.hide()
             self.consent.hide()
-        elif code in (410, 412):
+        elif code == 410:
             self.status.setText(T("Для ручного запуска выбери ", "For manual boot select ") +
                                 r"UEFI → Boot from File → EFI\FurrOS-Live\live.efi")
             self.go.hide()
             self.consent.hide()
+        elif code in (412, live.RECOVERY_INCOMPLETE):
+            self.status.setText(T(
+                "Не удалось подтвердить перезагрузку в FurrOS. Перед перезагрузкой проверь порядок загрузки UEFI. "
+                "При необходимости выбери Windows Boot Manager в разовом меню загрузки.",
+                "The restart into FurrOS could not be verified. Check UEFI boot order before restarting. "
+                "If needed, select Windows Boot Manager in the one-time boot menu."))
+            if code == live.RECOVERY_INCOMPLETE:
+                self.status.setText(T(
+                    "Не удалось завершить восстановление после ошибки. Вернись к образу. "
+                    "Перед повторной подготовкой Live обратись в поддержку и проверь порядок загрузки UEFI.",
+                    "Recovery did not complete after an error. Return to the ISO. "
+                    "Contact support and check UEFI boot order before preparing Live again."))
+            self.go.hide()
+            self.consent.hide()
+            self.compatibility.show()
         else:
-            self.status.setText(T("Запуск отменён." if code == 1223 else "Проверка не пройдена. Проверь ISO, место на C: и права администратора.",
-                                  "Cancelled." if code == 1223 else "Check ISO, free space on C: and administrator permissions."))
+            messages = {
+                1223: T("Запуск отменён.", "Cancelled."),
+                2: T("Мастер не подтвердил условия запуска или подготовленные файлы. Проверь совместимость и SHA-256 образа.",
+                     "Boot conditions or staged files could not be confirmed. Check compatibility and the ISO SHA-256."),
+            }
+            self.status.setText(messages.get(code, T(
+                "Ошибка подготовки Live. Проверь совместимость и доступность ISO. Флешку можно записать с предыдущего экрана.",
+                "Live preparation failed. Check compatibility and that the ISO is available. You can write a USB from the previous screen.")))
+            self.compatibility.setVisible(code != 1223)
             self.go.setEnabled(not self.restart)
         self.win.page_frames["live"].fit_contents()
 
@@ -1947,6 +1993,7 @@ class Window(QWidget):
         self.usb_writing = False
         self.worker = None
         self._finder = None
+        self.compatibility_dialog = None
         self.close_timer = QTimer(self, interval=100, timeout=self.close)
         self.setWindowTitle("FurrOS Downloader")
         self.setWindowIcon(QIcon(str(ASSETS / "paw.png")))
@@ -2116,6 +2163,23 @@ class Window(QWidget):
         if self.worker:
             self.worker.stop()
 
+    def open_compatibility(self, size):
+        from furros_dl_nousb_ui import NoUsbDialog
+
+        if self.compatibility_dialog is not None:
+            self.compatibility_dialog.update_size(size)
+            self.compatibility_dialog.raise_()
+            self.compatibility_dialog.activateWindow()
+            return
+        dialog = self.compatibility_dialog = NoUsbDialog(self, LANG, size)
+
+        def closed():
+            self.compatibility_dialog = None
+            dialog.deleteLater()
+
+        dialog.finished.connect(closed)
+        dialog.show()
+
     def _job_done(self, iso):
         if not self.args.demo:
             self.settings.setValue("resumeDownload", False)
@@ -2179,7 +2243,10 @@ class Window(QWidget):
             setup.leave()
         if self.worker and self.worker.isRunning():
             self.worker.stop()
-        threads = (self.worker, self._finder, getattr(self.pages.get("done"), "live_check", None),
+        if self.compatibility_dialog is not None:
+            self.compatibility_dialog.reject()
+        compatibility_worker = self.compatibility_dialog.worker if self.compatibility_dialog else None
+        threads = (self.worker, self._finder, compatibility_worker, getattr(self.pages.get("done"), "live_check", None),
                    setup.scan if setup else None, usb_page.scan if usb_page else None)
         if any(thread and thread.isRunning() for thread in threads):
             if not self.close_timer.isActive():

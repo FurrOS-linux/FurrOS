@@ -64,6 +64,44 @@ class BuildEditionTests(unittest.TestCase):
             self.assertEqual(job._iso_sources(want), [])
             req.assert_not_called()
 
+    def test_nonconsecutive_resume_spreads_requests_across_mirrors(self):
+        data = bytes(range(100))
+        self.add_parts(self.lite, [25] * 4)
+        for i, item in enumerate(self.release["assets"]):
+            item["digest"] = "sha256:" + hashlib.sha256(data[25*i:25*i+25]).hexdigest()
+        build = core.Build(self.release, None)
+        with tempfile.TemporaryDirectory() as folder:
+            job = core.Job(build, folder)
+            files = {n: Path(folder)/n for n in build.pieces}
+            files[build.pieces[3]].write_bytes(data[75:82])
+            barrier = threading.Barrier(2)
+            hosts = set()
+
+            def read(url, accept, start, end, size, timeout):
+                hosts.add(url)
+                barrier.wait(timeout=3)
+                return io.BytesIO(data[start:end+1])
+
+            with patch.object(job, "_iso_sources", return_value=["a","b","c"]), patch.object(
+                    core, "open_range", side_effect=read):
+                job._download_parts(build.pieces[::3], files, hashlib.sha256(data).hexdigest())
+            self.assertEqual(len(hosts), 2)
+            self.assertEqual(files[build.pieces[3]].read_bytes(), data[75:])
+
+    def test_asset_disconnect_resumes_at_absolute_mirror_offset(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job = core.Job(SimpleNamespace(iso_name=self.lite, size=100), folder)
+            part = Path(folder)/"piece"
+            part.write_bytes(b"a")
+            failed = Mock()
+            with patch.object(core, "open_range", side_effect=[io.BytesIO(b"bc"), io.BytesIO(b"de")]) as read:
+                self.assertTrue(job._mirror_piece(["mirror"], 40, 5, part, Mock(), Mock(), failed, "asset"))
+            self.assertEqual(read.call_args_list, [
+                call("asset", None, 1, 4, 5, timeout=12),
+                call("mirror", None, 43, 44, 100, timeout=12)])
+            failed.assert_called_once_with("asset")
+            self.assertEqual(part.read_bytes(), b"abcde")
+
     def test_retry_ignored_range_without_appending_full_response(self):
         with tempfile.TemporaryDirectory() as folder:
             job = core.Job(SimpleNamespace(iso_name=self.lite, size=100), folder)
