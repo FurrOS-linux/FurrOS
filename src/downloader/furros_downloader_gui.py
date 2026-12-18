@@ -42,11 +42,13 @@ DOWNLOADER_BUILD = "1.0-beta.4.3.2"
 
 
 def T(ru, en):
-    """Russian and English sit next to each other in the code; Polish and Spanish come from furros_dl_i18n."""
+    """Russian and English sit next to each other in the code; Polish, Spanish and German come from furros_dl_i18n."""
     if LANG == "ru":
         return ru
     if LANG == "en":
         return en
+    if LANG == "de":
+        return I18N.TR_DE.get(en, en)
     return I18N.TR.get(en, (en, en))[0 if LANG == "pl" else 1]
 
 

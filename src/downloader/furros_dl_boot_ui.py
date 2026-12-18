@@ -171,7 +171,7 @@ LANG_INDEX = {"ru": 0, "en": 1, "pl": 2, "es": 3}
 
 
 def tr(lang, key):
-    return TEXT[key][LANG_INDEX[lang]]
+    return TEXT[key][LANG_INDEX.get(lang, 1)]
 
 
 # Menu names follow the firmware labels. Actual menus depend on the exact model and firmware version.

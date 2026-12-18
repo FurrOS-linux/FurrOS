@@ -136,7 +136,7 @@ STATUS_COLOR = {"pass": "#78E6A0", "fail": "#FF8CBE", "unknown": "#FFBE5A"}
 
 
 def translation(group, key, lang):
-    return group[key][LANG_INDEX[lang]]
+    return group[key][LANG_INDEX.get(lang, 1)]
 
 
 def byte_count(value, lang):
@@ -167,7 +167,7 @@ def report_html(report, lang):
             values = tr("limit", byte_count(check.required, lang))
         else:
             values = ""
-        description = " ".join(x for x in (detail[LANG_INDEX[lang]] if detail else "", values) if x)
+        description = " ".join(x for x in (detail[LANG_INDEX.get(lang, 1)] if detail else "", values) if x)
         line = f'<b>{escape(title)}</b> · <span style="color:{STATUS_COLOR[check.state]}">{escape(tr(check.state))}</span>'
         chunks.append(f'<p>{line}<br>{escape(description)}</p>' if description else f'<p>{line}</p>')
     chunks.append(f'<h3>{tr("power")}</h3>')

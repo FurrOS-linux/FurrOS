@@ -30,7 +30,7 @@ LANG_INDEX = {"ru": 0, "en": 1, "pl": 2, "es": 3}
 
 
 def t(key):
-    return TEXT[key][LANG_INDEX[gui.LANG]]
+    return TEXT[key][LANG_INDEX.get(gui.LANG, 1)]
 
 
 class LocalSelectPage(gui.Page):

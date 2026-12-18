@@ -1,7 +1,7 @@
-"""Polish and Spanish for the FurrOS Downloader window. Keys are the English texts; Russian and English live in the
+"""Polish, Spanish and German for the FurrOS Downloader window. Keys are the English texts; Russian and English live in the
 code next to each other (T(ru, en)). Anything missing here is shown in English."""
 
-LANGS = [("ru", "Русский"), ("en", "English"), ("pl", "Polski"), ("es", "Español")]
+LANGS = [("ru", "Русский"), ("en", "English"), ("pl", "Polski"), ("es", "Español"), ("de", "Deutsch")]
 
 TR = {
     "Back up important files. You need Boot from File in UEFI. If unavailable, use USB. "
@@ -208,13 +208,227 @@ TR = {
                                                      "No se encontró la versión. Puede que aún no esté publicada"),
 }
 
+# German. Keys are the same English texts as in TR; anything missing falls back to English.
+TR_DE = {
+    "Back up important files. You need Boot from File in UEFI. If unavailable, use USB. The wizard will check the disk and ISO again and ask before copying files. Installation requires a separate confirmation in the live installer. Continue?":
+        "Sichere wichtige Dateien. Du brauchst „Boot from File“ in UEFI. Falls nicht verfügbar, nimm einen USB-Stick. Der Assistent prüft Datenträger und ISO erneut und fragt vor dem Kopieren nach. Die Installation erfordert eine separate Bestätigung im Live-Installer. Fortfahren?",
+    "In UEFI select Boot from File → EFI → FurrOS-Live → live.efi. Install in unallocated space alongside Windows.":
+        "Wähle in UEFI Boot from File → EFI → FurrOS-Live → live.efi. Installiere auf nicht zugeordnetem Speicherplatz neben Windows.",
+    "The image is ready!":
+        "Das Abbild ist fertig!",
+    "Install on this PC alongside Windows":
+        "Auf diesem PC neben Windows installieren",
+    "Install on this PC or write a USB stick.":
+        "Auf diesem PC installieren oder einen USB-Stick beschreiben.",
+    "Checking the image and preparing files…":
+        "Abbild wird geprüft, Dateien werden vorbereitet…",
+    "Could not prepare startup. Use a USB stick.":
+        "Der Start konnte nicht vorbereitet werden. Nimm einen USB-Stick.",
+    "Open UEFI manually.":
+        "UEFI manuell öffnen.",
+    "Save your work. Restart into UEFI now?":
+        "Speichere deine Arbeit. Jetzt in UEFI neu starten?",
+    "Offline · Install without internet":
+        "Offline · Installation ohne Internet",
+    "Offline · Xfce and Firefox are included. No internet required for installation.":
+        "Offline · Xfce und Firefox sind enthalten. Für die Installation ist kein Internet nötig.",
+    "Short on USB space? Uncheck for Lite. Packages download during installation.":
+        "Zu wenig Platz auf dem USB-Stick? Abwählen für Lite. Die Pakete werden bei der Installation geladen.",
+    "Lite · Internet required to download packages during installation.":
+        "Lite · Internet nötig, um Pakete bei der Installation herunterzuladen.",
+    "Repair FurrBoot":
+        "FurrBoot reparieren",
+    "FurrOS missing after a Windows update? Check the UEFI boot order.":
+        "FurrOS nach einem Windows-Update verschwunden? Prüfe die UEFI-Bootreihenfolge.",
+    "USB boot instructions":
+        "Anleitung zum Booten vom USB-Stick",
+    "Open the guide before restarting.":
+        "Öffne die Anleitung vor dem Neustart.",
+    "The image is ready! 🎉":
+        "Das Abbild ist fertig! 🎉",
+    "To install, plug in a USB stick and select Write to a USB stick.":
+        "Stecke zum Installieren einen USB-Stick ein und wähle „Auf USB-Stick schreiben“.",
+    "Verifying the written USB stick":
+        "Beschriebener USB-Stick wird überprüft",
+    "The USB stick is too small for this ISO":
+        "Der USB-Stick ist für diese ISO zu klein",
+    "Windows could not list USB disks":
+        "Windows konnte die USB-Laufwerke nicht auflisten",
+    "The USB is busy. Close its files and Explorer windows and try again.":
+        "Der USB-Stick ist belegt. Schließe seine Dateien und Explorer-Fenster und versuche es erneut.",
+    "The administrator prompt was cancelled":
+        "Die Administratorabfrage wurde abgebrochen",
+    "What do I need for installation? Back up important files and have an internet connection ready.":
+        "Was brauche ich für die Installation? Sichere wichtige Dateien und halte eine Internetverbindung bereit.",
+    "When should I plug in the USB stick? After downloading the ISO is fine. Writing erases the selected stick.":
+        "Wann stecke ich den USB-Stick ein? Nach dem Download der ISO ist in Ordnung. Das Schreiben löscht den gewählten Stick.",
+    "How do I boot from USB? Reboot and open the boot menu, usually with F11, F12 or Esc.":
+        "Wie boote ich vom USB-Stick? Starte neu und öffne das Boot-Menü, meist mit F11, F12 oder Esc.",
+    "GitHub didn't accept the token: check it was copied whole and hasn't expired":
+        "GitHub hat das Token nicht akzeptiert: Prüfe, ob es vollständig kopiert wurde und nicht abgelaufen ist",
+    "Build not found. If it's a private test build, a GitHub token is needed":
+        "Build nicht gefunden. Bei einem privaten Test-Build wird ein GitHub-Token benötigt",
+    "Private test build: paste your GitHub token. To make one: github.com → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token, tick “repo”, expiry 7 days. The token is not saved.":
+        "Privater Test-Build: Füge dein GitHub-Token ein. So erstellst du eines: github.com → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token, „repo“ ankreuzen, Ablauf 7 Tage. Das Token wird nicht gespeichert.",
+    "The ISO hash doesn't match. Delete the files and download again":
+        "Die ISO-Prüfsumme stimmt nicht. Lösche die Dateien und lade sie erneut herunter",
+    "The stick is smaller than the image":
+        "Der Stick ist kleiner als das Abbild",
+    "Writing to the stick failed. Try again or another stick":
+        "Schreiben auf den Stick fehlgeschlagen. Versuche es erneut oder nimm einen anderen Stick",
+    "Skip ›":
+        "Überspringen ›",
+    "click to continue":
+        "zum Fortfahren klicken",
+    "Looking for the latest build…":
+        "Suche nach dem neuesten Build…",
+    "Browse…":
+        "Durchsuchen…",
+    "Then write it to a USB stick":
+        "Danach auf einen USB-Stick schreiben",
+    "Download FurrOS":
+        "FurrOS herunterladen",
+    "Folder for the ISO":
+        "Ordner für die ISO",
+    "Pause":
+        "Pause",
+    "Connecting…":
+        "Verbinde…",
+    "Downloading FurrOS":
+        "FurrOS wird heruntergeladen",
+    "Velvet":
+        "Velvet",
+    "Lapa":
+        "Lapa",
+    "Danyok":
+        "Danyok",
+    "Done! 🎉":
+        "Fertig! 🎉",
+    "Open folder":
+        "Ordner öffnen",
+    "Write to a USB stick":
+        "Auf USB-Stick schreiben",
+    "Close":
+        "Schließen",
+    "Refresh":
+        "Aktualisieren",
+    "I understand that EVERYTHING on the chosen stick will be erased":
+        "Ich verstehe, dass ALLES auf dem gewählten Stick gelöscht wird",
+    "Back":
+        "Zurück",
+    "Write":
+        "Schreiben",
+    "Try again":
+        "Erneut versuchen",
+    "Writing to the stick — don't unplug it":
+        "Schreibe auf den Stick — nicht abziehen",
+    "A fluffy Arch-based Linux distro":
+        "Eine flauschige Linux-Distribution auf Arch-Basis",
+    "Where to save the ISO":
+        "Wo soll die ISO gespeichert werden",
+    "Looking for saved downloads and checking SHA-256…":
+        "Suche nach gespeicherten Downloads und prüfe SHA-256…",
+    "Found the ISO. Its SHA-256 matches.":
+        "ISO gefunden. Ihre SHA-256-Prüfsumme stimmt.",
+    "Use the downloaded ISO":
+        "Heruntergeladene ISO verwenden",
+    "Parts verified by SHA-256: {0}":
+        "Per SHA-256 geprüfte Teile: {0}",
+    "Saved for resuming: {0}":
+        "Zum Fortsetzen gespeichert: {0}",
+    "Resume download":
+        "Download fortsetzen",
+    "Download the offline installation image":
+        "Abbild für die Offline-Installation herunterladen",
+    "The offline image includes Xfce and Firefox. The standard image downloads packages during installation.":
+        "Das Offline-Abbild enthält Xfce und Firefox. Das Standard-Abbild lädt die Pakete während der Installation.",
+    "The stick is ready! 🎉":
+        "Der Stick ist bereit! 🎉",
+    "Choose a USB boot device":
+        "USB-Startgerät wählen",
+    "Restart into UEFI":
+        "In UEFI neu starten",
+    "Restart the computer?":
+        "Computer neu starten?",
+    "Save your open files.":
+        "Speichere deine geöffneten Dateien.",
+    "After restart, choose Use a device and select your USB stick.":
+        "Wähle nach dem Neustart „Ein Gerät verwenden“ und dann deinen USB-Stick.",
+    "After restart, UEFI settings will open. Select the USB drive or change the boot order there.":
+        "Nach dem Neustart öffnen sich die UEFI-Einstellungen. Wähle dort das USB-Laufwerk oder ändere die Bootreihenfolge.",
+    "Could not restart into boot options":
+        "Neustart in die Startoptionen nicht möglich",
+    "Restart the computer manually and select the stick in the boot menu.":
+        "Starte den Computer manuell neu und wähle den Stick im Boot-Menü.",
+    "To start this PC from USB once, select the stick in the Use a device menu.<br>If USB isn't listed, restart into UEFI or select the stick in the boot menu at startup.<br>Before changing Windows partitions, shut down fully with <b>shutdown /s /t 0</b>.":
+        "Um diesen PC einmalig vom USB-Stick zu starten, wähle den Stick im Menü „Ein Gerät verwenden“.<br>Wird USB nicht angezeigt, starte in UEFI neu oder wähle den Stick beim Einschalten im Boot-Menü.<br>Bevor du Windows-Partitionen änderst, fahre den PC vollständig herunter mit <b>shutdown /s /t 0</b>.",
+    "Plug it in and pick it in the boot menu (F8 / F11 / F12 / Esc).":
+        "Stecke ihn ein und wähle ihn im Boot-Menü (F8 / F11 / F12 / Esc).",
+    "Next: write the ISO to a USB stick — here, with Rufus (DD mode) or Ventoy — and boot from it.":
+        "Als Nächstes: Schreibe die ISO auf einen USB-Stick — hier mit Rufus (DD-Modus) oder Ventoy — und starte davon.",
+    "Only USB disks are shown here — the computer's internal disks never are.":
+        "Hier werden nur USB-Laufwerke angezeigt — nie die internen Laufwerke des Computers.",
+    "No stick found — plug it in and press Refresh.":
+        "Kein Stick gefunden — stecke ihn ein und klicke auf Aktualisieren.",
+    "Grr, something went wrong":
+        "Grr, da ist etwas schiefgelaufen",
+    "Nothing downloaded is lost: next time it resumes from the same point.":
+        "Nichts Heruntergeladenes geht verloren: Beim nächsten Mal geht es an derselben Stelle weiter.",
+    "On Windows write the stick with Rufus (DD mode) or Ventoy — I'll remind you at the end.":
+        "Schreibe den Stick unter Windows mit Rufus (DD-Modus) oder Ventoy — ich erinnere dich am Ende daran.",
+    "Found the build! Pick a folder and press the button.":
+        "Build gefunden! Wähle einen Ordner und klicke auf die Schaltfläche.",
+    "Danyok is gluing the parts into one ISO":
+        "Danyok klebt die Teile zu einer ISO zusammen",
+    "Checking that everything arrived intact":
+        "Prüfe, ob alles unversehrt angekommen ist",
+    "Piece by piece… Lemon, don't let me down! 🍋":
+        "Stück für Stück… Zitrone, lass mich nicht im Stich! 🍋",
+    "FurrOS has 17 desktops — from cosy KDE to tiling Hyprland. You pick one in the installer!":
+        "FurrOS hat 17 Desktops — vom gemütlichen KDE bis zum Tiling-Hyprland. Du wählst im Installer einen aus!",
+    "Lapa's School teaches Linux basics right after install. No boring lectures, promise.":
+        "Lapas Schule vermittelt Linux-Grundlagen gleich nach der Installation. Keine langweiligen Vorträge, versprochen.",
+    "System snapshots: if an update breaks something, pick a snapshot in the boot menu — and it's all back.":
+        "Systemschnappschüsse: Wenn ein Update etwas kaputt macht, wähle im Boot-Menü einen Schnappschuss — und alles ist wieder da.",
+    "Live wallpapers move right on your desktop. My favourites are the Lapa ones.":
+        "Animierte Hintergrundbilder bewegen sich direkt auf deinem Desktop. Meine Favoriten sind die mit Lapa.",
+    "FurrOS installs next to Windows: you choose the system when the computer starts.":
+        "FurrOS wird neben Windows installiert: Du wählst das System beim Start des Computers.",
+    "Graphics drivers install themselves, even for older NVIDIA GTX 10xx cards.":
+        "Grafiktreiber installieren sich von selbst, sogar für ältere NVIDIA-GTX-10xx-Karten.",
+    "The installer speaks 4 languages, and the system itself comes in any of 51 — with phonetic layouts too.":
+        "Der Installer spricht 4 Sprachen, und das System selbst gibt es in jeder von 51 — auch mit phonetischen Layouts.",
+    "FurrOS has its own boot menu, FurrBoot: with a mouse, themes and system snapshots. And with me!":
+        "FurrOS hat ein eigenes Boot-Menü, FurrBoot: mit Maus, Themes und Systemschnappschüssen. Und mit mir!",
+    "A handy way to write the stick: Rufus (DD mode) or Ventoy.":
+        "Ein bequemer Weg, den Stick zu beschreiben: Rufus (DD-Modus) oder Ventoy.",
+    "If the internet drops — no worries, the download resumes from the same point.":
+        "Wenn das Internet abbricht — keine Sorge, der Download geht an derselben Stelle weiter.",
+    "Hi! I'm Lapa 🐾 We're going to download FurrOS together — it's quicker than it looks!":
+        "Hallo! Ich bin Lapa 🐾 Wir laden FurrOS gemeinsam herunter — das geht schneller, als es aussieht!",
+    "And I'm Velvet. While it downloads I'll tell you cool stuff. Or just hang out here.":
+        "Und ich bin Velvet. Während des Downloads erzähle ich dir coole Sachen. Oder ich hänge einfach hier ab.",
+    "And I'll glue the image pieces into one. It's faster with a lemon, tested 🍋":
+        "Und ich klebe die Teile des Abbilds zu einem zusammen. Mit einer Zitrone geht es schneller, getestet 🍋",
+    "So, shall we? Click when you're ready!":
+        "Na, legen wir los? Klicke, wenn du bereit bist!",
+    "Stopped. Start again — the download resumes from the same point":
+        "Angehalten. Starte erneut — der Download geht an derselben Stelle weiter",
+    "Can't reach GitHub. Check the internet":
+        "Keine Verbindung zu GitHub. Prüfe das Internet",
+    "Build not found. It may not be published yet":
+        "Build nicht gefunden. Vielleicht ist er noch nicht veröffentlicht",
+}
+
 # with numbers in them: "{0}" placeholders
 FMT = {
     "size": {"ru": "Размер: {0} · частей: {1}", "en": "Size: {0} · parts: {1}",
-             "pl": "Rozmiar: {0} · części: {1}", "es": "Tamaño: {0} · partes: {1}"},
+             "pl": "Rozmiar: {0} · części: {1}", "es": "Tamaño: {0} · partes: {1}",
+             "de": "Größe: {0} · Teile: {1}"},
     "eta": {"ru": " · осталось ~{0} мин {1:02d} с", "en": " · ~{0} min {1:02d} s left",
-            "pl": " · zostało ~{0} min {1:02d} s", "es": " · quedan ~{0} min {1:02d} s"},
-    "sec": {"ru": "с", "en": "s", "pl": "s", "es": "s"},
+            "pl": " · zostało ~{0} min {1:02d} s", "es": " · quedan ~{0} min {1:02d} s",
+            "de": " · noch ~{0} Min. {1:02d} s"},
+    "sec": {"ru": "с", "en": "s", "pl": "s", "es": "s", "de": "s"},
 }
 
-TITLE = "Выбери язык · Choose language · Wybierz język · Elige idioma"
+TITLE = "Выбери язык · Choose language · Wybierz język · Elige idioma · Sprache wählen"
