@@ -1,11 +1,10 @@
 """Copy generated art into the archiso airootfs tree + make thumbnails and desktop previews."""
 import json
-import math
 import shutil
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_art as g  # noqa: E402

@@ -263,7 +263,6 @@ def wall_default(w=1920, h=1080, name="furros-default"):
 
 def wall_pink(w=1920, h=1080):
     img = gradient(w, h, (255, 214, 232), (230, 190, 255)).convert("RGBA")
-    rnd = random.Random(3)
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
     for y in range(0, h + 120, 120):
@@ -457,7 +456,7 @@ def plymouth():
 
 
 def sddm_bg():
-    img = wall_default(1920, 1080, "sddm-background")
+    wall_default(1920, 1080, "sddm-background")
 
 
 def icons():
