@@ -888,6 +888,7 @@ class Job:
         # parts 1 and 4 must not both start on the first of three mirrors.
         active = dict.fromkeys([*urls, "github"], 0)
         failures = active.copy()
+        assigned = active.copy()
         speeds = {}
 
         def slow(url, rate):
@@ -949,22 +950,30 @@ class Job:
             size = self.b.assets[name]["size"]
             base = offsets[name]
             digest = self.part_hash(name, want)
+            asset = self.b.assets[name].get("browser_download_url")
+
+            def rank(url):
+                return failures[url], active[url], assigned[url], -speeds.get(url, 0)
+
             with lock:
-                candidates = sorted(urls, key=lambda u: (failures[u], active[u], -speeds.get(u, 0))) if SHA256.fullmatch(digest) else []
+                candidates = sorted((u for u in urls if urllib.parse.urlsplit(u).hostname not in excluded),
+                                    key=rank) if SHA256.fullmatch(digest) else []
                 primary = candidates[0] if candidates else None
-                # If only one mirror supports ranges, share work with GitHub.
-                # GitHub offsets are relative to the asset, not the entire ISO.
-                asset = self.b.assets[name].get("browser_download_url")
-                if (len(candidates) == 1 and active[primary] > active["github"]
-                        and not failures["github"] and asset and asset.startswith("https://github.com/")):
+                # Reserve the second assignment for GitHub even on a two-part
+                # resume. Then balance all sources, keeping asset offsets local.
+                if (primary and asset and asset.startswith("https://github.com/")
+                        and not failures["github"] and (rank("github") < rank(primary)
+                        or (not assigned["github"] and any(assigned.values())))):
                     primary = "github"
                 if primary:
                     active[primary] += 1
+                    assigned[primary] += 1
             try:
                 mirrored = self._mirror_piece(
                     candidates, base, size, dest, report, check,
                     lambda url: failed("github" if url == asset else url),
-                    asset if primary == "github" else None, slow, source, allowed)
+                    asset if primary == "github" else None,
+                    lambda url, rate: slow("github" if url == asset else url, rate), source, allowed)
             finally:
                 with lock:
                     if primary:

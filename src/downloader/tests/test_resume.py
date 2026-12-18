@@ -110,6 +110,41 @@ class BuildEditionTests(unittest.TestCase):
             self.assertEqual(len(hosts), 2)
             self.assertEqual(files[build.pieces[3]].read_bytes(), data[75:])
 
+    def test_github_and_three_mirrors_share_initial_and_resumed_downloads(self):
+        data = bytes(range(100))
+        self.add_parts(self.lite, [25] * 4)
+        for i, asset in enumerate(self.release["assets"]):
+            asset["browser_download_url"] = f"https://github.com/download/{i}"
+            asset["digest"] = "sha256:" + hashlib.sha256(data[25*i:25*i+25]).hexdigest()
+        build = core.Build(self.release, None)
+        mirrors = [f"https://mirror{i}.test/image.iso" for i in range(3)]
+        for pending in (build.pieces, build.pieces[::3]):
+            with self.subTest(pending=pending), tempfile.TemporaryDirectory() as folder:
+                job = core.Job(build, folder)
+                files = {n: Path(folder)/n for n in pending}
+                for name, path in files.items():
+                    base = 25 * build.pieces.index(name)
+                    path.write_bytes(data[base:base+3])
+                barrier = threading.Barrier(len(pending))
+                hosts = set()
+
+                def read(url, accept, start, end, size, timeout):
+                    hosts.add(url.split("/")[2])
+                    barrier.wait(timeout=5)
+                    if url.startswith("https://github.com/"):
+                        self.assertEqual((start, end, size), (3, 24, 25))
+                        base = 25 * int(url.rsplit("/", 1)[1])
+                        return io.BytesIO(data[base+start:base+end+1])
+                    self.assertEqual((start % 25, end % 25, size), (3, 24, 100))
+                    return io.BytesIO(data[start:end+1])
+
+                with patch.object(job, "_iso_sources", return_value=mirrors), patch.object(
+                        core, "open_range", side_effect=read), patch.object(job, "_download") as fallback:
+                    job._download_parts(pending, files, hashlib.sha256(data).hexdigest())
+                fallback.assert_not_called()
+                self.assertIn("github.com", hosts)
+                self.assertEqual(len(hosts), len(pending))
+
     def test_asset_disconnect_resumes_at_absolute_mirror_offset(self):
         with tempfile.TemporaryDirectory() as folder:
             job = core.Job(SimpleNamespace(iso_name=self.lite, size=100), folder)
