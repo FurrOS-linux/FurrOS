@@ -11,6 +11,12 @@ from furros_dl_layout import WorkAreaDialog
 
 LANG_INDEX = {"ru": 0, "en": 1, "pl": 2, "es": 3, "de": 4}
 TEXT = {
+    "plan_later": (
+        "Для запуска Live не нужно заранее выделять место. В установщике можно проверить, насколько получится сжать NTFS. Перед изменением разделов сохрани резервную копию.",
+        "Live can start without unallocated space. The installer can check how much NTFS can shrink. Back up your files before partitioning.",
+        "Uruchomienie Live nie wymaga nieprzydzielonego miejsca. Instalator sprawdzi, o ile można zmniejszyć NTFS. Przed zmianą partycji wykonaj kopię zapasową.",
+        "Live no requiere espacio sin asignar. El instalador puede comprobar cuánto se puede reducir NTFS. Haz una copia de seguridad antes de modificar las particiones.",
+        "Für den Live-Start ist kein nicht zugeordneter Speicherplatz nötig. Der Installer kann prüfen, wie weit sich NTFS verkleinern lässt. Sichere vorher deine Daten."),
     "title": ("Проверить совместимость Windows", "Check Windows compatibility", "Sprawdź zgodność z Windows", "Comprobar compatibilidad con Windows",
         "Windows-Kompatibilität prüfen"),
     "experiment": (
@@ -222,6 +228,10 @@ def report_html(report, lang):
     for check in report.checks:
         if check.key == "unallocated":
             chunks.append(f'<h3>{tr("alongside")}</h3>')
+            chunks.append(f'<p>{tr("plan_later")}</p>')
+            if check.actual is not None:
+                chunks.append(f'<p>{tr("reported", byte_count(check.actual, lang))}</p>')
+            continue
         title = translation(LABELS, check.key, lang)
         detail = DETAILS.get(check.reason, DETAILS.get((check.key, check.state)))
         if check.actual is not None and check.key in {"disk", "esp"}:

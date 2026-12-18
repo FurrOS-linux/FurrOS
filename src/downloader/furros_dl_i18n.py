@@ -210,6 +210,8 @@ TR = {
 
 # German. Keys are the same English texts as in TR; anything missing falls back to English.
 TR_DE = {
+    "If you selected a different build, preparation replaces the previous Live ISO and EFI loader after verifying both files.":
+        "Wenn du eine andere Version gewählt hast, ersetzt der Assistent die bisherige Live-ISO und ihren EFI-Bootloader nach Prüfung beider Dateien.",
     "Back up important files. You need Boot from File in UEFI. If unavailable, use USB. The wizard will check the disk and ISO again and ask before copying files. Installation requires a separate confirmation in the live installer. Continue?":
         "Sichere wichtige Dateien. Du brauchst „Boot from File“ in UEFI. Falls nicht verfügbar, nimm einen USB-Stick. Der Assistent prüft Datenträger und ISO erneut und fragt vor dem Kopieren nach. Die Installation erfordert eine separate Bestätigung im Live-Installer. Fortfahren?",
     "In UEFI select Boot from File → EFI → FurrOS-Live → live.efi. Install in unallocated space alongside Windows.":

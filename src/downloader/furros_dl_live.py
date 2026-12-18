@@ -19,6 +19,11 @@ SIZE = 4_865_916_928
 SHA = "e317c3ecc1117bbcdd4782b70897b13bded7d6b46936ce5e3659ed2c877751bc"
 LITE_SIZE = 2_445_475_840
 LITE_SHA = "7ed94e02d4dedc3606e3ae39fe07ef763f790ec19bd9d2f835081ff107455fac"
+# Previous R4 files may be replaced after verification, never booted as R4b.
+PREVIOUS_R4 = {
+    4_872_273_920: "1e3bd77fd345457c8b7f79c2e9749955d729c17520a91221602dc15eca7c6f06",
+    2_338_062_336: "cde9e6b6b46e1d10cde4114e6cd2432981940ffa8183ffa82269df5920a1d42e",
+}
 HEADER = Path(__file__).with_name("r4-live.efi")
 HEADER_SHA = "d9ff7b709a21629022195f8d79ad01dcfc1317bf7f524d4c2c499d65b9b38662"
 MARKER = b"11111111-2222-3333-4444-555555555555"
@@ -212,7 +217,7 @@ def single(folder, name):
 def candidate(folder):
     try:
         size = single(folder, "live.iso").stat().st_size
-        return bool(pinned(size)) or ((COMBINED or not PINS) and size == 4962385920)
+        return bool(pinned(size)) or ((COMBINED or not PINS) and (size == 4962385920 or size in PREVIOUS_R4))
     except (OSError, ValueError):
         return False
 
@@ -236,6 +241,11 @@ def verify_pair(folder, efi, guid, *, current=False):
     arg = re.search(rb" furros_resize_gib=([0-9]{2,7})", data)
     amount = int(arg[1]) if arg else 0
     sha = digest(image)
+    if size in PREVIOUS_R4:
+        if current or sha != PREVIOUS_R4[size] or data not in (
+                live_efi(None, guid, desktop=True), live_efi(None, guid, legacy=True)):
+            raise ValueError("Unverified previous R4 files")
+        return sha
     legacy = sha == "eedd8dee9a66aa452de1f0fce8129d80dd1a540f8cdf2910e9c05753cdf9894e"
     if current and (sha != SHA or amount):
         raise ValueError("Stale staged image")

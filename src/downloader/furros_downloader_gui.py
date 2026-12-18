@@ -1640,6 +1640,11 @@ class LivePage(Page):
             "Мастер проверит ISO в C:\\FurrOS или скопирует его туда и подготовит загрузчик в EFI. "
             "Размеры разделов Windows не изменятся.",
             "The wizard verifies or copies the ISO in C:\\FurrOS and prepares the EFI loader. Windows partitions stay the same size."))
+        import furros_dl_live as live
+        if live.candidate(live.DEST):
+            self.status.setText(self.status.text() + "\n" + T(
+                "Если выбрана другая сборка, при подготовке мастер заменит старый образ Live и его EFI-загрузчик после проверки обоих файлов.",
+                "If you selected a different build, preparation replaces the previous Live ISO and EFI loader after verifying both files."))
         self.consent.hide()
         self.consent.setChecked(False)
         self.go.setText(T("Подготовить Live", "Prepare Live"))

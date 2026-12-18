@@ -338,6 +338,16 @@ class NoUsbUiTests(unittest.TestCase):
                     self.assertTrue(dialog.isVisible())
             ordinary.close()
 
+    def test_no_gap_is_information_not_a_live_boot_failure(self):
+        sample = model()
+        sample["disks"][0]["largest_free"] = 24 * G - 1
+        report = qa.assess(sample, ISO)
+        self.assertEqual(next(c.state for c in report.checks if c.key == "unallocated"), "fail")
+        for lang in preflight_ui.LANG_INDEX:
+            html = preflight_ui.report_html(report, lang)
+            self.assertIn(preflight_ui.translation(preflight_ui.TEXT, "plan_later", lang), html)
+            self.assertNotIn(preflight_ui.STATUS_COLOR["fail"], html)
+
     def test_four_languages_and_small_dialog_show_results_without_a_launch_action(self):
         host = QWidget()
         host.show()

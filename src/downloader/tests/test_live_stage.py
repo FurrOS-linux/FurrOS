@@ -31,6 +31,32 @@ class LiveStageTests(unittest.TestCase):
         self.assertEqual((self.dest / "live.iso").read_bytes(), self.iso.read_bytes())
         self.assertEqual((self.efi / "live.efi").read_bytes(), b"test EFI")
 
+    def test_previous_r4_only_permits_replacement_of_a_verified_pair(self):
+        self.dest.mkdir()
+        self.efi.mkdir()
+        image = self.dest / "live.iso"
+        image.write_bytes(b"old")
+        loader = self.efi / "live.efi"
+        loader.write_bytes(b"efi")
+        sha = hashlib.sha256(b"old").hexdigest()
+        with (patch.object(live, "PREVIOUS_R4", {3: sha}),
+              patch.object(live, "COMBINED", True),
+              patch.object(live, "HEADER", loader),
+              patch.object(live, "live_efi", return_value=b"efi"),
+              patch.object(live, "single", side_effect=lambda folder, name: folder / name)):
+            self.assertTrue(live.candidate(self.dest))
+            self.assertFalse(live.recognized(sha))
+            self.assertEqual(live.verify_pair(self.dest, self.efi, "guid"), sha)
+            with self.assertRaises(ValueError):
+                live.verify_pair(self.dest, self.efi, "guid", current=True)
+            loader.write_bytes(b"bad")
+            with self.assertRaises(ValueError):
+                live.verify_pair(self.dest, self.efi, "guid")
+            loader.write_bytes(b"efi")
+            image.write_bytes(b"bad")
+            with self.assertRaises(ValueError):
+                live.verify_pair(self.dest, self.efi, "guid")
+
     def test_existing_folders_are_never_replaced(self):
         for folder in (self.efi, self.dest):
             folder.mkdir()
