@@ -11,26 +11,34 @@ from furros_dl_localqa import LocalCheck
 
 
 TEXT = {
-    "title": ("Проверка локального ISO", "Verify a local ISO", "Sprawdź lokalny obraz ISO", "Verificar un ISO local"),
+    "title": ("Проверка локального ISO", "Verify a local ISO", "Sprawdź lokalny obraz ISO", "Verificar un ISO local",
+        "Lokale ISO-Datei prüfen"),
     "hint": ("Выбери указанный образ FurrOS. После проверки выбери флешку или запуск Live на совместимом ПК.",
              "Select the named FurrOS image. After verification choose USB or start Live on a supported PC.",
              "Wybierz wskazany obraz FurrOS na dysku. Kreator go sprawdzi, a potem umożliwi zapis na pendrive.",
-             "Selecciona la imagen de FurrOS indicada en tu disco. El asistente la verifica antes de ofrecer grabarla en el USB."),
-    "check": ("Проверяю локальный ISO", "Verifying the local ISO", "Sprawdzam lokalny obraz ISO", "Verificando el ISO local"),
-    "choose": ("Выбрать локальный ISO…", "Choose a local ISO…", "Wybierz lokalny obraz ISO…", "Elegir un ISO local…"),
-    "opener": ("Выбери тестовый ISO FurrOS", "Choose the FurrOS test ISO", "Wybierz testowy obraz FurrOS", "Elige el ISO de prueba de FurrOS"),
-    "verified": ("ISO проверен", "ISO verified", "Obraz ISO sprawdzony", "ISO verificado"),
-    "write_verified": ("Флешка готова", "The USB stick is ready", "Pendrive jest gotowy", "El USB está listo"),
+             "Selecciona la imagen de FurrOS indicada en tu disco. El asistente la verifica antes de ofrecer grabarla en el USB.",
+        "Wähle das angegebene FurrOS-Abbild aus. Nach der Prüfung kannst du einen USB-Stick erstellen oder das Live-System auf einem unterstützten PC starten."),
+    "check": ("Проверяю локальный ISO", "Verifying the local ISO", "Sprawdzam lokalny obraz ISO", "Verificando el ISO local",
+        "Lokale ISO-Datei wird geprüft"),
+    "choose": ("Выбрать локальный ISO…", "Choose a local ISO…", "Wybierz lokalny obraz ISO…", "Elegir un ISO local…",
+        "Lokale ISO-Datei auswählen…"),
+    "opener": ("Выбери тестовый ISO FurrOS", "Choose the FurrOS test ISO", "Wybierz testowy obraz FurrOS", "Elige el ISO de prueba de FurrOS",
+        "FurrOS-Test-ISO auswählen"),
+    "verified": ("ISO проверен", "ISO verified", "Obraz ISO sprawdzony", "ISO verificado",
+        "ISO-Datei geprüft"),
+    "write_verified": ("Флешка готова", "The USB stick is ready", "Pendrive jest gotowy", "El USB está listo",
+        "Der USB-Stick ist bereit"),
     "retry": ("Выбери ISO, указанный выше, и повтори проверку.",
               "Select the ISO named above and try again.",
               "Wybierz wskazany obraz ISO i spróbuj ponownie.",
-              "Selecciona el ISO indicado arriba e inténtalo otra vez."),
+              "Selecciona el ISO indicado arriba e inténtalo otra vez.",
+        "Wähle die oben genannte ISO-Datei und versuche es erneut."),
 }
-LANG_INDEX = {"ru": 0, "en": 1, "pl": 2, "es": 3}
+LANG_INDEX = {"ru": 0, "en": 1, "pl": 2, "es": 3, "de": 4}
 
 
 def t(key):
-    return TEXT[key][LANG_INDEX[gui.LANG]]
+    return TEXT[key][LANG_INDEX.get(gui.LANG, 1)]
 
 
 class LocalSelectPage(gui.Page):
@@ -138,7 +146,7 @@ def run(identity, args):
     gui.RU = gui.LANG == "ru"
     QFontDatabase.addApplicationFont(str(gui.ASSETS / "Nunito.ttf"))
     app.setFont(QFont("Nunito", 11))
-    app.setStyleSheet(gui.QSS)
+    gui.apply_theme(app)
     window = LocalWindow(args, identity)
     window.show()
     return app.exec()

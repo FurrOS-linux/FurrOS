@@ -34,6 +34,28 @@ class EditionTests(unittest.TestCase):
         with patch.object(self.gui.QTimer, "singleShot"), patch.object(self.gui, "LANG", "en"):
             self.gui.Window._found(self.win, build)
 
+    def test_channel_popup_uses_dark_rows_and_visible_selection(self):
+        gui = self.gui
+        gui.apply_theme(self.app)
+        self.assertTrue(self.app.testAttribute(gui.Qt.ApplicationAttribute.AA_DontUseNativeDialogs))
+        picker = gui.ChannelPicker()
+        self.addCleanup(picker.deleteLater)
+        picker.addItems(["Stabil · 4.3.2.1 R4b", "Vorschau · 4.5"])
+        picker.resize(340, picker.sizeHint().height())
+        picker.show()
+        self.addCleanup(picker.close)
+        picker.showPopup()
+        self.addCleanup(picker.hidePopup)
+        self.app.processEvents()
+        view = picker.view()
+        image = view.viewport().grab().toImage()
+        for i, selected in enumerate((True, False)):
+            row = view.visualRect(picker.model().index(i, 0))
+            self.assertTrue(view.viewport().rect().contains(row))
+            scale = image.devicePixelRatio()
+            color = image.pixelColor(round((row.right() - 15) * scale), round(row.center().y() * scale))
+            self.assertEqual(color.lightness() > 130, selected)
+
     def test_default_and_toggle(self):
         self.discover(self.build)
         self.assertTrue(self.page.offline.isChecked())

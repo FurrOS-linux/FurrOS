@@ -179,6 +179,8 @@ def start(plan, source, size, amount, lang):
     from PySide6.QtWidgets import QApplication, QMessageBox
     app = QApplication.instance() or QApplication([])
     ru = lang == "ru"
+    from furros_downloader_gui import apply_theme
+    apply_theme(QApplication.instance())
     try:
         original, status = settings(), probe()
         eligible(original, status)

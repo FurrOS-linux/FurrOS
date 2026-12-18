@@ -19,10 +19,10 @@ from pathlib import Path
 from PySide6.QtCore import (QEvent, QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, QSettings, Qt, QThread, QTimer,
                             QUrl, QVariantAnimation, Signal)
 from PySide6.QtGui import (QColor, QConicalGradient, QDesktopServices, QFont, QFontDatabase, QIcon, QLinearGradient, QPainter,
-                           QPainterPath, QPen, QPixmap, QTransform)
+                           QPainterPath, QPalette, QPen, QPixmap, QTransform)
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QCheckBox, QComboBox, QFileDialog, QGraphicsDropShadowEffect,
                                QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QStackedLayout,
-                               QVBoxLayout, QWidget)
+                               QListView, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import furros_dl_core as core  # noqa: E402
@@ -42,11 +42,13 @@ DOWNLOADER_BUILD = "1.0-beta.4.3.2"
 
 
 def T(ru, en):
-    """Russian and English sit next to each other in the code; Polish and Spanish come from furros_dl_i18n."""
+    """Russian and English sit next to each other in the code; Polish, Spanish and German come from furros_dl_i18n."""
     if LANG == "ru":
         return ru
     if LANG == "en":
         return en
+    if LANG == "de":
+        return I18N.TR_DE.get(en, en)
     return I18N.TR.get(en, (en, en))[0 if LANG == "pl" else 1]
 
 
@@ -60,6 +62,28 @@ def pix(name):
 
 QSS = f"""
 * {{ font-family: Nunito; color: {C['text']}; }}
+QDialog, QFileDialog, QMenu, QAbstractItemView, QPlainTextEdit, QTextEdit {{
+    background-color: {C['surface']}; color: {C['text']};
+    selection-background-color: {C['cyan']}; selection-color: {C['ink']};
+}}
+QMenu {{ padding: 5px; border: 2px solid {C['ink']}; }}
+QMenu::item {{ padding: 6px 22px; border-radius: 6px; }}
+QMenu::item:selected, QAbstractItemView::item:selected {{ background: {C['cyan']}; color: {C['ink']}; }}
+QMenu::item:disabled {{ color: {C['dim']}; }}
+QMenu::separator {{ height: 1px; background: #684859; margin: 4px; }}
+QHeaderView::section, QFileDialog QToolButton {{ background: {C['surface2']}; color: {C['text']}; padding: 5px; }}
+QComboBox {{ background: {C['surface2']}; color: {C['text']}; font-size: 15px; font-weight: 700;
+             border: 2px solid {C['ink']}; border-radius: 11px; padding: 7px 12px; }}
+QComboBox:hover, QComboBox:focus, QComboBox:on {{ border-color: {C['pink']}; background: #4A2E3C; }}
+QComboBox:disabled {{ color: {C['dim']}; background: {C['surface']}; }}
+QComboBox#channel::drop-down {{ width: 34px; border: none; }}
+QComboBox#channel::down-arrow {{ image: none; }}
+QListView#channelOptions {{ border: 2px solid {C['pink']}; background: {C['surface']};
+    padding: 4px; outline: 0; font-size: 15px; font-weight: 700; }}
+QListView#channelOptions::item {{ padding: 8px 10px; border-radius: 7px; color: {C['text']}; }}
+QListView#channelOptions::item:hover {{ background: #593447; color: white; }}
+QListView#channelOptions::item:selected {{ background: {C['cyan']}; color: {C['ink']}; }}
+QFileDialog QPushButton {{ padding: 5px 12px; }}
 QToolTip {{ background-color: #26161E; color: #FFF4F7; border: 1px solid #FF96C6;
             padding: 5px 8px; font-size: 15px; opacity: 255; }}
 QMessageBox, QMessageBox QDialogButtonBox {{ background-color: {C['surface']}; }}
@@ -91,6 +115,46 @@ QCheckBox::indicator {{ width: 20px; height: 20px; border-radius: 7px; border: 3
 QCheckBox::indicator:checked {{ background: {C['cyan']}; }}
 QCheckBox::indicator:disabled {{ border-color: #6E5560; }}
 """
+
+def apply_theme(app):
+    if app.property("furrosTheme"):
+        return
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True)
+    app.setStyle("Fusion")
+    palette = QPalette()
+    for role, name in {
+        "Window": "surface", "WindowText": "text", "Base": "bg", "AlternateBase": "surface",
+        "Button": "surface2", "ButtonText": "text", "Text": "text", "PlaceholderText": "dim",
+        "Highlight": "cyan", "HighlightedText": "ink", "Link": "pink", "LinkVisited": "cyan",
+        "ToolTipBase": "surface", "ToolTipText": "text",
+    }.items():
+        palette.setColor(getattr(QPalette.ColorRole, role), QColor(C[name]))
+    app.setPalette(palette)
+    app.setStyleSheet(QSS)
+    app.setProperty("furrosTheme", True)
+
+
+class ChannelPicker(QComboBox):
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("channel")
+        options = QListView()
+        options.setObjectName("channelOptions")
+        self.setView(options)
+        self.setItemDelegate(QStyledItemDelegate(options))
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor(C["cyan" if self.isEnabled() else "dim"]), 2.5,
+                            Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.translate(self.width() - 19, self.height() / 2)
+        if self.view().isVisible():
+            painter.rotate(180)
+        painter.drawPolyline([QPointF(-5, -2), QPointF(0, 3), QPointF(5, -2)])
+        painter.end()
+
 
 TIPS = [
     ("В FurrOS 17 рабочих столов — от уютной KDE до плиточного Hyprland. Выберешь в установщике!",
@@ -975,7 +1039,7 @@ class SetupPage(Page):
         cl.setSpacing(10)
         if getattr(self.win.args, "combined", False):
             release_label = label(T("Канал выпуска", "Release channel"), "dim")
-            self.channels = QComboBox()
+            self.channels = ChannelPicker()
             release_label.setBuddy(self.channels)
             self.channels.setAccessibleName(release_label.text())
             self.channels.addItem(T("Стабильный · 4.3.2.1 R4b", "Stable · 4.3.2.1 R4b"), "stable")
@@ -2384,7 +2448,7 @@ def main(preview=False, combined=False):
     RU = LANG == "ru"
     QFontDatabase.addApplicationFont(str(ASSETS / "Nunito.ttf"))
     app.setFont(QFont("Nunito", 11))
-    app.setStyleSheet(QSS)
+    apply_theme(app)
     if WINDOWS and getattr(sys, "frozen", False) and not args.demo:
         import furros_dl_paging as paging
         if args.resume_live or paging.pending():

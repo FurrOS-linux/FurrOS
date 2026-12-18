@@ -99,7 +99,7 @@ def usb_worker(identity, args):
 
 def parse_cli(args):
     parser = argparse.ArgumentParser(description="FurrOS Downloader · Local QA", allow_abbrev=False)
-    parser.add_argument("--lang", choices=["ru", "en", "pl", "es"])
+    parser.add_argument("--lang", choices=["ru", "en", "pl", "es", "de"])
     return parser.parse_args(args)
 
 
