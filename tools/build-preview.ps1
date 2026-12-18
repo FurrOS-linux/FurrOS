@@ -66,8 +66,15 @@ $osVersion = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
 if ($CombinedChannels -and $osVersion -ne '1.0-beta.4.5') { throw 'CombinedChannels requires the 4.5 source tree' }
 if ($osVersion -eq '1.0-beta.4.5' -and -not $local -and (-not $PublicChannel -or $LiveBundle)) {
     if (-not $LiveBundle) { throw '4.5 needs verified ISO and EFI inputs in -LiveBundle' }
+    $previewTag = "v$osVersion"
     if ($UseReleaseManifest) {
         $manifest = Get-Content -Raw -LiteralPath (Join-Path $root "tools/images-$osVersion.json") | ConvertFrom-Json
+        if ($manifest.PSObject.Properties['tag']) {
+            if ($manifest.tag -isnot [string] -or $manifest.tag -cnotmatch '^v1\.0-beta\.4\.5-rc[1-9][0-9]{0,3}\z') {
+                throw 'Invalid preview tag'
+            }
+            $previewTag = $manifest.tag
+        }
     }
     $pinLines = @()
     $hashLines = @()
@@ -99,6 +106,8 @@ if ($osVersion -eq '1.0-beta.4.5' -and -not $local -and (-not $PublicChannel -or
 import furros_dl_core
 import furros_dl_live
 import furros_dl_update
+import furros_dl_preview
+furros_dl_preview.PREVIEW_TAG = "$previewTag"
 from furros_downloader_gui import public_entry
 furros_dl_update.COMBINED_PUBLISHER_SHA256 = "$CombinedPublisherSha256"
 furros_dl_live.DIRECT = True
@@ -115,7 +124,7 @@ if __name__ == "__main__":
     } else {
     $sourceEntry = Get-Content -Raw -LiteralPath $entry
     $entry = Join-Path $work 'preview45.py'
-    "import furros_dl_live`nfurros_dl_live.PINS = {`n$($pinLines -join [Environment]::NewLine)`n}`nimport furros_dl_preview`nfurros_dl_preview.PINNED_VERSION = '$version'`n$sourceEntry" | Set-Content -Encoding utf8 -LiteralPath $entry
+    "import furros_dl_live`nfurros_dl_live.PINS = {`n$($pinLines -join [Environment]::NewLine)`n}`nimport furros_dl_preview`nfurros_dl_preview.PREVIEW_TAG = '$previewTag'`nfurros_dl_preview.PINNED_VERSION = '$version'`n$sourceEntry" | Set-Content -Encoding utf8 -LiteralPath $entry
     }
 }
 if ($PublicChannel -and -not $LiveBundle) { $entry = Join-Path $src 'furros_downloader_gui.py' }

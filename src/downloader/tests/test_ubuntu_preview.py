@@ -32,6 +32,17 @@ class UbuntuPreviewTests(unittest.TestCase):
         self.assertEqual(build.ubuntu.base, "ubuntu")
         self.assertEqual(build.select_variant(True).size, 125)
 
+    def test_candidate_keeps_its_own_mirror_directory(self):
+        tag = "v" + self.version + "-rc1"
+        with patch.object(preview, "PREVIEW_TAG", tag):
+            build = preview.select_release(self.version, dict(self.release, tag_name=tag))
+            for variant in (build, build.select_variant(True), build.ubuntu):
+                self.assertEqual(variant.tag, tag)
+                self.assertNotIn("-rc1", variant.iso_name)
+            with self.assertRaises(preview.core.DLError):
+                preview.select_release(self.version, self.release)
+            self.assertEqual(preview.preview_tag(preview.R4_VERSION), "v1.0-beta.4.3.2.1-r4")
+
     def test_incomplete_release_fails_closed(self):
         for i in range(len(self.release["assets"])):
             assets = self.release["assets"].copy()

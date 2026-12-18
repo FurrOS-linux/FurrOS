@@ -7,6 +7,7 @@ import furros_dl_core as core
 
 R4_VERSION = "1.0-beta.4.3.2.1"
 PREVIEW_VERSION = "1.0-beta.4.5"
+PREVIEW_TAG = "v" + PREVIEW_VERSION
 R4_SHA256 = "e317c3ecc1117bbcdd4782b70897b13bded7d6b46936ce5e3659ed2c877751bc"
 
 
@@ -14,6 +15,8 @@ R4_LITE_SHA256 = "7ed94e02d4dedc3606e3ae39fe07ef763f790ec19bd9d2f835081ff107455f
 
 
 def preview_tag(version):
+    if version == PREVIEW_VERSION:
+        return PREVIEW_TAG
     return "v" + version + ("-r4" if version == R4_VERSION else "")
 
 
@@ -76,7 +79,9 @@ def select_release(version, release):
         for file in [*variant.pieces, iso+".sha256"]:
             if not isinstance(assets[file].get("browser_download_url"), str):
                 raise unavailable()
-    build.ubuntu = core.ubuntu_image(release) if version != R4_VERSION else None
+    if version == PREVIEW_VERSION:
+        # RC tags have their own mirror directory but retain canonical ISO names.
+        build.ubuntu = core.ubuntu_image(release, image_version=version)
     if version == PREVIEW_VERSION and build.ubuntu is None:
         raise unavailable()
     if version == PREVIEW_VERSION:

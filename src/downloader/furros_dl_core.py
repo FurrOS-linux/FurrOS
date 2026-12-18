@@ -159,12 +159,12 @@ def _request(url, token=None, accept=None, start=0, timeout=60, end=None):
     return OPENER.open(req, timeout=timeout)
 
 
-def ubuntu_image(release, token=None):
+def ubuntu_image(release, token=None, *, image_version=None):
     """Keep sidecar assets invisible to downloaders that only support Arch."""
     version = re.fullmatch(r"v?([0-9][0-9A-Za-z.-]*)", release.get("tag_name", ""))
     if not version:
         return None
-    image = f"furros-ubuntu-{version[1]}-x86_64.iso"
+    image = f"furros-ubuntu-{image_version or version[1]}-x86_64.iso"
     prefix = image + ".ubuntu."
     parts = {}
     count = None

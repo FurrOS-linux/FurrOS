@@ -12,7 +12,11 @@ import qemu_smoke
 # Inject an observer only into the installed guest after the installer has
 # finished. Keep the EFI partition, boot order and installed kernel untouched.
 OBSERVER = r"""
-root=$(lsblk -lnpo NAME,FSTYPE /dev/vda | awk '$2=="ext4"{print $1}')
+udevadm settle
+lsblk -bno NAME,FSTYPE,SIZE /dev/vda
+# The small ESP layout may also have an ext4 /boot. Inspect only the
+# larger data partition and verify the installed OS before writing to it.
+root=$(lsblk -blnpo NAME,FSTYPE,SIZE /dev/vda | awk '$2=="ext4" && $3>4294967296{print $1}')
 test "$root" = /dev/vda4 || test "$root" = /dev/vda5
 mount "$root" /run/qa-data
 test -x /run/qa-data/usr/local/bin/furros-control-center
@@ -67,7 +71,9 @@ def check(iso, casper, output, tmp):
     plan = qemu_smoke.install(True, alongside="free", ubuntu=True)
     script.write_text("set -eu\ntest -d /sys/firmware/efi\nudevadm settle\n" + plan + OBSERVER)
     live = [
-        "-drive", f"file={iso},media=cdrom,format=raw,readonly=on",
+        "-device", "virtio-scsi-pci,id=scsi",
+        "-drive", f"if=none,id=medium,file={iso},media=cdrom,format=raw,readonly=on",
+        "-device", "scsi-cd,bus=scsi.0,drive=medium",
         "-kernel", str(casper / "vmlinuz"), "-initrd", str(casper / "initrd"),
         "-append", "boot=casper noprompt console=tty0 console=ttyS0,115200n8 "
         "systemd.debug_shell=ttyS0 systemd.mask=serial-getty@ttyS0.service",
@@ -85,10 +91,11 @@ def check(iso, casper, output, tmp):
                     "bash /sys/firmware/qemu_fw_cfg/by_name/opt/furros/check/raw; "
                     "printf '\\nFURROS_INSTALL_RESULT=%s\\n' \"$?\"")
         vm.expect(r"\nFURROS_INSTALL_RESULT=([0-9]+)\r*\n")
-        if vm.match[1] != "0":
-            raise RuntimeError("Ubuntu installation or partition verification failed")
+        status = vm.match[1]
         vm.sendline("systemctl poweroff")
         vm.expect(pexpect.EOF, timeout=180)
+        if status != "0":
+            raise RuntimeError("Ubuntu installation or partition verification failed")
     with boot([]) as vm:
         if vm.expect(["FURROS_DISK_BOOT_OK", "QA_FAILED"], timeout=480):
             raise RuntimeError("Installed Ubuntu system failed checks")

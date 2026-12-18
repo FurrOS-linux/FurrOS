@@ -42,6 +42,11 @@ class PreviewGate(TestCase):
         self.assertNotEqual(original, pub.seal(self.draft, self.assets, self.commit))
 
     def test_reject_incomplete_or_extra_assets(self):
+        extra = [{**self.assets[0], "name": pub.DOWNLOADER + ext}
+                 for ext in ("", ".sig", ".sha256")]
+        pub.seal(self.draft, self.assets + extra, self.commit)
+        with self.assertRaises(ValueError):
+            pub.seal(self.draft, self.assets + extra[:1], self.commit)
         for assets in (self.assets[:-1], self.assets[1:], self.assets * 2,
                        self.assets + [{**self.assets[0], "name": "unverified.exe"}]):
             with self.assertRaises(ValueError):

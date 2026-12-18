@@ -17,6 +17,7 @@ SIGNER = "37B416746728B351E93F41265FFA17E1067D5A38"
 PUBLIC_KEY = base64.b64decode("mDMEaxlqYBYJKwYBBAHaRw8BAQdAN8e9JZTg7fZr6b6LzQkf2pRG+kMiAx74ix/YTdJSwU+0EkZ1cnJPUyBJU08gU2lnbmluZ4iWBBMWCgA+FiEEN7QWdGcos1HpP0EmX/oX4QZ9WjgFAmsZamACGwMFCQHhM4AFCwkIBwIGFQoJCAsCBBYCAwECHgECF4AACgkQX/oX4QZ9Wji0FgD/QS33uQBBxEWtKcjUSUWs+xWZzSUhwkH41ZttVVZ517sBAJ+pQxFtsbb2lBow0fVuTCRQ6QH0QYojGDdr/D2W8ysI")
 CHECKS = ("iso.yml", "ubuntu.yml", "downloader.yml")
 VERSION = "1.0-beta.4.5"
+DOWNLOADER = "FurrOS-Downloader-4.3.2.1-4.5.exe"
 TAG = r"v1\.0-beta\.4\.5-rc[1-9][0-9]{0,3}"
 
 
@@ -56,6 +57,8 @@ def seal(draft, assets, commit):
         expected.update(image + suffix + f".part{i}" + (f"-of-{len(parts)}" if ubuntu else "")
                         for i in range(1, len(parts) + 1))
         expected.update((image + ".sig", image + (".ubuntu.sha256" if ubuntu else ".sha256")))
+    if DOWNLOADER in files:
+        expected.update(DOWNLOADER + ext for ext in ("", ".sig", ".sha256"))
     if set(files) != expected:
         raise ValueError("Expected all numbered ISO parts, checksums and release signatures only")
     fields = dict(repository=REPO, commit=commit, tag=tag, release_id=draft["id"],
@@ -107,7 +110,23 @@ def load(release_id, commit):
         a["name"]: {k: a[k] for k in ("id", "size", "digest")} for a in items}
 
 
-def verify_images(assets):
+def verify_images(assets, tag):
+    pins = json.loads(Path(__file__).with_name(f"images-{VERSION}.json").read_bytes())
+    if pins.get("tag") != tag:
+        raise ValueError("The downloader is built for a different preview")
+    if DOWNLOADER in assets:
+        def fetch(suffix, limit):
+            item = assets[DOWNLOADER + suffix]
+            if item["size"] > limit:
+                raise ValueError("Oversized downloader asset")
+            data = api(f"releases/assets/{item['id']}", "-H", "Accept: application/octet-stream")
+            if "sha256:" + hashlib.sha256(data).hexdigest() != item["digest"]:
+                raise ValueError("Corrupt downloader asset")
+            return data
+        exe = fetch("", 128 * 1024**2)
+        if fetch(".sha256", 1024).decode("ascii").split() != [hashlib.sha256(exe).hexdigest(), DOWNLOADER]:
+            raise ValueError("Downloader checksum mismatch")
+        verify(exe, fetch(".sig", 8192))
     # Keep one image at a time. Never run or mount any downloaded payload.
     for prefix in ("furros", "furros-offline", "furros-ubuntu"):
         image = f"{prefix}-{VERSION}-x86_64.iso"
@@ -125,7 +144,10 @@ def verify_images(assets):
                 with path.open("rb") as stream:
                     if "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest() != item["digest"]:
                         raise ValueError("Uploaded bytes differ from the signed manifest")
-            release_downloads.verify(root, image, key, preview=True)
+            paths = release_downloads.verify(root, image, key, preview=True)
+            if (sum(p.stat().st_size for p in paths[:-2]) != pins[image]["length"]
+                    or paths[-2].read_text(encoding="ascii").split()[0] != pins[image]["sha256"]):
+                raise ValueError("The ISO does not match the downloader")
 
 
 def publish(release_id, commit):
@@ -141,7 +163,7 @@ def publish(release_id, commit):
     if read(MANIFEST) != payload:
         raise ValueError("The draft has changed since signing")
     verify(payload, read(MANIFEST + ".sig"))
-    verify_images(assets)
+    verify_images(assets, json.loads(payload)["tag"])
     check_runs(commit)
     if load(release_id, commit) != (payload, assets):
         raise ValueError("The draft changed during verification")

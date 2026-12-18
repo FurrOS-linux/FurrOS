@@ -75,8 +75,8 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends acl python3-pexpect qemu-system-x86 ovmf squashfs-tools xorriso
-          sudo setfacl -m "u:$USER:rw" /dev/kvm
-          bash ubuntu/test-iso.sh "$RUNNER_TEMP/ubuntu-iso" "$RUNNER_TEMP/ubuntu-live.log"
+          # udev can reset a per-user ACL between successive guest boots.
+          sudo -u "$USER" -g kvm -- bash ubuntu/test-iso.sh "$RUNNER_TEMP/ubuntu-iso" "$RUNNER_TEMP/ubuntu-live.log"
       - name: Upload QA logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

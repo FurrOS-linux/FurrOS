@@ -15,6 +15,10 @@ gpg --batch --show-keys --with-colons /tmp/project.gpg |
 pacman-key --add /tmp/project.gpg
 pacman-key --lsign-key "$key"
 cp /etc/pacman.conf /tmp/original.conf
+# Avoid ten-second libcurl stalls when the ISO jobs share mirror bandwidth.
+# Limit only the disposable container and bound each transaction below.
+sed -i '/^\[options\]$/a DisableDownloadTimeout' /tmp/original.conf
+sed -Ei 's/^#?ParallelDownloads\s*=.*/ParallelDownloads = 2/' /tmp/original.conf
 base=(furros-{academy,branding,drivers,keyring,mirrorlist,staya,wallpapers})
 declare -A previous=()
 for version in "$@"; do
@@ -29,7 +33,10 @@ for version in "$@"; do
         printf 'Server = https://%s/repo/1.0-beta.%s/x86_64\n' "$host" "$version" >>/etc/pacman.conf
     done
     echo "Checking signed Arch packages for $version"
-    pacman --noconfirm --noprogressbar -Syyu --needed "${base[@]}"
+    if [[ $version == 4.5 ]]; then
+        echo 'Server = https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.5' >>/etc/pacman.conf
+    fi
+    timeout 12m pacman --noconfirm --noprogressbar -Syyu --needed "${base[@]}"
     pacman -Dk
     pacman -Q "${base[@]}"
     for package in "${base[@]}"; do
