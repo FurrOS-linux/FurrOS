@@ -285,8 +285,8 @@ def choose(plan, size, lang, requested=None, can_retry=False, offline=False):
     app = QApplication.instance() or QApplication([])
     app.setApplicationName("FurrOS")
     ru = lang == "ru"
-    def t(a, b):
-        return a if ru else b
+    def t(a, b, de):
+        return a if ru else de if lang == "de" else b
 
     dialog = QDialog()
     dialog.setWindowTitle("FurrOS")
@@ -306,17 +306,22 @@ def choose(plan, size, lang, requested=None, can_retry=False, offline=False):
         layout.addWidget(w)
         return w
 
-    label(t("Установка рядом с Windows", "Install alongside Windows")).setStyleSheet("font-size:21px;font-weight:bold")
+    label(t("Установка рядом с Windows", "Install alongside Windows",
+            "Neben Windows installieren")).setStyleSheet("font-size:21px;font-weight:bold")
     label(t(f"Диск {plan.number}  ·  C: {plan.size/GIB:.1f} ГиБ  ·  свободно {plan.free/GIB:.1f} ГиБ",
-            f"Disk {plan.number}  ·  C: {plan.size/GIB:.1f} GiB  ·  {plan.free/GIB:.1f} GiB free"))
+            f"Disk {plan.number}  ·  C: {plan.size/GIB:.1f} GiB  ·  {plan.free/GIB:.1f} GiB free",
+            f"Datenträger {plan.number}  ·  C: {plan.size/GIB:.1f} GiB  ·  {plan.free/GIB:.1f} GiB frei"))
     gap = QRadioButton(t(f"Использовать неразмеченное место ({plan.gap/GIB:.1f} ГиБ)",
-                         f"Use unallocated space ({plan.gap/GIB:.1f} GiB)"))
-    shrink = QRadioButton(t("Уменьшить C: средствами Windows", "Shrink C: using Windows"))
+                         f"Use unallocated space ({plan.gap/GIB:.1f} GiB)",
+                         f"Nicht zugeordneten Speicherplatz verwenden ({plan.gap/GIB:.1f} GiB)"))
+    shrink = QRadioButton(t("Уменьшить C: средствами Windows", "Shrink C: using Windows",
+                            "C: mit Windows verkleinern"))
     limit = plan.limit(size)
     gap.setEnabled(plan.can_use_gap())
     minimum = plan.shrink_min()
     if offline:
-        shrink.setText(t("Выбрать размер для проверки в FurrOS Live", "Request a size for FurrOS Live"))
+        shrink.setText(t("Выбрать размер для проверки в FurrOS Live", "Request a size for FurrOS Live",
+                         "Gewünschte Größe für FurrOS Live angeben"))
         minimum = 24
         limit = plan.request_limit(size)
     ceiling = plan.request_limit(size) if can_retry and requested is None else limit
@@ -328,31 +333,39 @@ def choose(plan, size, lang, requested=None, can_retry=False, offline=False):
         ceiling = max(ceiling, requested)
     amount.setRange(minimum, max(minimum, ceiling))
     amount.setValue(requested if requested is not None else min(32, max(minimum, limit)))
-    amount.setSuffix(t(" ГиБ", " GiB"))
+    amount.setSuffix(t(" ГиБ", " GiB",
+                       " GiB"))
     layout.addWidget(amount)
     summary = label("")
     if offline:
         label(t("Сейчас мастер только скопирует образ и загрузчик. После загрузки в память Live проверит NTFS. Подтверди выбранный размер после проверки. Оставь место для подкачки и обновлений Windows.",
-                "Only the ISO and loader will be copied now. Live will check NTFS after booting to RAM. Confirm the selected size after verification. Allow space for Windows paging and updates."))
+                "Only the ISO and loader will be copied now. Live will check NTFS after booting to RAM. Confirm the selected size after verification. Allow space for Windows paging and updates.",
+                "Jetzt werden nur die ISO-Datei und der Bootloader kopiert. Nach dem Start im Arbeitsspeicher prüft das Live-System NTFS. Bestätige danach die gewünschte Größe. Lass Platz für Auslagerungsdatei und Windows-Updates."))
     else:
         label(t("Windows уменьшает том с конца. Файл подкачки или теневые копии могут ограничить размер даже при большом объёме свободного места. Оставим Windows минимум 20 ГиБ свободными при сжатии.",
-            "Windows shrinks from the end. Paging files or shadow copies can limit the amount. We reserve 20 GiB of free space for Windows when shrinking."))
+            "Windows shrinks from the end. Paging files or shadow copies can limit the amount. We reserve 20 GiB of free space for Windows when shrinking.",
+                "Windows verkleinert das Volume vom Ende her. Auslagerungsdateien oder Schattenkopien können die Verkleinerung begrenzen. Wir lassen mindestens 20 GiB für Windows frei."))
     if can_retry and ceiling > limit:
         label(t(f"Можно запросить больше {limit} ГиБ. Если мешает подкачка, мастер предложит перезапуск. Точный предел станет известен после проверки.",
-                f"You can request more than {limit} GiB. If paging is the blocker, restart to check the actual limit."))
+                f"You can request more than {limit} GiB. If paging is the blocker, restart to check the actual limit.",
+                f"Du kannst mehr als {limit} GiB anfordern. Falls die Auslagerungsdatei die Größe begrenzt, starte zur Prüfung des tatsächlichen Limits neu."))
     if requested is not None:
         label(t(f"Запрошено {requested} ГиБ. После перезапуска доступно до {limit} ГиБ. Изменить размер можно только вручную.",
-                f"Requested {requested} GiB. Up to {limit} GiB available after restart. Only you can change the request."))
+                f"Requested {requested} GiB. Up to {limit} GiB available after restart. Only you can change the request.",
+                f"Angefordert wurden {requested} GiB. Nach dem Neustart sind bis zu {limit} GiB verfügbar. Nur du kannst die gewünschte Größe ändern."))
     label(t("Загрузчик займёт меньше 1 МиБ в EFI/FurrOS-Live. Образ останется в C:\\FurrOS. "
             "Ручной запуск через Boot from File в UEFI. Разделы Linux создаст Live-установщик после отдельного подтверждения.",
             "The loader uses less than 1 MiB in EFI/FurrOS-Live. The ISO stays in C:\\FurrOS. "
-            "Manual boot uses UEFI Boot from File. The live installer creates Linux partitions after separate confirmation."))
-    backup = QCheckBox(t("Важные файлы сохранены отдельно, питание подключено", "I backed up my files and connected power"))
+            "Manual boot uses UEFI Boot from File. The live installer creates Linux partitions after separate confirmation.",
+            "Der Bootloader belegt weniger als 1 MiB in EFI/FurrOS-Live. Die ISO-Datei bleibt in C:\\FurrOS. Wähle für den manuellen Start „Boot from File“ im UEFI. Der Live-Installer erstellt Linux-Partitionen erst nach gesonderter Bestätigung."))
+    backup = QCheckBox(t("Важные файлы сохранены отдельно, питание подключено", "I backed up my files and connected power",
+                         "Ich habe meine Dateien gesichert und das Netzteil angeschlossen"))
     layout.addWidget(backup)
     go = QPushButton()
     go.setAutoDefault(False)
     layout.addWidget(go)
-    cancel = QPushButton(t("Отмена", "Cancel"))
+    cancel = QPushButton(t("Отмена", "Cancel",
+                           "Abbrechen"))
     cancel.setDefault(True)
     cancel.clicked.connect(dialog.reject)
     layout.addWidget(cancel)
@@ -361,38 +374,49 @@ def choose(plan, size, lang, requested=None, can_retry=False, offline=False):
         amount.setEnabled(resize)
         if offline:
             summary.setText(t(f"Запрос на уменьшение C: на {amount.value()} ГиБ. Предварительный максимум {limit} ГиБ. Точный предел определит Live.",
-                              f"Request to shrink C: by {amount.value()} GiB. Estimated maximum {limit} GiB. Live will check the actual limit."))
+                              f"Request to shrink C: by {amount.value()} GiB. Estimated maximum {limit} GiB. Live will check the actual limit.",
+                              f"C: soll um {amount.value()} GiB verkleinert werden. Geschätztes Maximum: {limit} GiB. Das Live-System prüft das tatsächliche Limit."))
             go.setEnabled(backup.isChecked() and resize and minimum <= amount.value() <= limit)
-            go.setText(t("Подготовить установку", "Prepare Live boot"))
+            go.setText(t("Подготовить установку", "Prepare Live boot",
+                         "Live-Start vorbereiten"))
             return
         if resize and amount.value() > limit:
             retry = can_retry and requested is None
             summary.setText(t(f"Сейчас доступно до {limit} ГиБ. Раздел пока не изменится.",
-                              f"Up to {limit} GiB available now. No resize will occur yet."))
+                              f"Up to {limit} GiB available now. No resize will occur yet.",
+                              f"Derzeit sind bis zu {limit} GiB verfügbar. Die Größe wird noch nicht geändert."))
             go.setEnabled(backup.isChecked() and retry)
-            go.setText(t("Проверить подкачку", "Check paging") if retry else t("Выбери меньший размер", "Choose a smaller size"))
+            go.setText(t("Проверить подкачку", "Check paging",
+                         "Auslagerungsdatei prüfen") if retry else t("Выбери меньший размер", "Choose a smaller size",
+                                                                                                "Kleinere Größe wählen"))
             return
         if resize:
             remaining = plan.size / GIB - amount.value()
             summary.setText(t(f"После уменьшения C: останется {remaining:.1f} ГиБ. Доступно для выделения до {limit} ГиБ.",
-                              f"C: will be {remaining:.1f} GiB. You can allocate up to {limit} GiB."))
+                              f"C: will be {remaining:.1f} GiB. You can allocate up to {limit} GiB.",
+                              f"C: wird {remaining:.1f} GiB groß sein. Du kannst bis zu {limit} GiB zuweisen."))
         elif gap.isChecked():
-            summary.setText(t("Размер разделов Windows сохранится.", "Windows partitions will keep their sizes."))
+            summary.setText(t("Размер разделов Windows сохранится.", "Windows partitions will keep their sizes.",
+                              "Die Windows-Partitionen behalten ihre Größe."))
         else:
             summary.setText(t("Нужно минимум 24 ГиБ непрерывного места. Windows не разрешает освободить столько сейчас.",
-                              "At least 24 GiB of contiguous space is needed. Windows cannot free that much now."))
+                              "At least 24 GiB of contiguous space is needed. Windows cannot free that much now.",
+                              "Mindestens 24 GiB zusammenhängender Speicherplatz erforderlich. Windows kann derzeit nicht so viel freigeben."))
         if resize or gap.isChecked():
             start, length = plan.extent(amount.value() if resize else 0)
             summary.setText(summary.text() + t(
                 f"\nFurrOS займёт крупнейшую область {length/GIB:.2f} ГиБ с отметки {start/GIB:.2f} ГиБ.",
-                f"\nFurrOS will use the largest gap of {length/GIB:.2f} GiB starting at {start/GIB:.2f} GiB."))
+                f"\nFurrOS will use the largest gap of {length/GIB:.2f} GiB starting at {start/GIB:.2f} GiB.",
+                                               f"\nFurrOS belegt den größten freien Bereich von {length/GIB:.2f} GiB ab {start/GIB:.2f} GiB."))
         go.setEnabled(backup.isChecked() and (resize or gap.isChecked()))
-        go.setText(t("Проверить план", "Review plan"))
+        go.setText(t("Проверить план", "Review plan",
+                     "Plan prüfen"))
     def confirm():
         n = amount.value() if shrink.isChecked() else 0
         if offline:
             prompt = t(f"Скопировать ISO на C: и загрузчик в EFI? В Live будет предложено освободить {n} ГиБ. Сейчас разделы не изменятся.",
-                       f"Copy the ISO to C: and loader to EFI? Live will offer to release {n} GiB. No partitions will be resized now.")
+                       f"Copy the ISO to C: and loader to EFI? Live will offer to release {n} GiB. No partitions will be resized now.",
+                       f"ISO-Datei auf C: und Bootloader auf die EFI-Partition kopieren? Das Live-System wird anbieten, {n} GiB freizugeben. Jetzt werden keine Partitionen verkleinert.")
             if go.isEnabled() and QMessageBox.question(dialog, "FurrOS", prompt, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
                 dialog.accept()
             return
@@ -402,9 +426,12 @@ def choose(plan, size, lang, requested=None, can_retry=False, offline=False):
             return
         plan.validate(n, size)
         text = (t(f"Уменьшить C: на диске {plan.number} на {n} ГиБ? Изменение сохранится даже при отмене установки.",
-                  f"Shrink C: on disk {plan.number} by {n} GiB? This change persists if you cancel installation.")
-                if n else t("Оставить размеры разделов без изменений?", "Keep partition sizes unchanged?"))
-        text += t("\nСкопировать ISO на C: и загрузчик в EFI?", "\nCopy the ISO to C: and the loader to EFI?")
+                  f"Shrink C: on disk {plan.number} by {n} GiB? This change persists if you cancel installation.",
+                  f"C: auf Datenträger {plan.number} um {n} GiB verkleinern? Diese Änderung bleibt auch beim Abbruch der Installation bestehen.")
+                if n else t("Оставить размеры разделов без изменений?", "Keep partition sizes unchanged?",
+                            "Partitionsgrößen unverändert lassen?"))
+        text += t("\nСкопировать ISO на C: и загрузчик в EFI?", "\nCopy the ISO to C: and the loader to EFI?",
+                  "\nISO-Datei auf C: und Bootloader auf die EFI-Partition kopieren?")
         if QMessageBox.question(dialog, "FurrOS", text, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
             dialog.accept()
     for signal in (gap.toggled, shrink.toggled, amount.valueChanged, backup.toggled):

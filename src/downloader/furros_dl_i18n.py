@@ -418,6 +418,88 @@ TR_DE = {
         "Keine Verbindung zu GitHub. Prüfe das Internet",
     "Build not found. It may not be published yet":
         "Build nicht gefunden. Vielleicht ist er noch nicht veröffentlicht",
+    "Beginner-friendly, with long-term support.":
+        "Für Einsteiger geeignet, mit Langzeitunterstützung.",
+    "Boot conditions or staged files could not be confirmed. Check compatibility and the ISO SHA-256.":
+        "Die Startvoraussetzungen oder die vorbereiteten Dateien konnten nicht bestätigt werden. Prüfe die Kompatibilität und die SHA-256-Prüfsumme der ISO-Datei.",
+    "Cancelled.":
+        "Abgebrochen.",
+    "Check for downloader updates":
+        "Nach Updates für den Downloader suchen",
+    "Checking boot files…":
+        "Startdateien werden geprüft…",
+    "Checking release availability…":
+        "Verfügbarkeit der Version wird geprüft…",
+    "Checking the ISO before writing":
+        "ISO-Datei wird vor dem Schreiben geprüft",
+    "Choose a FurrOS ISO":
+        "FurrOS-ISO auswählen",
+    "Choose your FurrOS base":
+        "Wähle die Basis für FurrOS",
+    "Copy diagnostics":
+        "Diagnosedaten kopieren",
+    "Diagnostics copied":
+        "Diagnosedaten kopiert",
+    "For manual boot select ":
+        "Für den manuellen Start wähle ",
+    "FurrOS Downloader · Stopping…":
+        "FurrOS Downloader · Wird beendet…",
+    "Latest packages and more control for hands-on users.":
+        "Aktuelle Pakete und mehr Kontrolle für erfahrene Nutzer.",
+    "Live is ready":
+        "Live-System bereit",
+    "Live preparation failed. Check compatibility and that the ISO is available. You can write a USB from the previous screen.":
+        "Vorbereitung fehlgeschlagen. Prüfe die Kompatibilität und die Verfügbarkeit der ISO-Datei. Im vorherigen Schritt kannst du einen USB-Stick erstellen.",
+    "Partition in the FurrOS installer":
+        "Im FurrOS-Installer partitionieren",
+    "Prepare Live":
+        "Live-System vorbereiten",
+    "Preview · 4.5":
+        "Vorschau · 4.5",
+    "Recovery did not complete after an error. Return to the ISO. Contact support and check UEFI boot order before preparing Live again.":
+        "Die Wiederherstellung nach einem Fehler blieb unvollständig. Kehre zur ISO-Auswahl zurück. Kontaktiere den Support und prüfe vor dem nächsten Versuch die UEFI-Startreihenfolge.",
+    "Release channel":
+        "Veröffentlichungskanal",
+    "Reopening the selected USB stick":
+        "Der ausgewählte USB-Stick wird erneut geöffnet",
+    "Resetting the USB partition table and retrying":
+        "Die Partitionstabelle des USB-Sticks wird zurückgesetzt und der Vorgang wiederholt",
+    "Restart into FurrOS":
+        "Neu starten und FurrOS laden",
+    "Restarting into FurrOS…":
+        "FurrOS wird neu gestartet…",
+    "Rewriting blocks that failed verification":
+        "Fehlerhafte Blöcke werden erneut geschrieben",
+    "Save your work. The wizard selects FurrOS for one UEFI boot.":
+        "Speichere deine Arbeit. Der Assistent wählt FurrOS für den nächsten UEFI-Start aus.",
+    "Stable · 4.3.2.1 R4b":
+        "Stabil · 4.3.2.1 R4b",
+    "Start FurrOS Live":
+        "FurrOS Live starten",
+    "Start FurrOS Live without USB":
+        "FurrOS Live ohne USB-Stick starten",
+    "Start Live on this PC or write a USB stick.":
+        "Starte das Live-System auf diesem PC oder erstelle einen USB-Stick.",
+    "The Live desktop starts the standard installer. Choose alongside Windows or manual partitioning. Check the disk and partitions before applying changes.":
+        "Auf dem Live-Desktop startet der normale Installer. Wähle die Installation neben Windows oder die manuelle Partitionierung. Prüfe vor dem Anwenden den Datenträger und die Partitionen.",
+    "The downloader update failed.":
+        "Das Update des Downloaders ist fehlgeschlagen.",
+    "The restart into FurrOS could not be verified. Check UEFI boot order before restarting. If needed, select Windows Boot Manager in the one-time boot menu.":
+        "Der Neustart in FurrOS konnte nicht bestätigt werden. Prüfe vor dem Neustart die UEFI-Startreihenfolge. Wähle bei Bedarf im einmaligen Startmenü den Windows Boot Manager.",
+    "The wizard verifies or copies the ISO in C:\\FurrOS and prepares the EFI loader. Windows partitions stay the same size.":
+        "Der Assistent prüft oder kopiert die ISO-Datei in C:\\FurrOS und bereitet den EFI-Bootloader vor. Die Größe der Windows-Partitionen bleibt unverändert.",
+    "There is no newer downloader release.":
+        "Der Downloader ist auf dem neuesten Stand.",
+    "Use an existing ISO…":
+        "Vorhandene ISO-Datei verwenden…",
+    "Waiting for administrator approval and preparing the USB drive":
+        "Warte auf Administratorfreigabe und bereite den USB-Stick vor",
+    "Whole disk mode erases Windows and files on the selected disk. Back up your files.":
+        "Die Option „Gesamter Datenträger“ löscht Windows und alle Dateien auf dem ausgewählten Datenträger. Sichere vorher deine Dateien.",
+    "Windows is waiting for the USB stick — don't unplug it":
+        "Windows wartet auf den USB-Stick. Zieh ihn nicht ab.",
+    "Work saved, ready to restart":
+        "Alles gespeichert, bereit zum Neustart",
 }
 
 # with numbers in them: "{0}" placeholders
