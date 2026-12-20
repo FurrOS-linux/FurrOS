@@ -598,6 +598,7 @@ impl App {
         let wd = weekday(c.y, c.mo, c.d);
         let date = match self.lang {
             Lang::En => format!("{}, {} {}", st.weekdays[wd], st.months[(c.mo as usize + 11) % 12], c.d),
+            Lang::De => format!("{}, {}. {}", st.weekdays[wd], c.d, st.months[(c.mo as usize + 11) % 12]),
             _ => format!("{}, {} {}", st.weekdays[wd], c.d, st.months[(c.mo as usize + 11) % 12]),
         };
         self.fonts.draw_shadow(&mut self.cv, Face::Dela, 44.0, 1850.0, 80.0, Align::Right, th.paper, th.ink, 3.0, &time);
@@ -860,7 +861,7 @@ impl App {
             else if that + 1 == today { self.st.yesterday.to_string() }
             else {
                 let m = self.st.months[(d.mo as usize + 11) % 12];
-                match self.lang { Lang::En => format!("{m} {}", d.d), _ => format!("{} {m}", d.d) }
+                match self.lang { Lang::En => format!("{m} {}", d.d), Lang::De => format!("{}. {m}", d.d), _ => format!("{} {m}", d.d) }
             };
         format!("{day}, {:02}:{:02}", d.h, d.mi)
     }
