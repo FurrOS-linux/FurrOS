@@ -21,6 +21,7 @@ UPDATE_CENTER = "/usr/lib/furros/update-center/center.py"
 UPDATE_LABEL = {
     "ru": "Центр обновлений FurrOS", "en": "FurrOS Update Center",
     "pl": "Centrum aktualizacji FurrOS", "es": "Centro de actualizaciones de FurrOS",
+    "de": "FurrOS-Update-Center",
 }
 
 # (image, title, text) per page; the last page also gets the Discord / Telegram links
@@ -85,6 +86,21 @@ T = {
          "Su escuela se abre justo después de esta ventana."),
     ], "back": "Atrás", "next": "Siguiente", "done": "Abrir la Escuela de Lapa", "skip": "Saltar",
         "help": "¿Preguntas? Estamos en <a style='color:#FF8CBE' href='{d}'>Discord</a> y <a style='color:#FF8CBE' href='{t}'>Telegram</a>"},
+    "de": {"pages": [
+        ("mascot/mascot-small.png", "Willkommen bei FurrOS!",
+         "Hallo, ich bin <b>Danyok</b>! 🐾 Das System ist installiert und startklar. Ich zeige dir kurz, was es hier gibt."),
+        (None, "Alles ist schon eingerichtet",
+         "⟳ &nbsp;<b>Updates</b> mit einem Befehl: <code>furros-update</code>. Snapshots vor Updates setzen Btrfs und das root-Profil in Snapper voraus.<br>"
+         "⏪ &nbsp;<b>System-Snapshots</b>: Wenn etwas kaputtgeht, kehre direkt aus dem Bootmenü zurück<br>"
+         "🎮 &nbsp;<b>Grafiktreiber</b>: <code>furros-drivers</code> sagt dir, was du brauchst<br>"
+         "🛡 &nbsp;Die <b>Firewall</b> ist bereits aktiv"),
+        ("slides/furrboot.png", "Dein Bootmenü: FurrBoot",
+         "Beim Einschalten begrüßt dich FurrBoot. Die Taste <b>T</b> wechselt das Thema (oder «FurrOS-Hintergründe» → «Bootmenü»), und «System-Snapshots» und «Anderer Kernel» helfen, wenn etwas schiefgeht."),
+        ("lapa/lapa-wave-small.png", "Lerne Lapa kennen",
+         "Lapa bringt dir Linux bei: 14 Kapitel, Tests und eine Sandbox, in der du nichts kaputtmachen kannst. "
+         "Ihre Schule öffnet sich direkt nach diesem Fenster."),
+    ], "back": "Zurück", "next": "Weiter", "done": "Lapas Schule öffnen", "skip": "Überspringen",
+        "help": "Fragen? Wir sind auf <a style='color:#FF8CBE' href='{d}'>Discord</a> und <a style='color:#FF8CBE' href='{t}'>Telegram</a>"},
 }
 
 CSS = """

@@ -34,6 +34,10 @@ T = {
            "walls": "Fondos de FurrOS", "update": "Actualizar el sistema", "hide": "Ocultar a Lapa hasta el próximo inicio",
            "new": "¡Nuevo logro!", "disk_t": "¡Guau! El disco está casi lleno",
            "disk": "Quedan {0} GB. Limpia la caché de paquetes: sudo pacman -Sc, o borra cosas viejas de Descargas."},
+    "de": {"tip": "Lapa · FurrOS", "about": "Über FurrOS", "ach": "Erfolge", "school": "Lapas Schule",
+           "walls": "FurrOS-Hintergründe", "update": "System aktualisieren", "hide": "Lapa bis zur nächsten Anmeldung ausblenden",
+           "new": "Neuer Erfolg!", "disk_t": "Wuff! Der Datenträger ist fast voll",
+           "disk": "Noch {0} GB frei. Leere den Paket-Cache: sudo pacman -Sc — oder lösche Altes aus Downloads."},
 }
 # the menu in FurrOS colours, like the windows (it would otherwise follow the desktop's light/dark theme)
 MENU_CSS = """
