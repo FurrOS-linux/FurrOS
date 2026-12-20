@@ -5,6 +5,13 @@ set -euo pipefail
 SRC=$(realpath "$(dirname "$0")/..")
 VERSION=$(<"$SRC/VERSION")
 [[ $VERSION =~ ^[0-9A-Za-z.-]+$ && $EUID == 0 ]] || exit 1
+# These tools run on the builder, outside the Casper root.
+for tool in debootstrap lsinitramfs mksquashfs mkfs.vfat mmd mcopy xorriso; do
+    command -v "$tool" >/dev/null || {
+        echo "Missing Ubuntu build tool: $tool. Check the host dependencies in .github/workflows/ubuntu.yml." >&2
+        exit 1
+    }
+done
 WORK=$(mktemp -d "${FURROS_WORK:-/var/tmp}/furros-ubuntu.XXXXXXXX")
 echo "Build directory: $WORK"
 AIR=$WORK/chroot
@@ -47,19 +54,9 @@ cleanup_mounts
 
 mkdir -p "$AIR" "$ISO_DIR" "$OUT"
 
-# 1. Bootstrap Ubuntu 26.04 LTS (cache clean debootstrap tarball for fast repeatable builds)
-BASE_CACHE=$WORK/debootstrap-${CODENAME}-amd64.tar.zst
-if [[ ! -f $BASE_CACHE ]]; then
-    log "Bootstrapping fresh Ubuntu ($CODENAME) base via debootstrap..."
-    TMP_BASE=$WORK/debootstrap-tmp
-    rm -rf "$TMP_BASE"
-    debootstrap --include=ca-certificates --arch=amd64 --variant=minbase "$CODENAME" "$TMP_BASE" "$MIRROR"
-    tar --zstd -cf "$BASE_CACHE.tmp" -C "$TMP_BASE" .
-    mv "$BASE_CACHE.tmp" "$BASE_CACHE"
-    rm -rf "$TMP_BASE"
-fi
-log "Extracting cached Ubuntu ($CODENAME) base..."
-tar --zstd -xf "$BASE_CACHE" -C "$AIR"
+# 1. Each build has its own empty root. Bootstrap directly into it.
+log "Bootstrapping Ubuntu ($CODENAME)..."
+debootstrap --include=ca-certificates --arch=amd64 --variant=minbase "$CODENAME" "$AIR" "$MIRROR"
 
 # 2. Configure APT repositories, block snapd, and enable official Mozilla native .deb Firefox repository
 log "Configuring Ubuntu APT repositories (snapd disabled for lightweight RAM footprint)"

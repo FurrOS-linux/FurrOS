@@ -14,6 +14,9 @@ case "$1" in
         export FURROS_REPO_SIGNER=5F0751FABFB70AB57362FFB4B72F620D0762C85A
         ;;
     development)
+        # This repository is signed with a disposable key. Only the packages
+        # embedded in this CI image belong to that trust domain.
+        export FURROS_REPO_OFFLINE=1
         useradd -m builder
         keydir=$(mktemp -d)
         export FURROS_REPO_SIGNING_HOME="$keydir"
