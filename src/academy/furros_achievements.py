@@ -227,6 +227,7 @@ def text(aid, lang):
                     "en": "Install an application with APT",
                     "pl": "Zainstaluj program za pomocą APT",
                     "es": "Instala un programa con APT",
+                    "de": "Installiere ein Programm mit APT",
                 }.get(lang, "Install an application with APT")
             return emoji, title, how
     return "🐾", aid, ""
