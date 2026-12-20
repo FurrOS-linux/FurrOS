@@ -87,6 +87,9 @@ def execute(cmd, step, name):
             raise
         if error.returncode == 20:
             raise SystemExit("Ожидается загрузка через FurrBoot. После неё повторите команду.") from None
+        if error.returncode == 21:
+            # A declined transaction must not create a pending reboot guard.
+            raise SystemExit(0) from None
         message = f"Переход на {name} остановлен (код {error.returncode})."
         logs = legacy_logs() - before
         if len(logs) == 1:

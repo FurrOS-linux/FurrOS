@@ -27,7 +27,7 @@ FurrOS to dystrybucja Linuksa dla komputerów x86_64. Uruchom sesję Live, spraw
 2. Poczekaj na sprawdzenie sumy SHA-256. Zapisz obraz na pamięci USB albo uruchom sesję Live z dysku wewnętrznego na zgodnym komputerze z UEFI. Ta druga opcja jest eksperymentalna.
 3. Przed zmianą partycji wykonaj kopię zapasową. Aby zachować Windows, wybierz nieprzydzielone miejsce albo zmniejsz obsługiwaną partycję NTFS. Przed zatwierdzeniem sprawdź nowy układ dysku.
 
-Podany plik EXE dla 4.6 RC1 jest podpisany certyfikatem testowym SignPath. Windows może wyświetlić ostrzeżenie o wydawcy. Sumy kontrolne i podpisy znajdziesz na stronie wydania. Do [testów instalacji obok Windows](docs/windows-live-qa.md) użyto wirtualnych dysków NTFS. Osobnego sprawdzenia wymagają komputer z zainstalowanym Windows, BitLocker i ponowne uruchomienie Windows.
+Podany plik EXE dla 4.6 RC1 jest podpisany certyfikatem testowym SignPath. Windows może wyświetlić ostrzeżenie o wydawcy. Sumy kontrolne i podpisy znajdziesz na stronie wydania. Do [testów instalacji obok Windows](docs/windows-live-qa.md) użyto wirtualnych dysków NTFS. Osobnego sprawdzenia wymagają komputer z zainstalowanym Windows, BitLocker i ponowne uruchomienie Windows. [Zasady podpisywania kodu](https://furros.xyz/code-signing.html).
 
 ## Zmiany w 4.6
 

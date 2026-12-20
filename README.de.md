@@ -27,7 +27,7 @@ FurrOS ist eine Linux-Distribution für x86_64-PCs. In der Live-Sitzung kannst d
 2. Warte, bis die SHA-256-Prüfung abgeschlossen ist. Schreibe das Abbild auf einen USB-Stick oder starte die Live-Sitzung auf einem kompatiblen UEFI-PC direkt vom internen Laufwerk. Diese Funktion ist noch experimentell.
 3. Sichere deine Daten vor der Partitionierung. Wenn du Windows behalten möchtest, nutze nicht zugeordneten Speicherplatz oder verkleinere eine geeignete NTFS-Partition. Prüfe die geplante Aufteilung, bevor du sie bestätigst.
 
-Die verlinkte EXE für 4.6 RC1 ist mit einem Testzertifikat von SignPath signiert. Windows kann eine Warnung zum Herausgeber anzeigen. Prüfsummen und Signaturen findest du auf der Release-Seite. Für die [Installation neben Windows](docs/windows-live-qa.md) wurden virtuelle NTFS-Datenträger verwendet. Die Tests mit installiertem Windows, BitLocker und dem erneuten Start von Windows stehen noch aus.
+Die verlinkte EXE für 4.6 RC1 ist mit einem Testzertifikat von SignPath signiert. Windows kann eine Warnung zum Herausgeber anzeigen. Prüfsummen und Signaturen findest du auf der Release-Seite. Für die [Installation neben Windows](docs/windows-live-qa.md) wurden virtuelle NTFS-Datenträger verwendet. Die Tests mit installiertem Windows, BitLocker und dem erneuten Start von Windows stehen noch aus. [Richtlinie zur Codesignatur](https://furros.xyz/code-signing.html).
 
 ## Neu in 4.6
 

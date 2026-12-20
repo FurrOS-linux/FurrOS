@@ -5,18 +5,21 @@ import argparse
 import codecs
 from contextlib import contextmanager
 import fcntl
+import filecmp
 import json
 import logging
 import os
 from pathlib import Path, PurePosixPath
 import pwd
 import re
+import select
 import shlex
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from mirrors import rank_mirrors
 from repo_urls import mirrorlist_text, repository_urls
@@ -27,6 +30,8 @@ KEYRINGS = Path("/usr/share/pacman/keyrings")
 MIRRORLIST = Path("/etc/pacman.d/furros-mirrorlist")
 STATE = Path("/var/lib/furros-migration/4.3")
 LOCAL_DB = Path("/var/lib/pacman/local")
+MODULES = Path("/usr/lib/modules")
+BOOT_FILES = Path("/boot")
 PACKAGE_CACHE = Path("/var/cache/pacman/pkg")
 TARGET_VERSION = "1.0-beta.4.3"
 BUILD_VERSION = "usr/share/furros/build-version"
@@ -52,9 +57,9 @@ ARCH_MIRRORS = (
 LEGACY_BOOT_PACKAGES = re.compile(r"^(furrboot|linux-furros|linux-cachyos)")
 UNTESTED_PACKAGES = re.compile(r"^(deepin|dde-)")
 NVIDIA_PACKAGES = re.compile(r"^(?:lib32-)?nvidia(?:$|-)")
-NVIDIA_USERSPACE_PACKAGES = {"nvidia-utils", "nvidia-settings", "nvidia-prime", "lib32-nvidia-utils"}
+NVIDIA_BINARY_PACKAGE = re.compile(r"nvidia(?:-\d+xx)?(?:-open)?(?:-lts)?")
 NVIDIA_DKMS_PACKAGE = re.compile(r"nvidia(?:-[a-z0-9]+)*-dkms")
-NVIDIA_RUNTIME_PACKAGE = re.compile(r"(?:lib32-)?nvidia(?:-[a-z0-9]+)*-utils")
+NVIDIA_RUNTIME_PACKAGE = re.compile(r"(?:lib32-)?nvidia(?:-\d+xx)?-utils")
 DESKTOP_PREFERENCES = {"etc/xdg/kcminputrc", "etc/xdg/konsolerc", "etc/xdg/ksplashrc"}
 FIREFOX_POLICIES = "etc/firefox/policies/policies.json"
 SECTION = re.compile(r"(?m)^[ \t]*\[([^\]\n]+)\][ \t]*(?:\#.*)?$")
@@ -70,6 +75,10 @@ FURRBOOT_PATH = re.compile(
 
 class MigrationError(Exception):
     pass
+
+
+class Cancelled(Exception):
+    """The operator declined before any transaction began."""
 
 
 GUIDED = False
@@ -125,6 +134,27 @@ def apply_packages(config, operation, *packages, total=0, keyring=None):
         run(*command, operation, *packages, capture=False)
 
 
+def output_chunks(pipe, waiting):
+    if waiting:
+        start = time.monotonic()
+        last = start
+    while True:
+        if waiting:
+            ready, _, _ = select.select([pipe], [], [], 15)
+            now = time.monotonic()
+            if now - last >= 15:
+                minutes, seconds = divmod(int(now - start), 60)
+                print(f"🐾 Получение и проверка пакетов · {minutes}:{seconds:02d}. "
+                      "Установка ещё не началась.", flush=True)
+                last = now
+            if not ready:
+                continue
+        chunk = pipe.read1(65536)
+        if not chunk:
+            break
+        yield chunk
+
+
 def run(*args, capture=True, package_total=0):
     LOG.info("Run: %s", shlex.join(args))
     if not capture and LOG.handlers:
@@ -135,7 +165,7 @@ def run(*args, capture=True, package_total=0):
             handler = LOG.handlers[0]
             buffered = ""
             changed = previous = 0
-            while chunk := process.stdout.read1(65536):
+            for chunk in output_chunks(process.stdout, GUIDED and "--downloadonly" in args):
                 output = decoder.decode(chunk)
                 if not GUIDED:
                     sys.stdout.write(output)
@@ -165,7 +195,7 @@ def run(*args, capture=True, package_total=0):
         return ""
     result = subprocess.run(args, encoding="utf-8", errors="replace", stdout=subprocess.PIPE if capture else None,
                             stderr=subprocess.PIPE if capture else None, check=False)
-    if result.stdout:
+    if result.stdout and args != ("pacman", "-Qql", "linux"):
         LOG.debug("stdout:\n%s", result.stdout.rstrip())
     if result.stderr:
         LOG.debug("stderr:\n%s", result.stderr.rstrip())
@@ -319,8 +349,40 @@ def uses_nvidia_dkms(installed):
 
 def nvidia_kernel_packages(installed):
     return {name for name in installed
-            if NVIDIA_PACKAGES.match(name) and name not in NVIDIA_USERSPACE_PACKAGES
-            and not NVIDIA_RUNTIME_PACKAGE.fullmatch(name)}
+            if NVIDIA_BINARY_PACKAGE.fullmatch(name) or NVIDIA_DKMS_PACKAGE.fullmatch(name)}
+
+
+def stock_kernel():
+    """Resolve the installed linux package, never the first leftover modules tree."""
+    try:
+        listing = run("pacman", "-Qql", "linux")
+    except MigrationError as error:
+        raise MigrationError(
+            "Не удалось прочитать список файлов пакета linux. Не перезагружайтесь. Проверьте pacman -Qk linux."
+            if GUIDED else "Cannot read the installed linux package. Do not reboot. Check pacman -Qk linux."
+        ) from error
+    files = {"pkgbase": set(), "vmlinuz": set()}
+    for path in listing.splitlines():
+        match = re.fullmatch(r"/usr/lib/modules/([0-9][A-Za-z0-9_.+-]*)/(pkgbase|vmlinuz)", path)
+        if match:
+            files[match[2]].add(match[1])
+    failure = ("Не удалось подтвердить единственное штатное ядро Arch и его файлы. "
+               "Не перезагружайтесь. Проверьте pacman -Qk linux и сохраните журнал."
+               if GUIDED else "Cannot verify a unique installed Arch linux kernel and its files. "
+               "Do not reboot. Check pacman -Qk linux and save the log.")
+    if len(files["pkgbase"]) != 1 or files["pkgbase"] != files["vmlinuz"]:
+        LOG.error("Inconsistent stock kernel package paths: %s", files)
+        raise MigrationError(failure)
+    kernel, = files["pkgbase"]
+    directory = MODULES / kernel
+    marker, image = directory / "pkgbase", directory / "vmlinuz"
+    if (directory.is_symlink() or marker.is_symlink() or image.is_symlink()
+            or not marker.is_file() or not image.is_file() or not image.stat().st_size
+            or marker.read_bytes().strip() != b"linux"):
+        LOG.error("Invalid stock kernel files in %s", directory)
+        raise MigrationError(failure)
+    LOG.info("Verified installed stock linux kernel %s from the pacman package list", kernel)
+    return kernel
 
 
 def verify_nvidia_kernel(installed, rebuild=False):
@@ -328,36 +390,52 @@ def verify_nvidia_kernel(installed, rebuild=False):
     if not drivers:
         return False
     uses_dkms = uses_nvidia_dkms(installed)
-    kernels = sorted(
-        entry.parent.name for entry in Path("/usr/lib/modules").glob("*/pkgbase")
-        if entry.read_text(encoding="utf-8").strip() == "linux"
-        and run("pacman", "-Qqo", str(entry)).strip() == "linux"
-    )
-    if len(kernels) != 1:
-        raise MigrationError("Could not identify one installed stock Arch linux kernel for NVIDIA.")
-    kernel = kernels[0]
+    kernel = stock_kernel()
+    runtime = {name: installed[name].split(":", 1)[-1].rsplit("-", 1)[0] for name in installed
+               if NVIDIA_RUNTIME_PACKAGE.fullmatch(name)}
     if uses_dkms:
-        headers = Path("/usr/lib/modules") / kernel / "build"
+        headers = MODULES / kernel / "build"
         if not (headers / "Makefile").is_file():
-            raise MigrationError("NVIDIA DKMS requires the matching Arch linux-headers package.")
+            raise MigrationError(
+                f"Для NVIDIA DKMS не найдены linux-headers для {kernel}. Не перезагружайтесь."
+                if GUIDED else f"NVIDIA DKMS requires matching Arch linux-headers for {kernel}. Do not reboot."
+            )
 
     def module_matches():
         try:
             vermagic = run("modinfo", "-k", kernel, "-F", "vermagic", "nvidia").split()
+            if not vermagic or vermagic[0] != kernel:
+                return False
+            if runtime:
+                version = run("modinfo", "-k", kernel, "-F", "version", "nvidia").strip()
+                if not version or any(version != expected for expected in runtime.values()):
+                    LOG.error("NVIDIA module %s for %s does not match the installed libraries: %s",
+                              version, kernel, runtime)
+                    return False
         except MigrationError:
             return False
-        return bool(vermagic and vermagic[0] == kernel)
+        return True
 
     rebuilt = not module_matches()
     if rebuilt:
         if not rebuild or not uses_dkms:
-            raise MigrationError(f"NVIDIA has no matching module for Arch linux {kernel}. Keep the current kernel.")
+            raise MigrationError(
+                f"Модуль NVIDIA не подходит к ядру {kernel} или библиотекам NVIDIA. Не перезагружайтесь."
+                if GUIDED else f"NVIDIA has no matching module for Arch linux {kernel}. Keep the current kernel."
+            )
         try:
             run("dkms", "autoinstall", "-k", kernel, capture=False)
         except MigrationError as error:
-            raise MigrationError(f"DKMS failed for Arch linux {kernel}. Keep the current kernel. {error}") from error
+            raise MigrationError(
+                f"DKMS не смог собрать модуль для {kernel}. Не перезагружайтесь. {error}"
+                if GUIDED else f"DKMS failed for Arch linux {kernel}. Keep the current kernel. {error}"
+            ) from error
         if not module_matches():
-            raise MigrationError(f"DKMS did not produce an NVIDIA module for Arch linux {kernel}. Keep the current kernel.")
+            raise MigrationError(
+                f"После сборки DKMS модуль NVIDIA не подходит к ядру {kernel} или библиотекам NVIDIA. "
+                "Не перезагружайтесь." if GUIDED else
+                f"DKMS did not produce a matching NVIDIA module for Arch linux {kernel}. Keep the current kernel."
+            )
     LOG.info("Verified NVIDIA module for Arch linux %s: %s", kernel, ", ".join(sorted(drivers)))
     return rebuilt
 
@@ -433,7 +511,7 @@ def machine(from_legacy=False, recovering=False, allow_target=False):
     return installed, legacy_profile
 
 
-def stock_entry(esp, *, main_only=False):
+def stock_entry(esp, *, main_only=False, installed_kernel=None):
     """Match the normal boot pair, never a snapshot or safe-graphics rescue entry."""
     entries = []
     for path in sorted((esp / "loader/entries").glob("*.conf")):
@@ -461,6 +539,16 @@ def stock_entry(esp, *, main_only=False):
             continue
         if fields.get("initrd") != [initrd]:
             continue
+        if installed_kernel is not None:
+            # FurrBoot can read the original /boot or copies on the ESP.
+            copied = kernel == "/furrboot/kernels/linux/vmlinuz"
+            image = esp / kernel.lstrip("/") if copied else BOOT_FILES / "vmlinuz-linux"
+            ramdisk = esp / initrd.lstrip("/") if copied else BOOT_FILES / "initramfs-linux.img"
+            if (image.is_symlink() or ramdisk.is_symlink() or not image.is_file() or not ramdisk.is_file()
+                    or not ramdisk.stat().st_size
+                    or not filecmp.cmp(image, MODULES / installed_kernel / "vmlinuz", shallow=False)):
+                LOG.error("Stale or missing boot files for linux %s in %s", installed_kernel, path.name)
+                continue
         LOG.info("Stock linux entry %s (%s): %s, %s", path.name, kind[0], kernel, initrd)
         entries.append(kind[0])
     if "main" in entries:
@@ -486,14 +574,13 @@ def reboot_hint(kind):
 
 def verify_stock_boot():
     kernel = os.uname().release
-    pkgbase = Path("/usr/lib/modules") / kernel / "pkgbase"
-    if not pkgbase.is_file() or pkgbase.read_text(encoding="utf-8").strip() != "linux":
-        LOG.warning("Wrong running kernel %s after phase 1", kernel)
-        hint = reboot_hint(stock_entry(legacy_esp()))
-        prefix = "Сейчас загружено ядро" if GUIDED else "Running kernel"
-        raise MigrationError(f"{prefix} {kernel}. {hint}")
-    if run("pacman", "-Qqo", str(pkgbase)).strip() != "linux":
-        raise MigrationError("The running kernel's files do not belong to Arch's linux package.")
+    expected = stock_kernel()
+    if kernel != expected:
+        LOG.warning("Wrong running kernel %s after phase 1, expected %s", kernel, expected)
+        hint = reboot_hint(stock_entry(legacy_esp(), installed_kernel=expected))
+        prefix = (f"Сейчас загружено ядро {kernel}, требуется {expected}."
+                  if GUIDED else f"Running kernel {kernel}, expected {expected}.")
+        raise MigrationError(f"{prefix} {hint}")
     LOG.info("Verified running stock linux kernel %s", kernel)
 
 
@@ -776,7 +863,7 @@ def legacy_resume(release_journal=None):
     except ValueError as error:
         raise MigrationError("Invalid legacy migration state. Keep the backup and consult the migration log.") from error
     if phase == boot_id:
-        raise MigrationError(reboot_hint(stock_entry(legacy_esp())))
+        raise MigrationError(reboot_hint(stock_entry(legacy_esp(), installed_kernel=stock_kernel())))
     if not (release_journal is not None and release_journal.get("legacy") is True
             and release_journal.get("boot_id") == boot_id and release_journal.get("kernel") == os.uname().release):
         verify_stock_boot()
@@ -793,7 +880,7 @@ def update_furrboot(esp, make_default=False):
         atomic_text(FURROS_SETTINGS, "\n".join([*settings, "KERNEL=linux", ""]))
     try:
         run("furrboot-update", "--boot", str(esp), capture=False)
-        return stock_entry(esp, main_only=make_default)
+        return stock_entry(esp, main_only=make_default, installed_kernel=stock_kernel())
     except (MigrationError, OSError):
         if make_default:
             if previous is None:
@@ -1090,6 +1177,31 @@ def transaction_applied(journal, installed):
     return True
 
 
+def validate_completed_arch(journal, installed):
+    """Recheck upgrades made after a confirmed phase 1 without replaying it."""
+    if journal is None or transaction_applied(journal, installed):
+        return
+    if not journal["finished"]:
+        raise MigrationError("Не подтверждено завершение установки Arch. Сохраните журнал и не перезагружайтесь."
+                             if GUIDED else "Unconfirmed Arch transaction. Save the log. Do not reboot.")
+    changed = []
+    for name, entry in journal["packages"].items():
+        old, current = entry["version"], installed.get(name)
+        if current == old:
+            continue
+        if (not current or not PACKAGE_VERSION.fullmatch(current)
+                or run("vercmp", current, old).strip() not in ("0", "1")):
+            raise MigrationError(
+                f"{name}: ожидалась версия от {old}, установлена {current or 'ни одна'}. "
+                "Сохраните журнал и не перезагружайтесь." if GUIDED else
+                f"{name}: expected at least {old}, found {current or 'missing'}. Save the log. Do not reboot."
+            )
+        changed.append(name)
+    run("pacman", "-Dk")
+    run("pacman", "-Qk", "--", *sorted(changed))
+    LOG.info("Verified %d updated packages since phase 1", len(changed))
+
+
 def record_transaction(phase, planned, installed, **context):
     journal = {
         "format": 1, "target": TARGET_VERSION, "phase": phase, "finished": False,
@@ -1284,7 +1396,12 @@ def migrate(bundle, check, from_legacy=False):
                 raise MigrationError("Missing recovery journal for the interrupted Arch transaction.")
             resume = "arch-installed" if transaction_applied(arch_journal, installed) else False
         if resume == "arch-installed":
-            print("Phase 1 packages installed. FurrBoot menu generation still pending.")
+            validate_completed_arch(arch_journal, installed)
+            kernel = stock_kernel()
+            print(f"Пакеты Arch уже установлены. Продолжаю с проверки ядра {kernel} и подготовки FurrBoot."
+                  if GUIDED else f"Phase 1 packages installed. Boot checks pending for linux {kernel}.")
+            if check and GUIDED:
+                print("Установка не запускалась. Для завершения этапа повторите команду без --check.")
             if not check:
                 config = arch_journal.get("config") if arch_journal else legacy_arch_config(
                     CONF.read_text(encoding="utf-8"), STATE / "pacman.conf.before"
@@ -1419,11 +1536,11 @@ def migrate(bundle, check, from_legacy=False):
         if GUIDED:
             answer = input("Начать обновление и создать резервную копию? [д/Н] ")
             if answer.strip().lower() not in {"д", "да", "y", "yes"}:
-                print("🐾 Обновление отменено.")
-                return
-        progress("Пакеты", 100, "Загружаю пакеты из подтверждённого плана")
+                raise Cancelled
+            print(f"🐾 Получаю и проверяю пакеты. В плане {total}. Дождитесь окончания загрузки.", flush=True)
         cache_transaction(config if arch_packages else plan_conf, database, plan_keyring,
                           "-Suu" if arch_packages else "-Su", arch_packages or install_targets)
+        progress("Пакеты", 100, "Загрузка завершена")
         if installed_versions() != installed or Path("/var/lib/pacman/db.lck").exists():
             raise MigrationError("The installed package database changed during preflight. Run the migration again.")
 
@@ -1613,6 +1730,10 @@ def main():
                     return 20
         LOG.info("Finished successfully")
         return 0
+    except Cancelled:
+        LOG.info("Migration cancelled before package download")
+        print("🐾 Обновление отменено. Пакеты не изменены.")
+        return 21
     except (MigrationError, OSError, ValueError, KeyError, EOFError) as error:
         LOG.exception("Migration stopped")
         print(f"FurrOS migration stopped: {error}", file=sys.stderr)

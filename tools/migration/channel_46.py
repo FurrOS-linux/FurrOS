@@ -35,6 +35,9 @@ APT_SOURCE = f"deb [signed-by={APT_KEY}] mirror+file:{APT_MIRRORS} ./\n".encode(
 POLICY = {"PackageRequired", "PackageTrustedOnly", "DatabaseRequired", "DatabaseTrustedOnly"}
 PACCONF = ("/usr/bin/pacman-conf", "--repo", "furros")
 CENTER = Path("/usr/local/bin/furros-control-center")
+# Already checked when publishing RC1. Later packages prove their own release
+# via the build marker inside the authenticated archive, not a date pattern.
+RC1_BRANDING_SHA256 = "5039df69f1eda3428954bf01f55ab7e09e739c51fba93d27275d2cef6fdc4fda"
 
 
 def require(ok, message):
@@ -162,11 +165,12 @@ def validate_signer(status, signer=SIGNER):
             "Подпись репозитория не соответствует ключу FurrOS.")
 
 
-def fetch(url, path):
+def fetch(url, path, *, limit=4194304):
+    seconds = 120 if limit > 4194304 else 25
     subprocess.run(["/usr/bin/curl", "-q", "--proto", "=https", "--proto-redir", "=https",
-                    "-fsSL", "--max-redirs", "4", "--connect-timeout", "6", "--max-time", "25",
-                    "--max-filesize", "4194304", "-o", str(path), "--", url],
-                   check=True, timeout=30, stdin=subprocess.DEVNULL)
+                    "-fsSL", "--max-redirs", "4", "--connect-timeout", "6", "--max-time", str(seconds),
+                    "--max-filesize", str(limit), "-o", str(path), "--", url],
+                   check=True, timeout=seconds + 5, stdin=subprocess.DEVNULL)
 
 
 def verify(key, args):
@@ -174,6 +178,12 @@ def verify(key, args):
     status = subprocess.check_output(["/usr/bin/gpgv", "--status-fd", "1", "--keyring", str(key),
                                       *map(str, args)], text=True, timeout=20)
     validate_signer(status)
+
+
+def apt_at_least(version, floor):
+    return bool(re.fullmatch(r"[0-9][A-Za-z0-9.+:~-]*", version)) and subprocess.run(
+        ["/usr/bin/dpkg", "--compare-versions", version, "ge", floor], timeout=10, stdin=subprocess.DEVNULL
+    ).returncode == 0
 
 
 def verify_apt_index(metadata, packages):
@@ -193,14 +203,37 @@ def verify_apt_index(metadata, packages):
                for section in packages.decode().split("\n\n")]
     branding = [s for s in stanzas if s.get("Package") == "furros-branding"]
     require(len(branding) == 1 and branding[0].get("Architecture") == "amd64"
-            and re.fullmatch(r"1\.0\.\d{12}", branding[0].get("Version", ""))
-            and branding[0]["Version"] >= "1.0.202612190000", "Нет пакета оформления и центра управления 4.6.")
+            and apt_at_least(branding[0].get("Version", ""), "1.0.202612190000"),
+            "Нет пакета оформления и центра управления 4.6.")
+    return branding[0]["Version"]
 
 
-def verify_arch_index(desc):
-    require("\n%NAME%\nfurros-branding\n" in desc and "\n%ARCH%\nx86_64\n" in desc
-            and re.search(r"\n%VERSION%\n1\.0\.r202612190000-[1-9]\d*\n", desc),
-            "На зеркале нет подписанного пакета furros-branding для 4.6.")
+def verify_arch_index(desc, url, work):
+    message = "На зеркале нет подписанного пакета furros-branding для 4.6."
+    fields = {}
+    for section in desc.strip().split("\n\n"):
+        key, _, value = section.partition("\n")
+        require(key not in fields, message)
+        fields[key] = value
+    version = fields.get("%VERSION%", "")
+    filename = fields.get("%FILENAME%", "")
+    digest = fields.get("%SHA256SUM%", "")
+    require(fields.get("%NAME%") == "furros-branding" and fields.get("%ARCH%") == "x86_64"
+            and re.fullmatch(r"(?:[0-9]+:)?[0-9][A-Za-z0-9+_.]*-[0-9]+(?:\.[0-9]+)?", version)
+            and filename in {f"furros-branding-{v}-x86_64.pkg.tar.zst"
+                             for v in (version, version.split(":")[-1])}
+            and re.fullmatch(r"[a-f0-9]{64}", digest), message)
+    if digest != RC1_BRANDING_SHA256:
+        # Reject older mirrors before requesting a full package.
+        require(lines("/usr/bin/vercmp", version, "1.0.r202612190000-1") in (["0"], ["1"]), message)
+        package, signature = work / filename, work / (filename + ".sig")
+        fetch(url + "/" + filename, package, limit=64 * 1024 * 1024)
+        require(hashlib.sha256(package.read_bytes()).hexdigest() == digest, message)
+        fetch(url + "/" + filename + ".sig", signature)
+        verify(ARCH_KEY, [signature, package])
+        require(lines("/usr/bin/bsdtar", "-xOf", str(package), "usr/share/furros/build-version") == [TARGET],
+                message)
+    return version
 
 
 def verify_repository(base, url, work):
@@ -211,13 +244,20 @@ def verify_repository(base, url, work):
         verify(ARCH_KEY, [sig, db])
         desc = subprocess.check_output(["/usr/bin/bsdtar", "-xOf", str(db), "furros-branding-*/desc"],
                                        text=True, timeout=15)
-        verify_arch_index(desc)
+        version = verify_arch_index(desc, url, work)
+        rows = lines("/usr/bin/pacman", "-Q", "furros-branding")
+        require(len(rows) == 1 and rows[0].startswith("furros-branding "), "Проверьте пакет furros-branding.")
+        current = rows[0].split(" ", 1)[1]
+        compatible = lines("/usr/bin/vercmp", version, current) in (["0"], ["1"])
     else:
         signed, plain, packages = work / "InRelease", work / "Release", work / "Packages"
         fetch(url + "/InRelease", signed)
         verify(APT_KEY, ["--output", plain, signed])
         fetch(url + "/Packages", packages)
-        verify_apt_index(plain.read_text(), packages.read_bytes())
+        version = verify_apt_index(plain.read_text(), packages.read_bytes())
+        current, = lines("/usr/bin/dpkg-query", "-W", "-f=${Version}", "furros-branding")
+        compatible = apt_at_least(version, current)
+    require(compatible, f"Установленная версия furros-branding {current} новее {version}. Откат не выполняется.")
 
 
 def configured_servers(base, original):

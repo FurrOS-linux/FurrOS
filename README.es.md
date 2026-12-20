@@ -27,7 +27,7 @@ FurrOS es una distribución Linux para equipos x86_64. Inicia una sesión Live p
 2. Espera a que termine la verificación SHA-256. Graba la imagen en una memoria USB o inicia la sesión Live desde el disco interno en equipos UEFI compatibles. Esta última opción es experimental.
 3. Haz una copia de seguridad antes de modificar las particiones. Para conservar Windows, elige espacio sin asignar o reduce una partición NTFS compatible. Revisa los cambios antes de confirmarlos.
 
-El EXE de 4.6 RC1 enlazado usa un certificado de prueba de SignPath. Windows puede mostrar una advertencia sobre el editor. Encontrarás las sumas de verificación y las firmas en la página de la versión. Las [pruebas de instalación junto a Windows](docs/windows-live-qa.md) se hicieron en discos NTFS virtuales. Quedan pendientes las pruebas con Windows instalado, BitLocker y el reinicio en Windows.
+El EXE de 4.6 RC1 enlazado usa un certificado de prueba de SignPath. Windows puede mostrar una advertencia sobre el editor. Encontrarás las sumas de verificación y las firmas en la página de la versión. Las [pruebas de instalación junto a Windows](docs/windows-live-qa.md) se hicieron en discos NTFS virtuales. Quedan pendientes las pruebas con Windows instalado, BitLocker y el reinicio en Windows. [Política de firma de código](https://furros.xyz/code-signing.html).
 
 ## Novedades de 4.6
 

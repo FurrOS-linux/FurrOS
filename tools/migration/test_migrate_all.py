@@ -88,6 +88,22 @@ class Routes(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 m.stage("ID=" + os_id, False, False, False)
 
+    def test_cancellation_does_not_request_a_reboot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            boot = root / "boot"
+            boot.write_text("first")
+            script = root / "legacy.sh"
+            script.write_bytes(b"fixture")
+            with (patch.multiple(m, STATE=root, HERE=root, BOOT=boot, GUARD=root / "guard",
+                                 PREVIOUS_GUARD=root / "previous", LEGACY_HASH=m.hashlib.sha256(b"fixture").hexdigest()),
+                  patch.object(m, "detect", return_value="legacy"),
+                  patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(21, "legacy.sh")),
+                  self.assertRaises(SystemExit) as ex):
+                m.run(False)
+            self.assertEqual(ex.exception.code, 0)
+            self.assertFalse((root / "guard").exists())
+
     def test_reboots(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

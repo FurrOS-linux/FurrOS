@@ -55,28 +55,69 @@ class ReleaseChannel(unittest.TestCase):
                 call.assert_called_once_with([ch.UPDATER], env=dict(env, LANG=value or "C.UTF-8"), check=True)
                 self.assertEqual(ch.os.environ.get("LANG"), value)
 
+    @unittest.skipUnless(Path("/usr/bin/dpkg").is_file(), "needs Debian version comparison")
     def test_confirmed_apt_repository(self):
         packages = b"Package: furros-branding\nVersion: 1.0.202612190100\nArchitecture: amd64\n"
         metadata = ("Origin: FurrOS\nCodename: resolute\nVersion: " + ch.TARGET + "\nSHA256:\n"
                     f" {hashlib.sha256(packages).hexdigest()} {len(packages)} Packages\nSHA512:\n")
         ch.verify_apt_index(metadata, packages)
+        for value in ("1.0.202612190100-1ubuntu1", "2:1.0.20270101~rc2-3", "1.1.0+build1"):
+            self.assertTrue(ch.apt_at_least(value, "1.0.202612190000"))
+        for value in ("1.0.202612190000~rc1", "1.0.202612161825", "", "--help"):
+            self.assertFalse(ch.apt_at_least(value, "1.0.202612190000"))
         for text, data in [(metadata, packages + b"\n"), (metadata.replace("4.6", "4.5"), packages),
                            (metadata.replace("SHA256:", "MD5Sum:"), packages),
                            (metadata.replace("resolute", "noble"), packages)]:
             with self.assertRaises(RuntimeError):
                 ch.verify_apt_index(text, data)
 
+    def arch_desc(self, version, digest=ch.RC1_BRANDING_SHA256):
+        return (f"%FILENAME%\nfurros-branding-{version}-x86_64.pkg.tar.zst\n\n%NAME%\nfurros-branding\n\n"
+                f"%VERSION%\n{version}\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n{digest}\n")
+
     def test_arch_release_and_key(self):
-        desc = "%FILENAME%\nfile\n\n%NAME%\nfurros-branding\n\n%VERSION%\n1.0.r202612190000-1\n\n%ARCH%\nx86_64\n"
-        ch.verify_arch_index(desc)
-        for value in [desc.replace("190000", "150306"), desc.replace("x86_64", "any"), ""]:
-            with self.assertRaises(RuntimeError):
-                ch.verify_arch_index(value)
+        version = "1.0.r202612190000-3"
+        desc = self.arch_desc(version)
+        with patch.object(ch, "fetch") as fetch:
+            self.assertEqual(ch.verify_arch_index(desc, "https://furros.xyz", Path(".")), version)
+            for value in [desc.replace("x86_64", "any"), desc + "\n" + desc, "",
+                          desc.replace("furros-branding-", "../furros-branding-"),
+                          desc.replace("190000", "150306", 1), self.arch_desc("1.0-1", "not a digest")]:
+                with self.assertRaises(RuntimeError):
+                    ch.verify_arch_index(value, "https://furros.xyz", Path("."))
+            fetch.assert_not_called()
         status = f"[GNUPG:] VALIDSIG {ch.SIGNER} 2026-12-19 1797638400 0 4 0 22 10 00 {ch.SIGNER}"
         ch.validate_signer(status)
         for text in [status.replace(ch.SIGNER, "0" * 40), status + "\n[GNUPG:] REVKEYSIG 123", "", "VALIDSIG"]:
             with self.assertRaises(RuntimeError):
                 ch.validate_signer(text)
+
+    def test_changed_arch_branding_requires_matching_hash_signature_and_build(self):
+        data = b"new signed branding package"
+        sha = hashlib.sha256(data).hexdigest()
+        url = "https://furros.xyz"
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ch, "verify") as verify, \
+                patch.object(ch, "fetch", side_effect=lambda url, p, **kw: p.write_bytes(data)) as fetch:
+            root = Path(tmp)
+            for version in ("1.0.r202612190000-4", "1.0.r202612240010-1", "2:1.0.rc2+all-2.1"):
+                with self.subTest(version=version), patch.object(ch, "lines", side_effect=[["1"], [ch.TARGET]]):
+                    self.assertEqual(ch.verify_arch_index(self.arch_desc(version, sha), url, root), version)
+            self.assertEqual(verify.call_count, 3)
+            self.assertEqual(fetch.call_count, 6)
+            for rank, digest, marker in ((["-1"], sha, ch.TARGET), (["1"], "a" * 64, ch.TARGET),
+                                         (["1"], sha, "1.0-beta.4.7"), (["1"], sha, "1.0-beta.4.5")):
+                with patch.object(ch, "lines", side_effect=[rank, [marker]]), self.assertRaises(RuntimeError):
+                    ch.verify_arch_index(self.arch_desc("1.1-1", digest), url, root)
+            verify.side_effect = RuntimeError("signature rejected")
+            with patch.object(ch, "lines", return_value=["1"]), self.assertRaisesRegex(RuntimeError, "signature"):
+                ch.verify_arch_index(self.arch_desc("1.1-1", sha), url, root)
+
+    def test_older_branding_is_rejected_before_switching_repositories(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ch, "verify"), patch.object(ch, "fetch"), \
+                patch.object(ch.subprocess, "check_output", return_value=self.arch_desc("1.0.r202612190000-3")), \
+                patch.object(ch, "lines", side_effect=[["furros-branding 1.0.r202612190000-12"], ["-1"]]):
+            with self.assertRaisesRegex(RuntimeError, "новее"):
+                ch.verify_repository("arch", "https://furros.xyz", Path(tmp))
 
     def test_arch_official_mirrors_only(self):
         import migrate_r4

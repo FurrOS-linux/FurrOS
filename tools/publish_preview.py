@@ -203,9 +203,13 @@ def publish(release_id, commit):
     check_runs(commit)
     if load(release_id, commit) != (payload, assets):
         raise ValueError("The draft changed during verification")
+    # Keep the reviewed RC tag explicit. Omitting it while editing a draft
+    # can cause GitHub to assign an untagged placeholder.
     result = json.loads(api(f"releases/{release_id}", "--method", "PATCH",
-                            "-F", "draft=false", "-F", "prerelease=true", "-f", "make_latest=false"))
-    if result["draft"] or not result["prerelease"]:
+                            "-f", f"tag_name={data['tag']}", "-F", "draft=false",
+                            "-F", "prerelease=true", "-f", "make_latest=false"))
+    if (result["id"] != release_id or result["tag_name"] != data["tag"]
+            or result["draft"] is not False or result["prerelease"] is not True):
         raise RuntimeError("Unexpected publication result")
     print(result["html_url"])
 

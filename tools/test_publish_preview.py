@@ -108,6 +108,27 @@ class PreviewGate(TestCase):
             with self.assertRaises(ValueError):
                 pub.verify(b"data", b"sig")
 
+    def test_publication_preserves_exact_rc_tag_and_prerelease(self):
+        release_id, tag = self.draft["id"], self.draft["tag_name"]
+        draft = {**self.draft, "body": pub.migration_command(tag, "1" * 64)}
+        manifest = pub.seal(draft, self.assets, self.commit)
+        assets = {item["name"]: item for item in self.assets}
+        assets[pub.MANIFEST] = dict(id=202, size=len(manifest))
+        assets[pub.MANIFEST + ".sig"] = dict(id=203, size=1)
+        result = {**draft, "draft": False, "html_url": "https://example.org/preview"}
+        with patch.object(pub, "check_runs", return_value=True), patch.object(pub, "verify"), \
+                patch.object(pub, "verify_images"), patch.object(pub, "load", return_value=(manifest, assets)), \
+                patch.object(pub, "api") as api:
+            api.side_effect = [manifest, b"s", json.dumps(result)]
+            pub.publish(release_id, self.commit)
+            self.assertIn(f"tag_name={tag}", api.call_args.args)
+            self.assertIn("prerelease=true", api.call_args.args)
+            self.assertIn("make_latest=false", api.call_args.args)
+            for change in ({"tag_name": "untagged-1"}, {"id": 46}, {"prerelease": False}, {"draft": True}):
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    api.side_effect = [manifest, b"s", json.dumps({**result, **change})]
+                    pub.publish(release_id, self.commit)
+
     def test_unrelated_or_failed_ci_cannot_publish(self):
         for overrides in ({"event": "pull_request"}, {"head_sha": "a" * 40}, {"conclusion": "failure"},
                           {"head_repository": {"full_name": "other/repo"}}):

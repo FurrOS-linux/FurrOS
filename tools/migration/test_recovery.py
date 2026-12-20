@@ -1,10 +1,11 @@
+import io
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/furros_data"))
 import migrate
@@ -48,6 +49,18 @@ class RecoveryTests(unittest.TestCase):
         self.enterContext(patch.object(migrate, "STATE", self.state))
         self.enterContext(patch.object(migrate, "LOCAL_DB", self.state / "local"))
         self.marker = self.state / "legacy-boot"
+
+    def test_silent_download_shows_elapsed_time_and_preserves_output(self):
+        stream = io.BytesIO(b"package bytes\n")
+        with patch.object(migrate.select, "select", side_effect=[([], [], []), ([stream], [], []),
+                                                                 ([stream], [], [])]), \
+                patch.object(migrate.time, "monotonic", side_effect=[1.0, 76.0, 77.0, 77.1]), \
+                patch("builtins.print") as output:
+            self.assertEqual(list(migrate.output_chunks(stream, True)), [b"package bytes\n"])
+            self.assertEqual(output.call_count, 1)
+            self.assertIn("1:15", output.call_args.args[0])
+            self.assertNotIn("100%", output.call_args.args[0])
+        self.assertEqual(list(migrate.output_chunks(io.BytesIO(b"unchanged"), False)), [b"unchanged"])
 
     def test_interruption_after_packages_does_not_repeat_application(self):
         packages = {key: ver for key, (_, ver) in CORE_PLAN.items()}
@@ -111,6 +124,7 @@ class RecoveryTests(unittest.TestCase):
                 patch.object(migrate, "machine", return_value=(installed, True)), \
                 patch.object(migrate, "legacy_esp", return_value=esp), \
                 patch.object(migrate, "legacy_resume", return_value=(self.marker, BOOT_ID, "arch-installing")), \
+                patch.object(migrate, "stock_kernel", return_value="7.4.0-arch1-1"), \
                 patch.object(migrate, "verify_boot_scope"), \
                 patch.object(migrate, "release_bundle") as fetch, patch.object(migrate, "finish_arch_phase") as finish:
             migrate.migrate(self.state, True)
@@ -119,6 +133,62 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(self.marker.read_text(encoding="utf-8"), "arch-installed\n")
             finish.assert_called_once_with(esp, self.marker, BOOT_ID, installed, saved)
             fetch.assert_not_called()
+
+    def test_arch_installed_with_leftover_kernel_resumes_boot_only(self):
+        installed = {key: ver for key, (_, ver) in CORE_PLAN.items()}
+        saved = "[options]\n[core]\n"
+        record = migrate.record_transaction("arch", CORE_PLAN, {}, config=saved)
+        migrate.mark_applied(record, installed)
+        self.marker.write_text("arch-installed\n")
+        esp = self.state / "esp"
+        with patch.object(migrate, "validate_state"), \
+                patch.object(migrate, "machine", return_value=(installed, True)), \
+                patch.object(migrate, "legacy_esp", return_value=esp), \
+                patch.object(migrate, "legacy_resume", return_value=(self.marker, BOOT_ID, "arch-installed")), \
+                patch.object(migrate, "verify_boot_scope"), patch.object(migrate, "stock_kernel") as stock, \
+                patch.object(migrate, "release_bundle") as fetch, patch.object(migrate, "apply_packages") as apply, \
+                patch.object(migrate, "finish_arch_phase") as finish:
+            stock.side_effect = migrate.MigrationError("missing installed kernel")
+            with self.assertRaisesRegex(migrate.MigrationError, "missing installed kernel"):
+                migrate.migrate(self.state, False)
+            self.assertEqual(self.marker.read_text(), "arch-installed\n")
+            stock.side_effect = None
+            stock.return_value = "7.4.0-arch1-1"
+            migrate.migrate(self.state, True)
+            finish.assert_not_called()
+            migrate.migrate(self.state, False)
+            finish.assert_called_once_with(esp, self.marker, BOOT_ID, installed, saved)
+            installed["linux"] = "7.4.1-1"
+            with patch.object(migrate, "run", side_effect=["1\n", "", ""]) as run:
+                migrate.migrate(self.state, False)
+            self.assertEqual(run.call_args_list, [
+                call("vercmp", "7.4.1-1", "7.4.0-1"), call("pacman", "-Dk"), call("pacman", "-Qk", "--", "linux")
+            ])
+            self.assertEqual(finish.call_count, 2)
+            fetch.assert_not_called()
+            apply.assert_not_called()
+
+    def test_confirmed_arch_uses_native_comparison_and_never_waives_integrity(self):
+        installed = {key: ver for key, (_, ver) in CORE_PLAN.items()}
+        record = migrate.record_transaction("arch", CORE_PLAN, {}, config="")
+        newer = {"linux": "1:6.19.arch1-12", "pacman": "7.1.0-11"}
+        with patch.object(migrate, "run") as run:
+            with self.assertRaisesRegex(migrate.MigrationError, "Unconfirmed"):
+                migrate.validate_completed_arch(record, newer)
+            run.assert_not_called()
+        migrate.mark_applied(record, installed)
+        with patch.object(migrate, "run", side_effect=["1", "1", "", ""]) as run:
+            migrate.validate_completed_arch(record, newer)
+        self.assertEqual(run.call_args_list[-1], call("pacman", "-Qk", "--", "linux", "pacman"))
+        for value in (None, "7.3.9-10", "invalid version"):
+            with self.subTest(value=value), patch.object(migrate, "run", return_value="-1"):
+                with self.assertRaisesRegex(migrate.MigrationError, "linux"):
+                    migrate.validate_completed_arch(record, {**installed, "linux": value})
+        for failure in (["1", "1"], ["1", "1", ""]):
+            with patch.object(migrate, "run", side_effect=[*failure, migrate.MigrationError("corrupt")]):
+                with self.assertRaisesRegex(migrate.MigrationError, "corrupt"):
+                    migrate.validate_completed_arch(record, newer)
+        self.assertEqual(migrate.read_transaction("arch"), record)
 
     def test_furrboot_not_made_default_if_menu_generation_failed(self):
         settings = self.state / "settings.conf"

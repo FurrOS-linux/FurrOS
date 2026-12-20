@@ -27,7 +27,7 @@ FurrOS is a Linux distribution for x86_64 PCs. Boot the Live session to try the 
 2. Wait for SHA-256 verification. Write a USB drive or try the experimental Live boot from an internal drive on compatible UEFI computers.
 3. Back up your files before partitioning. To keep Windows, choose free space or a supported NTFS shrink and review the proposed layout before confirming.
 
-The linked 4.6 RC1 EXE uses a SignPath test certificate. Windows may show an untrusted publisher warning. Checksums and signatures are on the release page. [Dual boot checks](docs/windows-live-qa.md) use virtual NTFS volumes. A running Windows installation, BitLocker and booting back into Windows still need separate testing.
+The linked 4.6 RC1 EXE uses a SignPath test certificate. Windows may show an untrusted publisher warning. Checksums and signatures are on the release page. [Dual boot checks](docs/windows-live-qa.md) use virtual NTFS volumes. A running Windows installation, BitLocker and booting back into Windows still need separate testing. [Code signing policy](https://furros.xyz/code-signing.html).
 
 ## What changes in 4.6
 
