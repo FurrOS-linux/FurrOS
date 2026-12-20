@@ -95,6 +95,46 @@ class StockMenuTests(unittest.TestCase):
             with self.subTest(release=release), patch.object(migrate, "run", return_value=FILES.replace(STOCK, release)):
                 self.assertEqual(migrate.stock_kernel(), release)
 
+    def test_resume_reuses_only_complete_headers_and_compatible_dkms_module(self):
+        version = "7.3.8.arch1-1"
+        installed = {"linux": version, "linux-headers": version, "nvidia-open-dkms": "620.85.02-1",
+                     "nvidia-utils": "620.85.02-1", "lib32-nvidia-utils": "620.85.02-2"}
+        headers = self.modules / STOCK / "build"
+        headers.mkdir()
+        (headers / "Makefile").write_text("all:", encoding="ascii")
+        with patch.object(migrate, "run", side_effect=["", FILES, STOCK + " SMP", "620.85.02"]) as run:
+            self.assertEqual(migrate.dkms_header_targets(installed, resume=True), [])
+            self.assertEqual(run.call_args_list[0], call("pacman", "-Qk", "linux-headers"))
+            self.assertEqual(run.call_args_list[-1], call("modinfo", "-k", STOCK, "-F", "version", "nvidia"))
+        with patch.object(migrate, "run") as run:
+            self.assertEqual(migrate.dkms_header_targets(installed, resume=False), ["linux-headers"])
+            old = installed | {"linux-headers": "7.3.5.arch1-1"}
+            self.assertEqual(migrate.dkms_header_targets(old, resume=True), ["linux-headers"])
+            self.assertEqual(migrate.dkms_header_targets({"nvidia-utils": "620.85.02-1"}, resume=True), [])
+            run.assert_not_called()
+        for replies in ([migrate.MigrationError("missing header")], ["", FILES, ORPHAN + " SMP"],
+                        ["", FILES, STOCK + " SMP", "570.0"]):
+            with patch.object(migrate, "run", side_effect=replies):
+                self.assertEqual(migrate.dkms_header_targets(installed, resume=True), ["linux-headers"])
+
+    def test_new_kernel_needs_matching_headers_even_if_previous_module_was_good(self):
+        old, new = "7.3.8.arch1-1", "7.3.10.arch1-1"
+        installed = {"linux": old, "linux-headers": old, "nvidia-580xx-dkms": "580.196.11-1"}
+        kernel = {"linux": ("core", new)}
+        headers = {"linux-headers": ("core", new)}
+        with patch.object(migrate, "run", return_value="1"):
+            migrate.verify_dkms_plan(installed, kernel | headers)
+            migrate.verify_dkms_plan(installed, {"furros-branding": ("furros", "1.0-1")})
+            with self.assertRaisesRegex(migrate.MigrationError, "missing from the plan"):
+                migrate.verify_dkms_plan(installed, {}, require_headers=True)
+            migrate.verify_dkms_plan({"linux": old}, kernel)
+            for plan in (kernel, headers, kernel | {"linux-headers": ("core", old)}):
+                with self.assertRaisesRegex(migrate.MigrationError, "matching linux"):
+                    migrate.verify_dkms_plan(installed, plan)
+        with patch.object(migrate, "run", return_value="0") as compare:
+            migrate.verify_dkms_plan(installed, kernel | {"linux-headers": ("core", "0:" + new)})
+            compare.assert_called_once_with("vercmp", new, "0:" + new)
+
     def test_nvidia_library_or_tool_does_not_require_a_kernel_driver(self):
         tools = {"nvidia-utils", "lib32-nvidia-580xx-utils", "nvidia-settings", "nvidia-container-toolkit",
                  "nvidia-prime", "nvidia-modprobe", "nvidia-xrun", "nvidia-cg-toolkit"}

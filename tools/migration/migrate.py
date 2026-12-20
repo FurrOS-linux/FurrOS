@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlsplit
 import uuid
 from mirrors import rank_mirrors
 from repo_urls import mirrorlist_text, repository_urls
@@ -75,6 +76,55 @@ FURRBOOT_PATH = re.compile(
 
 class MigrationError(Exception):
     pass
+
+
+class PackageDownloadError(MigrationError):
+    """Pacman could not fetch an archive or its signature before installation."""
+
+    def __init__(self, filename, hosts):
+        self.filename = filename
+        self.hosts = hosts
+        super().__init__(
+            f"Зеркала Arch не отдали {filename}. Пакеты не изменены. "
+            "Повторите команду, чтобы заново получить список версий."
+            if GUIDED else f"Could not fetch {filename} from Arch mirrors. "
+            "No packages were installed. Run again to refresh the plan."
+        )
+
+
+def check_download_errors(lines):
+    """Retry transport failures only. Never retry a failed signature check."""
+    if GUIDED:
+        for line in lines:
+            reason = re.search(
+                r"error: failed to commit transaction \(invalid or corrupted package \((PGP signature|checksum)\)\)",
+                line,
+            )
+            if reason:
+                check = "подпись" if reason[1] == "PGP signature" else "контрольную сумму"
+                raise MigrationError(
+                    f"Pacman не смог подтвердить {check} пакета. Установка не началась. "
+                    "Не отключайте проверку. Сохраните журнал для поддержки."
+                )
+    hosts = set()
+    filename = None
+    for line in lines:
+        # A non-interactive pacman prompt can precede the error on the same line.
+        if "error: " not in line:
+            continue
+        line = line[line.index("error: "):]
+        if line == "error: failed to commit transaction (failed to retrieve some files)":
+            continue
+        match = re.fullmatch(
+            r"error: failed retrieving file '([A-Za-z0-9@+_.:-]+\.pkg\.tar(?:\.[a-z0-9]+)?(?:\.sig)?)' "
+            r"from ([A-Za-z0-9.-]+)(?::[0-9]+)? : .*", line,
+        )
+        if not match:
+            return
+        filename = match[1]
+        hosts.add(match[2].lower())
+    if filename:
+        raise PackageDownloadError(filename, hosts)
 
 
 class Cancelled(Exception):
@@ -134,18 +184,22 @@ def apply_packages(config, operation, *packages, total=0, keyring=None):
         run(*command, operation, *packages, capture=False)
 
 
-def output_chunks(pipe, waiting):
+def output_chunks(pipe, waiting, *, action=""):
     if waiting:
         start = time.monotonic()
         last = start
+        interval = 30 if action else 15
     while True:
         if waiting:
-            ready, _, _ = select.select([pipe], [], [], 15)
+            ready, _, _ = select.select([pipe], [], [], interval)
             now = time.monotonic()
-            if now - last >= 15:
+            if now - last >= interval:
                 minutes, seconds = divmod(int(now - start), 60)
-                print(f"🐾 Получение и проверка пакетов · {minutes}:{seconds:02d}. "
-                      "Установка ещё не началась.", flush=True)
+                if action:
+                    print(f"🐾 {action} · {minutes}:{seconds:02d}. Не выключайте компьютер.", flush=True)
+                else:
+                    print(f"🐾 Получение и проверка пакетов · {minutes}:{seconds:02d}. "
+                          "Установка ещё не началась.", flush=True)
                 last = now
             if not ready:
                 continue
@@ -164,15 +218,28 @@ def run(*args, capture=True, package_total=0):
             decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
             handler = LOG.handlers[0]
             buffered = ""
+            downloading = args[:3] == ("env", "LC_ALL=C", "pacman") and "--downloadonly" in args
+            diagnostics = []
             changed = previous = 0
-            for chunk in output_chunks(process.stdout, GUIDED and "--downloadonly" in args):
+            action = "Установка и настройка пакетов" if package_total else {
+                "dkms": "Сборка модулей ядра",
+                "mkinitcpio": "Подготовка initramfs",
+                "furrboot-update": "Обновление FurrBoot",
+            }.get(args[0], "")
+            waiting = GUIDED and (downloading or bool(action))
+            for chunk in output_chunks(process.stdout, waiting, action=action):
                 output = decoder.decode(chunk)
                 if not GUIDED:
                     sys.stdout.write(output)
                     sys.stdout.flush()
                 handler.stream.write(output)
                 handler.flush()
-                if package_total:
+                if downloading:
+                    *lines, buffered = (buffered + output).split("\n")
+                    for line in lines:
+                        if "error: " in line and len(diagnostics) < 128:
+                            diagnostics.append(line.rstrip("\r")[:2048])
+                elif package_total:
                     *lines, buffered = (buffered + output).split("\n")
                     changed += sum(bool(re.match(
                         r"^\s*(?:\(\s*\d+/\s*\d+\)\s*)?(?:installing|upgrading|reinstalling|downgrading) ",
@@ -182,6 +249,13 @@ def run(*args, capture=True, package_total=0):
                     if percent > previous and (percent >= previous + 5 or percent == 99):
                         progress("Установка", percent, f"Обработано пакетов: {changed}/{package_total}")
                         previous = percent
+                    if GUIDED:
+                        for line in lines:
+                            if line.startswith(":: Running post-transaction hooks"):
+                                print("🐾 Пакеты установлены. Завершаю настройку системы. "
+                                      "Не выключайте компьютер.", flush=True)
+                            elif re.match(r"^\(\s*\d+/\s*\d+\) Install DKMS modules", line):
+                                print("🐾 Сборка модулей DKMS может занять несколько минут.", flush=True)
             tail = decoder.decode(b"", final=True)
             if tail:
                 if not GUIDED:
@@ -190,6 +264,8 @@ def run(*args, capture=True, package_total=0):
             code = process.wait()
         LOG.info("Exit %d: %s", code, args[0])
         if code:
+            if downloading and code == 1 and len(diagnostics) < 128:
+                check_download_errors([*diagnostics, (buffered + tail).rstrip("\r")])
             program = "pacman" if args[:3] == ("env", "LC_ALL=C", "pacman") else args[0]
             raise MigrationError(f"{program} failed ({code}). See the migration log.")
         return ""
@@ -259,10 +335,11 @@ def arch_transaction_config(config):
     return config
 
 
-def arch_mirror_config(config, ranked, fallback):
+def arch_mirror_config(config, ranked, fallback, *, replace=()):
     """Add candidates to the transaction while retaining the installed Arch sources."""
     preferred = "".join(f"Server = {server}\n" for server in ranked)
     remaining = "".join(f"Server = {server}\n" for server in fallback)
+    removed = {f"Server = {server}" for server in replace}
     sections = list(SECTION.finditer(config))
     for index in reversed(range(len(sections))):
         section = sections[index]
@@ -270,6 +347,8 @@ def arch_mirror_config(config, ranked, fallback):
             continue
         end = sections[index + 1].start() if index + 1 < len(sections) else len(config)
         body = config[section.end():end].strip("\n")
+        if removed:
+            body = "\n".join(line for line in body.splitlines() if line.strip() not in removed)
         config = config[:section.end()] + "\n" + preferred + body + "\n" + remaining + config[end:]
     return config
 
@@ -330,10 +409,30 @@ def frozen_transaction_config(base, source_config, database, stage, repositories
     return config
 
 
-def cache_transaction(config, database, keyring, operation, packages):
+def cache_transaction(config, database, keyring, operation, packages, mirrors=ARCH_MIRRORS):
     """Download only the checked versions before touching the installed packages."""
-    run("pacman", "--config", str(config), "--dbpath", str(database), "--gpgdir", str(keyring),
-        "--cachedir", str(PACKAGE_CACHE), operation, "--downloadonly", "--noconfirm", *packages, capture=False)
+    candidates = list(mirrors)
+    active = config
+    while True:
+        try:
+            run("env", "LC_ALL=C", "pacman", "--config", str(active), "--dbpath", str(database),
+                "--gpgdir", str(keyring), "--cachedir", str(PACKAGE_CACHE),
+                operation, "--downloadonly", "--noconfirm", *packages, capture=False)
+            return
+        except PackageDownloadError as error:
+            # Keep the approved sync databases, cached files, keyring and local
+            # FurrOS repository. Only the temporary Arch server order can change.
+            candidates = [m for m in candidates if urlsplit(m).hostname not in error.hosts]
+            if not candidates:
+                raise MigrationError(str(error)) from error
+            alternate = candidates.pop(0)
+            LOG.warning("Retrying %s via %s with the approved package versions", error.filename, alternate)
+            if GUIDED:
+                print(f"🐾 Не удалось скачать {error.filename}. Пробую другое зеркало Arch.", flush=True)
+            active = config.with_name("retry-arch.conf")
+            active.write_text(arch_mirror_config(config.read_text(encoding="utf-8"),
+                                                 [alternate, *candidates], [], replace=mirrors),
+                              encoding="utf-8")
 
 
 def migration_profile(installed, repositories, pending, force_legacy=False):
@@ -438,6 +537,39 @@ def verify_nvidia_kernel(installed, rebuild=False):
             )
     LOG.info("Verified NVIDIA module for Arch linux %s: %s", kernel, ", ".join(sorted(drivers)))
     return rebuilt
+
+
+def dkms_header_targets(installed, *, resume):
+    """Avoid a second rebuild of the same DKMS modules after the stock kernel boot."""
+    if not uses_nvidia_dkms(installed):
+        return []
+    if resume and installed.get("linux") and installed["linux"] == installed.get("linux-headers"):
+        try:
+            run("pacman", "-Qk", "linux-headers")
+            verify_nvidia_kernel(installed)
+        except MigrationError:
+            LOG.warning("Scheduling a fresh copy of the stock kernel headers for DKMS")
+        else:
+            # A normal system upgrade can still select newer headers and kernel together.
+            LOG.info("Keeping verified kernel headers and NVIDIA module from phase 1")
+            return []
+    return ["linux-headers"]
+
+
+def verify_dkms_plan(installed, planned, *, require_headers=False):
+    if require_headers and "linux-headers" not in planned:
+        raise MigrationError("В плане пропущен обязательный пакет linux-headers для NVIDIA DKMS."
+                             if GUIDED else "Required linux-headers for NVIDIA DKMS are missing from the plan.")
+    if not uses_nvidia_dkms(installed) or not {"linux", "linux-headers"}.intersection(planned):
+        return
+    kernel = planned["linux"][1] if "linux" in planned else installed.get("linux")
+    headers = planned["linux-headers"][1] if "linux-headers" in planned else installed.get("linux-headers")
+    if not kernel or not headers or (kernel != headers and run("vercmp", kernel, headers).strip() != "0"):
+        raise MigrationError(
+            f"Для DKMS нужны совместимые версии linux и linux-headers. В плане {kernel} и {headers}. "
+            "Проверьте зеркала и пакеты, исключённые из обновления." if GUIDED else
+            f"DKMS requires matching linux and linux-headers. Planned versions: {kernel} and {headers}."
+        )
 
 
 def check_source_version(release, branded=None, *, allow_target=False):
@@ -1439,10 +1571,10 @@ def migrate(bundle, check, from_legacy=False):
             if not {"PackageRequired", "PackageTrustedOnly"} <= (siglevel or default_siglevel):
                 raise MigrationError(f"Pacman must require trusted package signatures for [{repository}].")
         ranked = rank_mirrors(ARCH_MIRRORS, lambda done, total: progress(
-            "Зеркала", 100 * done // total, f"Проверяю скорость зеркал Arch ({done}/{total})"
+            "Зеркала", 100 * done // total, f"Проверяю дату базы и скорость зеркал Arch ({done}/{total})"
         ))
         fallback = [server for server in ARCH_MIRRORS if server not in ranked]
-        LOG.info("Arch mirrors passing the speed probe, fastest first: %s", ", ".join(ranked) or "none")
+        LOG.info("Arch mirrors ranked by database timestamp and speed: %s", ", ".join(ranked) or "none")
         if from_legacy:
             saved_config = legacy_arch_config(
                 original, STATE / "pacman.conf.before" if resume else None, [*ranked, *fallback]
@@ -1491,7 +1623,7 @@ def migrate(bundle, check, from_legacy=False):
         progress("Проверка", 50, "Проверяю зависимости Pacman")
         run(*plan, "-Sy")
         arch_packages = legacy_arch_packages(plan, repos, installed) if from_legacy and not resume else []
-        dkms_targets = ["linux-headers"] if uses_nvidia_dkms(installed) else []
+        dkms_targets = dkms_header_targets(installed, resume=from_legacy and resume is True)
         updater_tools = [name for name in ("pacman-contrib", "fakeroot") if name not in installed]
         install_targets = [*(f"furros/{package}" for package in PACKAGES), *dkms_targets, *updater_tools]
         if arch_packages:
@@ -1511,8 +1643,7 @@ def migrate(bundle, check, from_legacy=False):
             raise MigrationError("The Pacman plan does not contain the verified FurrOS package versions.")
         checked = frozen_transaction_config(base, config if arch_packages else plan_conf, database, stage,
                                             repositories, None if arch_packages else repo)
-        if dkms_targets and "linux" in planned and "linux-headers" not in planned:
-            raise MigrationError("Pacman plans to update linux without matching linux-headers for DKMS.")
+        verify_dkms_plan(installed, planned, require_headers=bool(dkms_targets))
         if "nvidia-open" in installed:
             if any(repository not in ARCH_REPOS for name, (repository, _) in planned.items()
                    if name == "linux" or NVIDIA_PACKAGES.match(name)):
@@ -1539,7 +1670,7 @@ def migrate(bundle, check, from_legacy=False):
                 raise Cancelled
             print(f"🐾 Получаю и проверяю пакеты. В плане {total}. Дождитесь окончания загрузки.", flush=True)
         cache_transaction(config if arch_packages else plan_conf, database, plan_keyring,
-                          "-Suu" if arch_packages else "-Su", arch_packages or install_targets)
+                          "-Suu" if arch_packages else "-Su", arch_packages or install_targets, [*ranked, *fallback])
         progress("Пакеты", 100, "Загрузка завершена")
         if installed_versions() != installed or Path("/var/lib/pacman/db.lck").exists():
             raise MigrationError("The installed package database changed during preflight. Run the migration again.")

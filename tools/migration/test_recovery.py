@@ -62,6 +62,18 @@ class RecoveryTests(unittest.TestCase):
             self.assertNotIn("100%", output.call_args.args[0])
         self.assertEqual(list(migrate.output_chunks(io.BytesIO(b"unchanged"), False)), [b"unchanged"])
 
+    def test_long_install_is_not_described_as_a_download(self):
+        stream = io.BytesIO(b"post-transaction\n")
+        with patch.object(migrate.select, "select", side_effect=[([], [], []), ([stream], [], []),
+                                                                 ([stream], [], [])]), \
+                patch.object(migrate.time, "monotonic", side_effect=[1.0, 76.0, 77.0, 77.1]), \
+                patch("builtins.print") as output:
+            self.assertEqual(list(migrate.output_chunks(stream, True, action="Сборка модулей ядра")),
+                             [b"post-transaction\n"])
+        output.assert_called_once()
+        self.assertIn("Сборка модулей ядра · 1:15", output.call_args.args[0])
+        self.assertNotIn("ещё не началась", output.call_args.args[0])
+
     def test_interruption_after_packages_does_not_repeat_application(self):
         packages = {key: ver for key, (_, ver) in CORE_PLAN.items()}
         before = {"linux": "7.3.0-1", "pacman": "7.1.0-2"}
