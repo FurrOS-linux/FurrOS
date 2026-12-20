@@ -138,16 +138,35 @@ fi
 bash "$AIR/usr/local/bin/furros-brand" --write-os-release \
     "$AIR/usr/share/furros/build-version" "$AIR/etc/os-release"
 installer="$AIR/usr/lib/furros/installer"
-if [[ $STAGE_PACKAGES == 1 ]]; then
-    cargo build --manifest-path "$SRC/src/installer/ui/Cargo.toml" --locked --release \
-        --bin furros-control-center --target-dir "$WORK/rust"
-    install -Dm755 "$WORK/rust/release/furros-control-center" "$AIR/usr/local/bin/furros-control-center"
-else
-    bash "$SRC/tools/build-installer.sh" "$installer" "$WORK/rust"
-    install -Dm755 "$installer/furros-installer" "$AIR/usr/local/bin/furros-installer"
-    mv "$installer/furros-control-center" "$AIR/usr/local/bin/furros-control-center"
-    "$installer/furros-installer-backend" --verify-desktop-templates "$AIR/usr/share/furros/skel"
-fi
+# Keep the actual build directory private and random. Only the diagnostic
+# paths embedded by rustc must match the independently signed package.
+(
+    export FURROS_RUST_TARGET="$WORK/rust"
+    FURROS_RUST_SOURCE_PREFIX=/usr/src/furros/target
+    inputs="$SRC/tools/arch-inputs-$BUILD_VERSION.json"
+    if [[ -f $inputs ]]; then
+        FURROS_RUST_SOURCE_PREFIX=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["rust_source_prefix"])' < "$inputs")
+        [[ $FURROS_RUST_SOURCE_PREFIX == /usr/src/furros/target ||
+           $FURROS_RUST_SOURCE_PREFIX =~ ^/var/tmp/furros-build\.[[:alnum:]]{8}/rust$ ]] || {
+            echo 'Invalid Rust source prefix in Arch build inputs.' >&2
+            exit 1
+        }
+    fi
+    export FURROS_RUST_SOURCE_PREFIX
+    export FURROS_RUST_WRAPPER=${RUSTC_WRAPPER:-}
+    install -m 0755 "$SRC/tools/arch-rustc.sh" "$WORK/arch-rustc"
+    export RUSTC_WRAPPER="$WORK/arch-rustc"
+    if [[ $STAGE_PACKAGES == 1 ]]; then
+        cargo build --manifest-path "$SRC/src/installer/ui/Cargo.toml" --locked --release \
+            --bin furros-control-center --target-dir "$WORK/rust"
+        install -Dm755 "$WORK/rust/release/furros-control-center" "$AIR/usr/local/bin/furros-control-center"
+    else
+        bash "$SRC/tools/build-installer.sh" "$installer" "$WORK/rust"
+        install -Dm755 "$installer/furros-installer" "$AIR/usr/local/bin/furros-installer"
+        mv "$installer/furros-control-center" "$AIR/usr/local/bin/furros-control-center"
+        "$installer/furros-installer-backend" --verify-desktop-templates "$AIR/usr/share/furros/skel"
+    fi
+)
 cp -r "$SRC/src/academy" "$AIR/usr/lib/furros/academy"
 cp -r "$SRC/src/drivers" "$AIR/usr/lib/furros/drivers"
 cp -r "$SRC/src/wallpapers" "$AIR/usr/lib/furros/wallpapers"

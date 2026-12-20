@@ -10,24 +10,24 @@
 
 FurrOS is a Linux distribution for x86_64 PCs. Boot the Live session to try the system, check your hardware and choose a desktop in the installer.
 
-**[What’s new in 4.6 RC1](docs/4.6.md)** · [Test results](docs/4.6-checks.md)
+**[What’s new in 4.6 RC2](docs/4.6.md)** · [Test results](docs/4.6-checks.md)
 
 ## Downloads
 
 | Channel | Editions | Internet access |
 | --- | --- | --- |
 | [Stable · 4.3.2.1 R4b](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4) | Arch Offline or the smaller Arch Lite | Offline includes Xfce and Firefox. Lite downloads packages during installation |
-| [Preview · 4.6 RC1](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.6-rc1) | Ubuntu 26.04 LTS for a first install, or Arch Linux for users who prefer rolling updates | Ubuntu and Arch Offline can install Xfce offline. Arch Lite and additional online packages need a connection |
+| [Preview · 4.6 RC2](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.6-rc2) | Ubuntu 26.04 LTS for a first install, or Arch Linux for users who prefer rolling updates | Ubuntu and Arch Offline can install Xfce offline. Arch Lite and additional online packages need a connection |
 
 [Mirror status](https://status.furros.ru/) · [Build guide](BUILD.md)
 
 ## Install from Windows
 
-1. Download [FurrOS Downloader for Windows](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.6-rc1/FurrOS-Downloader-4.3.2.1-4.6.exe). Choose a channel and save location. Preview defaults to Ubuntu.
+1. Download [FurrOS Downloader for Windows](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.6-rc2/FurrOS-Downloader-4.3.2.1-4.6.exe). Choose a channel and save location. Preview defaults to Ubuntu.
 2. Wait for SHA-256 verification. Write a USB drive or try the experimental Live boot from an internal drive on compatible UEFI computers.
 3. Back up your files before partitioning. To keep Windows, choose free space or a supported NTFS shrink and review the proposed layout before confirming.
 
-The linked 4.6 RC1 EXE uses a SignPath test certificate. Windows may show an untrusted publisher warning. Checksums and signatures are on the release page. [Dual boot checks](docs/windows-live-qa.md) use virtual NTFS volumes. A running Windows installation, BitLocker and booting back into Windows still need separate testing. [Code signing policy](https://furros.xyz/code-signing.html).
+The linked 4.6 RC2 EXE uses a SignPath test certificate. Windows may show an untrusted publisher warning. Checksums and signatures are on the release page. [Dual boot checks](docs/windows-live-qa.md) use virtual NTFS volumes. A running Windows installation, BitLocker and booting back into Windows still need separate testing. [Code signing policy](https://furros.xyz/code-signing.html).
 
 ## What changes in 4.6
 

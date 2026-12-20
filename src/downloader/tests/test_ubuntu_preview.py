@@ -36,12 +36,12 @@ class UbuntuPreviewTests(unittest.TestCase):
         self.assertEqual(build.select_variant(True).size, 125)
 
     def test_candidate_keeps_its_own_mirror_directory(self):
-        tag = "v" + self.version + "-rc2"
+        tag = "v" + self.version + "-rc999"
         with patch.object(preview, "PREVIEW_TAG", tag):
             build = preview.select_release(self.version, dict(self.release, tag_name=tag))
             for variant in (build, build.select_variant(True), build.ubuntu):
                 self.assertEqual(variant.tag, tag)
-                self.assertNotIn("-rc1", variant.iso_name)
+                self.assertNotIn("-rc", variant.iso_name)
             with self.assertRaises(preview.core.DLError):
                 preview.select_release(self.version, self.release)
             self.assertEqual(preview.preview_tag(preview.R4_VERSION), "v1.0-beta.4.3.2.1-r4")
@@ -50,7 +50,7 @@ class UbuntuPreviewTests(unittest.TestCase):
         previous = "1.0-beta.4.5"
         release = json.loads(json.dumps(self.release).replace(self.version, previous))
         release["tag_name"] = "v" + previous
-        with patch.object(preview, "PREVIEW_TAG", "v" + self.version + "-rc1"):
+        with patch.object(preview, "PREVIEW_TAG", "v" + self.version + "-rc2"):
             self.assertEqual(preview.PREVIEW_VERSION, self.version)
             self.assertEqual(preview.select_release(previous, release).ubuntu.tag, "v" + previous)
             with self.assertRaises(preview.core.DLError):

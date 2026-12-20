@@ -10,24 +10,24 @@
 
 FurrOS es una distribución Linux para equipos x86_64. Inicia una sesión Live para probar el equipo y elegir el escritorio en el instalador.
 
-**[Novedades de 4.6 RC1](docs/4.6.md)** · [Resultados de las pruebas](docs/4.6-checks.md)
+**[Novedades de 4.6 RC2](docs/4.6.md)** · [Resultados de las pruebas](docs/4.6-checks.md)
 
 ## Descargas
 
 | Canal | Ediciones | Conexión a Internet |
 | --- | --- | --- |
 | [Estable · 4.3.2.1 R4b](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4) | Arch Offline o Arch Lite, de menor tamaño | Offline incluye Xfce y Firefox. Lite descarga los paquetes durante la instalación |
-| [Preliminar · 4.6 RC1](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.6-rc1) | Ubuntu 26.04 LTS para empezar o Arch Linux para quien prefiera actualizaciones continuas | Ubuntu y Arch Offline permiten instalar Xfce sin conexión. Arch Lite y los paquetes adicionales en línea requieren Internet |
+| [Preliminar · 4.6 RC2](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.6-rc2) | Ubuntu 26.04 LTS para empezar o Arch Linux para quien prefiera actualizaciones continuas | Ubuntu y Arch Offline permiten instalar Xfce sin conexión. Arch Lite y los paquetes adicionales en línea requieren Internet |
 
 [Estado de los servidores](https://status.furros.ru/) · [Guía de compilación](BUILD.md)
 
 ## Instalación desde Windows
 
-1. Descarga [FurrOS Downloader para Windows](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.6-rc1/FurrOS-Downloader-4.3.2.1-4.6.exe). Elige el canal y la carpeta de destino. El canal preliminar selecciona Ubuntu de forma predeterminada.
+1. Descarga [FurrOS Downloader para Windows](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.6-rc2/FurrOS-Downloader-4.3.2.1-4.6.exe). Elige el canal y la carpeta de destino. El canal preliminar selecciona Ubuntu de forma predeterminada.
 2. Espera a que termine la verificación SHA-256. Graba la imagen en una memoria USB o inicia la sesión Live desde el disco interno en equipos UEFI compatibles. Esta última opción es experimental.
 3. Haz una copia de seguridad antes de modificar las particiones. Para conservar Windows, elige espacio sin asignar o reduce una partición NTFS compatible. Revisa los cambios antes de confirmarlos.
 
-El EXE de 4.6 RC1 enlazado usa un certificado de prueba de SignPath. Windows puede mostrar una advertencia sobre el editor. Encontrarás las sumas de verificación y las firmas en la página de la versión. Las [pruebas de instalación junto a Windows](docs/windows-live-qa.md) se hicieron en discos NTFS virtuales. Quedan pendientes las pruebas con Windows instalado, BitLocker y el reinicio en Windows. [Política de firma de código](https://furros.xyz/code-signing.html).
+El EXE de 4.6 RC2 enlazado usa un certificado de prueba de SignPath. Windows puede mostrar una advertencia sobre el editor. Encontrarás las sumas de verificación y las firmas en la página de la versión. Las [pruebas de instalación junto a Windows](docs/windows-live-qa.md) se hicieron en discos NTFS virtuales. Quedan pendientes las pruebas con Windows instalado, BitLocker y el reinicio en Windows. [Política de firma de código](https://furros.xyz/code-signing.html).
 
 ## Novedades de 4.6
 

@@ -29,7 +29,7 @@
     "nvidia-580xx-utils-580.196.11-1-x86_64.pkg.tar.zst": "1682504c91926d0b2ab0dccc35026113becce1503ffcc09da815c36ecfb2719f",
     "nvidia-580xx-utils-580.196.11-1-x86_64.pkg.tar.zst.sig": "fb3dc999392fc91ac406f5ebc40aacd9cbf39bf02f8d666bf7e913f4f588702b"
   },
-  "tag": "v1.0-beta.4.6-rc1",
+  "tag": "v1.0-beta.4.6-rc2",
   "ubuntu": {
     "InRelease": "cf49a8aa542dcbdc6c0e2e8b71c098e4ba7b731014961a3a04c47571fffaacb3",
     "Packages": "5dfff320c87d1d410eb97014dda1f5c61add7baf900996361624d9e8ade1289a",

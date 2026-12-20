@@ -1,8 +1,13 @@
 {
-  "tag": "v1.0-beta.4.6-rc1",
+  "tag": "v1.0-beta.4.6-rc2",
+  "rust_source_prefix": "/var/tmp/furros-build.Q9v9mCrC/rust",
+  "archive_sizes": {
+    "arch-lite-4.6-rc2.tar": 30545920,
+    "arch-offline-4.6-rc2.tar": 574904320
+  },
   "archives": {
-    "arch-lite-4.6-rc1.tar": "ea2283776154f1bbe2bbbacd85b67a8b947d7338c1d49f4c463eb8b693b0e08b",
-    "arch-offline-4.6-rc1.tar": "41c92176a14e57399e1e00440f41b99ca25ebdb672f77175849f8831aed36b46"
+    "arch-lite-4.6-rc2.tar": "ea2283776154f1bbe2bbbacd85b67a8b947d7338c1d49f4c463eb8b693b0e08b",
+    "arch-offline-4.6-rc2.tar": "41c92176a14e57399e1e00440f41b99ca25ebdb672f77175849f8831aed36b46"
   },
   "lite_indexes": {
     "furros.db": "67074156153b1ba16e58c88c344bf11da4e304f0c7219f713fd819f4a63cdd1c",

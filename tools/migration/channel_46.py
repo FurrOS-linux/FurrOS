@@ -35,9 +35,9 @@ APT_SOURCE = f"deb [signed-by={APT_KEY}] mirror+file:{APT_MIRRORS} ./\n".encode(
 POLICY = {"PackageRequired", "PackageTrustedOnly", "DatabaseRequired", "DatabaseTrustedOnly"}
 PACCONF = ("/usr/bin/pacman-conf", "--repo", "furros")
 CENTER = Path("/usr/local/bin/furros-control-center")
-# Already checked when publishing RC1. Later packages prove their own release
+# The initial signed build is pinned. Later packages prove their own release
 # via the build marker inside the authenticated archive, not a date pattern.
-RC1_BRANDING_SHA256 = "5039df69f1eda3428954bf01f55ab7e09e739c51fba93d27275d2cef6fdc4fda"
+INITIAL_BRANDING_SHA256 = "5039df69f1eda3428954bf01f55ab7e09e739c51fba93d27275d2cef6fdc4fda"
 
 
 def require(ok, message):
@@ -223,7 +223,7 @@ def verify_arch_index(desc, url, work):
             and filename in {f"furros-branding-{v}-x86_64.pkg.tar.zst"
                              for v in (version, version.split(":")[-1])}
             and re.fullmatch(r"[a-f0-9]{64}", digest), message)
-    if digest != RC1_BRANDING_SHA256:
+    if digest != INITIAL_BRANDING_SHA256:
         # Reject older mirrors before requesting a full package.
         require(lines("/usr/bin/vercmp", version, "1.0.r202612190000-1") in (["0"], ["1"]), message)
         package, signature = work / filename, work / (filename + ".sig")

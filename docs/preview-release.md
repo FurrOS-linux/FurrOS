@@ -68,7 +68,7 @@ python3 tools/verify_update_mirrors.py --local-port 8080 --rollout 1.0-beta.4.3.
 Сначала проверьте все три ISO на каждом зеркале. Сервис сверяет размеры и SHA-256 трёх участков каждого образа. Полную проверку ISO проводите отдельно.
 
 1. Установите `tools/mirror_status.py` как `/usr/local/lib/furros-status.py`, проверенный манифест `tools/images-1.0-beta.4.6.json` как `/usr/local/lib/furros-images-4.6.json`. Обновите юнит из `tools/monitor/furros-status.service`.
-2. Выполните `systemctl daemon-reload` и `systemctl start furros-status.service`. Проверьте страницу статуса. В таблице должны быть две стабильные сборки и три образа 4.6 RC1 с результатами по каждому домену.
+2. Выполните `systemctl daemon-reload` и `systemctl start furros-status.service`. Проверьте страницу статуса. В таблице должны быть две стабильные сборки и три образа 4.6 RC2 с результатами по каждому домену.
 3. Проверьте ссылки установщика и сайта. Убирать образы прежнего предрелиза можно после переключения ссылок. Сохраните репозитории пакетов, необходимые уже установленным системам.
 
 ## Публикация на GitHub

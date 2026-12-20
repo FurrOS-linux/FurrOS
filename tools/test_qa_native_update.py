@@ -102,7 +102,7 @@ class UpgradeTest(unittest.TestCase):
 
     def test_native_script_does_not_inject_a_migrator(self):
         for version in upgrade.RELEASES:
-            script = upgrade.update_script(version, "a" * 64, "v1.0-beta.4.6-rc1")
+            script = upgrade.update_script(version, "a" * 64, "v1.0-beta.4.6-rc2")
             self.assertIn("PURE_FURROS_UPDATE_OK", script)
             self.assertIn("ARCH_FIRST_SYNC", script)
             self.assertEqual(script.count('cmp "$repo/furros.db" "$local_db"'), 2)

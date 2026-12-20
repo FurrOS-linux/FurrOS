@@ -10,24 +10,24 @@
 
 FurrOS — дистрибутив Linux для ПК x86_64. Запустите систему в режиме Live, проверьте оборудование и выберите рабочий стол в установщике.
 
-**[Что нового в 4.6 RC1](docs/4.6.md)** · [Результаты тестов](docs/4.6-checks.md)
+**[Что нового в 4.6 RC2](docs/4.6.md)** · [Результаты тестов](docs/4.6-checks.md)
 
 ## Скачать FurrOS
 
 | Канал | Что выбрать | Когда нужен интернет |
 | --- | --- | --- |
 | [Стабильный · 4.3.2.1 R4b](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4) | Arch Offline для установки с флешки или Arch Lite для небольшой загрузки | Offline устанавливает Xfce и Firefox из образа. Lite скачивает системные пакеты |
-| [Preview · 4.6 RC1](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.6-rc1) | Ubuntu 26.04 LTS для первого знакомства или Arch Linux для тех, кому нужны свежие пакеты | Ubuntu и Arch Offline устанавливают Xfce без сети. Для Lite и дополнительных сетевых пакетов нужен интернет |
+| [Preview · 4.6 RC2](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.6-rc2) | Ubuntu 26.04 LTS для первого знакомства или Arch Linux для тех, кому нужны свежие пакеты | Ubuntu и Arch Offline устанавливают Xfce без сети. Для Lite и дополнительных сетевых пакетов нужен интернет |
 
 [Состояние зеркал](https://status.furros.ru/) · [Сборка из исходников](BUILD.md)
 
 ## Установка из Windows
 
-1. Скачайте [FurrOS Downloader для Windows](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.6-rc1/FurrOS-Downloader-4.3.2.1-4.6.exe). Выберите канал, основу системы и папку для ISO. В Preview по умолчанию выбрана Ubuntu.
+1. Скачайте [FurrOS Downloader для Windows](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.6-rc2/FurrOS-Downloader-4.3.2.1-4.6.exe). Выберите канал, основу системы и папку для ISO. В Preview по умолчанию выбрана Ubuntu.
 2. Дождитесь проверки SHA-256. Запишите образ на флешку или на совместимом ПК с UEFI запустите Live с внутреннего диска. Запуск без флешки пока экспериментальный.
 3. Сохраните важные файлы отдельно. В Live выберите диск и сравните разметку до и после установки. Для установки рядом с Windows выберите свободную область или допустимое сжатие NTFS. Стирать весь диск для этого не нужно.
 
-Указанный EXE для 4.6 RC1 подписан тестовым сертификатом SignPath. Windows может предупредить о недоверенном издателе. Контрольные суммы и подписи доступны на странице выпуска. Установку рядом с Windows проверяли на [виртуальном диске с NTFS](docs/windows-live-qa.md). Работающая Windows, BitLocker и возврат в Windows требуют отдельной проверки. [Политика подписи кода](https://furros.xyz/code-signing.html).
+Указанный EXE для 4.6 RC2 подписан тестовым сертификатом SignPath. Windows может предупредить о недоверенном издателе. Контрольные суммы и подписи доступны на странице выпуска. Установку рядом с Windows проверяли на [виртуальном диске с NTFS](docs/windows-live-qa.md). Работающая Windows, BitLocker и возврат в Windows требуют отдельной проверки. [Политика подписи кода](https://furros.xyz/code-signing.html).
 
 ## Что меняется в 4.6
 

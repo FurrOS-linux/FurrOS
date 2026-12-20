@@ -9,7 +9,7 @@
 | Windows Downloader | src/downloader/VERSION | Windows downloader, тег `downloader/v1.0.0` |
 | Загрузчик Windows с двумя каналами | src/downloader/VERSION.combined | Windows downloader, тег `downloader-combined/v1.1.0` |
 | Установщик Linux | совпадающие версии в двух Cargo.toml | Linux installer, тег `installer/v1.0.0-beta.4.6` |
-| ОС | VERSION | Build FurrOS ISO, тег кандидата вида `v1.0-beta.4.6-rc1` |
+| ОС | VERSION | Build FurrOS ISO, тег кандидата вида `v1.0-beta.4.6-rc2` |
 
 Примеры показывают формат. Не создавайте тег повторно для других байтов. Вручную запустить задания можно через workflow_dispatch после появления соответствующего workflow в основной ветке. Теги компонентов отделены от сборки ISO. Обычные проверки при изменении общих исходников сохраняются. Изменения только в Windows-загрузчике при push не запускают сборку образов.
 

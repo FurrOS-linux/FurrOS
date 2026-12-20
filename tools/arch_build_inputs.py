@@ -2,12 +2,14 @@
 """Supply exact published inputs for release builds, or just pinned drivers for source CI."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
+import time
 
 import update_feeds as feeds
 
@@ -53,17 +55,103 @@ def unpack(archive, directory, expected):
         raise ValueError(f"Incomplete Arch snapshot: {sorted(missing)}")
 
 
-def fetch(name, expected, urls, output, cache):
+CURL = ("curl", "-q", "--proto", "=https", "--proto-redir", "=https",
+        "--connect-timeout", "12", "--speed-limit", "32768", "--speed-time", "50", "-fsSL")
+BLOCK_SIZE = 16 * 1024**2
+
+
+def get_range(url, part, start, end, size, timeout):
+    length = end - start + 1
+    result = subprocess.run(
+        [*CURL, "--max-time", str(timeout), "--max-filesize", str(length),
+         "--range", f"{start}-{end}", "--write-out", "%{response_code} %header{content-range}",
+         url, "-o", str(part)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    if (result.returncode == 0 and result.stdout.strip() == f"206 bytes {start}-{end}/{size}".encode()
+            and part.is_file() and not part.is_symlink() and part.stat().st_size == length):
+        return True
+    part.unlink(missing_ok=True)
+    return False
+
+
+def range_sources(directory, urls, size):
+    def probe(item):
+        index, url = item
+        start = time.monotonic()
+        part = directory / f"probe-{index}"
+        if get_range(url, part, 0, min(1024**2, size) - 1, size, 15):
+            return time.monotonic() - start, url
+        return None
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = sorted(row for row in pool.map(probe, enumerate(urls)) if row)
+    if not results:
+        raise RuntimeError("No build mirror returned a complete test range")
+    # Rotate fast mirrors and use slower mirrors to recover a missing block.
+    # Caches returning only HTTP 200 remain eligible for a full download.
+    cutoff = max(0.35, 2.5 * results[0][0])
+    return ([url for elapsed, url in results if elapsed <= cutoff],
+            [url for elapsed, url in results if elapsed > cutoff])
+
+
+def download_block(directory, sources, size, number):
+    start = number * BLOCK_SIZE
+    end = min(start + BLOCK_SIZE, size) - 1
+    part = directory / str(number)
+    primary, backup = sources
+    offset = number % len(primary)
+    for url in primary[offset:] + primary[:offset] + backup:
+        if get_range(url, part, start, end, size, 300):
+            return part
+    raise RuntimeError(f"No valid byte range {start}-{end} for the build archive")
+
+
+def fetch_blocks(urls, size, output, expected):
+    # The release is still private during candidate tests. A missing GitHub
+    # asset or a mirror that ignores Range must not poison another transfer.
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        directory = Path(tmp)
+        count = (size + BLOCK_SIZE - 1) // BLOCK_SIZE
+        staged = directory / "archive"
+        digest = hashlib.sha256()
+        sources = range_sources(directory, urls, size)
+        first = download_block(directory, sources, size, 0)
+        with ThreadPoolExecutor(max_workers=4) as pool, staged.open("xb") as target:
+            pending = [pool.submit(download_block, directory, sources, size, i) for i in range(1, count)]
+            try:
+                for i in range(count):
+                    block = first if i == 0 else pending[i - 1].result()
+                    with block.open("rb") as stream:
+                        for chunk in iter(lambda: stream.read(1024**2), b""):
+                            digest.update(chunk)
+                            target.write(chunk)
+                    block.unlink()
+            finally:
+                for task in pending:
+                    task.cancel()
+        if staged.stat().st_size != size or digest.hexdigest() != expected:
+            raise RuntimeError("The reassembled Arch archive failed its checksum")
+        staged.rename(output)
+
+
+def fetch(name, expected, urls, output, cache, size=None):
     if cache is not None:
         with (cache / name).open("rb") as source:
             checked_copy(source, output, expected)
+        if size and output.stat().st_size != size:
+            raise ValueError(f"Unexpected size for {name}")
         return
+    if size and size > 2 * BLOCK_SIZE:
+        try:
+            fetch_blocks(urls, size, output, expected)
+            return
+        except RuntimeError as error:
+            print(f"{error}. Trying complete copies of {name}.", flush=True)
     for url in urls:
-        result = subprocess.run(["curl", "-q", "--proto", "=https", "--proto-redir", "=https",
-                                 "--connect-timeout", "12", "--max-time", "900", "--max-filesize",
-                                 str(1024**3), "--speed-limit", "102400", "--speed-time", "45",
-                                 "-fsSL", url, "-o", str(output)])
-        if not result.returncode and feeds.digest(output) == expected:
+        result = subprocess.run([*CURL, "--max-time", "3600", "--max-filesize", str(size or 1024**3),
+                                 url, "-o", str(output)])
+        if (not result.returncode and output.is_file() and (not size or output.stat().st_size == size)
+                and feeds.digest(output) == expected):
             return
         output.unlink(missing_ok=True)
     raise RuntimeError(f"No verified copy of {name} available")
@@ -90,13 +178,17 @@ def prepare(edition, destination, cache=None):
             digest = feeds.arch_archives(tag)[name]
             urls = [f"https://{host}/downloads/releases/{tag}/{name}" for host in feeds.channel.HOSTS]
             urls.append(f"{feeds.channel.RELEASES}/{tag}/{name}")
-            fetch(name, digest, urls, temp / name, cache)
+            inputs = json.loads(feeds.ARCH_INPUTS.read_bytes())
+            size = inputs["archive_sizes"].get(name)
+            if type(size) is not int or not 0 < size <= 1024**3:
+                raise ValueError(f"Invalid size for {name}")
+            fetch(name, digest, urls, temp / name, cache, size)
             if edition == "lite":
                 # Lite has its own independently signed index and no proprietary drivers.
                 excluded = {*gpu, *(key + ".sig" for key in gpu), "furros.db", "furros.files",
                             "furros.db.sig", "furros.files.sig"}
                 index = {k: v for k, v in index.items() if k not in excluded}
-                index.update(json.loads(feeds.ARCH_INPUTS.read_bytes())["lite_indexes"])
+                index.update(inputs["lite_indexes"])
             unpack(temp / name, stage, index)
         stage.rename(destination)
 

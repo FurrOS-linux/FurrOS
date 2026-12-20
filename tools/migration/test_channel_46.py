@@ -71,7 +71,7 @@ class ReleaseChannel(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 ch.verify_apt_index(text, data)
 
-    def arch_desc(self, version, digest=ch.RC1_BRANDING_SHA256):
+    def arch_desc(self, version, digest=ch.INITIAL_BRANDING_SHA256):
         return (f"%FILENAME%\nfurros-branding-{version}-x86_64.pkg.tar.zst\n\n%NAME%\nfurros-branding\n\n"
                 f"%VERSION%\n{version}\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n{digest}\n")
 

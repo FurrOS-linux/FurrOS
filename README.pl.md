@@ -10,24 +10,24 @@
 
 FurrOS to dystrybucja Linuksa dla komputerów x86_64. Uruchom sesję Live, sprawdź sprzęt i wybierz środowisko graficzne w instalatorze.
 
-**[Nowości w 4.6 RC1](docs/4.6.md)** · [Wyniki testów](docs/4.6-checks.md)
+**[Nowości w 4.6 RC2](docs/4.6.md)** · [Wyniki testów](docs/4.6-checks.md)
 
 ## Pobieranie
 
 | Kanał | Warianty | Dostęp do internetu |
 | --- | --- | --- |
 | [Stabilny · 4.3.2.1 R4b](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4) | Arch Offline lub mniejszy Arch Lite | Offline zawiera Xfce i Firefoksa. Lite pobiera pakiety podczas instalacji |
-| [Testowy · 4.6 RC1](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.6-rc1) | Ubuntu 26.04 LTS na początek lub Arch Linux dla osób, które wolą aktualizacje ciągłe | Ubuntu i Arch Offline pozwalają zainstalować Xfce bez sieci. Arch Lite i dodatkowe pakiety z sieci wymagają internetu |
+| [Testowy · 4.6 RC2](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.6-rc2) | Ubuntu 26.04 LTS na początek lub Arch Linux dla osób, które wolą aktualizacje ciągłe | Ubuntu i Arch Offline pozwalają zainstalować Xfce bez sieci. Arch Lite i dodatkowe pakiety z sieci wymagają internetu |
 
 [Stan serwerów](https://status.furros.ru/) · [Budowanie ze źródeł](BUILD.md)
 
 ## Instalacja z poziomu Windows
 
-1. Pobierz [FurrOS Downloader dla Windows](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.6-rc1/FurrOS-Downloader-4.3.2.1-4.6.exe). Wybierz kanał i katalog docelowy. W kanale testowym domyślnie wybrano Ubuntu.
+1. Pobierz [FurrOS Downloader dla Windows](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.6-rc2/FurrOS-Downloader-4.3.2.1-4.6.exe). Wybierz kanał i katalog docelowy. W kanale testowym domyślnie wybrano Ubuntu.
 2. Poczekaj na sprawdzenie sumy SHA-256. Zapisz obraz na pamięci USB albo uruchom sesję Live z dysku wewnętrznego na zgodnym komputerze z UEFI. Ta druga opcja jest eksperymentalna.
 3. Przed zmianą partycji wykonaj kopię zapasową. Aby zachować Windows, wybierz nieprzydzielone miejsce albo zmniejsz obsługiwaną partycję NTFS. Przed zatwierdzeniem sprawdź nowy układ dysku.
 
-Podany plik EXE dla 4.6 RC1 jest podpisany certyfikatem testowym SignPath. Windows może wyświetlić ostrzeżenie o wydawcy. Sumy kontrolne i podpisy znajdziesz na stronie wydania. Do [testów instalacji obok Windows](docs/windows-live-qa.md) użyto wirtualnych dysków NTFS. Osobnego sprawdzenia wymagają komputer z zainstalowanym Windows, BitLocker i ponowne uruchomienie Windows. [Zasady podpisywania kodu](https://furros.xyz/code-signing.html).
+Podany plik EXE dla 4.6 RC2 jest podpisany certyfikatem testowym SignPath. Windows może wyświetlić ostrzeżenie o wydawcy. Sumy kontrolne i podpisy znajdziesz na stronie wydania. Do [testów instalacji obok Windows](docs/windows-live-qa.md) użyto wirtualnych dysków NTFS. Osobnego sprawdzenia wymagają komputer z zainstalowanym Windows, BitLocker i ponowne uruchomienie Windows. [Zasady podpisywania kodu](https://furros.xyz/code-signing.html).
 
 ## Zmiany w 4.6
 
