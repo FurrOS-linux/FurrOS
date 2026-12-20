@@ -1,0 +1,13 @@
+{
+  "tag": "v1.0-beta.4.6-rc1",
+  "archives": {
+    "arch-lite-4.6-rc1.tar": "ea2283776154f1bbe2bbbacd85b67a8b947d7338c1d49f4c463eb8b693b0e08b",
+    "arch-offline-4.6-rc1.tar": "41c92176a14e57399e1e00440f41b99ca25ebdb672f77175849f8831aed36b46"
+  },
+  "lite_indexes": {
+    "furros.db": "67074156153b1ba16e58c88c344bf11da4e304f0c7219f713fd819f4a63cdd1c",
+    "furros.db.sig": "eceb7b9ec9eb55dc2b4c20a1b407f2b321b1ccfe8e63eb072be33e857f1b345b",
+    "furros.files": "9e6d6d5dca33a1b18870f1b335ef233c33235e55b42c0342e24c96b4dbe984c8",
+    "furros.files.sig": "adb35bbdde30935d44a076b9b95a52b37e4fa55ea26f044bdaa18c094d188b0b"
+  }
+}

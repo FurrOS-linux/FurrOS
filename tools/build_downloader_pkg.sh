@@ -20,7 +20,7 @@ rm -rf "$B/src-files/__pycache__" "$B/src-files/preview.png" "$B/src-files/furro
 case ${1:-} in
     --testers)
         NAME=furros-downloader-testers
-        testers_repo=${FURROS_TESTERS_REPO:-Vitlikxbox/FurrOS-testers}
+        testers_repo=${FURROS_TESTERS_REPO:?Set FURROS_TESTERS_REPO to the private owner/repository}
         [[ $testers_repo =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9._-]+$ ]] || exit 1
         printf 'REPO = "%s"\n' "$testers_repo" > "$B/src-files/furros_dl_build.py"
         ;;

@@ -1,0 +1,77 @@
+{
+  "tag": "v1.0-beta.4.6-rc1",
+  "furros-1.0-beta.4.6-x86_64.iso": {
+    "length": 2119860224,
+    "sha256": "ff65886ff1da1c498038b9ee8dd1c6e7811a6e560a5047766909bd5a18272b6d",
+    "parts": [
+      "1b142080a09b6149985a3bc6b0546824ef52ee82173e21a0c27add8b647b471c",
+      "3a1b2df3773c06b5ecdb411f315cb2bc9e6887b4fdb4b5ffc8f34cebab64ef24",
+      "02214f9f12ad54162a4df68df76cd317be9532ab70321508c557243e75d6f92a"
+    ],
+    "samples": [
+      [
+        32768,
+        "2919afa987619c6e6bf3390f35f6ebd8ee815adc24a1d0e12c0f1e393c7e2796"
+      ],
+      [
+        706620074,
+        "ccff7a75a0533c51a147ee8bd060994a8ae37fd34eae73d3cc9767e1dfe31a30"
+      ],
+      [
+        1413240149,
+        "e722b08d8c29f396b2f1f28c2d9743c75cf2520294a57be117ef88a4774df4ef"
+      ]
+    ]
+  },
+  "furros-offline-1.0-beta.4.6-x86_64.iso": {
+    "length": 4840251392,
+    "sha256": "e16ed92568e3304ed0e7c510ef2cc2f80579a2ea9b22cc98dc824aca208de35d",
+    "parts": [
+      "d95d1f87416bb736d9449fd7f1513a78d6eff1bf38c9a839003a70afc7d425b9",
+      "347c1130220b865a2cc13e6801642ce18702210cc6a92250093d02fa5e1729c3",
+      "54717f25e239d40a96511d3d86ddfe756b14eb985b0e17c484100c3ec38d5f01",
+      "2f0a358f557a3c9b004bf19d420ed20489c428f92e986b58f68126ca171a15fa",
+      "3294ff20b2859d8f0b3a7299203c9bff846f5dc76f7b9838a3aa91c66571aa22",
+      "8ec278c43ccd1e4a842f50c7bd5d35b188b6fc5faf88a4088a152ccedb1ecc16",
+      "7dc8a07d3a04926b67af6a3e4c44c6ed469d4f7f30d91d2444d851071afe1044"
+    ],
+    "samples": [
+      [
+        32768,
+        "250ad551864c11d92be4ec3637d65200688d3208cd0e10d17e466a5e20f613c7"
+      ],
+      [
+        1613417130,
+        "452e143c1d787cb591961dbd9d28113c6ed76c3a15cac6e5549388e0915ba118"
+      ],
+      [
+        3226834261,
+        "43eb5ce5510587c1e19525f1053138daa37e5a156e8914cb89bbbf4f7e80cfcc"
+      ]
+    ]
+  },
+  "furros-ubuntu-1.0-beta.4.6-x86_64.iso": {
+    "length": 2866102272,
+    "sha256": "bc8752bcd6612e90cc3c6f1125a2130bde6f654f52f57bca3a8a38b0f6ec0386",
+    "parts": [
+      "cc324091764c11d8f76fb38b96df3cc067a94af389db53d552c984f66cd5e4ec",
+      "c419e65c1e7be7e992bd267e13bcbc6f125bf073a36cf0a45ecdd269df984251",
+      "fb5bbace5ec2467ceba988e06c79d1ea46e7751dc89857edd4277a155cde21ef",
+      "9c84ca2983acc558b17a6bd7893a8eaf3955d2b17e589f996fb0b33930b11f94"
+    ],
+    "samples": [
+      [
+        32768,
+        "c43e74172f0cc17bff23c4c5b4016459c89c58627db7a147dbc61e222f988307"
+      ],
+      [
+        955367424,
+        "64dc976e3e9d61a5678792527f9f8e6a2dc947d916aaa425f8e151f2c5145397"
+      ],
+      [
+        1910734848,
+        "d62808ac55ca310771345822624281612489e7e3241813f055ea718544c6b87a"
+      ]
+    ]
+  }
+}

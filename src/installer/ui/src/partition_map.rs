@@ -345,7 +345,7 @@ pub(super) fn show(ui: &mut egui::Ui, lang: &str, form: &mut Form, disk: &Value,
     ui.painter().vline(
         x,
         bar.top() + 6. ..=bar.bottom() - 6.,
-        egui::Stroke::new(2., AQUA),
+        egui::Stroke::new(2_f32, AQUA),
     );
     if response.dragged() && bar.width() > 0. {
         if let Some(pointer) = response.interact_pointer_pos() {

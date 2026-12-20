@@ -105,6 +105,51 @@ pub(super) fn card(
 fn title(ui: &mut egui::Ui, text: &str) {
     ui.label(Text::new(text).font(bold(20.)));
 }
+fn zone_matches(zone: &str, query: &str) -> bool {
+    if query.is_empty() || zone.to_lowercase().contains(query) {
+        return true;
+    }
+    // Keep the canonical IANA name in the plan even for local spelling and aliases.
+    static NAMES: std::sync::LazyLock<std::collections::BTreeMap<String, Vec<String>>> =
+        std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!("../resources/zone-aliases.json")).unwrap()
+        });
+    NAMES
+        .get(zone)
+        .is_some_and(|aliases| aliases.iter().any(|name| name.contains(query)))
+}
+
+// Recenter just the active entry after the first frame, a zoom change or clearing
+// a filter. A persistent key per list lets the user scroll away afterwards.
+fn selection_anchor(ui: &egui::Ui, filtered: bool) -> Option<egui::Id> {
+    let key = ui.id().with("visible-selection");
+    if filtered {
+        ui.data_mut(|d| d.remove::<egui::Id>(key));
+        return None;
+    }
+    Some(key)
+}
+
+fn reveal(ui: &egui::Ui, key: Option<egui::Id>, response: &egui::Response, value: &str) {
+    let Some(key) = key else {
+        return;
+    };
+    let position = ui.id().with((
+        value,
+        ui.ctx().pixels_per_point().to_bits(),
+        ui.available_width().round() as u32,
+    ));
+    if ui.data(|d| d.get_temp::<egui::Id>(key)) != Some(position) {
+        if !response.clicked() {
+            response.scroll_to_me_animation(
+                Some(egui::Align::Center),
+                egui::style::ScrollAnimation::none(),
+            );
+        }
+        ui.data_mut(|d| d.insert_temp(key, position));
+    }
+}
+
 fn search(ui: &mut egui::Ui, hint: &str, query: &mut String) {
     egui::Frame::NONE
         .fill(classic::SURFACE)
@@ -127,16 +172,25 @@ enum Status {
     Bad,
     Wait,
 }
+fn offline_label() -> &'static str {
+    if super::ubuntu() {
+        "Установить с ISO без интернета · Xfce или KDE Plasma"
+    } else {
+        "Установить Xfce с ISO (можно без интернета)"
+    }
+}
 fn network_check(offline: bool, connected: bool) -> (Status, &'static str) {
     if connected {
         (
             Status::Ok,
             if super::ubuntu() {
-                "Ubuntu · APT ✓"
+                "Репозиторий Ubuntu доступен."
             } else {
                 "Зеркало Arch Linux доступно."
             },
         )
+    } else if offline && super::ubuntu() {
+        (Status::Warn, "Подключись к Wi-Fi или вставь кабель Ethernet. Xfce и KDE Plasma можно установить и без сети.")
     } else if offline {
         (Status::Warn, "Подключись к Wi-Fi или вставь кабель Ethernet. Можно продолжить без сети и установить Xfce.")
     } else {
@@ -176,6 +230,32 @@ fn mark(ui: &mut egui::Ui, status: Status) {
     }
 }
 impl Wizard {
+    fn check_connection(&mut self, ui: &mut egui::Ui) {
+        let l = self.f.lang.as_str();
+        if self.recheck.is_some() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(tr(l, "Проверяю…"));
+            });
+        } else if !self.inventory.network {
+            ui.colored_label(BAD, tr(l, network_check(false, false).1));
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(tr(l, "Проверить сеть снова")).clicked() {
+                    self.recheck = Some(process::recheck(ui.ctx().clone()));
+                }
+                if self.page == 6
+                    && self.f.offline
+                    && ui
+                        .button(tr(l, "Убрать дополнения, требующие сети"))
+                        .clicked()
+                {
+                    self.f.apps.retain(|a| !Form::needs_download(a));
+                }
+            });
+            self.live_controls(ui);
+        }
+    }
+
     pub fn body(&mut self, ui: &mut egui::Ui) {
         let lang = self.f.lang.clone();
         let l = lang.as_str();
@@ -211,10 +291,6 @@ impl Wizard {
                             }
                         });
                 });
-                ui.checkbox(
-                    &mut self.f.accepted,
-                    tr(l, "Я прочитал(а) и принимаю условия использования"),
-                );
             }
             2 => {
                 use Status::{Bad, Ok, Wait, Warn};
@@ -231,34 +307,20 @@ impl Wizard {
                     })
                     .collect();
                 if !inv.recovery.is_empty() {
-                    let msg = match (l, inv.recovery.as_str()) {
-                        ("en", "audited") => "The previous installation passed verification. Open a terminal and check that its volumes have been released before rebooting.",
-                        ("en", "verified") => "The previous installation passed verification and its volumes were released. You can reboot into FurrOS.",
-                        ("en", "windows-resize") => "Windows resizing was interrupted. Check the NTFS filesystem and partition layout before installing.",
-                        ("en", _) => "Installation was interrupted during disk changes. Check the partition layout and filesystems before installing again.",
-                        ("pl", "audited") => "Poprzednia instalacja przeszła weryfikację. Przed ponownym uruchomieniem sprawdź, czy jej woluminy odmontowano.",
-                        ("pl", "verified") => "Poprzednia instalacja przeszła weryfikację. Możesz uruchomić FurrOS.",
-                        ("pl", _) => "Przerwano zmiany na dysku. Sprawdź partycje i systemy plików przed ponowną instalacją.",
-                        ("es", "audited") => "La instalación anterior pasó la verificación. Comprueba que sus volúmenes estén desmontados antes de reiniciar.",
-                        ("es", "verified") => "La instalación anterior pasó la verificación. Puedes iniciar FurrOS.",
-                        ("es", _) => "Se interrumpieron los cambios en el disco. Comprueba las particiones y los sistemas de archivos antes de reinstalar.",
-                        (_, "audited") => "Предыдущая установка прошла проверку. Перед перезагрузкой проверь в терминале, что её разделы размонтированы.",
-                        (_, "verified") => "Предыдущая установка прошла проверку, разделы размонтированы. Можно загрузить FurrOS.",
-                        (_, "windows-resize") => "Сжатие Windows было прервано. Проверь файловую систему NTFS и разметку перед установкой.",
-                        (_, _) => "Установка прервалась на этапе работы с диском. Проверь разметку и файловые системы перед повторной установкой.",
-                    };
+                    let msg = tr(l, match inv.recovery.as_str() {
+                        "audited" => "Предыдущая установка прошла проверку. Перед перезагрузкой проверь в терминале, что её разделы размонтированы.",
+                        "verified" => "Предыдущая установка прошла проверку, разделы размонтированы. Можно загрузить FurrOS.",
+                        "windows-resize" => "Сжатие Windows было прервано. Проверь файловую систему NTFS и разметку перед установкой.",
+                        _ => "Установка прервалась на этапе работы с диском. Проверь разметку и файловые системы перед повторной установкой.",
+                    });
                     ui.colored_label(WARN, msg);
                     if !self.dry
                         && !busy
                         && self.job.is_none()
                         && matches!(inv.recovery.as_str(), "audited" | "verified")
                     {
-                        let label = match l {
-                            "en" => "Check unmounts and finish without reinstalling",
-                            "es" => "Comprobar el desmontaje y finalizar sin reinstalar",
-                            "pl" => "Sprawdź odmontowanie i zakończ bez ponownej instalacji",
-                            _ => "Проверить размонтирование и завершить без переустановки",
-                        };
+                        let label =
+                            tr(l, "Проверить размонтирование и завершить без переустановки");
                         if ui.button(label).clicked() {
                             self.error.clear();
                             self.job = Some(process::finish_recovery(ui.ctx().clone()));
@@ -402,13 +464,19 @@ impl Wizard {
                             });
                         });
                 }
+                if !busy && !inv.error.is_empty() {
+                    ui.collapsing(
+                        tr(l, "Подробности проверки дисков"),
+                        |ui| {
+                            ui.monospace(&inv.error);
+                        },
+                    );
+                }
                 if self.offline_available
                     && !self.f.offline
                     && !inv.network
                     && !busy
-                    && ui
-                        .button(tr(l, "Установить Xfce с ISO (можно без интернета)"))
-                        .clicked()
+                    && ui.button(tr(l, offline_label())).clicked()
                 {
                     self.f.edition(true);
                 }
@@ -424,13 +492,9 @@ impl Wizard {
                 ui.spacing_mut().item_spacing = egui::vec2(23., 10.);
                 ui.columns(2, |cols| {
                     let ui = &mut cols[0];
-                    title(ui, tr(l, "Часовой пояс"));
-                    search(
-                        ui,
-                        tr(l, "Поиск: Moscow, Novosibirsk, Kyiv…"),
-                        &mut self.filters[0],
-                    );
-                    let q = self.filters[0].to_lowercase();
+                    ui.horizontal_wrapped(|ui| title(ui, tr(l, "Часовой пояс")));
+                    search(ui, tr(l, "Поиск города"), &mut self.filters[0]);
+                    let q = self.filters[0].trim().to_lowercase().replace(' ', "_");
                     card(ui, false, |ui| {
                         egui::ScrollArea::vertical()
                             .id_salt("zones")
@@ -438,13 +502,28 @@ impl Wizard {
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 ui.spacing_mut().item_spacing.y = 2.;
+                                let mut found = false;
+                                let anchor = selection_anchor(ui, !q.is_empty());
                                 for zone in &self.inventory.zones {
-                                    if zone.to_lowercase().contains(&q) {
+                                    if zone_matches(zone, &q) {
+                                        found = true;
                                         let selected = f.timezone == *zone;
+                                        let label = ui.painter().layout(
+                                            zone.replace('_', " "),
+                                            normal(15.),
+                                            INK,
+                                            (ui.available_width() - 28.).max(60.),
+                                        );
                                         let (rect, row) = ui.allocate_exact_size(
-                                            egui::vec2(ui.available_width(), 30.),
+                                            egui::vec2(
+                                                ui.available_width(),
+                                                (label.size().y + 6.).max(30.),
+                                            ),
                                             egui::Sense::click(),
                                         );
+                                        if selected || row.clicked() {
+                                            reveal(ui, anchor, &row, zone);
+                                        }
                                         if selected || row.hovered() {
                                             ui.painter().rect_filled(
                                                 rect,
@@ -452,11 +531,10 @@ impl Wizard {
                                                 if selected { classic::MAROON } else { CARD },
                                             );
                                         }
-                                        ui.painter().text(
-                                            rect.left_center() + egui::vec2(10., 0.),
-                                            egui::Align2::LEFT_CENTER,
-                                            zone,
-                                            normal(15.),
+                                        ui.painter().galley(
+                                            rect.left_center()
+                                                + egui::vec2(10., -label.size().y * 0.5),
+                                            label,
                                             INK,
                                         );
                                         if row.clicked() {
@@ -464,18 +542,20 @@ impl Wizard {
                                         }
                                     }
                                 }
+                                if !found {
+                                    ui.colored_label(DIM, tr(l, "Ничего не найдено"));
+                                }
                             });
                     });
                     let ui = &mut cols[1];
-                    title(ui, tr(l, "Раскладки"));
-                    search(
-                        ui,
-                        tr(l, "Поиск: Русский, фонетическая, de…"),
-                        &mut self.filters[1],
-                    );
-                    let q = self.filters[1].to_lowercase();
-                    ui.spacing_mut().icon_width = 14.;
-                    ui.spacing_mut().icon_width_inner = 10.;
+                    ui.horizontal_wrapped(|ui| {
+                        title(ui, tr(l, "Раскладки"));
+                        ui.colored_label(AQUA, f.layouts.join(" + "));
+                    });
+                    search(ui, tr(l, "Поиск раскладки"), &mut self.filters[1]);
+                    let q = self.filters[1].trim().to_lowercase();
+                    ui.spacing_mut().icon_width = 20.;
+                    ui.spacing_mut().icon_width_inner = 14.;
                     card(ui, false, |ui| {
                         egui::ScrollArea::vertical()
                             .id_salt("layouts")
@@ -483,6 +563,10 @@ impl Wizard {
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 ui.spacing_mut().item_spacing.y = 3.;
+                                ui.visuals_mut().widgets.inactive.fg_stroke =
+                                    egui::Stroke::new(2.5_f32, AQUA);
+                                let mut found = false;
+                                let anchor = selection_anchor(ui, !q.is_empty());
                                 for row in rows(&cat()["keyboards"]) {
                                     let id = s(&row[0]);
                                     let variant = tr(l, s(&row[2]));
@@ -494,16 +578,21 @@ impl Wizard {
                                     if !label.to_lowercase().contains(&q) {
                                         continue;
                                     }
+                                    found = true;
                                     let mut on = f.layouts.iter().any(|k| k == id);
-                                    if ui
-                                        .add_enabled(
-                                            on || f.layouts.len() < 4,
-                                            egui::Checkbox::new(&mut on, label),
-                                        )
-                                        .changed()
-                                    {
+                                    let response = ui.add_enabled(
+                                        on || f.layouts.len() < 4,
+                                        egui::Checkbox::new(&mut on, label),
+                                    );
+                                    if response.changed() {
                                         select(&mut f.layouts, id, on);
                                     }
+                                    if f.layouts.first().is_some_and(|k| k == id) {
+                                        reveal(ui, anchor, &response, id);
+                                    }
+                                }
+                                if !found {
+                                    ui.colored_label(DIM, tr(l, "Ничего не найдено"));
                                 }
                             });
                     });
@@ -518,28 +607,15 @@ impl Wizard {
             }
             4 => self.disk(ui),
             5 => {
-                ui.add_space(32.);
+                ui.add_space(8.);
                 if self.offline_available {
                     let mut offline = self.f.offline;
-                    if ui
-                        .checkbox(
-                            &mut offline,
-                            tr(l, "Установить Xfce с ISO (можно без интернета)"),
-                        )
-                        .changed()
-                    {
+                    if ui.checkbox(&mut offline, tr(l, offline_label())).changed() {
                         self.f.edition(offline);
                     }
                 }
-                if !self.f.offline && !self.inventory.network && self.scan.is_none() {
-                    ui.colored_label(
-                        BAD,
-                        if super::ubuntu() {
-                            "Ubuntu · APT ✗"
-                        } else {
-                            tr(l, "Зеркала Arch Linux недоступны")
-                        },
-                    );
+                if !self.f.offline {
+                    self.check_connection(ui);
                 }
                 if let Some(de) = rows(&cat()["desktops"])
                     .iter()
@@ -602,7 +678,9 @@ impl Wizard {
                         ui.columns(n, |cols| {
                             for (ui, d) in cols.iter_mut().zip(group) {
                                 let id = s(&d["id"]);
-                                let enabled = !self.f.offline || id == "xfce";
+                                let enabled = !self.f.offline
+                                    || id == "xfce"
+                                    || (super::ubuntu() && model::ubuntu_apps::offline_desktop(id));
                                 if !enabled {
                                     ui.disable();
                                 }
@@ -702,8 +780,13 @@ impl Wizard {
                 }
             }
             6 => {
-                if self.f.offline {
+                if self.f.offline && super::ubuntu() {
+                    ui.colored_label(DIM, tr(l, "Программы с ISO доступны без интернета. Пакеты APT скачаются до разметки диска, а приложения из Flathub — после установки, когда появится сеть."));
+                } else if self.f.offline {
                     ui.colored_label(WARN, tr(l, "Дополнения требуют сети"));
+                }
+                if self.f.requires_network(super::ubuntu()) {
+                    self.check_connection(ui);
                 }
                 ui.spacing_mut().item_spacing = egui::vec2(16., 14.);
                 let apps = rows(&cat()["apps"]);
@@ -726,7 +809,7 @@ impl Wizard {
                         }
                     });
                 }
-                if self.f.offline && !super::ubuntu() {
+                if self.f.offline {
                     let mut chromium = self.f.apps.iter().any(|a| a == "browser-chromium");
                     if ui
                         .checkbox(&mut chromium, tr(l, "Добавить Chromium"))
@@ -759,7 +842,8 @@ impl Wizard {
                                     .y
                                     + 42.
                             })
-                            .fold(81_f32, f32::max);
+                            .fold(81_f32, f32::max)
+                            + if super::ubuntu() { 24. } else { 0. };
                         ui.columns(n, |cols| {
                             for (ui, app) in cols.iter_mut().zip(group) {
                                 let id = s(&app["id"]);
@@ -786,10 +870,35 @@ impl Wizard {
                                         );
                                         ui.label(Text::new(tr(l, s(&app["name"]))).font(bold(15.)));
                                     });
-                                    ui.label(
-                                        Text::new(tr(l, s(&app["blurb"])))
-                                            .font(normal(14.))
-                                            .color(DIM),
+                                    if super::ubuntu() {
+                                        use model::ubuntu_apps::{selection, Source};
+                                        if let Some((origin, _)) = selection(id) {
+                                            let (color, label) = match origin {
+                                                Source::Image => (AQUA, "На ISO"),
+                                                Source::FirstLogin => {
+                                                    (PINK, "После установки · Flathub")
+                                                }
+                                                Source::Archive => (DIM, "Нужна сеть · APT"),
+                                            };
+                                            ui.label(
+                                                Text::new(tr(l, label))
+                                                    .font(bold(13.))
+                                                    .color(color),
+                                            );
+                                        }
+                                    }
+                                    ui.with_layout(
+                                        egui::Layout::top_down(egui::Align::Min),
+                                        |ui| {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    Text::new(tr(l, s(&app["blurb"])))
+                                                        .font(normal(14.))
+                                                        .color(DIM),
+                                                )
+                                                .wrap(),
+                                            );
+                                        },
                                     );
                                 });
                                 if response
@@ -821,7 +930,10 @@ impl Wizard {
                 {
                     ui.colored_label(DIM, tr(l, s(&k["blurb"])));
                 }
-                if self.f.offline && !self.f.apps.is_empty() {
+                if self.f.offline
+                    && !self.f.apps.is_empty()
+                    && (!super::ubuntu() || self.f.requires_network(true))
+                {
                     ui.colored_label(WARN, tr(l, "Понадобится интернет для загрузки пакетов."));
                 }
             }
@@ -935,23 +1047,40 @@ impl Wizard {
             ui.label(Text::new(tr(l, "Рядом с Windows")).font(bold(19.)));
             ui.label(tr(l, "Установка запущена из Windows. FurrOS использует только нераспределённое место на этом диске."));
         } else {
-            ui.columns(3, |cols| {
-                for (ui, (id, title, desc)) in cols.iter_mut().zip(modes) {
-                    ui.add_enabled_ui(f.mode_allowed(id, self.uefi), |ui| {
-                        if radio(ui, f.mode == id, tr(l, title)) && f.mode != id {
-                            f.mode = id.into();
-                            f.root.clear();
-                            f.esp.clear();
-                            f.ntfs.clear();
-                            f.boot.clear();
-                            f.give = 20;
-                            f.allocation_gib = None;
-                        }
-                        ui.add_space(14.);
-                        ui.label(Text::new(tr(l, desc)).color(DIM).font(normal(13.)));
-                    });
+            ui.horizontal_wrapped(|ui| {
+                let gap = 9.;
+                ui.spacing_mut().item_spacing.x = gap;
+                let available = ui.available_width();
+                let width = if available < 408. {
+                    available
+                } else {
+                    ((available - gap * 2.) / 3.).floor()
+                };
+                for (id, title, _) in modes {
+                    let active = f.mode == id;
+                    if classic::button(
+                        ui,
+                        tr(l, title),
+                        width,
+                        if active { AQUA } else { CARD },
+                        f.mode_allowed(id, self.uefi),
+                    ) && !active
+                    {
+                        f.mode = id.into();
+                        f.reset_partitions();
+                    }
                 }
             });
+            let (desc, color) = match modes.iter().find(|mode| mode.0 == f.mode) {
+                Some(("whole", _, text)) => (*text, WARN),
+                Some((_, _, text)) => (*text, DIM),
+                None if !self.uefi => (
+                    "Установка рядом с Windows работает только в режиме UEFI",
+                    WARN,
+                ),
+                None => ("Выбери, как ставить FurrOS, и диск", DIM),
+            };
+            ui.add(egui::Label::new(Text::new(tr(l, desc)).font(normal(15.)).color(color)).wrap());
         }
         for d in &self.inventory.disks {
             let path = s(&d["path"]);
@@ -991,20 +1120,10 @@ impl Wizard {
                     if d["windows"] == true {
                         ui.colored_label(AQUA, tr(l, "Обнаружена загрузка Windows"));
                     } else if d["windows_layout"] == true {
-                        ui.colored_label(WARN, match l {
-                            "en" => "Possible Windows installation",
-                            "pl" => "Możliwa instalacja Windows",
-                            "es" => "Posible instalación de Windows",
-                            _ => "Возможно, здесь установлена Windows",
-                        });
+                        ui.colored_label(WARN, tr(l, "Возможно, здесь установлена Windows"));
                     }
                     if d["furros_signatures"] == true {
-                        ui.colored_label(WARN, match l {
-                            "en" => "FurrOS partition or filesystem labels found. Check the existing installation before formatting.",
-                            "pl" => "Znaleziono etykiety FurrOS. Sprawdź istniejącą instalację przed formatowaniem.",
-                            "es" => "Se detectaron etiquetas de FurrOS. Revisa la instalación existente antes de formatear.",
-                            _ => "Найдены метки FurrOS. Проверь существующую установку перед форматированием.",
-                        });
+                        ui.colored_label(WARN, tr(l, "Найдены метки FurrOS. Проверь существующую установку перед форматированием."));
                     }
                     let parts = rows(&d["parts"])
                         .iter()
@@ -1051,12 +1170,7 @@ impl Wizard {
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             if response.clicked() && !selected {
                 f.disk = path.into();
-                f.root.clear();
-                f.esp.clear();
-                f.boot.clear();
-                f.ntfs.clear();
-                f.give = 20;
-                f.allocation_gib = None;
+                f.reset_partitions();
             }
         }
         let Some(d) = f.disk_row(&self.inventory.disks) else {
@@ -1066,8 +1180,24 @@ impl Wizard {
             return;
         }
         let parts = rows(&d["parts"]);
+        f.suggest_esp(d);
+        if let Some(reason) = f.space_hint(d) {
+            ui.colored_label(WARN, tr(l, reason));
+        }
         if f.mode != "whole" && !parts.iter().any(|p| f.eligible(p, "esp")) {
             ui.colored_label(BAD, tr(l, "На этом диске нет подходящего раздела EFI. Выбери другой диск или режим установки."));
+        } else if f.mode == "alongside" {
+            ui.colored_label(
+                DIM,
+                tr(
+                    l,
+                    if f.esp.is_empty() {
+                        "Выбери раздел EFI для меню загрузки. Установщик сохранит его содержимое."
+                    } else {
+                        "Раздел EFI будет использован без форматирования."
+                    },
+                ),
+            );
         }
         ui.columns(2,|cols|{
             for (col,label,choices) in [
@@ -1162,9 +1292,8 @@ impl Wizard {
                             .suffix(" GiB"),
                     );
                 }
-            } else if f.keep_windows {
-                ui.colored_label(BAD, tr(l, "Освободи не менее 20 ГиБ нераспределённого места через управление дисками Windows и запусти установку снова."));
-            } else if d["free"].as_u64().unwrap_or(0) < 20 * GIB {
+            } else if f.space_hint(d).is_none() {
+                ui.label(tr(l, "Выбери раздел NTFS и размер для FurrOS. Для Windows останется запас не менее 10 ГиБ."));
                 for part in parts {
                     let max = part["room"].as_u64().unwrap_or(0) / GIB;
                     if max < 20 {
@@ -1326,21 +1455,11 @@ impl Wizard {
         );
     }
     fn summary(&mut self, ui: &mut egui::Ui) {
+        if self.f.requires_network(super::ubuntu()) {
+            self.check_connection(ui);
+        }
         let f = &mut self.f;
         let l = f.lang.as_str();
-        if !f.offline {
-            if self.recheck.is_some() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(tr(l, "Проверяю…"));
-                });
-            } else if !self.inventory.network {
-                ui.colored_label(BAD, tr(l, network_check(false, false).1));
-                if ui.button(tr(l, "Повторить все проверки")).clicked() {
-                    self.recheck = Some(process::recheck(ui.ctx().clone()));
-                }
-            }
-        }
         let target = f.target().to_owned();
         let disk = f.disk_row(&self.inventory.disks);
         software_estimate(ui, l, f, disk);
@@ -1406,7 +1525,7 @@ impl Wizard {
                 5,
                 "Рабочий стол",
                 if f.offline {
-                    tr(l, "Установить Xfce с ISO (можно без интернета)").to_owned()
+                    format!("{} · ISO", desktop)
                 } else {
                     desktop.to_owned()
                 },
@@ -1597,25 +1716,36 @@ impl Wizard {
             let (r, _) =
                 ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.), egui::Sense::hover());
             classic::panel(ui, r, classic::SURFACE, SIDE, 12, true);
-            if self.progress > 0. {
+            let percent = if self.progress.is_finite() {
+                self.progress.clamp(0., 1.)
+            } else {
+                0.
+            };
+            let label = format!("{:.0}%", percent * 100.);
+            ui.painter().text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                &label,
+                bold(15.),
+                INK,
+            );
+            if percent > 0. {
                 let mut fill = r.shrink(3.);
-                fill.set_width(fill.width() * self.progress.clamp(0., 1.));
+                fill.set_width(fill.width() * percent);
                 ui.painter().rect_filled(fill, 9, AQUA);
-                ui.painter().text(
-                    r.center(),
-                    egui::Align2::CENTER_CENTER,
-                    format!("{:.0}%", self.progress * 100.),
-                    bold(15.),
-                    if self.progress > 0.5 { SIDE } else { INK },
-                );
+                ui.painter()
+                    .with_clip_rect(fill.intersect(ui.clip_rect()))
+                    .text(
+                        r.center(),
+                        egui::Align2::CENTER_CENTER,
+                        label,
+                        bold(15.),
+                        SIDE,
+                    );
             }
             ui.colored_label(
                 DIM,
-                if self.status.is_empty() {
-                    tr(l, "Готовлюсь…")
-                } else {
-                    &self.status
-                },
+                feedback::status(l, self.stages.last().map(String::as_str), &self.status),
             );
             // Keep a pending decision and the log above the fold on small screens.
             if self.question.is_none() && !self.show_log {
@@ -1642,18 +1772,29 @@ impl Wizard {
                     .request_repaint_after(std::time::Duration::from_secs(1));
                 let slide = slides[idx];
                 let width = ui.available_width();
-                let left = width * 0.37;
+                let compact = width < 730. || ui.ctx().screen_rect().height() < 710.;
+                let left = (width * 0.37).max(231.).min(width * 0.48);
+                let right = (width - left - ui.spacing().item_spacing.x).max(130.);
+                let row_height = if compact { 23. } else { 32. };
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(left);
                         card(ui, false, |ui| {
-                            ui.spacing_mut().item_spacing.y = 5.;
+                            ui.spacing_mut().item_spacing.y = if compact { 3. } else { 5. };
+                            ui.spacing_mut().interact_size.y = row_height;
                             for row in rows(&cat()["steps"]) {
+                                if row[0] == "download"
+                                    && ubuntu()
+                                    && !self.f.requires_network(true)
+                                    && !self.stages.iter().any(|id| id == "download")
+                                {
+                                    continue;
+                                }
                                 let active = self.stages.last().is_some_and(|x| *x == row[0]);
                                 let done = !active && self.stages.iter().any(|x| *x == row[0]);
                                 ui.horizontal(|ui| {
                                     let (rect, _) = ui.allocate_exact_size(
-                                        egui::vec2(12., 32.),
+                                        egui::vec2(12., row_height),
                                         egui::Sense::hover(),
                                     );
                                     let col = if active {
@@ -1671,21 +1812,22 @@ impl Wizard {
                                     if active || done {
                                         ui.painter().circle_filled(rect.center(), 3., col);
                                     }
-                                    ui.label(
-                                        Text::new(tr(l, s(&row[1]))).color(if active || done {
-                                            col
-                                        } else {
-                                            INK
-                                        }),
+                                    ui.add(
+                                        egui::Label::new(
+                                            Text::new(tr(l, s(&row[1])))
+                                                .font(normal(if compact { 13. } else { 15. }))
+                                                .color(if active || done { col } else { INK }),
+                                        )
+                                        .wrap(),
                                     );
                                 });
                             }
                         });
                     });
                     ui.vertical(|ui| {
-                        ui.set_width((width - left - 16.).max(130.));
+                        ui.set_width(right);
                         card(ui, false, |ui| {
-                            ui.set_min_height(402.);
+                            ui.set_min_height(if compact { 280. } else { 402. });
                             self.picture(
                                 ui,
                                 &format!("slides/{}.png", s(&slide[0])),
@@ -1738,9 +1880,21 @@ impl Wizard {
             });
         }
         if !self.error.is_empty() {
-            ui.colored_label(BAD, &self.error);
+            if let Some(message) = feedback::advice(l, &self.error) {
+                ui.colored_label(BAD, message);
+                ui.collapsing(
+                    tr(l, "Технические подробности"),
+                    |ui| {
+                        ui.label(&self.error);
+                    },
+                );
+            } else {
+                ui.colored_label(BAD, &self.error);
+            }
             if self.job.is_none() && self.page == 11 {
-                ui.colored_label(WARN,tr(l,"Установка прервалась. Проверь существующие разделы перед повтором. Пароли и выбор диска не сохранялись."));
+                if self.stages.iter().any(|id| id == "disk") {
+                    ui.colored_label(WARN,tr(l,"Установка прервалась. Проверь существующие разделы перед повтором. Пароли и выбор диска не сохранялись."));
+                }
                 if ui
                     .button(tr(l, "Повторить с новой проверкой дисков"))
                     .clicked()
@@ -1830,8 +1984,24 @@ fn software_estimate(ui: &mut egui::Ui, lang: &str, form: &Form, disk: Option<&V
 }
 
 #[cfg(test)]
-mod network_tests {
-    use super::{network_check, Status};
+mod tests {
+    use super::{network_check, zone_matches, Status};
+
+    #[test]
+    fn city_search_matches_local_names_and_iana_ids() {
+        for (zone, query) in [
+            ("Europe/Moscow", "моск"),
+            ("Europe/Warsaw", "warszawa"),
+            ("America/New_York", "nueva_york"),
+            ("America/Los_Angeles", "los_ange"),
+            ("Asia/Yekaterinburg", "екатеринбург"),
+            ("Europe/Kyiv", "київ"),
+            ("Asia/Tokyo", ""),
+        ] {
+            assert!(zone_matches(zone, query), "{query} should match {zone}");
+        }
+        assert!(!zone_matches("Europe/Berlin", "москва"));
+    }
 
     #[test]
     fn edition_controls_network_warning() {

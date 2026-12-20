@@ -1,39 +1,9 @@
 use super::*;
+pub use crate::skin::{bold, normal, MAROON, SURFACE};
 use egui::{pos2, vec2, Align2, FontFamily, FontId, Rect, Stroke, StrokeKind};
-pub const SURFACE: Color = Color::from_rgb(42, 26, 34);
-pub const MAROON: Color = Color::from_rgb(120, 28, 44);
-const LOCKED: Color = Color::from_rgb(100, 73, 84);
+const LOCKED: Color = Color::from_rgb(170, 142, 154);
 const INTRO:&str="Добро пожаловать в <b style='color:#7FF0F0'>FurrOS</b>, пушистый дистрибутив на основе Arch Linux. За пару минут мы вместе настроим систему под тебя: выберем рабочий стол, программы, обои и создадим твой аккаунт.";
 
-pub fn fonts(ctx: &egui::Context) {
-    let mut defs = egui::FontDefinitions::default();
-    for (name, data) in [
-        ("Nunito", &include_bytes!("../resources/Nunito-400.ttf")[..]),
-        (
-            "ExtraBold",
-            &include_bytes!("../resources/Nunito-800.ttf")[..],
-        ),
-        ("Black", &include_bytes!("../resources/Nunito-900.ttf")[..]),
-    ] {
-        defs.font_data
-            .insert(name.into(), egui::FontData::from_static(data).into());
-        let family = if name == "Nunito" {
-            FontFamily::Proportional
-        } else {
-            FontFamily::Name(name.into())
-        };
-        let mut fallback = defs.families[&FontFamily::Proportional].clone();
-        fallback.insert(0, name.into());
-        defs.families.insert(family, fallback);
-    }
-    ctx.set_fonts(defs);
-}
-pub fn bold(px: f32) -> FontId {
-    FontId::new(px, FontFamily::Name("ExtraBold".into()))
-}
-pub fn normal(px: f32) -> FontId {
-    FontId::proportional(px)
-}
 pub fn panel(ui: &egui::Ui, rect: Rect, bg: Color, edge: Color, rad: u8, shadow: bool) {
     let p = ui.painter();
     if shadow {
@@ -42,7 +12,19 @@ pub fn panel(ui: &egui::Ui, rect: Rect, bg: Color, edge: Color, rad: u8, shadow:
     p.rect(rect, rad, bg, Stroke::new(3_f32, edge), StrokeKind::Inside);
 }
 pub fn button(ui: &mut egui::Ui, label: &str, w: f32, color: Color, enabled: bool) -> bool {
-    let (r, response) = ui.allocate_exact_size(vec2(w, 50.), egui::Sense::click());
+    let h = if ui.ctx().screen_rect().height() < 690. {
+        42.
+    } else {
+        50.
+    };
+    let (r, response) = ui.allocate_exact_size(
+        vec2(w, h),
+        if enabled {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        },
+    );
     let mut fill = if enabled {
         color
     } else if color == AQUA {
@@ -54,12 +36,12 @@ pub fn button(ui: &mut egui::Ui, label: &str, w: f32, color: Color, enabled: boo
         fill = fill.gamma_multiply(1.13);
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    let fg = if color == AQUA {
+    let fg = if !enabled {
+        Color::from_rgb(201, 188, 192)
+    } else if color == AQUA || color == BAD {
         SIDE
-    } else if enabled {
-        INK
     } else {
-        Color::from_rgb(122, 96, 104)
+        INK
     };
     let rect = if enabled && response.is_pointer_button_down_on() {
         r.translate(vec2(2., 2.))
@@ -74,14 +56,15 @@ pub fn button(ui: &mut egui::Ui, label: &str, w: f32, color: Color, enabled: boo
         14,
         true,
     );
+    let label = ui.painter().layout(label.into(), bold(15.), fg, w - 12.);
     ui.painter()
-        .text(rect.center(), Align2::CENTER_CENTER, label, bold(15.), fg);
+        .galley(rect.center() - label.size() * 0.5, label, fg);
     enabled && response.clicked()
 }
 impl Wizard {
     pub fn shell(&mut self, ctx: &egui::Context) {
         let page = self.page;
-        let mut go_back = false;
+        let mut go_back = None;
         let mut go_next = false;
         let lang = self.f.lang.clone();
         let l = lang.as_str();
@@ -105,19 +88,26 @@ impl Wizard {
                 ui.add_space(if compact { 1. } else { 8. });
                 self.picture(ui, "furros-lockup.png", if compact { 142. } else { 200. });
                 let top = if compact { 75. } else { 111. };
-                let dy = if compact {
-                    ((size.y - 135.) / 10.).min(43.)
-                } else {
-                    46.
-                };
+                let dy = ((size.y - top - 64.) / 10.).min(if compact { 43. } else { 46. });
                 for (i, key) in rows(&cat()["pages"]).iter().take(10).enumerate() {
                     let r = Rect::from_min_size(
                         pos2(16., top + i as f32 * dy),
                         vec2(side - 32., dy - 6.),
                     );
-                    let response = ui.interact(r, ui.id().with(i), egui::Sense::click());
                     let done = i < page && page < 10;
                     let active = i == page;
+                    let response = ui.interact(
+                        r,
+                        ui.id().with(i),
+                        if done {
+                            egui::Sense::click()
+                        } else {
+                            egui::Sense::hover()
+                        },
+                    );
+                    if done && response.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
                     if active || done && response.hovered() {
                         ui.painter()
                             .rect_filled(r, 10, if active { MAROON } else { SURFACE });
@@ -136,79 +126,93 @@ impl Wizard {
                             LOCKED
                         },
                     );
-                    if done && page < 10 && response.clicked() {
-                        self.back_to(i);
+                    if done && response.clicked() {
+                        go_back = Some(i);
                     }
                 }
                 ui.painter().text(
                     rect.left_bottom(),
                     Align2::LEFT_BOTTOM,
-                    format!("FurrOS {}\n{}", self.version, if crate::ubuntu() { "Ubuntu LTS" } else { tr(l, "на основе Arch Linux") }),
+                    format!(
+                        "FurrOS {}\n{}",
+                        self.version,
+                        if crate::ubuntu() {
+                            "Ubuntu LTS"
+                        } else {
+                            tr(l, "на основе Arch Linux")
+                        }
+                    ),
                     normal(13.),
                     DIM,
                 );
             });
         if page < 10 {
+            let margin = egui::Margin {
+                left,
+                right: 30,
+                top: 8,
+                bottom: 20,
+            };
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            let gap = if compact { 8. } else { 14. };
+            let mood = s(&cat()["mood"][page]);
+            let next = if page == 0 {
+                "Поехали!"
+            } else if page == 9 {
+                "Установить FurrOS"
+            } else {
+                "Далее"
+            };
+            let next = tr(l, next);
+            let width = |text: &str| {
+                painter.layout_no_wrap(text.into(), bold(15.), INK).size().x
+                    + if compact { 26. } else { 50. }
+            };
+            let nw = width(next);
+            let bw = width(tr(l, "Назад"));
+            let image_width = if compact { 46. } else { 84. };
+            let tip = tr(l, s(&cat()["tip"][page]));
+            let pad = if compact { 10. } else { 20. };
+            let tip_w =
+                (ctx.available_rect().width() - margin.sum().x - image_width - nw - bw - gap * 3.)
+                    .max(40.);
+            let galley = painter.layout(
+                tip.into(),
+                normal(if compact { 12. } else { 14. }),
+                INK,
+                tip_w - pad * 2.,
+            );
+            // At small scales longer translations may wrap to four or five lines.
+            // Measure them before allocating the footer so the content scrolls above it.
+            let h = (galley.size().y.ceil() + 18.).max(if compact { 68. } else { 84. });
             egui::TopBottomPanel::bottom("nav")
                 .show_separator_line(false)
-                .frame(egui::Frame::NONE.fill(BG).inner_margin(egui::Margin {
-                    left,
-                    right: 30,
-                    top: 8,
-                    bottom: 20,
-                }))
+                .exact_height(h + margin.sum().y)
+                .frame(egui::Frame::NONE.fill(BG).inner_margin(margin))
                 .show(ctx, |ui| {
-                    ui.spacing_mut().item_spacing.x = 14.;
-                    let h = if compact { 62. } else { 84. };
+                    ui.spacing_mut().item_spacing.x = gap;
                     ui.allocate_ui_with_layout(
                         vec2(ui.available_width(), h),
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
-                            let mood = s(&cat()["mood"][page]);
-                            let next = if page == 0 {
-                                "Поехали!"
-                            } else if page == 9 {
-                                "Установить FurrOS"
-                            } else {
-                                "Далее"
-                            };
-                            let next = tr(l, next);
-                            let width = |text: &str| {
-                                ui.painter()
-                                    .layout_no_wrap(text.into(), bold(15.), INK)
-                                    .size()
-                                    .x
-                                    + 50.
-                            };
-                            let nw = width(next);
-                            let bw = width(tr(l, "Назад"));
-                            let image_width = if compact { 48. } else { 84. };
                             let image_rect = ui
                                 .allocate_exact_size(vec2(image_width, h), egui::Sense::hover())
                                 .0;
                             self.fit_image(ui, &format!("lapa/lapa-{mood}-small.png"), image_rect);
-                            let tip_w = (ui.available_width() - nw - bw - 28.).max(40.);
                             let r = ui
                                 .allocate_exact_size(vec2(tip_w, h), egui::Sense::hover())
                                 .0;
                             panel(ui, r, SURFACE, SIDE, 16, false);
-                            let tip = tr(l, s(&cat()["tip"][page]));
-                            let galley = ui.painter().layout(
-                                tip.into(),
-                                normal(if compact { 12. } else { 14. }),
-                                INK,
-                                tip_w - 40.,
-                            );
-                            let y = (r.center().y - galley.size().y * 0.5).max(r.top() + 5.);
+                            let y = r.center().y - galley.size().y * 0.5;
                             ui.painter().with_clip_rect(r.shrink(5.)).galley(
-                                pos2(r.left() + 20., y),
+                                pos2(r.left() + pad, y),
                                 galley,
                                 INK,
                             );
                             ui.interact(r, ui.id().with("hint"), egui::Sense::hover())
                                 .on_hover_text(tip);
                             if button(ui, tr(l, "Назад"), bw, CARD, page > 0) {
-                                go_back = true;
+                                go_back = page.checked_sub(1);
                             }
                             if button(
                                 ui,
@@ -248,6 +252,43 @@ impl Wizard {
                     ui.colored_label(WARN, tr(l, "Проверочный режим"));
                 }
                 ui.visuals_mut().widgets.inactive.bg_fill = MAROON;
+                if page == 1 {
+                    // Keep the opt-in below the scrollable agreement. Measure the actual
+                    // translation before the first frame and on every change of scale.
+                    let label = tr(l, "Я прочитал(а) и принимаю условия использования");
+                    let margin = egui::Margin {
+                        left: 4,
+                        right: 16,
+                        top: 8,
+                        bottom: 3,
+                    };
+                    let spacing = ui.spacing();
+                    let width = ui.available_width()
+                        - margin.sum().x
+                        - spacing.icon_width
+                        - spacing.icon_spacing;
+                    let text = egui::WidgetText::from(label).into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Wrap),
+                        width.max(1.),
+                        egui::TextStyle::Button,
+                    );
+                    let height = text
+                        .size()
+                        .y
+                        .ceil()
+                        .max(spacing.interact_size.y)
+                        .max(spacing.icon_width);
+                    egui::TopBottomPanel::bottom("terms-acceptance")
+                        .resizable(false)
+                        .show_separator_line(false)
+                        .exact_height(height + margin.sum().y)
+                        .frame(egui::Frame::NONE.fill(BG).inner_margin(margin))
+                        .show_inside(ui, |ui| {
+                            ui.visuals_mut().widgets.inactive.bg_fill = CARD;
+                            ui.checkbox(&mut self.f.accepted, text);
+                        });
+                }
                 egui::ScrollArea::vertical()
                     .id_salt(page)
                     .auto_shrink([false, false])
@@ -257,7 +298,7 @@ impl Wizard {
                                 left: 4,
                                 top: 4,
                                 right: 16,
-                                bottom: 16,
+                                bottom: if page == 1 { 5 } else { 16 },
                             })
                             .show(ui, |ui| {
                                 if page != 0 {
@@ -270,8 +311,8 @@ impl Wizard {
             });
         // Draw the header, navigation and body for the same page, even on slow displays.
         if self.page == page {
-            if go_back {
-                self.back_to(page - 1);
+            if let Some(target) = go_back {
+                self.back_to(target);
             } else if go_next {
                 self.advance(ctx);
             }
@@ -302,7 +343,11 @@ impl Wizard {
             );
         }
         ui.set_max_width(left);
-        ui.spacing_mut().item_spacing.y = 15.5;
+        ui.spacing_mut().item_spacing.y = if ui.ctx().screen_rect().height() < 750. {
+            8.
+        } else {
+            15.5
+        };
         let intro = tr(l, INTRO);
         let intro = if crate::ubuntu() {
             intro.replace("Arch Linux", "Ubuntu LTS")
@@ -327,15 +372,24 @@ impl Wizard {
         ui.label(text);
         if self.recover.is_some() {
             ui.colored_label(WARN,tr(l,"Установка прервалась. Проверь существующие разделы перед повтором. Пароли и выбор диска не сохранялись."));
-            if ui.button(tr(l,"Восстановить выбор программ и рабочего стола")).clicked() {
-                self.f=self.recover.take().unwrap();
+            if ui
+                .button(tr(l, "Восстановить выбор программ и рабочего стола"))
+                .clicked()
+            {
+                self.f = self.recover.take().unwrap();
                 self.back_to(1);
                 return;
             }
         }
-        ui.label(Text::new("Язык · Language · Język · Idioma").font(bold(19.)));
+        ui.label(Text::new(tr(l, "Язык установщика")).font(bold(19.)));
         ui.horizontal_wrapped(|ui| {
-            for (id, width) in [("ru", 111.), ("en", 104.), ("pl", 96.), ("es", 111.)] {
+            let ids = ["ru", "en", "pl", "es", "de"];
+            ui.spacing_mut().item_spacing.x = 8.;
+            let cols = ((ui.available_width() + 8.) / 92.)
+                .floor()
+                .clamp(1., ids.len() as f32);
+            let width = ((ui.available_width() + 8.) / cols).floor().min(120.) - 8.;
+            for id in ids {
                 if button(
                     ui,
                     s(&cat()["languages"][id][1]),
@@ -369,7 +423,9 @@ impl Wizard {
             ui.style_mut().visuals.widgets.inactive.corner_radius = 12.into();
             super::pages::choice(ui, l, &cat()["locales"], &mut self.f.locale);
         });
-        let network = if self.offline_available && !self.dry {
+        let network = if self.offline_available && super::ubuntu() {
+            "Без интернета можно установить Xfce или KDE Plasma. Для других рабочих столов понадобится интернет."
+        } else if self.offline_available && !self.dry {
             "Без интернета можно установить Xfce. Для других рабочих столов понадобится интернет."
         } else {
             "Понадобится интернет для загрузки пакетов."

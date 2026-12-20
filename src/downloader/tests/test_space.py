@@ -15,27 +15,10 @@ PLAN = space.Layout(0, GUID, GUID, 200*G, 132*G, 100*G, 0, 1048576,
 
 
 class SpaceTests(unittest.TestCase):
-    def test_limit_diagnostics(self):
-        for path, phrase in ((r"\Windows\System32\winevt\Logs\Application.evtx::$DATA", "Windows log"),
-                             (r"\Temp\_MEI123:$I30:$INDEX_ALLOCATION", "Temporary"),
-                             (r"\pagefile.sys::$DATA", "paging"), (r"\$MFT::$DATA", "NTFS"),
-                             (r"\System Volume Information\private", "Restore")):
-            self.assertIn(phrase, space.blocker_hint(path, False))
-
-    def test_no_consolidation_on_stale_or_full_disk(self):
-        for current in (replace(PLAN, number=1), replace(PLAN, minimum=0), replace(PLAN, free=25*G)):
-            with patch.object(space, "inspect", return_value=current), patch.object(space.subprocess, "run") as run:
-                self.assertEqual(space.consolidate(PLAN), 414)
-                run.assert_not_called()
-
-    def test_consolidation_command(self):
-        with (patch.object(space, "inspect", return_value=PLAN), patch.object(space.boot, "system_directory", return_value=Path("system")),
-              patch.object(space.subprocess, "CREATE_NO_WINDOW", 0, create=True), patch.object(space.subprocess, "run") as run):
-            run.return_value.returncode = 1223
-            self.assertEqual(space.consolidate(PLAN), 1223)
-            command = run.call_args.args[0][-1]
-            self.assertIn("'C:','/X'", command)
-            self.assertNotIn("Resize-Partition", command)
+    def test_layout_does_not_read_event_log_or_modify_disk(self):
+        for command in ("Get-WinEvent", "Resize-Partition", "defrag.exe", "Start-Process"):
+            self.assertNotIn(command, space.READ)
+        self.assertIn("Get-PartitionSupportedSize", space.READ)
 
     def test_pagefile_hint_cannot_override_windows_limit(self):
         plan = replace(PLAN, minimum=156*G)

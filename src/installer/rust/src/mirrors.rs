@@ -101,22 +101,51 @@ fn promote(text: &str, fast: &[&str]) -> String {
     }
     result
 }
+const BATCH: usize = 16;
+
+// Keep the first configured servers, then sample across the list. Mirror lists
+// often group entries by country. Do not select only the first country.
+fn probe_order(text: &str) -> Vec<&str> {
+    let mut seen = BTreeSet::new();
+    let urls: Vec<_> = text
+        .lines()
+        .filter_map(server)
+        .filter(|url| seen.insert(*url))
+        .collect();
+    if urls.len() <= BATCH {
+        return urls;
+    }
+    let (preferred, rest) = urls.split_at(4);
+    let stride = rest.len().div_ceil(BATCH - preferred.len());
+    preferred
+        .iter()
+        .chain((0..stride).flat_map(|offset| rest.iter().skip(offset).step_by(stride)))
+        .copied()
+        .collect()
+}
+
+fn enough(done: usize, responses: &[(Duration, &str)]) -> bool {
+    done >= 2 * BATCH
+        && responses.len() >= 8
+        && (done >= 4 * BATCH
+            || responses
+                .iter()
+                .filter(|(delay, _)| *delay <= Duration::from_secs(1))
+                .count()
+                >= 2)
+}
+
 pub fn rank(path: &Path, progress: impl FnMut(usize, usize)) -> Result<()> {
     if !cfg!(target_os = "linux") {
         return Err("Linux required");
     }
     let path = path.canonicalize().map_err(|_| "missing mirrorlist")?;
     let text = fs::read_to_string(&path).map_err(|_| "cannot read mirrorlist")?;
-    let urls: Vec<_> = text
-        .lines()
-        .filter_map(server)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
+    let urls = probe_order(&text);
     let mut progress = progress;
     let mut times = vec![];
     let mut done = 0;
-    for chunk in urls.chunks(16) {
+    for chunk in urls.chunks(BATCH) {
         std::thread::scope(|scope| {
             let jobs: Vec<_> = chunk
                 .iter()
@@ -130,6 +159,11 @@ pub fn rank(path: &Path, progress: impl FnMut(usize, usize)) -> Result<()> {
         });
         done += chunk.len();
         progress(done, urls.len());
+        // Pacman retains every untested fallback, and the low-RAM installer
+        // still checks each requested archive before changing partitions.
+        if enough(done, &times) {
+            break;
+        }
     }
     if times.is_empty() {
         return Err("Arch mirrors unavailable. Connect via Wi-Fi or Ethernet and retry.");
@@ -240,6 +274,44 @@ pub fn available(files: &Value, report: &mut impl Write) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sample_spans_the_list_and_preserves_every_fallback() {
+        for size in [0, 1, 16, 17, 32, 35, 91, 425] {
+            let mut list = (0..size)
+                .map(|id| format!("Server = https://m{id}/$repo\n"))
+                .collect::<String>();
+            if size > 1 {
+                list += "Server = https://m1/$repo\n";
+            }
+            let urls = probe_order(&list);
+            assert_eq!(urls.len(), size);
+            let known: BTreeSet<_> = list.lines().filter_map(server).collect();
+            assert_eq!(urls.iter().copied().collect::<BTreeSet<_>>(), known);
+            if size > 16 {
+                assert_eq!(urls[1], "https://m1/$repo");
+                let fast = &urls[..8];
+                let updated = promote(&list, fast);
+                assert_eq!(
+                    updated.lines().filter_map(server).collect::<BTreeSet<_>>(),
+                    known
+                );
+            }
+            if size == 425 {
+                assert!(urls[..16].contains(&"https://m400/$repo"));
+            }
+        }
+    }
+    #[test]
+    fn slow_or_unreachable_servers_extend_the_search() {
+        let fast = vec![(Duration::from_millis(220), "ok"); 8];
+        let slow = vec![(Duration::from_millis(1800), "busy"); 8];
+        assert!(!enough(16, &fast));
+        assert!(enough(32, &fast));
+        assert!(!enough(32, &slow));
+        assert!(enough(64, &slow));
+        assert!(!enough(128, &fast[..7]));
+        assert!(!enough(128, &[]));
+    }
     #[test]
     fn stable_fallbacks() {
         let text = "# comment\nServer = https://slow/$repo\nServer = https://fast/$repo # 2\n";

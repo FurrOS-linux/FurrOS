@@ -47,7 +47,7 @@ window.CONTENT.pl = {
     upgraded: "System zaktualizowany! Wszystkie pakiety świeże ✨", installed: "Gotowe! {0} zainstalowany. Spróbuj go uruchomić.", ynHint: "🐾 pacman zapytał «Proceed with installation? [Y/n]» (po polsku: «Kontynuować instalację?»). W prawdziwym terminalu po prostu wciśnij Enter: wielkie Y znaczy, że «tak» to odpowiedź domyślna. Jeśli jest [y/N], Enter znaczy «nie».",
     pacmanHelp: "Użyj: pacman -Ss (szukaj), sudo pacman -S (instaluj), sudo pacman -R (usuń), sudo pacman -Syu (aktualizuj)",
     yaySandbox: "yay działa jak pacman, ale także z pakietami z AUR. W piaskownicy nie ma AUR.",
-    sudoPrompt: "[sudo] hasło dla furry:", sudoEmpty: "sudo: nie podano hasła", noExit: "Z piaskownicy nie wyjdziesz, ale możesz po prostu przewinąć dalej 😉",
+    sudoPrompt: "[sudo] Wpisz dowolne słowo zamiast prawdziwego hasła:", sudoEmpty: "sudo: nie podano hasła", noExit: "Z piaskownicy nie wyjdziesz, ale możesz po prostu przewinąć dalej 😉",
     allDone: "Wszystkie zadania wykonane! Brawo 🦴",
     pkgDesc: { cowsay: "Gadająca krowa w terminalu", sl: "Pociąg dla tych, co pomylili się w ls", cmatrix: "Matrix w terminalu",
       gimp: "Edytor grafiki", steam: "Sklep z grami Valve", firefox: "Przeglądarka", lolcat: "Tęczowy tekst", htop: "Podgląd procesów",
@@ -266,6 +266,8 @@ window.CONTENT.pl = {
             ["Do jakiego pakietu należy plik", "<code>pacman -Qo /ścieżka/do/pliku</code>"],
           ] } },
           { cmd: "sudo pacman -S gimp", note: "Przykład: instalacja edytora grafiki GIMP." },
+          { cmd: "furros-control-center --section apps", note: "W FurrOS 4.6 sekcja Aplikacje pokazuje zainstalowane programy. Wyszukaj aplikację i sprawdź jej źródło przed instalacją." },
+          { cmd: "furros-control-center --section desktops", note: "Aby wypróbować inny pulpit, zainstaluj go tutaj, wyloguj się i wybierz nową sesję na ekranie logowania. Poprzednia sesja nadal będzie dostępna." },
         ] },
         { title: "Trening", blocks: [
           { terminal: "packages" },
@@ -295,6 +297,7 @@ window.CONTENT.pl = {
           { p: "FurrOS to „rolling release”: nie ma wielkich wersji raz na rok, system aktualizuje się po trochu każdego dnia. Najlepszy rytm: aktualizacja <b>raz w tygodniu</b>." },
           { p: "Na bazie Arch polecenie furros-update aktualizuje system przez pacman, a następnie sprawdza AUR przez yay i aplikacje Flatpak, jeśli te narzędzia są zainstalowane." },
           { cmd: "furros-update" },
+          { cmd: "furros-control-center --section updates", note: "W FurrOS 4.6 możesz też otworzyć sekcję aktualizacji w centrum sterowania. Przejrzyj listę pakietów przed potwierdzeniem instalacji." },
           { p: "Pod spodem to zwykły pacman:" },
           { cmd: "sudo pacman -Syu" },
           { ul: [

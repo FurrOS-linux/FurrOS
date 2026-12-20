@@ -15,8 +15,9 @@ def smoke(iso, casper, log):
         "-nodefaults", "-display", "none", "-device", "VGA",
         "-serial", "stdio", "-nic", "none", "-no-reboot",
         "-drive", f"file={iso},media=cdrom,format=raw,readonly=on",
+        "-fw_cfg", f"name=opt/furros/live,file={Path(__file__).resolve().parents[1] / 'tools/test-live-session.sh'}",
         "-kernel", str(casper / "vmlinuz"), "-initrd", str(casper / "initrd"),
-        "-append", "boot=casper console=tty0 console=ttyS0,115200n8 "
+        "-append", "boot=casper noprompt console=tty0 console=ttyS0,115200n8 "
         "systemd.debug_shell=ttyS0 systemd.mask=serial-getty@ttyS0.service",
     ]
     with log.open("w", encoding="utf-8") as output:
@@ -25,22 +26,19 @@ def smoke(iso, casper, log):
             vm.logfile_read = output
             vm.expect(r"root@[^\r\n]+[#] ")
             vm.sendline(
-                "timeout 180 sh -ec '"
-                "until systemctl is-active --quiet display-manager && id furry >/dev/null 2>&1; "
-                "do sleep 2; done; "
-                "test -f /usr/share/furros/ubuntu-live; "
-                "test \"$(findmnt -no FSTYPE /)\" = overlay; "
-                "audit=$(dpkg --audit); test -z \"$audit\"; "
-                "/usr/lib/furros/installer/furros-installer-backend --version | grep -q protocol=1; "
-                "test -x /usr/lib/furros/update-center/center.py; "
-                "test -x /usr/local/bin/furros-control-center"
-                "'; printf '\\nFURROS_LIVE_RESULT=%s\\n' \"$?\""
+                "modprobe qemu_fw_cfg && "
+                "cat /sys/firmware/qemu_fw_cfg/by_name/opt/furros/live/raw >/run/furros-live-qa && "
+                "timeout 300 bash /run/furros-live-qa ubuntu; "
+                "printf '\\nFURROS_LIVE_RESULT=%s\\n' \"$?\""
             )
             # The guest tty and pexpect's PTY can each expand LF to CRLF.
             vm.expect(re.compile(r"\nFURROS_LIVE_RESULT=([0-9]+)\r*\n"))
-            if vm.match[1] != "0":
-                raise RuntimeError(f"Live guest checks returned {vm.match[1]}")
-            print("Casper booted offline and reached the Live display manager.")
+            status = vm.match[1]
+            vm.sendline("systemctl poweroff")
+            vm.expect(pexpect.EOF, timeout=180)
+            if status != "0":
+                raise RuntimeError(f"Live guest checks returned {status}")
+            print("Casper booted offline into Xfce and launched the native installer.")
 
 
 def main():

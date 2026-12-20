@@ -8,6 +8,8 @@ OUT=$2
 export GNUPGHOME=${FURROS_GPG_HOME:-/root/furros-gpg}
 KEY=${FURROS_SIGN_KEY:?FURROS_SIGN_KEY must be set by build.sh}
 VER=1.0.$(date -u -d "@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m%d%H%M)
+BUILD_VERSION=$(<"$AIR/usr/share/furros/build-version")
+[[ $BUILD_VERSION =~ ^[0-9A-Za-z.-]+$ ]] || exit 1
 B=$(mktemp -d -t furros-debbuild-XXXXXX)
 trap 'rm -rf "$B"' EXIT
 [[ ! -e $OUT ]] || exit 1
@@ -88,8 +90,8 @@ dpkg-deb --root-owner-group -Zxz --build "$B/pkg-furros-keyring" "$OUT/furros-ke
 # 2. FurrOS application & branding packages
 mkdeb furros-drivers all "python3, pciutils" "FurrOS: detect and install graphics drivers (furros-drivers)" -- "${DRIVERS[@]}"
 mkdeb furros-staya all "" "The FurrOS Pack: names of the supporters shown in About FurrOS" -- "${STAYA[@]}"
-mkdeb furros-academy all "python3, furros-staya" "Lapa's School: the FurrOS built-in Linux textbook" -- "${ACADEMY[@]}"
-mkdeb furros-branding all "bash, fonts-noto-cjk" "FurrOS look: themes, boot splash, login screen, fonts, settings" -- "${BRANDING[@]}"
+mkdeb furros-academy all "python3, python3-pyside6.qtwidgets, python3-pyside6.qtqml, python3-pyside6.qtwebchannel, python3-pyside6.qtwebenginewidgets, furros-staya" "Lapa's School: the FurrOS built-in Linux textbook" -- "${ACADEMY[@]}"
+mkdeb furros-branding amd64 "bash, fonts-noto-cjk, python3, python3-pyside6.qtwidgets, libx11-6, libxkbcommon-x11-0, libgl1" "FurrOS Control Center, themes, boot splash, login screen, fonts and settings" -- "${BRANDING[@]}"
 mkdeb furros-wallpapers all "python3, pkexec, furros-branding" "FurrOS wallpapers and the FurrOS Wallpapers picker" -- "${WALLS[@]}"
 
 # 3. furrboot (.deb package with furrboot.efi, efifs Btrfs+ext4 UEFI drivers, furrboot-install/update/theme, kernel hooks)
@@ -102,14 +104,17 @@ fi
 # 4. Generate APT repository metadata and GPG signatures (InRelease + Release.gpg)
 cd "$OUT"
 apt-ftparchive packages . > Packages
-gzip -9c Packages > Packages.gz
+gzip -n9c Packages > Packages.gz
+# Writing to ./Release here would index the partially written file itself.
 apt-ftparchive \
     -o APT::FTPArchive::Release::Origin="FurrOS" \
     -o APT::FTPArchive::Release::Label="FurrOS" \
     -o APT::FTPArchive::Release::Suite="stable" \
+    -o APT::FTPArchive::Release::Version="$BUILD_VERSION" \
     -o APT::FTPArchive::Release::Codename="resolute" \
     -o APT::FTPArchive::Release::Architectures="amd64 all" \
-    release . > Release
+    release . > "$B/Release"
+install -m644 "$B/Release" Release
 
 if [[ -n ${FURROS_EXTERNAL_SIGNER:-} ]]; then
     "$FURROS_EXTERNAL_SIGNER" apt "$PWD/Release"
@@ -119,6 +124,7 @@ else
 fi
 gpgv --keyring "$B/furros-archive-keyring.gpg" Release.gpg Release
 gpgv --keyring "$B/furros-archive-keyring.gpg" --output "$B/plain" InRelease
-cmp "$B/plain" Release
+# Cleartext signers may include the framing newline in the verified text.
+cmp -s "$B/plain" Release || { cat Release; printf '\n'; } | cmp - "$B/plain"
 cp "$B/furros-archive-keyring.gpg" "$OUT/furros-archive-keyring.gpg"
 ls -lh "$OUT"

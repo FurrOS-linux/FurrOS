@@ -13,6 +13,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import furros_dl_core as core
 
 
+class SizeDisplayTests(unittest.TestCase):
+    def test_cli_and_graphical_download_sizes(self):
+        for size, ru, en in ((0, "0 Б", "0 B"), (1023, "1023 Б", "1023 B"),
+                             (1024, "1.0 КБ", "1.0 KB"), (2**20, "1.0 МБ", "1.0 MB"),
+                             (5 * 2**29, "2.5 ГБ", "2.5 GB")):
+            with self.subTest(size=size):
+                self.assertEqual(core.human(size, True), ru)
+                self.assertEqual(core.human(size, False), en)
+
+
 class BuildEditionTests(unittest.TestCase):
     def setUp(self):
         self.lite = "furros-1.0-beta.4.3.2-x86_64.iso"
@@ -33,6 +43,11 @@ class BuildEditionTests(unittest.TestCase):
             asset.update(digest="sha256:" + hashlib.sha256(piece).hexdigest())
         build = core.Build(self.release, None)
         build.whole_mirrors = True
+        # Exercise two in-flight transfers. If the first part finishes before
+        # the second starts, quarantine correctly sends both parts to GitHub
+        # (covered separately below) and no resume request reaches the mirror.
+        resumed = threading.Event()
+
         def respond(url, **kw):
             if url.endswith(".sha256"):
                 return io.BytesIO((want if "bad." not in url else "0"*64).encode())
@@ -40,7 +55,10 @@ class BuildEditionTests(unittest.TestCase):
                 self.assertIn("good.", url)
             start, end = kw["start"], kw["end"]
             body = data[start:end+1]
+            if start == 46:
+                resumed.set()
             if start == 0:
+                self.assertTrue(resumed.wait(5), "Second part did not resume in parallel")
                 body = b"x"*len(body)
             reply = io.BytesIO(body)
             reply.status = 200 if "ignored." in url else 206

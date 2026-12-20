@@ -22,7 +22,6 @@ PURPLE = (190, 150, 255)
 WHITE = (255, 255, 255)
 
 F_TITLE = r"C:\Windows\Fonts\seguibl.ttf"
-F_IMPACT = r"C:\Windows\Fonts\impact.ttf"
 F_UI = r"C:\Windows\Fonts\segoeuib.ttf"
 
 
@@ -195,25 +194,6 @@ def logo(size=1024):
     img.paste((0, 0, 0, 140), (size // 60, size // 45), shadow)
     img.paste(BLACK + (255,), (0, 0), ink)
     img.alpha_composite(art, (ox, oy))
-    return img
-
-
-def logo_old(size=1024):
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    c, s = size / 2, size * 0.36
-    # shadow
-    sh = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    paw(ImageDraw.Draw(sh), c + size * 0.02, c + size * 0.03, s, (0, 0, 0, 160))
-    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(size / 60)))
-    paw(d, c, c, s, BLACK)
-    paw(d, c, c, s * 0.9, CYAN)
-    # lightning bolt in the main pad (the red streak from the hair)
-    bolt(d, c, c + s * 0.35, s * 0.42, BLACK)
-    bolt(d, c, c + s * 0.35, s * 0.34, RED)
-    # bone clip on top-right toe
-    bone(d, c + s * 0.62, c - s * 0.86, s * 0.26, BLACK, angle=-35)
-    bone(d, c + s * 0.62, c - s * 0.86, s * 0.21, CREAM, angle=-35)
     return img
 
 
@@ -398,40 +378,6 @@ def lapa_assets():
         d.text((int(w * 0.075), int(h * 0.36) + lk.height + 10), "Лапа одобряет  •  Lapa approves",
                font=font(F_UI, 34), fill=CREAM, stroke_width=3, stroke_fill=BLACK)
         bg.convert("RGB").save(OUT / f"furros-lapa-{pose}.png")
-
-
-# Velvet (art: sxshely) and Mimi (art: crispytyph), 25.11.2026: cut out without a sticker rim (the user's choice)
-# in brand/замена-тарояды/cut. (cutout, wallpaper name, caption, full body?)
-CHARACTERS = [
-    ("velvet.png", "furros-velvet", "Велвет одобряет  •  Velvet approves", True),
-    ("velvet-2.png", "furros-velvet-2", "Велвет одобряет  •  Velvet approves", False),
-    ("mimi.png", "furros-mimi", "Мими одобряет  •  Mimi approves", True),
-]
-
-
-def character_walls():
-    """Static wallpapers with Velvet and Mimi: the plain cutout (no white rim) on the FurrOS background."""
-    for i, (src_name, name, caption, full_body) in enumerate(CHARACTERS):
-        src = OUT / "замена-тарояды" / "cut" / src_name
-        if not src.exists():
-            continue
-        st = Image.open(src).convert("RGBA")
-        w, h = 1920, 1080
-        bg = dalmatian_bg(w, h, seed=i + 21)
-        # a full figure stands inside the frame; a half figure is cut by the bottom edge, so it sits lower
-        k = min(w * 0.5 / st.width, h * (0.86 if full_body else 1.0) / st.height)
-        s = st.resize((round(st.width * k), round(st.height * k)), Image.LANCZOS)
-        # the white sticker rim, like the other characters (the user asked for it after seeing them without)
-        s = sticker(s, border=12, ink=4)
-        x = w - s.width - int(w * 0.05)
-        y = h - s.height + (0 if full_body else int(h * 0.09))
-        bg.alpha_composite(s, (x, y))
-        lk = lockup(int(h * 0.11))
-        bg.alpha_composite(lk, (int(w * 0.06), int(h * 0.36)))
-        d = ImageDraw.Draw(bg)
-        d.text((int(w * 0.075), int(h * 0.36) + lk.height + 10), caption,
-               font=font(F_UI, 34), fill=CREAM, stroke_width=3, stroke_fill=BLACK)
-        bg.convert("RGB").save(OUT / f"{name}.png")
 
 
 def syslinux_splash():

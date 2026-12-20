@@ -1,4 +1,9 @@
 //! Casper media use the same validated plan, disk identity checks and volume guard.
+#[path = "../ubuntu_apps.rs"]
+mod apps;
+pub fn offline_desktop(id: &str) -> bool {
+    active() && apps::offline_desktop(id)
+}
 pub fn active() -> bool {
     std::path::Path::new("/usr/share/furros/ubuntu-live").is_file()
 }
@@ -16,7 +21,7 @@ pub use linux::{deploy, prepare};
 mod linux {
     use crate::{strings, transaction, Result, Value};
     use std::{
-        io::Write,
+        io::{BufRead, BufReader, Write},
         path::Path,
         process::{Command, Stdio},
     };
@@ -33,6 +38,68 @@ mod linux {
             .status()
             .is_ok_and(|s| s.success())
         {
+            Ok(())
+        } else {
+            Err(err)
+        }
+    }
+
+    // Both tools print additional diagnostics. Only relay known milestones to
+    // the UI so a filename or a package script cannot write protocol records.
+    fn progress(
+        mut reader: impl BufRead,
+        extracting: bool,
+        out: &mut impl Write,
+    ) -> std::io::Result<()> {
+        let mut last = 0;
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            if reader.read_until(b'\n', &mut line)? == 0 {
+                return Ok(());
+            }
+            let value = line.trim_ascii();
+            let (step, message) = if extracting {
+                let Some(percent) = std::str::from_utf8(value)
+                    .ok()
+                    .and_then(|v| v.parse::<u16>().ok())
+                    .filter(|&v| v <= 100)
+                else {
+                    continue;
+                };
+                (500 + percent * 16 / 10, "Ubuntu · SquashFS")
+            } else {
+                match value {
+                    b"FURROS_CONFIG_LOCALE" => (666, "Ubuntu · Locale"),
+                    b"FURROS_CONFIG_DEBS" => (673, "Ubuntu · APT"),
+                    b"FURROS_CONFIG_SYSTEM" => (681, "Ubuntu"),
+                    b"FURROS_CONFIG_BOOT" => (691, "Ubuntu · initramfs"),
+                    _ => continue,
+                }
+            };
+            if step > last && step > 500 {
+                last = step;
+                let _ = writeln!(out, "@@P {}.{} {message}", step / 10, step % 10);
+            }
+        }
+    }
+
+    fn run_with_progress(
+        cmd: &mut Command,
+        extracting: bool,
+        out: &mut impl Write,
+        err: &'static str,
+    ) -> Result<()> {
+        let mut child = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|_| err)?;
+        let stream = child.stdout.take().ok_or(err)?;
+        // Always reap the child before allowing rollback to unmount its target.
+        let read = progress(BufReader::new(stream), extracting, out);
+        let status = child.wait().map_err(|_| err)?;
+        if status.success() && read.is_ok() {
             Ok(())
         } else {
             Err(err)
@@ -57,27 +124,12 @@ mod linux {
                 "apps"
             }],
         )? {
-            packages.extend(
-                match app {
-                    "browser-firefox" => "",
-                    "browser-none" => "no-firefox",
-                    "browser-chromium" => "no-firefox fp:org.chromium.Chromium",
-                    "office" => "libreoffice",
-                    "media" => "vlc mpv audacity",
-                    "graphics" => "gimp inkscape krita",
-                    "gaming" => "gamemode mangohud lutris wine gamescope fp:com.valvesoftware.Steam",
-                    "chat" => "fp:org.telegram.desktop fp:com.discordapp.Discord",
-                    "stream" => "obs-studio",
-                    "dev" => "build-essential git cmake python3-pip npm rustup fp:com.visualstudio.code",
-                    "flatpak" => "fp:com.github.tchx84.Flatseal fp:io.github.flattool.Warehouse",
-                    "bluetooth" => "bluez blueman",
-                    "printing" => "cups system-config-printer",
-                    "a11y" => "orca",
-                    "snapshots" => "snapper",
-                    _ => return Err("bundle unavailable on Ubuntu"),
-                }
-                .split_ascii_whitespace(),
-            );
+            let (_, tokens) = super::apps::selection(app).ok_or("bundle unavailable on Ubuntu")?;
+            // The offline checkbox adds Chromium at the first connected
+            // login. Keep Firefox usable in the meantime, just like Arch.
+            packages.extend(tokens.split_ascii_whitespace().filter(|token| {
+                !(p["offline"] == true && app == "browser-chromium" && *token == "no-firefox")
+            }));
         }
         Ok((session, packages))
     }
@@ -87,17 +139,28 @@ mod linux {
             || p["timezone"].as_str().is_none_or(str::is_empty)
             || p["locale"].as_str().is_none_or(str::is_empty)
             || p["hostname"].as_str().is_none_or(str::is_empty)
-            || !matches!(p["ui_lang"].as_str(), Some("ru" | "en" | "es" | "pl"))
+            || !matches!(
+                p["ui_lang"].as_str(),
+                Some("ru" | "en" | "es" | "pl" | "de")
+            )
         {
             return Err("missing Ubuntu settings");
         }
         if p["kernel"] != "linux" {
             return Err("Ubuntu kernel unavailable");
         }
-        if p["mode"] == "whole" && p["encrypt"] == true && !Path::new("/sys/firmware/efi").is_dir() {
+        if p["mode"] == "whole" && p["encrypt"] == true && !Path::new("/sys/firmware/efi").is_dir()
+        {
             return Err("encrypted BIOS installs require a separate unencrypted /boot");
         }
         let (session, packages) = selection(p)?;
+        if p["offline"] == true {
+            let session_file = format!("/usr/share/xsessions/{session}.desktop");
+            let wayland = format!("/usr/share/wayland-sessions/{session}.desktop");
+            if !Path::new(&session_file).is_file() && !Path::new(&wayland).is_file() {
+                return Err("incomplete Ubuntu image");
+            }
+        }
         let image = format!(
             "{}/casper/filesystem.squashfs",
             super::medium().ok_or("missing Ubuntu medium")?
@@ -120,7 +183,9 @@ mod linux {
         if !packages.is_empty() {
             let _ = writeln!(out, "@@S download\n@@P 8.0 APT");
             run(
-                Command::new(HELPER).args(["fetch", session]).args(&packages),
+                Command::new(HELPER)
+                    .args(["fetch", session])
+                    .args(&packages),
                 "APT download failed before partitioning",
             )?;
         }
@@ -138,9 +203,9 @@ mod linux {
             Some(d["esp"].as_str().ok_or("missing ESP")?),
         )?;
         let _ = writeln!(out, "@@S packages\n@@P 50.0 Ubuntu · SquashFS");
-        run(
+        run_with_progress(
             Command::new("/usr/bin/unsquashfs").args([
-                "-no-progress",
+                "-percentage",
                 "-f",
                 "-d",
                 transaction::ROOT,
@@ -153,6 +218,8 @@ mod linux {
                 ";",
                 &prepared.image,
             ]),
+            true,
+            out,
             "cannot unpack Ubuntu filesystem",
         )?;
         transaction::check_mount(d)?;
@@ -181,7 +248,7 @@ mod linux {
                 text("layout_toggle"),
             ])
             .args(&prepared.packages);
-        run(&mut setup, "Ubuntu configuration failed")?;
+        run_with_progress(&mut setup, false, out, "Ubuntu configuration failed")?;
         crate::branding::apply(p, d, out)?;
         crate::postinstall::account(p, d, false, out)?;
         transaction::check_mount(d)?;
@@ -217,6 +284,24 @@ mod linux {
         )
     }
     #[test]
+    fn extraction_reports_only_real_forward_progress() {
+        let input = b"Parallel unsquashfs\n0\n10\n10\n9\n101\n@@P 100.0 OK\n50\r\n100\n";
+        let mut out = Vec::new();
+        progress(&input[..], true, &mut out).unwrap();
+        progress(
+            &b"FURROS_CONFIG_LOCALE\n99\nFURROS_CONFIG_BOOT\nFURROS_CONFIG_DEBS\n"[..],
+            false,
+            &mut out,
+        )
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let values: Vec<_> = text
+            .lines()
+            .map(|l| l.split_whitespace().nth(1).unwrap())
+            .collect();
+        assert_eq!(values, ["51.6", "58.0", "66.0", "66.6", "69.1"]);
+    }
+    #[test]
     fn gnome_installs_its_lock_screen_provider() {
         let p = crate::json!({"desktop":"gnome","offline":false,"apps":[]});
         let (session, packages) = selection(&p).unwrap();
@@ -229,16 +314,32 @@ mod linux {
         assert!(selection(&p).unwrap().1.is_empty());
         for desktop in crate::preflight::CATALOG["desktops"].as_array().unwrap() {
             p["desktop"] = desktop["id"].clone();
-            assert_eq!(selection(&p).is_ok(), desktop["id"] != "deepin", "{desktop}");
+            assert_eq!(
+                selection(&p).is_ok(),
+                desktop["id"] != "deepin",
+                "{desktop}"
+            );
         }
         p["desktop"] = crate::json!("xfce");
         p["live_apps"] = crate::json!(["office", "stream"]);
         assert_eq!(selection(&p).unwrap().1, ["libreoffice", "obs-studio"]);
         p["live_apps"] = crate::json!(["chat", "browser-chromium"]);
-        assert_eq!(selection(&p).unwrap().1, [
-            "fp:org.telegram.desktop", "fp:com.discordapp.Discord",
-            "no-firefox", "fp:org.chromium.Chromium"
-        ]);
+        assert_eq!(
+            selection(&p).unwrap().1,
+            [
+                "fp:org.telegram.desktop",
+                "fp:com.discordapp.Discord",
+                "fp:org.chromium.Chromium"
+            ]
+        );
+        p["desktop"] = crate::json!("kde");
+        p["live_apps"] = crate::json!([]);
+        assert_eq!(selection(&p).unwrap(), ("plasma", vec![]));
+        let online = crate::json!({"desktop":"xfce","offline":false,"apps":["browser-chromium"]});
+        assert_eq!(
+            selection(&online).unwrap().1,
+            ["no-firefox", "fp:org.chromium.Chromium"]
+        );
         p["live_apps"] = crate::json!(["--option"]);
         assert!(selection(&p).is_err());
     }

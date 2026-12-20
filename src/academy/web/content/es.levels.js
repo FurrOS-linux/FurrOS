@@ -757,7 +757,7 @@ window.CONTENT.es.levels = {
       intro: "Git, informes de fallos, la Arch Wiki y cómo ayudar a FurrOS.",
       lessons: [
         { title: "Git en cinco minutos", blocks: [
-          { cmd: "git clone https://github.com/Vitlikxbox/FurrOS.git && cd FurrOS", noRun: true },
+          { cmd: "git clone https://github.com/FurrOS-linux/FurrOS.git && cd FurrOS", noRun: true },
           { table: { head: ["Comando", "Qué hace"], rows: [
             ["<code>git status</code>", "Qué ha cambiado"], ["<code>git diff</code>", "Los cambios en sí"],
             ["<code>git add archivo</code>", "Prepararlo para guardar"], ["<code>git commit -m \"qué hice\"</code>", "Guardar una versión"],

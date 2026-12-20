@@ -24,7 +24,7 @@ from furros_academy import SHARE, detect_desktop, ui_lang  # noqa: E402
 STAYA = SHARE.parent / "furros-staya" / "names.txt"   # package furros-staya
 LINKS = [("furros.xyz", "https://furros.xyz"), ("Discord", "https://discord.gg/ZA3GuBYKwG"),
          ("Telegram", "https://t.me/FurrOS_Linux"), ("Boosty", "https://boosty.to/furroslinux"),
-         ("GitHub", "https://github.com/Vitlikxbox/FurrOS")]
+         ("GitHub", "https://github.com/FurrOS-linux/FurrOS")]
 
 T = {
     "ru": {"title": "О системе", "tabs": ("Система", "Стая", "Достижения"),

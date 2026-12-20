@@ -89,23 +89,34 @@ fn localize(root: &Path, lang: &str) -> Result<()> {
         "ru" => return Ok(()),
         "pl" => 1,
         "es" => 2,
+        "de" => 3,
         _ => 0,
     };
     for (name, src, translations) in [
         (
             "hypr/hyprlock.conf",
             "Привет, $USER 🐾",
-            ["Hi, $USER 🐾", "Cześć, $USER 🐾", "Hola, $USER 🐾"],
+            [
+                "Hi, $USER 🐾",
+                "Cześć, $USER 🐾",
+                "Hola, $USER 🐾",
+                "Hallo, $USER 🐾",
+            ],
         ),
         (
             "hypr/hyprlock.conf",
             "Пароль…",
-            ["Password…", "Hasło…", "Contraseña…"],
+            ["Password…", "Hasło…", "Contraseña…", "Passwort…"],
         ),
         (
             "wofi/config",
             "Найти приложение…",
-            ["Find an app…", "Znajdź aplikację…", "Buscar aplicación…"],
+            [
+                "Find an app…",
+                "Znajdź aplikację…",
+                "Buscar aplicación…",
+                "App suchen…",
+            ],
         ),
     ] {
         let path = format!("etc/skel/.config/{name}");
@@ -226,14 +237,22 @@ pub fn apply(p: &Value, devices: &Value, report: &mut impl Write) -> Result<()> 
     localize(root, lang)?;
     if !crate::ubuntu::active() {
         chroot(&["/usr/local/bin/furros-brand"])?;
+        // Production repositories own these files since 4.6. A compatibility
+        // image may intentionally use an older signed repository for QA.
         for (path, mode) in [
             ("usr/local/bin/furros-control-center", 0o755),
-            ("usr/share/applications/furros-control-center.desktop", 0o644),
+            (
+                "usr/share/applications/furros-control-center.desktop",
+                0o644,
+            ),
             ("usr/lib/furros/update-center/center.py", 0o755),
             ("usr/share/applications/furros-update-center.desktop", 0o644),
             ("etc/pacman.d/hooks/05-furros-snapshot.hook", 0o644),
             ("usr/lib/furros/snapshot-before-upgrade", 0o755),
         ] {
+            if root.join(path).is_file() {
+                continue;
+            }
             let contents =
                 fs::read(Path::new("/").join(path)).map_err(|_| "missing update center asset")?;
             defaults::write_file(root, path, &contents, Some(mode))

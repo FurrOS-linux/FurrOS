@@ -16,7 +16,7 @@ import furros_dl_update as updater
 
 def release(version, *, draft=False, prerelease=False, combined=False):
     namespace = "downloader-combined" if combined else "downloader"
-    prefix = "FurrOS-Downloader-4.3.2.1-4.5" if combined else "FurrOS-Downloader"
+    prefix = "FurrOS-Downloader-4.3.2.1-4.6" if combined else "FurrOS-Downloader"
     tag = f"{namespace}/v{version}"
     name = f"{prefix}-{version}.exe"
     return {"tag_name": tag, "draft": draft, "prerelease": prerelease, "assets": [{
@@ -146,7 +146,7 @@ class CombinedSignatureTests(unittest.TestCase):
         publisher = hashlib.sha256(certificate).hexdigest()
         info = {
             "certificate": base64.b64encode(certificate).decode(),
-            "name": "FurrOS-Downloader-4.3.2.1-4.5-2.0.0.exe",
+            "name": "FurrOS-Downloader-4.3.2.1-4.6-2.0.0.exe",
             "subject": "CN=Release publisher",
             "product": "FurrOS",
             "version": "2.0.0",

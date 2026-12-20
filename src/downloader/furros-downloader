@@ -30,18 +30,11 @@ def die(ru, en, *args):
     sys.exit(1)
 
 
-def human(n):
-    for unit in ("Б", "КБ", "МБ", "ГБ") if RU else ("B", "KB", "MB", "GB"):
-        if n < 1024 or unit in ("ГБ", "GB"):
-            return f"{n:.1f} {unit}" if unit not in ("Б", "B") else f"{n} {unit}"
-        n /= 1024
-
-
 def bar(label, done, total, speed=None):
     pct = done * 100 // total if total else 100
     fill = pct * 30 // 100
-    extra = f"  {human(speed)}/s" if speed else ""
-    print(f"\r  {label} [{'#' * fill}{'.' * (30 - fill)}] {pct:3d}%  {human(done)} / {human(total)}{extra}   ",
+    extra = f"  {core.human(speed, RU)}/s" if speed else ""
+    print(f"\r  {label} [{'#' * fill}{'.' * (30 - fill)}] {pct:3d}%  {core.human(done, RU)} / {core.human(total, RU)}{extra}   ",
           end="", flush=True)
 
 
@@ -56,17 +49,17 @@ def write_usb(iso, digest):
     size = os.path.getsize(iso)
     say("\nНайденные USB-диски (внутренние диски сюда не попадают):", "\nUSB disks found (internal disks are never listed):")
     for i, d in enumerate(disks, 1):
-        print(f"  {i}) {d['path']}  {human(int(d['size']))}  {(d.get('model') or '').strip()}")
+        print(f"  {i}) {d['path']}  {core.human(int(d['size']), RU)}  {(d.get('model') or '').strip()}")
     pick = input("Номер флешки (Enter — отмена): " if RU else "Stick number (Enter — cancel): ").strip()
     if not pick.isdigit() or not 1 <= int(pick) <= len(disks):
         say("Отменено, ISO сохранён.", "Cancelled, the ISO is kept.")
         return
     d = disks[int(pick) - 1]
     if int(d["size"]) < size:
-        die("Флешка {0} меньше образа ({1})", "Stick {0} is smaller than the image ({1})", d["path"], human(size))
+        die("Флешка {0} меньше образа ({1})", "Stick {0} is smaller than the image ({1})", d["path"], core.human(size, RU))
     name = os.path.basename(d["path"])
     say("\n⚠ ВСЁ на {0} ({1}, {2}) будет удалено.", "\n⚠ EVERYTHING on {0} ({1}, {2}) will be erased.",
-        d["path"], (d.get("model") or "").strip(), human(int(d["size"])))
+        d["path"], (d.get("model") or "").strip(), core.human(int(d["size"]), RU))
     if input(f"Чтобы продолжить, напиши {name}: " if RU else f"To continue, type {name}: ").strip() != name:
         say("Отменено, ISO сохранён.", "Cancelled, the ISO is kept.")
         return

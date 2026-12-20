@@ -182,7 +182,7 @@ window.FurrTerminal = (() => {
         if (!st.installed.has("sl")) return print(T.notFound.replace("{0}", "sl"), "c-err");
         print("      ====        ________                ___________\n  _D _|  |_______/        \\__I_I_____===__|_________|\n   |(_)---  |   H\\________/ |   |        =|___ ___|\n   /     |  |   H  |  |     |   |         ||_| |_||   🚂 choo choo", "c-ok");
       },
-      treat() { cmds.sudo(["pacman", "-Syu"]); },
+      treat() { cmds["furros-update"](); },
       "furros-update"() {
         print(T.upgraded, "c-ok");
         st.flags.updated = true;
@@ -207,7 +207,7 @@ window.FurrTerminal = (() => {
         if (/^-S/.test(op)) {
           if (!pk.length) return print(T.missing.replace("{0}", "pacman -S"), "c-err");
           for (const n of pk) {
-            if (!REPO[n]) { print(`error: target not found: ${n}`, "c-err"); continue; }
+            if (!Object.prototype.hasOwnProperty.call(REPO, n)) { print(`error: target not found: ${n}`, "c-err"); continue; }
             print(`resolving dependencies...\nPackages (1) ${n}-${REPO[n]}\n:: Proceed with installation? [Y/n] y\n(1/1) installing ${n}  [##################] 100%`, "c-dim");
             // the first install: explain the [Y/n] question newcomers meet in a real terminal
             if (!st.flags.ynShown && T.ynHint) { st.flags.ynShown = true; print(T.ynHint, "c-acc"); }
@@ -236,16 +236,33 @@ window.FurrTerminal = (() => {
     };
 
     if (C.apt) {
-      const packages = cmds.pacman;
       delete cmds.pacman;
       delete cmds.yay;
-      delete cmds.treat;
       cmds.apt = ([op, ...names], sudo) => {
         if (op === "search") {
           Object.keys(REPO).filter(n => n.includes(names[0] || "")).forEach(n => print(n + " " + (T.pkgDesc[n] || "")));
-        } else if (op === "install" || op === "remove") {
+        } else if (op === "install" || op === "remove" || op === "show") {
+          if (op !== "show" && !sudo) return print(T.needRoot, "c-err");
           if (!names.length) return print(T.missing.replace("{0}", "apt " + op), "c-err");
-          packages([op === "install" ? "-S" : "-R", ...names], sudo);
+          for (const n of names) {
+            if (!Object.prototype.hasOwnProperty.call(REPO, n)) {
+              print(`E: Unable to locate package ${n}`, "c-err");
+              continue;
+            }
+            if (op === "show") {
+              print(`Package: ${n}\nVersion: ${REPO[n]}\nDescription: ${T.pkgDesc[n] || n}`);
+            } else if (op === "install") {
+              print(`The following packages will be installed: ${n}\nContinue? [Y/n] y\nSetting up ${n} (${REPO[n]}) ...`, "c-dim");
+              if (!st.flags.ynShown && T.ynHint) { st.flags.ynShown = true; print(T.ynHint, "c-acc"); }
+              st.installed.add(n);
+              print(T.installed.replace("{0}", n), "c-ok");
+            } else if (st.installed.delete(n)) {
+              print(`Removing ${n} (${REPO[n]}) ...`, "c-dim");
+              if (n === "cowsay") st.flags.removedCowsay = true;
+            } else {
+              print(`Package ${n} is not installed`, "c-dim");
+            }
+          }
         } else if (op === "update" && sudo) {
           print("Reading package lists... Done", "c-ok");
         } else {
@@ -301,8 +318,12 @@ window.FurrTerminal = (() => {
       const [name, ...args] = argv;
       if (sudo && name === "rm" && args.some((x) => x === "/" || x === "/*")) { print(T.rmNo, "c-err"); return; }
       const fn = Object.prototype.hasOwnProperty.call(cmds, name) ? cmds[name] : null;
-      if (!fn) print(T.notFound.replace("{0}", name), "c-err");
-      else fn(args, sudo);
+      if (!fn) {
+        print(T.notFound.replace("{0}", name), "c-err");
+        paint();
+        return;
+      }
+      fn(args, sudo);
       if (!st.pending) after(argv, raw);
       paint();
     }

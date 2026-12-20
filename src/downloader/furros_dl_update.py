@@ -42,7 +42,7 @@ def release_namespace(combined):
 
 
 def asset_name(version, combined):
-    prefix = "FurrOS-Downloader-4.3.2.1-4.5" if combined else "FurrOS-Downloader"
+    prefix = "FurrOS-Downloader-4.3.2.1-4.6" if combined else "FurrOS-Downloader"
     return f"{prefix}-{version}.exe"
 
 

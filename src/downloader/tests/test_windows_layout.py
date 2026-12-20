@@ -12,7 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 try:
-    from PySide6.QtCore import QPoint
+    from PySide6.QtCore import QPoint, QSettings
     from PySide6.QtGui import QFont, QFontDatabase
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QPushButton
@@ -42,7 +42,7 @@ def exercise(expected_width, layout_cases):
     app.setFont(QFont("Nunito", 11))
     app.setStyleSheet(gui.QSS)
     app.setQuitOnLastWindowClosed(False)
-    args = SimpleNamespace(lang=None, no_intro=False, preview=True, demo=False, repo="test",
+    args = SimpleNamespace(lang=None, no_intro=False, preview=True, combined=True, demo=False, repo="test",
                            tag=None, sha256=None)
     identity = LocalImage("furros-offline-1.0-beta.4.3.2.1-x86_64.iso", "c" * 64, 4_872_208_384)
 
@@ -75,6 +75,7 @@ def exercise(expected_width, layout_cases):
         return page
 
     with patch.object(gui, "WINDOWS", True), \
+            patch.object(gui, "QSettings", return_value=QSettings("qa.ini", QSettings.IniFormat)), \
             patch.object(gui.core, "usb_disks", return_value=[
                 {"path": "Disk 7", "model": "QA USB", "size": 8 << 30},
             ]) as usb_scan, \
@@ -92,7 +93,24 @@ def exercise(expected_width, layout_cases):
             window.build = SimpleNamespace(title="FurrOS ISO · test", offline=True, has_offline=True,
                                            size=identity.size, pieces=[identity.name])
             window.pages["setup"].queue_scan = lambda: None
-            rendered(window, "setup")
+            setup = rendered(window, "setup")
+            setup.channels.setCurrentIndex(setup.channels.findData("preview"))
+            window.arch_build = SimpleNamespace(title="v1.0-beta.4.6-rc1", offline=True,
+                                                has_offline=True, size=identity.size, pieces=[identity.name])
+            window.ubuntu_build = SimpleNamespace(title="v1.0-beta.4.6-rc1", offline=True, base="ubuntu",
+                                                  offline_only=True, has_offline=True, size=3 << 30, pieces=["a"])
+            for base in ("ubuntu", "arch"):
+                setup.select_base(base)
+                QTest.qWait(60)
+                setup.build_found_tip(window.build)
+                assert setup.card.height() >= setup.card.heightForWidth(setup.card.width())
+                assert setup.bases.height() >= setup.bases.heightForWidth(setup.bases.width())
+                for button in setup.base_buttons.values():
+                    assert button.height() >= button.sizeHint().height()
+                for decoration in (setup.lapa, setup.bubble):
+                    if decoration.isVisible():
+                        assert not decoration.geometry().intersects(setup.card.geometry())
+                assert not window.page_frames["setup"].horizontalScrollBar().maximum()
             progress = rendered(window, "download")
             for stage in ("download", "join", "check", "write", "verify-usb"):
                 progress.on_progress(stage, 50, 100, 1000)
@@ -159,11 +177,11 @@ def exercise(expected_width, layout_cases):
 class WindowsLayoutTest(unittest.TestCase):
     def test_windows_work_areas_and_dpi(self):
         for width, height, dpi, language_codes in (
-                (1024, 768, 96, "ru"),
-                (1024, 708, 120, "ru,es"),
+                (1024, 768, 96, "ru,de,en"),
+                (1024, 708, 120, "ru,es,de"),
                 (800, 552, 120, "ru,pl"),
                 (1280, 800, 192, "ru"),
-                (800, 552, 144, "es")):
+                (800, 552, 144, "es,de")):
             with self.subTest(width=width, height=height, dpi=dpi), tempfile.TemporaryDirectory() as tmp:
                 cfg = {"screens": [{
                     "name": "qa", "x": 0, "y": 0, "width": width, "height": height,

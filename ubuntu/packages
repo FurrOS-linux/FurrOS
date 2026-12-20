@@ -8,6 +8,11 @@ amd64-microcode
 firmware-sof-signed
 initramfs-tools
 localechooser-data
+language-pack-de
+language-pack-en
+language-pack-es
+language-pack-pl
+language-pack-ru
 casper
 dbus-user-session
 libpam-systemd
@@ -29,6 +34,7 @@ cryptsetup-initramfs
 gdisk
 parted
 snapper
+btrfs-assistant
 # --- KDE Plasma 6 & SDDM (Qt6) ---
 plasma-desktop
 plasma-workspace
@@ -79,6 +85,7 @@ wireplumber
 rtkit
 alsa-utils
 bluez
+blueman
 ufw
 power-profiles-daemon
 gvfs
@@ -114,6 +121,7 @@ python3-pyside6.qtwidgets
 python3-pyside6.qtgui
 python3-pyside6.qtcore
 python3-pyside6.qtnetwork
+python3-pyside6.qtqml
 python3-pyside6.qtwebenginewidgets
 python3-pyside6.qtwebenginecore
 python3-pyside6.qtwebchannel

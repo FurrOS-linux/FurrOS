@@ -98,23 +98,77 @@ def run_app(app, timer):
         signal.signal(signal.SIGINT, previous)
 
 
+def fit_screen(window, width, height):
+    screen = window.screen()
+    if screen:
+        area = screen.availableGeometry()
+        width = min(width, max(320, area.width() - 24))
+        height = min(height, max(240, area.height() - 52))
+    window.resize(width, height)
+
+
+def needs_native_reader(root=Path("/")):
+    """Choose the Qt reader before Chromium tries to create its sandbox."""
+    if not LINUX:
+        return False
+    # Keep both Live desktops light enough to run alongside the installer.
+    if (root / "run/archiso").is_dir() or (root / "usr/share/furros/ubuntu-live").is_file():
+        return True
+    # On a restricted desktop WebEngine can abort the entire Python process
+    # before it emits a page failure. Do not relax the host's sandbox policy.
+    for setting, restricted in (
+        ("kernel/apparmor_restrict_unprivileged_userns", "1"),
+        ("kernel/unprivileged_userns_clone", "0"),
+        ("user/max_user_namespaces", "0"),
+    ):
+        try:
+            if (root / "proc/sys" / setting).read_text(encoding="ascii").strip() == restricted:
+                return True
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+    return False
+
+
 def main():
     mode = "keys" if "--keys" in sys.argv else ("welcome" if "--welcome" in sys.argv else "")
     url = build_url(mode)
     if "--browser" in sys.argv:
         return 0 if webbrowser.open(url) else 1
+    progress_path = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "furros" / "school.json"
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+
+    def native_window():
+        from academy_native import School
+        school = School(WEB, SHARE, progress_path, ui_lang(), detect_desktop(), terminal_cmd, mode)
+        fit_screen(school, 1130, 770)
+        school.show()
+        return school
+
+    def run_native():
+        app = QApplication(sys.argv)
+        app.setApplicationName("furros-academy")
+        app.setDesktopFileName("furros-academy")
+        school = native_window()
+        if "--screenshot" in sys.argv:
+            path = sys.argv[sys.argv.index("--screenshot") + 1]
+            QTimer.singleShot(500, lambda: app.exit(0 if school.grab().save(path) else 1))
+        return run_app(app, QTimer(app))
+
+    if "--native" in sys.argv or needs_native_reader() or (LINUX and os.geteuid() == 0):
+        return run_native()
     try:
-        from PySide6.QtCore import QIODevice, QObject, QSaveFile, QUrl, Slot, QTimer
+        from PySide6.QtCore import QIODevice, QObject, QSaveFile, QUrl, Slot
         from PySide6.QtGui import QIcon, QGuiApplication, QDesktopServices
         from PySide6.QtWebChannel import QWebChannel
         from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEngineSettings, QWebEnginePage, QWebEngineScript
         from PySide6.QtWebEngineWidgets import QWebEngineView
-        from PySide6.QtWidgets import QApplication, QMainWindow
+        from PySide6.QtWidgets import QMainWindow
     except ImportError as error:
-        print(f"furros-academy: Qt WebEngine is required ({error})", file=sys.stderr)
-        return 1
-
-    progress_path = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "furros" / "school.json"
+        print(f"furros-academy: using the Qt reader ({error})", file=sys.stderr)
+        return run_native()
 
     class Bridge(QObject):
         @Slot(str)
@@ -163,7 +217,7 @@ def main():
     win = QMainWindow()
     win.setWindowTitle("Школа Лапы · FurrOS")
     win.setWindowIcon(QIcon(str(SHARE / "furros-logo.png")))
-    win.resize(1280, 860)
+    fit_screen(win, 1280, 860)
     view = QWebEngineView()
     page = Page(profile, view)
     view.setPage(page)
@@ -198,6 +252,31 @@ def main():
                 app.exit(1)
 
         page.loadFinished.connect(after_load)
+    else:
+        # A failed renderer must not strand the student at a blank window.
+        # Both readers share the same progress file and practice exercises.
+        fallback = None
+        loaded = False
+
+        def recover_reader():
+            nonlocal fallback
+            if fallback is None and win.isVisible():
+                fallback = native_window()
+                win.close()
+
+        def on_load(ok):
+            nonlocal loaded
+            if ok:
+                loaded = True
+            elif not loaded:
+                QTimer.singleShot(0, recover_reader)
+
+        def on_exit(status, _code):
+            if status != QWebEnginePage.RenderProcessTerminationStatus.NormalTerminationStatus:
+                QTimer.singleShot(0, recover_reader)
+
+        page.loadFinished.connect(on_load)
+        page.renderProcessTerminated.connect(on_exit)
     view.setUrl(QUrl(url))
     return run_app(app, QTimer(app))
 

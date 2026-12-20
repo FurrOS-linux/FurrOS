@@ -177,7 +177,7 @@ jobs:
         id: package
         shell: pwsh
         run: |
-          $name = 'FurrOS-Downloader-4.3.2.1-4.5'
+          $name = 'FurrOS-Downloader-4.3.2.1-4.6'
           $signing = @{}
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             $version = (Get-Content src/downloader/VERSION.combined -Raw).Trim()
@@ -192,8 +192,10 @@ jobs:
             $name += "-$version"
           }
           New-Item -ItemType Directory images | Out-Null
+          $preview = (Get-Content tools/migration/preview-tag -Raw).Trim()
+          if ($preview -cnotmatch '^v1\.0-beta\.4\.6-rc[1-9][0-9]{0,3}$') { throw 'Invalid preview tag' }
           foreach ($base in 'arch', 'ubuntu', 'r4-live') {
-            $tag = if ($base -eq 'r4-live') { 'v1.0-beta.4.3.2.1-r4' } else { 'v1.0-beta.4.5' }
+            $tag = if ($base -eq 'r4-live') { 'v1.0-beta.4.3.2.1-r4' } else { $preview }
             $expected = @{
               'arch' = '583a39fbeb8f787ec4f693b7f34740770e98e307fb3c37b432b356742c5d692e'
               'ubuntu' = '9486c819957ad7439410589731bfcd53e2abbbebe7179bcc7fc7aa256a1a0ee2'
@@ -280,7 +282,7 @@ jobs:
         run: |
           if ($env:GITHUB_REF_NAME -cnotmatch '^downloader-combined/v(\d+\.\d+\.\d+)$') { throw 'Invalid version' }
           $version = $Matches[1]
-          $expected = "FurrOS-Downloader-4.3.2.1-4.5-$version.exe"
+          $expected = "FurrOS-Downloader-4.3.2.1-4.6-$version.exe"
           $files = @(Get-ChildItem signed -File -Recurse)
           if ($files.Count -ne 1 -or $files[0].Name -cne $expected) { throw 'Unexpected signing output' }
           $file = $files[0]
@@ -327,7 +329,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF_NAME" =~ ^downloader-combined/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          name="FurrOS-Downloader-4.3.2.1-4.5-${GITHUB_REF_NAME#downloader-combined/v}.exe"
+          name="FurrOS-Downloader-4.3.2.1-4.6-${GITHUB_REF_NAME#downloader-combined/v}.exe"
           sha256sum --check "$name.sha256"
           gh release create "$GITHUB_REF_NAME" "$name" "$name.sha256" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --latest=false --title "$name" --generate-notes

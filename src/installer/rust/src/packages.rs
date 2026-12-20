@@ -19,6 +19,7 @@ fn extend_bundle<'a>(
             "ru" => list.push("firefox-i18n-ru"),
             "es" => list.push("firefox-i18n-es-es"),
             "pl" => list.push("firefox-i18n-pl"),
+            "de" => list.push("firefox-i18n-de"),
             _ => (),
         }
     }

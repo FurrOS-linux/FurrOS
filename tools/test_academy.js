@@ -22,15 +22,51 @@ for (const apt of [false, true]) {
     assert.match(JSON.stringify(chapters), /sudo snapper -c root list/);
     assert.doesNotMatch(JSON.stringify(course), /pre\/post/);
     assert.match(JSON.stringify(chapters), /furros-update/);
+    const center = chapters.find(ch => ch.id === "updates").lessons[0].blocks
+      .filter(b => b.cmd === "furros-control-center --section updates");
+    assert.equal(center.length, 1);
+    assert.match(center[0].note, /4\.6/);
+    const packages = chapters.find(ch => ch.id === "packages").lessons[0].blocks;
+    for (const section of ["apps", "desktops"]) {
+      const guide = packages.filter(b => b.cmd === "furros-control-center --section " + section);
+      assert.equal(guide.length, 1);
+      assert.ok(guide[0].note.length > 50);
+    }
     if (apt) {
+      const all = course.chapters.concat(course.levels.pixie.chapters, course.levels.danyok.chapters);
+      assert.equal(all.length, 42);
+      assert.match(course.ui.q_update_d, /APT/);
+      assert.match(course.ui.q_update_d, /Flatpak/);
+      assert.match(course.ui.q_firewall_d, /UFW/);
+      // Old chapter identifiers are progress keys, not instructions.
+      const visible = JSON.stringify(course, (key, value) => key === "id" ? undefined : value);
+      assert.doesNotMatch(visible, /\b(pacman|AUR|snap-pac|yay|linux-lts|mkinitcpio|archlinux|arch-chroot|makepkg|Limine)\b/i);
+      for (const chapter of all) {
+        assert.ok(chapter.lessons.length > 0 && chapter.quiz.length > 0, chapter.id);
+        for (const item of chapter.quiz) {
+          assert.ok(item.q && item.a[item.ok], chapter.id);
+          assert.equal(new Set(item.a).size, item.a.length, chapter.id + " duplicate answers");
+        }
+      }
+      assert.match(visible, /apt-get -s install/);
+      assert.match(visible, /dpkg-deb --contents/);
+      assert.match(visible, /sudo dpkg --audit/);
+      assert.match(JSON.stringify(packages), /Flathub/);
+      assert.match(JSON.stringify(packages), /Xfce.*KDE Plasma.*Niri.*COSMIC/);
       assert.doesNotMatch(JSON.stringify(chapters), /pacman|\bAUR\b|\byay\b|archlinux/i);
       assert.match(JSON.stringify(chapters), /flatpak install/);
     }
     let pending, done;
     const noop = () => {};
-    const session = ctx.window.FurrTerminal.session("packages", course, noop, noop,
+    const printed = [];
+    const session = ctx.window.FurrTerminal.session("packages", course, text => printed.push(text), noop,
       (_, password, count) => { pending = password; done = count; }, noop);
+    session.run(apt ? "pacman -Ss cowsay" : "apt search cowsay");
+    assert.equal(done, 0);
+    printed.length = 0;
     if (apt) {
+      session.run("apt show gimp");
+      assert.match(printed.join("\n"), /Package: gimp/);
       session.run("sudo apt update");
       session.run("practice");
       assert.equal(done, 0);
@@ -41,6 +77,11 @@ for (const apt of [false, true]) {
       assert.equal(done, i + 1, lang + " " + line);
     });
     assert.equal(done, 5);
+    if (apt) {
+      assert.match(printed.join("\n"), /Setting up cowsay/);
+      assert.match(printed.join("\n"), /Removing cowsay/);
+      assert.doesNotMatch(printed.join("\n"), /pacman|AUR|\(1\/1\)|target not found/);
+    }
     console.log(lang, apt ? "Ubuntu" : "Arch", "OK");
   }
 }

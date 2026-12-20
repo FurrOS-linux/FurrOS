@@ -68,12 +68,17 @@ pub(super) fn mirrorlist(input: &str, version: &str) -> Result<String> {
     if urls.is_empty() {
         return Err("no usable project mirrors");
     }
-    if version == "1.0-beta.4.5"
+    if matches!(version, "1.0-beta.4.5" | "1.0-beta.4.6")
         && ["furros.xyz", "furros.ru", "furros.online"]
             .iter()
             .any(|host| urls.contains(&format!("https://{host}/repo/{version}/x86_64")))
     {
-        let backup = format!("https://github.com/FurrOS-linux/FurrOS/releases/download/v{version}");
+        let tag = if version == "1.0-beta.4.6" {
+            include_str!("../../../../tools/migration/preview-tag").trim()
+        } else {
+            "v1.0-beta.4.5"
+        };
+        let backup = format!("https://github.com/FurrOS-linux/FurrOS/releases/download/{tag}");
         if !urls.contains(&backup) {
             urls.push(backup);
         }
@@ -240,19 +245,24 @@ fn invalid_index_never_reaches_pacman() {
 }
 
 #[test]
-fn signed_backup_is_last_and_only_for_45_project_mirrors() {
-    let v = "1.0-beta.4.5";
+fn signed_backup_is_last_and_only_for_supported_project_mirrors() {
     let config = "Server = https://furros.ru/repo/x86_64";
-    let result = mirrorlist(config, v).unwrap();
-    assert_eq!(result.lines().count(), 2);
-    assert!(result.ends_with(
-        "Server = https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.5\n"
-    ));
-    assert_eq!(mirrorlist(&result, v).unwrap(), result);
-    assert!(!mirrorlist(config, "1.0-beta.4.3.2.1")
-        .unwrap()
-        .contains("github.com"));
-    assert!(!mirrorlist("Server = https://example.org/repo", v)
-        .unwrap()
-        .contains("github.com"));
+    for v in ["1.0-beta.4.5", "1.0-beta.4.6"] {
+        let result = mirrorlist(config, v).unwrap();
+        assert_eq!(result.lines().count(), 2);
+        let tag = result.lines().last().unwrap().rsplit('/').next().unwrap();
+        if v.ends_with(".6") {
+            let rc = tag.strip_prefix("v1.0-beta.4.6-rc").unwrap();
+            assert!((1..=9999).contains(&rc.parse::<usize>().unwrap()));
+        } else {
+            assert_eq!(tag, "v1.0-beta.4.5");
+        }
+        assert_eq!(mirrorlist(&result, v).unwrap(), result);
+        assert!(!mirrorlist(config, "1.0-beta.4.3.2.1")
+            .unwrap()
+            .contains("github.com"));
+        assert!(!mirrorlist("Server = https://example.org/repo", v)
+            .unwrap()
+            .contains("github.com"));
+    }
 }

@@ -47,7 +47,7 @@ window.CONTENT.en = {
     upgraded: "System updated! Every package is fresh ✨", installed: "Done! {0} is installed. Try running it.", ynHint: "🐾 pacman asked «Proceed with installation? [Y/n]». In a real terminal just press Enter: the capital Y means «yes» is the default answer. If it says [y/N], Enter means «no».",
     pacmanHelp: "Use: pacman -Ss (search), sudo pacman -S (install), sudo pacman -R (remove), sudo pacman -Syu (update)",
     yaySandbox: "yay works just like pacman, but also with AUR packages. There's no AUR in the sandbox.",
-    sudoPrompt: "[sudo] password for furry:", sudoEmpty: "sudo: no password was provided", noExit: "You can't leave the sandbox, but you can just keep scrolling 😉",
+    sudoPrompt: "[sudo] Type a practice word, never your real password:", sudoEmpty: "sudo: no password was provided", noExit: "You can't leave the sandbox, but you can just keep scrolling 😉",
     allDone: "All missions complete! Great job 🦴",
     pkgDesc: { cowsay: "A talking cow in the terminal", sl: "A train for people who mistype ls", cmatrix: "The Matrix in your terminal",
       gimp: "Image editor", steam: "Valve's game store", firefox: "Web browser", lolcat: "Rainbow text", htop: "Process viewer",
@@ -266,6 +266,8 @@ window.CONTENT.en = {
             ["Which package owns a file", "<code>pacman -Qo /path/to/file</code>"],
           ] } },
           { cmd: "sudo pacman -S gimp", note: "Example: install the GIMP image editor." },
+          { cmd: "furros-control-center --section apps", note: "In FurrOS 4.6, Apps shows what’s already installed. Search for a program and check its source before installing it." },
+          { cmd: "furros-control-center --section desktops", note: "To try another desktop, install it here, sign out and choose the new session on the login screen. Your previous session stays available." },
         ] },
         { title: "Practice", blocks: [
           { terminal: "packages" },
@@ -295,6 +297,7 @@ window.CONTENT.en = {
           { p: "FurrOS is a “rolling release”: no big yearly versions, the system updates a little every day. The best rhythm is to update <b>once a week</b>." },
           { p: "On Arch, furros-update runs a full pacman upgrade, then checks the AUR via yay and Flatpak apps if those tools are installed." },
           { cmd: "furros-update" },
+          { cmd: "furros-control-center --section updates", note: "In FurrOS 4.6 you can also open Updates in the Control Center. Review the list of packages before you confirm installation." },
           { p: "Under the hood it's plain pacman:" },
           { cmd: "sudo pacman -Syu" },
           { ul: [

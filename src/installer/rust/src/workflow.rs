@@ -20,6 +20,14 @@ pub(crate) fn lock() -> Result<std::fs::File> {
     Ok(file)
 }
 pub fn start(interactive: bool, dry: bool) -> Result<()> {
+    // The graphical frontend reads stdout. Report failures during validation,
+    // device checks and lock acquisition through the same protocol as install errors.
+    run(interactive, dry).inspect_err(|e| {
+        let _ = writeln!(io::stdout().lock(), "@@E {e}");
+    })
+}
+
+fn run(interactive: bool, dry: bool) -> Result<()> {
     if !cfg!(target_os = "linux") {
         return Err("Linux required");
     }
@@ -63,7 +71,7 @@ pub fn start(interactive: bool, dry: bool) -> Result<()> {
         if dry { " · dry run" } else { "" }
     );
     drop(plan);
-    let result = if dry {
+    if dry {
         session.preview(&mut out)
     } else {
         #[cfg(target_os = "linux")]
@@ -76,10 +84,7 @@ pub fn start(interactive: bool, dry: bool) -> Result<()> {
                 input: &mut input,
             },
         )
-    };
-    result.inspect_err(|e| {
-        let _ = writeln!(out, "@@E {e}");
-    })
+    }
 }
 
 #[cfg(test)]

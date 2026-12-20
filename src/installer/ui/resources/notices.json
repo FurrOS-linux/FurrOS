@@ -1,0 +1,308 @@
+{
+    "Репозиторий Ubuntu доступен.": {
+        "en": "The Ubuntu repository is reachable.",
+        "es": "El repositorio de Ubuntu está disponible.",
+        "pl": "Repozytorium Ubuntu jest dostępne.",
+        "de": "Das Ubuntu-Repository ist erreichbar."
+    },
+    "Поиск города": {
+        "en": "Search for a city",
+        "es": "Buscar una ciudad",
+        "pl": "Wyszukaj miasto",
+        "de": "Stadt suchen"
+    },
+    "Ничего не найдено": {
+        "en": "No matches",
+        "es": "Sin resultados",
+        "pl": "Brak wyników",
+        "de": "Keine Treffer"
+    },
+    "Проверить сеть снова": {
+        "en": "Check connection again",
+        "es": "Volver a comprobar la conexión",
+        "pl": "Sprawdź połączenie ponownie",
+        "de": "Verbindung erneut prüfen"
+    },
+    "Убрать дополнения, требующие сети": {
+        "en": "Remove extras that need a connection",
+        "es": "Quitar los extras que necesitan conexión",
+        "pl": "Usuń dodatki wymagające połączenia",
+        "de": "Extras mit Internetbedarf abwählen"
+    },
+    "Подробности проверки дисков": {
+        "en": "Disk check details",
+        "es": "Detalles de la comprobación de discos",
+        "pl": "Szczegóły sprawdzania dysków",
+        "de": "Details zur Laufwerksprüfung"
+    },
+    "Потеряна связь с установщиком. Проверь журнал перед повтором.": {
+        "en": "Lost contact with the installer. Check the log before trying again.",
+        "es": "Se perdió la conexión con el instalador. Consulta el registro antes de volver a intentarlo.",
+        "pl": "Utracono połączenie z instalatorem. Sprawdź dziennik przed ponowną próbą.",
+        "de": "Verbindung zum Installationsprogramm verloren. Prüfe vor dem nächsten Versuch das Protokoll."
+    },
+    "Дополнительные программы из репозиториев Ubuntu можно установить через apt.": {
+        "en": "You can install more software from the Ubuntu repositories with apt.",
+        "pl": "Dodatkowe programy z repozytoriów Ubuntu można zainstalować przez apt.",
+        "es": "Puedes instalar más programas de los repositorios de Ubuntu con apt.",
+        "de": "Weitere Programme aus den Ubuntu-Paketquellen kannst du mit apt installieren."
+    },
+    "Chromium и приложения из Flathub загрузятся после установки при подключении к сети.": {
+        "en": "Chromium and apps from Flathub will download after installation when online.",
+        "pl": "Chromium i aplikacje z Flathub zostaną pobrane po instalacji po połączeniu z siecią.",
+        "es": "Chromium y las aplicaciones de Flathub se descargarán después de instalar el sistema cuando haya conexión.",
+        "de": "Chromium und die Apps von Flathub werden nach der Installation heruntergeladen, sobald du online bist."
+    },
+    "Сборка, Python, Node.js, rustup и VS Code из Flathub.": {
+        "en": "Build tools, Python, Node.js, rustup and VS Code from Flathub.",
+        "pl": "Narzędzia kompilacji, Python, Node.js, rustup i VS Code z Flathub.",
+        "es": "Herramientas de compilación, Python, Node.js, rustup y VS Code de Flathub.",
+        "de": "Entwicklungswerkzeuge, Python, Node.js, rustup und VS Code von Flathub."
+    },
+    "Lutris, Wine, GameMode, MangoHud, Gamescope и Steam из Flathub.": {
+        "en": "Lutris, Wine, GameMode, MangoHud, Gamescope and Steam from Flathub.",
+        "pl": "Lutris, Wine, GameMode, MangoHud, Gamescope i Steam z Flathub.",
+        "es": "Lutris, Wine, GameMode, MangoHud, Gamescope y Steam de Flathub.",
+        "de": "Lutris, Wine, GameMode, MangoHud, Gamescope und Steam von Flathub."
+    },
+    "Telegram и Discord из Flathub.": {
+        "en": "Telegram and Discord from Flathub.",
+        "pl": "Telegram i Discord z Flathub.",
+        "es": "Telegram y Discord de Flathub.",
+        "de": "Telegram und Discord von Flathub."
+    },
+    "Предыдущая установка прошла проверку. Перед перезагрузкой проверь в терминале, что её разделы размонтированы.": {
+        "en": "The previous installation passed verification. Open a terminal and check that its volumes have been released before rebooting.",
+        "pl": "Poprzednia instalacja przeszła weryfikację. Przed ponownym uruchomieniem sprawdź, czy jej woluminy odmontowano.",
+        "es": "La instalación anterior pasó la verificación. Comprueba que sus volúmenes estén desmontados antes de reiniciar.",
+        "de": "Die letzte Installation wurde erfolgreich geprüft. Kontrolliere vor dem Neustart im Terminal, ob alle zugehörigen Partitionen ausgehängt sind."
+    },
+    "Предыдущая установка прошла проверку, разделы размонтированы. Можно загрузить FurrOS.": {
+        "en": "The previous installation passed verification and its volumes were released. You can reboot into FurrOS.",
+        "pl": "Poprzednia instalacja przeszła weryfikację. Możesz uruchomić FurrOS.",
+        "es": "La instalación anterior pasó la verificación. Puedes iniciar FurrOS.",
+        "de": "Die letzte Installation wurde erfolgreich geprüft. Alle Partitionen wurden ausgehängt. Du kannst jetzt FurrOS starten."
+    },
+    "Сжатие Windows было прервано. Проверь файловую систему NTFS и разметку перед установкой.": {
+        "en": "Windows resizing was interrupted. Check the NTFS filesystem and partition layout before installing.",
+        "pl": "Przerwano zmniejszanie partycji Windows. Przed instalacją sprawdź system plików NTFS i układ partycji.",
+        "es": "Se interrumpió la reducción de Windows. Comprueba el sistema de archivos NTFS y las particiones antes de instalar.",
+        "de": "Die Verkleinerung der Windows-Partition wurde unterbrochen. Prüfe vor der Installation das NTFS-Dateisystem und die Partitionierung."
+    },
+    "Установка прервалась на этапе работы с диском. Проверь разметку и файловые системы перед повторной установкой.": {
+        "en": "Installation was interrupted during disk changes. Check the partition layout and filesystems before installing again.",
+        "pl": "Przerwano zmiany na dysku. Sprawdź partycje i systemy plików przed ponowną instalacją.",
+        "es": "Se interrumpieron los cambios en el disco. Comprueba las particiones y los sistemas de archivos antes de reinstalar.",
+        "de": "Die Installation wurde beim Ändern der Partitionen unterbrochen. Prüfe die Partitionierung und die Dateisysteme vor dem nächsten Versuch."
+    },
+    "Проверить размонтирование и завершить без переустановки": {
+        "en": "Check unmounts and finish without reinstalling",
+        "es": "Comprobar el desmontaje y finalizar sin reinstalar",
+        "pl": "Sprawdź odmontowanie i zakończ bez ponownej instalacji",
+        "de": "Aushängen prüfen und ohne Neuinstallation abschließen"
+    },
+    "Возможно, здесь установлена Windows": {
+        "en": "Possible Windows installation",
+        "pl": "Możliwa instalacja Windows",
+        "es": "Posible instalación de Windows",
+        "de": "Hier könnte Windows installiert sein"
+    },
+    "Найдены метки FurrOS. Проверь существующую установку перед форматированием.": {
+        "en": "FurrOS partition or filesystem labels found. Check the existing installation before formatting.",
+        "pl": "Znaleziono etykiety FurrOS. Sprawdź istniejącą instalację przed formatowaniem.",
+        "es": "Se detectaron etiquetas de FurrOS. Revisa la instalación existente antes de formatear.",
+        "de": "Es wurden FurrOS-Partitionen oder -Dateisysteme erkannt. Prüfe die vorhandene Installation vor dem Formatieren."
+    },
+    "Язык установщика": {
+        "en": "Installer language",
+        "pl": "Język instalatora",
+        "es": "Idioma del instalador",
+        "de": "Sprache des Installationsprogramms"
+    },
+    "Сжимаю раздел Windows. Не выключай компьютер.": {
+        "en": "Shrinking Windows. Keep power connected.",
+        "pl": "Zmniejszam partycję Windows. Nie wyłączaj komputera.",
+        "es": "Reduciendo la partición de Windows. No apagues el equipo.",
+        "de": "Die Windows-Partition wird verkleinert. Schalte den Computer nicht aus."
+    },
+    "Читаю базы пакетов ISO": {
+        "en": "Loading package lists from the ISO",
+        "pl": "Wczytuję listy pakietów z obrazu ISO",
+        "es": "Leyendo las listas de paquetes de la ISO",
+        "de": "Paketlisten vom ISO-Image laden"
+    },
+    "Проверяю контрольные суммы пакетов": {
+        "en": "Checking package checksums",
+        "pl": "Sprawdzam sumy kontrolne pakietów",
+        "es": "Verificando las sumas de los paquetes",
+        "de": "Prüfsummen der Pakete prüfen"
+    },
+    "Проверяю подписи пакетов": {
+        "en": "Verifying package signatures",
+        "pl": "Sprawdzam podpisy pakietów",
+        "es": "Verificando las firmas de los paquetes",
+        "de": "Paketsignaturen prüfen"
+    },
+    "Подготавливаю систему Ubuntu": {
+        "en": "Preparing Ubuntu",
+        "pl": "Przygotowuję Ubuntu",
+        "es": "Preparando Ubuntu",
+        "de": "Ubuntu vorbereiten"
+    },
+    "Распаковываю систему с образа Ubuntu": {
+        "en": "Unpacking the Ubuntu system image",
+        "pl": "Rozpakowuję system z obrazu Ubuntu",
+        "es": "Descomprimiendo la imagen de Ubuntu",
+        "de": "Ubuntu-Systemabbild entpacken"
+    },
+    "Проверяю место для установки": {
+        "en": "Checking available installation space",
+        "pl": "Sprawdzam dostępne miejsce",
+        "es": "Comprobando el espacio disponible",
+        "de": "Verfügbaren Speicherplatz prüfen"
+    },
+    "Установка уже запущена. Вернись в первое окно и дождись завершения.": {
+        "en": "An installation is in progress. Return to the first window and wait for it to finish.",
+        "pl": "Instalacja już trwa. Wróć do pierwszego okna i poczekaj na zakończenie.",
+        "es": "Ya hay una instalación en curso. Vuelve a la primera ventana y espera a que termine.",
+        "de": "Eine Installation läuft bereits. Wechsle zum ersten Fenster und warte, bis sie fertig ist."
+    },
+    "Не удалось скачать пакеты Ubuntu. Проверь подключение или убери дополнения. Разметка ещё не менялась.": {
+        "en": "Ubuntu package download failed. Check your connection or remove extras. Partitioning has not started.",
+        "pl": "Nie udało się pobrać pakietów Ubuntu. Sprawdź połączenie lub usuń dodatki. Układ partycji nie został zmieniony.",
+        "es": "No se pudieron descargar los paquetes de Ubuntu. Comprueba la red o quita los extras. El particionado aún no ha comenzado.",
+        "de": "Ubuntu-Pakete konnten nicht geladen werden. Prüfe die Verbindung oder wähle Extras ab. Die Partitionierung hat noch nicht begonnen."
+    },
+    "Не удалось прочитать образ Ubuntu. Проверь контрольную сумму ISO и установочный носитель.": {
+        "en": "Cannot read the Ubuntu image. Verify the ISO checksum and the installation medium.",
+        "pl": "Nie można odczytać obrazu Ubuntu. Sprawdź sumę kontrolną ISO i nośnik instalacyjny.",
+        "es": "No se puede leer la imagen de Ubuntu. Comprueba la suma de la ISO y el medio de instalación.",
+        "de": "Das Ubuntu-Image ist nicht lesbar. Prüfe die ISO-Prüfsumme und das Installationsmedium."
+    },
+    "Диск изменился или больше недоступен. Обнови список и заново выбери разделы.": {
+        "en": "The disk changed or became unavailable. Refresh the list and reselect the partitions.",
+        "pl": "Dysk zmienił się lub jest niedostępny. Odśwież listę i ponownie wybierz partycje.",
+        "es": "El disco cambió o ya no está disponible. Actualiza la lista y vuelve a elegir las particiones.",
+        "de": "Das Laufwerk wurde geändert oder ist nicht mehr verfügbar. Aktualisiere die Liste und wähle die Partitionen erneut aus."
+    },
+    "Проверь разметку и NTFS перед повтором. Не форматируй и не удаляй разделы.": {
+        "en": "Check the layout and NTFS before retrying. Do not format or delete partitions.",
+        "pl": "Przed kolejną próbą sprawdź układ partycji i NTFS. Nie formatuj ani nie usuwaj partycji.",
+        "es": "Comprueba las particiones y NTFS antes de reintentar. No borres ni formatees particiones.",
+        "de": "Prüfe vor einem neuen Versuch die Partitionierung und NTFS. Formatiere oder lösche keine Partitionen."
+    },
+    "Технические подробности": {
+        "en": "Technical details",
+        "pl": "Szczegóły techniczne",
+        "es": "Detalles técnicos",
+        "de": "Technische Details"
+    },
+    "Не удалось настроить загрузку Ubuntu. Сохрани журнал и проверь EFI-раздел перед перезагрузкой.": {
+        "en": "Could not configure Ubuntu boot. Save the log and check the EFI partition before restarting.",
+        "pl": "Nie udało się skonfigurować rozruchu Ubuntu. Zapisz dziennik i sprawdź partycję EFI przed ponownym uruchomieniem.",
+        "es": "No se pudo configurar el arranque de Ubuntu. Guarda el registro y comprueba la partición EFI antes de reiniciar.",
+        "de": "Der Ubuntu-Start konnte nicht eingerichtet werden. Sichere das Protokoll und prüfe vor dem Neustart die EFI-Partition."
+    },
+    "Для выбранных программ не хватает места. Выбери раздел побольше или убери часть программ.": {
+        "en": "There is not enough space for the selected apps. Choose a larger partition or remove some apps.",
+        "pl": "Brakuje miejsca na wybrane aplikacje. Wybierz większą partycję lub usuń część aplikacji.",
+        "es": "Falta espacio para las aplicaciones seleccionadas. Elige una partición mayor o desmarca algunas aplicaciones.",
+        "de": "Für die ausgewählten Programme reicht der Speicherplatz nicht aus. Wähle eine größere Partition oder weniger Programme."
+    },
+    "Не удалось настроить Ubuntu. Сохрани журнал и проверь сообщения о пакетах и диске.": {
+        "en": "Ubuntu setup failed. Save the log and check the package and disk messages.",
+        "pl": "Konfiguracja Ubuntu nie powiodła się. Zapisz dziennik i sprawdź komunikaty o pakietach i dysku.",
+        "es": "No se pudo configurar Ubuntu. Guarda el registro y revisa los mensajes sobre los paquetes y el disco.",
+        "de": "Ubuntu konnte nicht eingerichtet werden. Speichere das Protokoll und prüfe die Meldungen zu Paketen und Datenträgern."
+    },
+    "Программы с ISO доступны без интернета. Пакеты APT скачаются до разметки диска, а приложения из Flathub — после установки, когда появится сеть.": {
+        "en": "Apps on the ISO work offline. APT packages download before partitioning. Flathub apps download once the installed system goes online.",
+        "pl": "Programy z ISO działają bez sieci. Pakiety APT zostaną pobrane przed podziałem dysku, a aplikacje z Flathub po nawiązaniu połączenia w zainstalowanym systemie.",
+        "es": "Las aplicaciones de la ISO funcionan sin conexión. Se descargarán los paquetes APT antes de particionar el disco y las aplicaciones de Flathub cuando el sistema instalado se conecte a internet.",
+        "de": "Programme auf der ISO sind offline verfügbar. APT-Pakete werden vor der Partitionierung geladen, Flathub-Apps nach der Installation bei bestehender Internetverbindung."
+    },
+    "На ISO": {
+        "en": "On ISO",
+        "pl": "Na ISO",
+        "es": "En la ISO",
+        "de": "Auf der ISO"
+    },
+    "После установки · Flathub": {
+        "en": "After installation · Flathub",
+        "pl": "Po instalacji · Flathub",
+        "es": "Tras instalar · Flathub",
+        "de": "Nach der Installation · Flathub"
+    },
+    "Нужна сеть · APT": {
+        "en": "Internet required · APT",
+        "pl": "Wymaga sieci · APT",
+        "es": "Requiere internet · APT",
+        "de": "Internet erforderlich · APT"
+    },
+    "Без интернета можно установить Xfce или KDE Plasma. Для других рабочих столов понадобится интернет.": {
+        "en": "You can install Xfce or KDE Plasma offline. Other desktops need an internet connection.",
+        "es": "Puedes instalar Xfce o KDE Plasma sin conexión. Los demás escritorios necesitan internet.",
+        "pl": "Xfce i KDE Plasma można zainstalować bez internetu. Pozostałe środowiska wymagają połączenia z siecią.",
+        "de": "Xfce und KDE Plasma kannst du offline installieren. Für andere Desktops brauchst du eine Internetverbindung."
+    },
+    "Установить с ISO без интернета · Xfce или KDE Plasma": {
+        "en": "Install offline from the ISO · Xfce or KDE Plasma",
+        "es": "Instalar sin conexión desde la ISO · Xfce o KDE Plasma",
+        "pl": "Instalacja offline z obrazu ISO · Xfce lub KDE Plasma",
+        "de": "Offline vom ISO-Abbild installieren · Xfce oder KDE Plasma"
+    },
+    "Подключись к Wi-Fi или вставь кабель Ethernet. Xfce и KDE Plasma можно установить и без сети.": {
+        "en": "Connect to Wi-Fi or plug in an Ethernet cable. You can also install Xfce or KDE Plasma offline.",
+        "es": "Conéctate a una red wifi o enchufa un cable Ethernet. También puedes instalar Xfce o KDE Plasma sin conexión.",
+        "pl": "Połącz się z Wi-Fi lub podłącz kabel Ethernet. Xfce i KDE Plasma można też zainstalować bez internetu.",
+        "de": "Verbinde dich mit dem WLAN oder schließe ein Netzwerkkabel an. Xfce und KDE Plasma lassen sich auch offline installieren."
+    },
+    "Для установки рядом с Windows нужен диск с разметкой GPT.": {
+        "en": "Installing alongside Windows requires a GPT disk.",
+        "pl": "Instalacja obok Windows wymaga dysku z tablicą GPT.",
+        "es": "Para instalar junto a Windows necesitas un disco GPT.",
+        "de": "Für die Installation neben Windows ist ein GPT-Datenträger erforderlich."
+    },
+    "Не удалось прочитать свободные области диска. Обнови список дисков.": {
+        "en": "Could not read the unallocated space. Refresh the disk list.",
+        "pl": "Nie udało się odczytać nieprzydzielonego miejsca. Odśwież listę dysków.",
+        "es": "No se pudo leer el espacio sin asignar. Actualiza la lista de discos.",
+        "de": "Der nicht zugeordnete Speicher konnte nicht ermittelt werden. Aktualisiere die Laufwerksliste."
+    },
+    "Установщик не сжимает разделы BitLocker. Освободи не менее 20 ГиБ через «Управление дисками» в Windows.": {
+        "en": "The installer cannot shrink BitLocker volumes. Free up at least 20 GiB in Windows Disk Management.",
+        "pl": "Instalator nie zmniejsza woluminów BitLocker. Zwolnij co najmniej 20 GiB w narzędziu Zarządzanie dyskami w Windows.",
+        "es": "El instalador no reduce volúmenes BitLocker. Libera al menos 20 GiB en Administración de discos de Windows.",
+        "de": "Der Installer verkleinert keine BitLocker-Volumes. Gib mindestens 20 GiB in der Windows-Datenträgerverwaltung frei."
+    },
+    "Безопасное сжатие NTFS не подтверждено. Проверь диск в Windows, полностью выключи компьютер и повтори проверку.": {
+        "en": "NTFS could not be verified for safe resizing. Check the disk in Windows, shut down fully and try again.",
+        "pl": "Nie można potwierdzić, czy zmniejszenie NTFS jest bezpieczne. Sprawdź dysk w Windows, całkowicie wyłącz komputer i spróbuj ponownie.",
+        "es": "No se pudo confirmar que sea seguro reducir NTFS. Comprueba el disco en Windows, apaga el equipo por completo y vuelve a intentarlo.",
+        "de": "Die NTFS-Partition lässt sich möglicherweise nicht sicher verkleinern. Prüfe den Datenträger in Windows, fahre den PC vollständig herunter und versuche es erneut."
+    },
+    "Нужна непрерывная свободная область от 20 ГиБ. Сейчас подходящего места нет.": {
+        "en": "You need at least 20 GiB of contiguous unallocated space. No suitable region was found.",
+        "pl": "Potrzeba co najmniej 20 GiB ciągłego, nieprzydzielonego miejsca. Nie znaleziono takiego obszaru.",
+        "es": "Se necesitan al menos 20 GiB de espacio contiguo sin asignar. No se encontró espacio suficiente.",
+        "de": "Es werden mindestens 20 GiB zusammenhängender, nicht zugeordneter Speicher benötigt. Es wurde kein passender Bereich gefunden."
+    },
+    "Выбери раздел EFI для меню загрузки. Установщик сохранит его содержимое.": {
+        "en": "Choose an EFI partition for the boot menu. Its contents will be preserved.",
+        "pl": "Wybierz partycję EFI dla menu rozruchu. Jej zawartość zostanie zachowana.",
+        "es": "Elige una partición EFI para el menú de arranque. Se conservará su contenido.",
+        "de": "Wähle die EFI-Partition für das Startmenü aus. Ihr Inhalt bleibt erhalten."
+    },
+    "Раздел EFI будет использован без форматирования.": {
+        "en": "The EFI partition will be used without formatting.",
+        "pl": "Partycja EFI będzie użyta bez formatowania.",
+        "es": "Se usará la partición EFI sin formatearla.",
+        "de": "Die EFI-Partition wird ohne Formatierung verwendet."
+    },
+    "Выбери раздел NTFS и размер для FurrOS. Для Windows останется запас не менее 10 ГиБ.": {
+        "en": "Choose an NTFS partition and the size for FurrOS. At least 10 GiB of headroom will be reserved for Windows.",
+        "pl": "Wybierz partycję NTFS i rozmiar dla FurrOS. Dla Windows pozostanie co najmniej 10 GiB zapasu.",
+        "es": "Elige la partición NTFS y el tamaño para FurrOS. Windows conservará un margen de al menos 10 GiB.",
+        "de": "Wähle die NTFS-Partition und die Größe für FurrOS. Für Windows bleiben mindestens 10 GiB als Reserve."
+    }
+}

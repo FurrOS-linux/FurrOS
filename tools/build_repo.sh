@@ -67,6 +67,7 @@ package() {
     done < "$startdir/paths"
     # Executables can lose their mode in a Windows checkout.
     find "$pkgdir" \( -path '*/usr/local/bin/*' -o -path '*/usr/lib/furros/ssh-setup' \
+        -o -path '*/usr/lib/furros/snapshot-before-upgrade' \
         -o -path '*/usr/lib/systemd/user-environment-generators/*' \
         -o -path '*/etc/grub.d/11_furros_safe_graphics' -o -path '*/etc/grub.d/45_furros_power' \) -type f -exec chmod 755 {} +
     find "$pkgdir" -name '*.py' -type f -exec sh -c 'head -c2 "$1" | grep -q "#!" && chmod 755 "$1"' _ {} \;
@@ -77,13 +78,21 @@ package() {
 EOF
 }
 
+package_arch() {
+    # The control center is a native Rust executable.
+    case $1 in
+        furros-branding) echo x86_64 ;;
+        *) echo any ;;
+    esac
+}
+
 generated_metadata() {
     local name=$1 dep
     local -a info
     mapfile -t info < "$B/plan/$name/metadata"
     printf 'pkgname=%s\npkgver=%s\npkgrel=%s\npkgdesc=%q\n' \
         "$name" "${info[0]}" "${info[1]}" "${info[2]}"
-    printf 'arch=(any)\nurl="https://furros.xyz"\nlicense=(GPL-3.0-or-later)\n'
+    printf 'arch=(%s)\nurl="https://furros.xyz"\nlicense=(GPL-3.0-or-later)\n' "$(package_arch "$name")"
     printf 'depends=('
     for dep in "${info[@]:3}"; do printf ' %q' "$dep"; done
     printf ')\n'
@@ -167,12 +176,14 @@ done < "$B/plan/packages"
 # ---------------------------------------------------------------- build, sign, index
 build_package() {
     local d=$1
+    local packager=${PACKAGER:-'FurrOS <community-build@furros.invalid>'}
     if (( EUID == 0 )); then
         chown -R "$builder": "$d"
-        (cd "$d" && runuser -u "$builder" -- env -u GNUPGHOME PKGDEST="$d" \
+        (cd "$d" && runuser -u "$builder" -- env -u GNUPGHOME PKGDEST="$d" PACKAGER="$packager" \
             makepkg --nosign --nodeps --noconfirm >/dev/null)
     else
-        (cd "$d" && env -u GNUPGHOME PKGDEST="$d" makepkg --nosign --nodeps --noconfirm >/dev/null)
+        (cd "$d" && env -u GNUPGHOME PKGDEST="$d" PACKAGER="$packager" \
+            makepkg --nosign --nodeps --noconfirm >/dev/null)
     fi
 }
 
@@ -223,7 +234,7 @@ while IFS= read -r name; do
     build_package "$d"
     mapfile -t details < "$B/plan/$name/metadata"
     expected_version=${details[0]}-${details[1]}
-    archive=$d/$name-$expected_version-any.pkg.tar.zst
+    archive=$d/$name-$expected_version-$(package_arch "$name").pkg.tar.zst
     if [[ ! -f $archive || -L $archive || $(pacman -Qp -- "$archive") != "$name $expected_version" ]]; then
         echo "Expected newly built archive for $name $expected_version" >&2
         exit 1

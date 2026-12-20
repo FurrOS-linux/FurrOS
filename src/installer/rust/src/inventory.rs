@@ -129,6 +129,13 @@ fn furros_signatures(disk: &Value) -> bool {
         })
 }
 
+fn disk_path(row: &Value) -> Option<&str> {
+    if row["type"] != "disk" || row["size"].as_u64().unwrap_or(0) == 0 {
+        return None;
+    }
+    super::plan::device(&row["path"]).ok()
+}
+
 pub fn scan(diagnostics: bool) -> Result<Value> {
     let recovery = super::recovery::status()?;
     let keep_windows = super::keep_windows::detect()?;
@@ -159,9 +166,9 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
         .as_array()
         .ok_or("missing disk inventory")?
     {
-        if row["type"] != "disk" {
+        let Some(path) = disk_path(row) else {
             continue;
-        }
+        };
         if live(row, &source) {
             live_media = true;
             continue;
@@ -176,7 +183,6 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
         {
             continue;
         }
-        let path = super::plan::device(&row["path"])?;
         let Some(seq) = output("blockdev", &["--getdiskseq", path]) else {
             unavailable = true;
             continue;
@@ -208,6 +214,7 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
                 && row["pttype"] == "gpt"
                 && part["fstype"] == "ntfs"
                 && !windows_reserved(part)
+                && gap.is_some()
                 && free < disk::MIN
                 && size >= 30 << 30
                 && output("ntfs-3g.probe", &["--readwrite", dev]).is_some()
@@ -227,7 +234,7 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
             }
             parts.push(item);
         }
-        disks.push(json!({"path":path,"seq":seq,"model":row["model"],"tran":row["tran"],"size":row["size"],"gpt":row["pttype"]=="gpt","free":free,"gap":gap,"parts":parts,"read_only_parts":read_only_parts,"windows":windows,"windows_layout":windows_layout(row),"furros_signatures":furros_signatures(row)}));
+        disks.push(json!({"path":path,"seq":seq,"model":row["model"],"tran":row["tran"],"size":row["size"],"gpt":row["pttype"]=="gpt","free":free,"gap_unavailable":row["pttype"]=="gpt" && gap.is_none(),"gap":gap,"parts":parts,"read_only_parts":read_only_parts,"windows":windows,"windows_layout":windows_layout(row),"furros_signatures":furros_signatures(row)}));
     }
     if diagnostics {
         Ok(
@@ -241,6 +248,24 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn casper_swap_and_empty_card_readers_do_not_appear_as_install_disks() {
+        let rows = json!([
+            {"type":"disk","path":"/dev/zram0","size":(48u64 << 30),"fstype":"swap"},
+            {"type":"disk","path":"/dev/ram15","size":(48u64 << 30)},
+            {"type":"disk","path":"/dev/sda","size":0},
+            {"type":"disk","path":"/dev/vda","size":(48u64 << 30)},
+            {"type":"part","path":"/dev/vda2","size":(40u64 << 30)}
+        ]);
+        let paths: Vec<_> = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(disk_path)
+            .collect();
+        assert_eq!(paths, ["/dev/vda"]);
+    }
+
     #[test]
     fn windows_entry_requires_microsoft_loader_on_the_selected_efi_partition() {
         let id = "198129d7-0801-41b4-8828-c200b3a67406";

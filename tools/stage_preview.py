@@ -1,16 +1,19 @@
-"""Prepare immutable FurrOS 4.5 preview assets in a new directory outside Git."""
+"""Prepare immutable FurrOS 4.6 preview assets in a new directory outside Git."""
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import shutil
 import tempfile
 
 import release_downloads as downloads
+from migration.channel_46 import preview_tag
 
-VERSION = "1.0-beta.4.5"
+VERSION = "1.0-beta.4.6"
+PART_BYTES = 700 * 1024**2
 
 
-def split(image, output, limit=700 * 1024**2):
+def split(image, output, limit=PART_BYTES):
     if not 0 < limit < 2**31:
         raise ValueError("Invalid part size")
     checksum = image.with_suffix(".iso.sha256")
@@ -43,15 +46,74 @@ def split(image, output, limit=700 * 1024**2):
     shutil.copyfile(signature, output / signature.name)
 
 
-def prepare(bundle, destination, keyring):
+def piece_hashes(paths, limit=PART_BYTES):
+    """Keep enough trusted information to resume downloads without the GitHub API."""
+    digests = []
+    for i, path in enumerate(paths):
+        size = path.stat().st_size
+        if not 0 < size <= limit or (i + 1 < len(paths) and size != limit):
+            raise ValueError(f"Unexpected size of ISO part {path.name}")
+        with path.open("rb") as stream:
+            digests.append(hashlib.file_digest(stream, "sha256").hexdigest())
+    return digests
+
+
+def range_samples(paths, size, limit=PART_BYTES):
+    """Sample three non-overlapping 4 KiB ranges of the verified split image."""
+    samples = []
+    for offset in (32768, size // 3, 2 * size // 3):
+        index, start = divmod(offset, limit)
+        # A sample near a boundary must not be truncated at the end of a part.
+        start = min(start, paths[index].stat().st_size - 4096)
+        if start < 0:
+            raise ValueError("ISO part is too small for a mirror sample")
+        with paths[index].open("rb") as stream:
+            stream.seek(start)
+            sample = stream.read(4096)
+        if len(sample) != 4096:
+            raise ValueError("Incomplete ISO sample")
+        samples.append([index * limit + start, hashlib.sha256(sample).hexdigest()])
+    return samples
+
+
+def image_pins(stage, tag):
+    """Derive the downloader pins from the exact parts verified by table()."""
+    pins = {"tag": tag}
+    sizes = {4865916928, 2445475840}  # R4b images in the combined downloader
+    for prefix in ("furros", "furros-offline", "furros-ubuntu"):
+        image = f"{prefix}-{VERSION}-x86_64.iso"
+        paths = downloads.parts(stage, image, preview=True)
+        size = sum(p.stat().st_size for p in paths)
+        if size in sizes or not 1024**3 <= size < 100_000_000_000:
+            raise ValueError(f"Invalid or ambiguous install media size for {image}")
+        sizes.add(size)
+        name = image + (".ubuntu.sha256" if prefix == "furros-ubuntu" else ".sha256")
+        digest = (stage / name).read_text(encoding="ascii").split()[0]
+        pins[image] = {"length": size, "sha256": digest, "parts": piece_hashes(paths),
+                       "samples": range_samples(paths, size)}
+    return pins
+
+
+def prepare(bundle, destination, keyring, *, candidate=None, manifest=None):
+    if candidate is not None and candidate != preview_tag():
+        raise ValueError("Select the update feed tag in tools/migration/preview-tag before building the ISOs")
     if destination.exists() or destination.resolve().is_relative_to(downloads.ROOT.resolve()):
         raise ValueError("Choose a new staging directory outside the source tree")
+    if manifest is not None and (not candidate or manifest.suffix != ".json"
+                                 or manifest.exists() or manifest.is_symlink()
+                                 or manifest.resolve().is_relative_to(destination.resolve())):
+        raise ValueError("Choose a new, separate JSON manifest and specify --tag")
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         stage = Path(tmp) / "assets"
         stage.mkdir()
         for prefix in ("furros", "furros-offline", "furros-ubuntu"):
             split(bundle / f"{prefix}-{VERSION}-x86_64.iso", stage)
-        result = downloads.table(stage, VERSION, keyring, preview=True)
+        result = downloads.table(stage, VERSION, keyring, preview=True, candidate=candidate)
+        if manifest is not None:
+            pins = image_pins(stage, candidate)
+            with manifest.open("x", encoding="utf-8", newline="\n") as out:
+                json.dump(pins, out, indent=2)
+                out.write("\n")
         stage.rename(destination)
     return result
 
@@ -61,5 +123,8 @@ if __name__ == "__main__":
     parser.add_argument("bundle", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--keyring", type=Path, required=True)
+    parser.add_argument("--tag", help="Candidate tag, including the -rcN suffix")
+    parser.add_argument("--manifest", type=Path, help="Write verified ISO pins for the Windows downloader")
     args = parser.parse_args()
-    print(prepare(args.bundle, args.destination, args.keyring))
+    print(prepare(args.bundle, args.destination, args.keyring.resolve(strict=True),
+                  candidate=args.tag, manifest=args.manifest))

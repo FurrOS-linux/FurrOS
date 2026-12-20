@@ -1,13 +1,15 @@
 """Install the Casper image on a scratch GPT disk, then boot it without the ISO."""
+import argparse
 from pathlib import Path
-import shutil
 import sys
 import tempfile
 
 import pexpect
+import qa_guest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import qemu_smoke
+import qa_fixed
 
 # Inject an observer only into the installed guest after the installer has
 # finished. Keep the EFI partition, boot order and installed kernel untouched.
@@ -16,14 +18,15 @@ udevadm settle
 lsblk -bno NAME,FSTYPE,SIZE /dev/vda
 # The small ESP layout may also have an ext4 /boot. Inspect only the
 # larger data partition and verify the installed OS before writing to it.
-root=$(lsblk -blnpo NAME,FSTYPE,SIZE /dev/vda | awk '$2=="ext4" && $3>4294967296{print $1}')
-test "$root" = /dev/vda4 || test "$root" = /dev/vda5
-mount "$root" /run/qa-data
+root=$(lsblk -blnpo NAME,FSTYPE,SIZE /dev/vda | awk '$2=="QA_FS" && $3>4294967296{print $1}')
+case "$root" in QA_ROOTS) ;; *) exit 2 ;; esac
+mkdir -p /run/qa-data
+mount QA_OPTIONS "$root" /run/qa-data
 test -x /run/qa-data/usr/local/bin/furros-control-center
 units=/run/qa-data/etc/systemd/system
 cat > "$units/furqa.service" <<'UNIT'
 [Unit]
-After=local-fs.target
+After=local-fs.target ufw.service
 [Service]
 Type=oneshot
 TimeoutStartSec=300
@@ -37,72 +40,118 @@ ln -s ../furqa.service "$units/multi-user.target.wants/furqa.service"
 cat > /run/qa-data/etc/furqa.sh <<'CHECK'
 set -eu
 trap 'echo QA_FAILED' ERR
-test "$(findmnt -no FSTYPE /)" = ext4
+test "$(findmnt -no FSTYPE /)" = QA_FS
 id furqa
-test -d /sys/firmware/efi
+QA_FIRMWARE
+QA_EXTRAS
 test -x /usr/local/bin/furros-control-center
+dpkg-query -S /usr/local/bin/furros-control-center | grep -q '^furros-branding:'
+test ! -f /usr/share/furros/ubuntu-live
+test ! -f /etc/sudoers.d/00-furros-live
+grep -qx ENABLED=yes /etc/ufw/ufw.conf
+systemctl is-enabled --quiet ufw.service
+systemctl is-active --quiet ufw.service
+LC_ALL=C /usr/sbin/ufw status | grep -Fx 'Status: active'
+echo FURROS_UFW_OK
+test ! -e /home/furqa/.config/autostart/furros-installer.desktop
+test -s /usr/share/furros/build-version
+if [ -d /sys/firmware/efi ] && [ -f /etc/furros/furrboot-esp ]; then
+    /etc/kernel/postinst.d/zz-furrboot
+    grep -qs '^linux ' /boot/efi/loader/entries/*.conf
+    echo FURROS_KERNEL_HOOK_OK
+fi
+test "$(sed -n 's/^FURROS_VERSION=//p' /etc/os-release | tr -d '\"')" = "$(cat /usr/share/furros/build-version)"
 audit=$(dpkg --audit)
 test -z "$audit"
 """ + qemu_smoke.GREETER + """
 echo FURROS_DISK_BOOT_OK
+systemctl --no-block poweroff
 CHECK
 sync
 umount /run/qa-data
 """
 
 
-def check(iso, casper, output, tmp):
-    disk = tmp / "target.raw"
-    with disk.open("xb") as f:
-        f.truncate(40 * 1024**3)
-    firmware = Path("/usr/share/OVMF")
-    nvram = tmp / "vars.fd"
-    shutil.copyfile(firmware / "OVMF_VARS_4M.fd", nvram)
-    args = [
-        "-accel", "kvm", "-cpu", "host", "-m", "5120", "-smp", "2",
-        "-nodefaults", "-display", "none", "-device", "VGA",
-        "-serial", "stdio", "-nic", "none", "-no-reboot",
-        "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={firmware}/OVMF_CODE_4M.fd",
-        "-drive", f"if=pflash,unit=1,format=raw,file={nvram}",
-        "-drive", f"if=none,id=target,format=raw,file={disk}",
-        "-device", "virtio-blk-pci,drive=target,serial=FURROSQA",
-    ]
+def check(iso, casper, output, tmp, case, template):
+    bios = case == "bios"
+    fixed = case == "fixed"
+    btrfs = case == "btrfs"
+    plasma = case == "kde"
+    fs = "btrfs" if btrfs else "ext4"
+    firmware_check = "test ! -d /sys/firmware/efi" if bios else "test -d /sys/firmware/efi"
+    extras = """
+test "$(findmnt -no FSROOT /)" = /@
+mountpoint -q /.snapshots
+test -x /usr/bin/btrfs-assistant
+test -x /usr/bin/blueman-manager
+test -x /usr/bin/orca
+test -s /etc/snapper/configs/root
+snapper --no-dbus -c root list
+systemctl is-enabled snapper-cleanup.timer
+echo FURROS_BTRFS_OK
+""" if btrfs else ""
+    if plasma:
+        extras = """
+test -s /usr/share/wayland-sessions/plasma.desktop
+test -x /usr/bin/firefox
+test -x /usr/bin/startplasma-wayland
+grep -qx 'org.chromium.Chromium' /var/lib/furros/flatpak-queue
+grep -qx 'Session=plasma.desktop' /etc/sddm.conf.d/furros.conf
+systemctl is-enabled furros-apps.service
+test "$(systemctl show furros-apps.service -p Type --value)" = exec
+"""
+    observer = (OBSERVER.replace("QA_FS", fs)
+                .replace("QA_ROOTS", "/dev/vda3" if bios else "/dev/vda4|/dev/vda5")
+                .replace("QA_OPTIONS", "-o subvol=@" if btrfs else "")
+                .replace("QA_FIRMWARE", firmware_check)
+                .replace("QA_EXTRAS", extras))
+    if plasma:
+        # An automatic Plasma session replaces the greeter.
+        observer = observer.replace(qemu_smoke.GREETER, """
+for attempt in {1..100}; do
+    if pgrep -u furqa -x plasmashell >/dev/null; then break; fi
+    sleep 2
+done
+sleep 5
+pgrep -u furqa -x plasmashell
+echo FURROS_PLASMA_OK
+""")
+    boot = qa_guest.machine(tmp, output, bios=bios, fixed=fixed)
     script = tmp / "install.sh"
-    plan = qemu_smoke.install(True, alongside="free", ubuntu=True)
-    script.write_text("set -eu\ntest -d /sys/firmware/efi\nudevadm settle\n" + plan + OBSERVER)
-    live = [
-        "-device", "virtio-scsi-pci,id=scsi",
-        "-drive", f"if=none,id=medium,file={iso},media=cdrom,format=raw,readonly=on",
-        "-device", "scsi-cd,bus=scsi.0,drive=medium",
-        "-kernel", str(casper / "vmlinuz"), "-initrd", str(casper / "initrd"),
-        "-append", "boot=casper noprompt console=tty0 console=ttyS0,115200n8 "
-        "systemd.debug_shell=ttyS0 systemd.mask=serial-getty@ttyS0.service",
-        "-fw_cfg", f"name=opt/furros/check,file={script}",
-    ]
-
-    def boot(extra):
-        return pexpect.spawn("qemu-system-x86_64", args + extra, encoding="utf-8",
-                             codec_errors="replace", timeout=1200, logfile=output)
-
-    with boot(live) as vm:
-        vm.expect(r"root@[^\r\n]+[#] ")
-        vm.sendline("timeout 180 bash -c 'until systemctl is-active --quiet display-manager; "
-                    "do sleep 2; done' && modprobe qemu_fw_cfg && "
-                    "bash /sys/firmware/qemu_fw_cfg/by_name/opt/furros/check/raw; "
-                    "printf '\\nFURROS_INSTALL_RESULT=%s\\n' \"$?\"")
-        vm.expect(r"\nFURROS_INSTALL_RESULT=([0-9]+)\r*\n")
-        status = vm.match[1]
-        vm.sendline("systemctl poweroff")
-        vm.expect(pexpect.EOF, timeout=180)
-        if status != "0":
-            raise RuntimeError("Ubuntu installation or partition verification failed")
+    if fixed:
+        plan = qa_fixed.stage(template, iso.stat().st_size)
+    else:
+        alongside = {"bios": None, "free": "free", "btrfs": "shrink", "kde": "free"}[case]
+        applications = ("snapshots", "a11y", "bluetooth") if btrfs else ()
+        if plasma:
+            applications = ("browser-chromium",)
+        plan = qemu_smoke.install(
+            True, alongside=alongside, ubuntu=True, filesystem=fs,
+            desktop="kde" if plasma else "xfce", applications=applications,
+        ) + observer
+    script.write_text(f"set -eu\n{firmware_check}\nudevadm settle\n" + plan)
+    qa_guest.install(boot, iso, casper, script, template)
+    if fixed:
+        with boot(qa_fixed.install_from_ram(tmp, script, observer)) as vm:
+            if vm.expect(["FURROS_RAM_INSTALL_OK", "QA_FAILED"], timeout=1800):
+                raise RuntimeError("Ubuntu fixed-disk Live or installation failed")
+            vm.expect(pexpect.EOF, timeout=180)
     with boot([]) as vm:
         if vm.expect(["FURROS_DISK_BOOT_OK", "QA_FAILED"], timeout=480):
             raise RuntimeError("Installed Ubuntu system failed checks")
-    print("Ubuntu offline install, NTFS and ESP preservation and first UEFI boot passed.")
+        vm.expect(pexpect.EOF, timeout=180)
+    print(f"Ubuntu offline installation and first boot passed ({case}, {fs}).")
 
 
 if __name__ == "__main__":
-    image, kernel_dir, log = map(Path, sys.argv[1:])
-    with tempfile.TemporaryDirectory() as work, log.open("a", encoding="utf-8") as stream:
-        check(image, kernel_dir, stream, Path(work))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", type=Path)
+    parser.add_argument("kernel_dir", type=Path)
+    parser.add_argument("log", type=Path)
+    parser.add_argument("--case", choices=("free", "btrfs", "bios", "fixed", "kde"), default="free")
+    parser.add_argument("--template", type=Path)
+    args = parser.parse_args()
+    if (args.case == "fixed") != bool(args.template):
+        parser.error("--case fixed requires --template ubuntu.efi")
+    with tempfile.TemporaryDirectory() as work, args.log.open("a", encoding="utf-8") as stream:
+        check(args.image, args.kernel_dir, stream, Path(work), args.case, args.template)

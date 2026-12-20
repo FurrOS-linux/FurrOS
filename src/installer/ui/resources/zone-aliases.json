@@ -1,0 +1,197 @@
+{
+  "America/Chicago": [
+    "чикаго"
+  ],
+  "America/Los_Angeles": [
+    "лос-анджелес",
+    "лос_анджелес",
+    "los_ángeles"
+  ],
+  "America/Mexico_City": [
+    "мехико",
+    "ciudad_de_méxico"
+  ],
+  "America/New_York": [
+    "нью-йорк",
+    "нью_йорк",
+    "nowy_jork",
+    "nueva_york"
+  ],
+  "Asia/Almaty": [
+    "алматы",
+    "алма-ата"
+  ],
+  "Asia/Anadyr": [
+    "анадырь"
+  ],
+  "Asia/Baku": [
+    "баку"
+  ],
+  "Asia/Barnaul": [
+    "барнаул"
+  ],
+  "Asia/Chita": [
+    "чита"
+  ],
+  "Asia/Dubai": [
+    "дубай",
+    "dubaj",
+    "dubái"
+  ],
+  "Asia/Irkutsk": [
+    "иркутск"
+  ],
+  "Asia/Kamchatka": [
+    "камчатка"
+  ],
+  "Asia/Krasnoyarsk": [
+    "красноярск"
+  ],
+  "Asia/Magadan": [
+    "магадан"
+  ],
+  "Asia/Novokuznetsk": [
+    "новокузнецк"
+  ],
+  "Asia/Novosibirsk": [
+    "новосибирск"
+  ],
+  "Asia/Omsk": [
+    "омск"
+  ],
+  "Asia/Sakhalin": [
+    "сахалин"
+  ],
+  "Asia/Seoul": [
+    "сеул",
+    "seul",
+    "seúl"
+  ],
+  "Asia/Shanghai": [
+    "шанхай",
+    "schanghai",
+    "szanghaj"
+  ],
+  "Asia/Srednekolymsk": [
+    "среднеколымск"
+  ],
+  "Asia/Tashkent": [
+    "ташкент"
+  ],
+  "Asia/Tbilisi": [
+    "тбилиси"
+  ],
+  "Asia/Tokyo": [
+    "токио",
+    "tokio"
+  ],
+  "Asia/Tomsk": [
+    "томск"
+  ],
+  "Asia/Ust-Nera": [
+    "усть-нера"
+  ],
+  "Asia/Vladivostok": [
+    "владивосток"
+  ],
+  "Asia/Yakutsk": [
+    "якутск"
+  ],
+  "Asia/Yekaterinburg": [
+    "екатеринбург"
+  ],
+  "Asia/Yerevan": [
+    "ереван"
+  ],
+  "Europe/Astrakhan": [
+    "астрахань"
+  ],
+  "Europe/Berlin": [
+    "берлин",
+    "berlín"
+  ],
+  "Europe/Istanbul": [
+    "стамбул",
+    "estambul",
+    "stambuł"
+  ],
+  "Europe/Kaliningrad": [
+    "калининград"
+  ],
+  "Europe/Kirov": [
+    "киров"
+  ],
+  "Europe/Kyiv": [
+    "киев",
+    "київ",
+    "kiev",
+    "kijów"
+  ],
+  "Europe/London": [
+    "лондон",
+    "londres",
+    "londyn"
+  ],
+  "Europe/Madrid": [
+    "мадрид",
+    "madryt"
+  ],
+  "Europe/Minsk": [
+    "минск",
+    "мінск"
+  ],
+  "Europe/Moscow": [
+    "москва",
+    "санкт-петербург",
+    "петербург",
+    "moskau",
+    "moskwa",
+    "moscú"
+  ],
+  "Europe/Paris": [
+    "париж",
+    "parís",
+    "paryż"
+  ],
+  "Europe/Prague": [
+    "прага",
+    "praha",
+    "praga",
+    "prag"
+  ],
+  "Europe/Rome": [
+    "рим",
+    "roma",
+    "rom",
+    "rzym"
+  ],
+  "Europe/Samara": [
+    "самара"
+  ],
+  "Europe/Saratov": [
+    "саратов"
+  ],
+  "Europe/Ulyanovsk": [
+    "ульяновск"
+  ],
+  "Europe/Vienna": [
+    "вена",
+    "wien",
+    "viena",
+    "wiedeń"
+  ],
+  "Europe/Volgograd": [
+    "волгоград"
+  ],
+  "Europe/Warsaw": [
+    "варшава",
+    "warszawa",
+    "warschau",
+    "varsovia"
+  ],
+  "Europe/Zurich": [
+    "цюрих",
+    "zürich",
+    "zurych"
+  ]
+}

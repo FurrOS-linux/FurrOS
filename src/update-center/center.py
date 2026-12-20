@@ -13,7 +13,7 @@ UPDATER = "/usr/local/bin/furros-update"
 CENTER = "/usr/lib/furros/update-center/center.py"
 SNAPPER = "/usr/bin/snapper"
 BTRFS_ASSISTANT = "/usr/share/applications/btrfs-assistant.desktop"
-MIGRATION = "https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4"
+MIGRATION = "https://github.com/FurrOS-linux/FurrOS/tree/main/tools/migration"
 EFI_VARS = Path("/sys/firmware/efi/efivars")
 LOADER_GUID = "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"
 BOOTCTL = "/usr/bin/bootctl"
@@ -150,7 +150,7 @@ COPY = {
     "check": ("&Check for updates", "&Проверить обновления"),
     "install": ("&Open update in terminal", "&Открыть обновление в терминале"),
     "guide": ("&Recovery and rollback", "&Восстановление и откат"),
-    "migration_link": ("Migration release instructions", "Инструкция к выпуску мигратора"),
+    "migration_link": ("Migration instructions", "Инструкция по переходу на новую версию"),
     "working": ("Reading system configuration…", "Проверка настроек системы…"),
     "checking": ("Checking available updates…", "Проверка доступных обновлений…"),
     "root": ("Open the update center from a regular desktop account.",

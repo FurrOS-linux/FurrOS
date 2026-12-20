@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -56,9 +57,24 @@ class DownloadTests(unittest.TestCase):
             stage_preview.split(image, stage, 4)
             pieces = downloads.parts(stage, name, True)
             self.assertEqual([x.stat().st_size for x in pieces], [4, 4, 2])
+            self.assertEqual(stage_preview.piece_hashes(pieces, 4),
+                             [hashlib.sha256(x.read_bytes()).hexdigest() for x in pieces])
+            with self.assertRaises(ValueError):
+                stage_preview.piece_hashes(pieces[::-1], 4)
             self.assertEqual(b"".join(x.read_bytes() for x in pieces), image.read_bytes())
             self.assertEqual(len(list(stage.glob("*.sha256"))), 1)
             self.assertTrue((stage / (name + ".sig")).exists())
+
+    def test_sample_at_part_boundary_reads_only_verified_bytes(self):
+        data = bytes(range(251)) * 640
+        parts = [self.folder / str(i) for i in range(3)]
+        chunk_size = 54_000
+        for i, path in enumerate(parts):
+            path.write_bytes(data[i * chunk_size:(i+1) * chunk_size])
+        samples = stage_preview.range_samples(parts, len(data), chunk_size)
+        self.assertEqual(len({offset for offset, _ in samples}), 3)
+        for offset, digest in samples:
+            self.assertEqual(digest, hashlib.sha256(data[offset:offset+4096]).hexdigest())
 
     def test_preview_rejects_bad_hash_without_publishing(self):
         name = f"furros-{stage_preview.VERSION}-x86_64.iso"
@@ -69,6 +85,18 @@ class DownloadTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "checksum mismatch"):
             stage_preview.prepare(self.folder, dest, "unused")
         self.assertFalse(dest.exists())
+
+    def test_46_candidate_has_its_own_links_and_pins(self):
+        tag = "v1.0-beta.4.6-rc2"
+        with patch.object(downloads, "verify", return_value=[Path("asset.part1")]) as verify:
+            table = downloads.table(self.folder, stage_preview.VERSION, "keyring", preview=True, candidate=tag)
+            self.assertEqual(table.count("/" + tag + "/asset.part1"), 3)
+            self.assertEqual(verify.call_count, 3)
+            for bad in (tag.replace("4.6", "4.5"), "v1.0-beta.4.6-rc0", tag + "/foo"):
+                with self.assertRaises(ValueError):
+                    downloads.table(self.folder, stage_preview.VERSION, "keyring", preview=True, candidate=bad)
+        with self.assertRaisesRegex(ValueError, "separate JSON manifest"):
+            stage_preview.prepare(self.folder, self.folder / "result", "unused", manifest=self.folder / "pins.json")
 
     def test_45_all_editions(self):
         with patch.object(downloads, "verify", return_value=[]) as verify:
@@ -116,10 +144,53 @@ class DownloadTests(unittest.TestCase):
 
 
 class GuestPlanTests(unittest.TestCase):
+    def test_guest_scan_accepts_only_the_scratch_disk(self):
+        scratch = {"path": "/dev/vda", "parts": [], "size": 40 << 30, "seq": 7}
+        cases = [
+            ([], "/dev/vda", False),
+            ([scratch, {"path": "/dev/zram0"}], "/dev/vda", False),
+            ([scratch, {"path": "/dev/sdb"}], "/dev/vda", False),
+            ([scratch], "/dev/sda", False),
+            ([scratch], "/dev/vda", True),
+        ]
+        for disks, target, valid in cases:
+            plan = json.dumps({"disk": target, "mode": "whole"})
+            with (
+                self.subTest(disks=disks, target=target),
+                patch("sys.argv", ["confirm", "test-backend"]),
+                patch("sys.stdin", io.StringIO(plan)),
+                patch("sys.stdout", new_callable=io.StringIO) as output,
+                patch("sys.stderr", new_callable=io.StringIO),
+                patch("subprocess.check_output", return_value=json.dumps(disks)),
+            ):
+                if valid:
+                    exec(qemu_smoke.CONFIRM_TARGET, {})
+                    self.assertEqual(json.loads(output.getvalue())["confirmed_devices"], {target: [7, None, 40 << 30]})
+                else:
+                    with self.assertRaisesRegex(SystemExit, "Unexpected guest disk"):
+                        exec(qemu_smoke.CONFIRM_TARGET, {})
+
+    def test_both_live_desktops_start_real_windows(self):
+        for base in ("arch", "ubuntu"):
+            script = qemu_smoke.live_session(base)
+            subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+            self.assertIn("set -- " + base, script)
+            self.assertIn("window.is_viewable()", script)
+            self.assertIn("furros-control-center", script)
+            self.assertIn("FURROS_LIVE_UI_OK", script)
+
     def plan(self, *args, **kwargs):
         script = qemu_smoke.install(*args, **kwargs)
         subprocess.run(["bash", "-n"], input=script, text=True, check=True)
         return json.loads(script.split("<<'PLAN'\n")[1].split("\nPLAN")[0]), script
+
+    def test_qa_units_fit_firmware_and_run_from_ram(self):
+        for key, unit in qemu_smoke.TEST_UNITS:
+            data = f"io.systemd.credential:{key}={unit}".encode()
+            self.assertLessEqual(len(data), 255)
+        self.assertIn("Wants=qa.service", dict(qemu_smoke.TEST_UNITS)["systemd.unit-dropin.multi-user.target"])
+        self.assertIn("cat /sys/firmware/qemu_fw_cfg/", qemu_smoke.UNIT)
+        self.assertIn("bash /run/qa", qemu_smoke.UNIT)
 
     def test_fixed_iso_boot(self):
         stage = qemu_smoke.stage_fixed_iso(4909891584)

@@ -32,6 +32,11 @@ STOCK_43_LIST = LEGACY_LIST.replace(b'1.0-beta.4.3', b'1.0-beta.4.2')
 STABLE_LIST = b"".join(
     f"Server = https://furros.{zone}/repo/x86_64\n".encode() for zone in ("xyz", "online", "ru")
 )
+# Fresh installs pin the mirrors in finish(), outside the package database.
+# pacman may keep the file intact even after upgrading furros-mirrorlist.
+PINNED_LISTS = tuple(STABLE_LIST.replace(b"/repo/x86_64", f"/repo/{v}/x86_64".encode())
+                     for v in (LEGACY_TARGET, SOURCE))
+PRIOR_LISTS = (LEGACY_LIST, STOCK_43_LIST, *PINNED_LISTS)
 
 
 def expire_indexes(sync):
@@ -48,7 +53,7 @@ def refresh_mirrors(path, check, sync=None):
     if path.is_symlink() or not path.is_file():
         return
     original = path.read_bytes()
-    if original not in (LEGACY_LIST, STOCK_43_LIST):
+    if original not in PRIOR_LISTS:
         return
     backup = path.with_name(path.name + ".before-r4b")
     exists = backup.exists() or backup.is_symlink()
@@ -163,7 +168,7 @@ def main():
             return
         # Pacman may replace an unmodified stock list itself during the upgrade.
         stock = (not MIRRORLIST.is_symlink() and MIRRORLIST.is_file()
-                 and MIRRORLIST.read_bytes() == STOCK_43_LIST)
+                 and MIRRORLIST.read_bytes() in PRIOR_LISTS)
         subprocess.run(["pacman", "-U", "--needed", *paths], check=True)
         if current() != expected:
             raise RuntimeError("Проверьте версии пакетов и журнал /var/log/pacman.log.")

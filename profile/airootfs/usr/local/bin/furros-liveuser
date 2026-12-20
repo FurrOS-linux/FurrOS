@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Live session only: SDDM autologin and sudo for the local installer.
 set -e
+[[ -d /run/archiso ]] || exit 1
 if (( EUID == 0 )); then
     if grep -qFw 'furros.live=safe' /proc/cmdline; then
         cat > /etc/sddm.conf.d/99-furros-live-safe.conf <<'EOF'

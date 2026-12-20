@@ -40,7 +40,7 @@ class EditionTests(unittest.TestCase):
         self.assertTrue(self.app.testAttribute(gui.Qt.ApplicationAttribute.AA_DontUseNativeDialogs))
         picker = gui.ChannelPicker()
         self.addCleanup(picker.deleteLater)
-        picker.addItems(["Stabil · 4.3.2.1 R4b", "Vorschau · 4.5"])
+        picker.addItems(["Stabil · 4.3.2.1 R4b", "Vorschau · 4.6"])
         picker.resize(340, picker.sizeHint().height())
         picker.show()
         self.addCleanup(picker.close)

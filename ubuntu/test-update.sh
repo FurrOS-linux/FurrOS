@@ -19,6 +19,16 @@ echo "$*" >> "$LOG"
 EOF
 printf '#!/bin/sh\nexit 0\n' > "$box/sleep"
 cp "$box/sudo" "$box/flatpak"
+cat > "$box/findmnt" <<'STUB'
+#!/bin/sh
+case "$*" in
+    *" TARGET") echo "${MOUNTS:-/}" ;;
+    *"--fstab"*) echo /dev/test1 ;;
+    *) echo "${DEVICE:-/dev/test1}" ;;
+esac
+STUB
+printf '#!/bin/sh\ntest -n "$DEVICE"\n' > "$box/mountpoint"
+printf '#!/bin/sh\necho "example/resolute 2.0 amd64"\n' > "$box/apt"
 chmod +x "$box/"*
 if bash "$tool" --udpate; then exit 1; else [[ $? == 2 ]]; fi
 env -u LANG bash "$tool" --help >/dev/null
@@ -26,6 +36,18 @@ touch fixture-live
 if bash "$tool"; then exit 1; else [[ $? == 1 ]]; fi
 [[ ! -e $LOG ]]
 rm -- fixture-live
+if MOUNTS='/boot/efi' bash "$tool"; then exit 1; fi
+if MOUNTS='/boot/efi' DEVICE=/dev/test2 bash "$tool"; then exit 1; fi
+mkdir -p fixture-etc/furros
+echo UI_LANG=de > fixture-etc/furros/settings.conf
+if MOUNTS='/boot/efi' DEVICE=/dev/test2 bash "$tool" 2>stderr; then exit 1; fi
+grep -q 'Hänge vor der Aktualisierung' stderr
+rm fixture-etc/furros/settings.conf
+[[ ! -e $LOG ]]
+if FAIL=remote-ls bash "$tool" --check; then exit 1; fi
+[[ $(FAIL=no-failure bash "$tool" --check) == 1 ]]
+printf '#!/bin/sh\nexit 1\n' > "$box/apt"
+if FAIL=no-failure bash "$tool" --check; then exit 1; fi
 for fail in 'dpkg --configure' 'Error-Mode=any update' '--download-only' '--no-download full-upgrade' 'update-flatpak'; do
     : > "$LOG"
     if [[ $fail == update-flatpak ]]; then

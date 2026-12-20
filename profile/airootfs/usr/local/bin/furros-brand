@@ -14,7 +14,7 @@ ANSI_COLOR="38;2;127;240;240"
 HOME_URL="https://furros.xyz/"
 DOCUMENTATION_URL="https://furros.xyz/"
 SUPPORT_URL="https://discord.gg/ZA3GuBYKwG"
-BUG_REPORT_URL="https://github.com/Vitlikxbox/FurrOS/issues"
+BUG_REPORT_URL="https://github.com/FurrOS-linux/FurrOS/issues"
 LOGO=furros
 EOF
 }

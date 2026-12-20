@@ -1,3 +1,4 @@
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,31 @@ STOCK_CONFIG = "[options]\nArchitecture = auto\n" + CORE + EXTRA
 
 
 class ArchMirrorTests(unittest.TestCase):
+    def test_only_complete_https_range_responses_count(self):
+        server = "https://mirror.example/$repo/os/$arch"
+        size = mirrors.SAMPLE_BYTES
+        with patch.object(mirrors.platform, "machine", return_value="AMD64"), \
+                patch.object(mirrors.subprocess, "run") as run:
+            for response in ("200 65536 0.1", "206 12 0.1", "206 65536 0", "bad response"):
+                run.return_value = subprocess.CompletedProcess([], 0, stdout=response)
+                self.assertIsNone(mirrors.probe(server))
+            run.return_value = subprocess.CompletedProcess([], 0, stdout=f"206 {size} 0.25")
+            self.assertEqual(mirrors.probe(server), 0.25)
+            args = run.call_args.args[0]
+            self.assertEqual(args[-1], "https://mirror.example/extra/os/x86_64/extra.db")
+            self.assertEqual(args[args.index("--range") + 1], f"0-{size - 1}")
+            self.assertEqual(args[args.index("--proto-redir") + 1], "=https")
+
+    def test_rank_keeps_input_and_order_when_probes_tie(self):
+        candidates = ["slow", "b", "off", "a", "b"]
+        report = []
+        with patch.object(mirrors, "probe", side_effect={"slow": 3, "a": 1, "b": 1}.get) as check:
+            ranked = mirrors.rank_mirrors(candidates, lambda *args: report.append(args))
+        self.assertEqual(candidates, ["slow", "b", "off", "a", "b"])
+        self.assertEqual(ranked, ["b", "a", "slow"])
+        self.assertEqual(check.call_count, 4)
+        self.assertEqual(report, [(0, 4), (4, 4)])
+
     def test_stalled_repository_falls_back_and_verifies_next_mirror(self):
         calls = []
 
@@ -42,22 +68,12 @@ class ArchMirrorTests(unittest.TestCase):
             self.assertEqual([call.args[-1] for call in verify.call_args_list],
                              [repo / "furros.db", repo / "branding.pkg.tar.zst"])
 
-    def test_installer_and_migrator_rank_reachable_mirrors(self):
+    def test_migrator_ranks_reachable_mirrors(self):
         fastly, yandex, berlin, warsaw, geo = migrate.ARCH_MIRRORS
         times = {fastly: 0.30, yandex: 0.16, berlin: None, warsaw: 0.42, geo: None}
         with patch.object(mirrors, "probe", side_effect=times.get):
             ranked = mirrors.rank_mirrors(migrate.ARCH_MIRRORS)
             self.assertEqual(ranked, [yandex, fastly, warsaw])
-            with tempfile.TemporaryDirectory() as directory:
-                mirrorlist = Path(directory) / "mirrorlist"
-                mirrorlist.write_text(
-                    f"Server = {geo}\nServer = {fastly}\nServer = {yandex}\n", encoding="utf-8"
-                )
-                self.assertEqual(mirrors.prioritize_mirrorlist(mirrorlist), 2)
-                self.assertEqual(
-                    mirrorlist.read_text(encoding="utf-8").splitlines(),
-                    [f"Server = {yandex}", f"Server = {fastly}", "", f"Server = {geo}"],
-                )
 
     def test_stock_config_retains_its_sources_and_signature_policy(self):
         fastly, yandex, _, _, geo = migrate.ARCH_MIRRORS

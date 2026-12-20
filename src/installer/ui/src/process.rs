@@ -53,7 +53,7 @@ pub fn recheck(ctx: egui::Context) -> Receiver<bool> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let ok = Command::new("timeout")
-            .args(["15", BACKEND, "--check-mirrors"])
+            .args(["-k", "3", "15", BACKEND, "--check-mirrors"])
             .stdin(Stdio::null())
             .status()
             .is_ok_and(|s| s.success());
@@ -132,7 +132,7 @@ pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
             let probe = |mode: &str| {
                 let attempt = || {
                     Command::new("timeout")
-                        .args(["15", BACKEND, mode])
+                        .args(["-k", "3", "15", BACKEND, mode])
                         .output()
                         .ok()
                 };
@@ -158,8 +158,10 @@ pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
                     && std::fs::read(p).is_ok_and(|b| b.get(4) == Some(&1))
             });
             let scan = (|| -> Result<Value, String> {
-                let mut child = Command::new("sudo")
-                    .args(["-n", BACKEND, "--scan"])
+                // Only the read-only probe has a deadline. An active install
+                // must never be killed while writing a partition or filesystem.
+                let mut child = Command::new("/usr/bin/timeout")
+                    .args(["-k", "5", "45", "/usr/bin/sudo", "-n", BACKEND, "--scan"])
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped())
@@ -173,7 +175,12 @@ pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
                     .map_err(|e| e.to_string())?;
                 let out = child.wait_with_output().map_err(|e| e.to_string())?;
                 if !out.status.success() {
-                    return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+                    let reason: String = String::from_utf8_lossy(&out.stderr)
+                        .trim()
+                        .chars()
+                        .take(500)
+                        .collect();
+                    return Err(format!("{} · {reason}", out.status));
                 }
                 serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
             })();
@@ -255,7 +262,7 @@ pub fn install(ctx: egui::Context, plan: Value, dry: bool) -> Job {
                 c.args(["--interactive", "--dry-run"]);
                 c
             } else {
-                let mut c = Command::new("sudo");
+                let mut c = Command::new("/usr/bin/sudo");
                 c.args(["-n", BACKEND, "--interactive"]);
                 c
             };
@@ -267,6 +274,7 @@ pub fn install(ctx: egui::Context, plan: Value, dry: bool) -> Job {
             let mut input = child.stdin.take().unwrap();
             let lines = BufReader::new(child.stdout.take().unwrap());
             let sent = writeln!(input, "{plan}").is_ok();
+            drop(plan);
             for raw in lines.split(b'\n') {
                 let Ok(bytes) = raw else { break };
                 let line = String::from_utf8_lossy(&bytes).into_owned();

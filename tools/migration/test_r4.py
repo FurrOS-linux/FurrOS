@@ -78,6 +78,20 @@ class MirrorTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), migrate_r4.LEGACY_LIST)
 
 
+    def test_fresh_arch_43_and_432_pin_system_mirrors(self):
+        for stock in migrate_r4.PINNED_LISTS:
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "mirrors"
+                path.write_bytes(stock)
+                migrate_r4.refresh_mirrors(path, True, path.parent)
+                self.assertEqual(path.read_bytes(), stock)
+                migrate_r4.refresh_mirrors(path, False, path.parent)
+                self.assertEqual(path.read_bytes(), migrate_r4.STABLE_LIST)
+                self.assertEqual((path.parent / "mirrors.before-r4b").read_bytes(), stock)
+                path.write_bytes(stock + b"# custom")
+                migrate_r4.refresh_mirrors(path, False, path.parent)
+                self.assertEqual(path.read_bytes(), stock + b"# custom")
+
     def test_stock_43_list_pinned_to_42(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "mirrors"

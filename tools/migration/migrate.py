@@ -363,17 +363,20 @@ def verify_nvidia_kernel(installed, rebuild=False):
 
 
 def check_source_version(release, branded=None, *, allow_target=False):
-    observed = [value.strip('"') for key, _, value in (line.partition("=") for line in release.splitlines())
+    observed = [value.strip("\"'") for key, _, value in (line.partition("=") for line in release.splitlines())
                 if key == "VERSION_ID" and value]
     if branded is not None:
         observed.append(branded)
     if not observed:
         raise MigrationError("Could not identify the installed FurrOS version.")
     for version in observed:
+        # Accept both the short Beta label and its explicit .0 form.
+        if re.fullmatch(r"1\.0-beta\.[1-4]", version):
+            continue
         match = re.fullmatch(r"1\.0-beta\.(\d+)\.(\d+)((?:\.\d+)*)", version)
         if match:
             branch, extra = (int(match[1]), int(match[2])), match[3]
-            if branch < (4, 3) or (branch == (4, 3) and not extra and allow_target):
+            if (1, 0) <= branch < (4, 3) or (branch == (4, 3) and not extra and allow_target):
                 continue
         elif version == "1.0" and re.search(r'(?m)^BUILD_ID=(?:"rolling"|rolling)$', release):
             continue
@@ -538,6 +541,50 @@ def check_secure_boot():
         raise MigrationError("This migration does not support a Secure Boot signing setup. Keep the existing boot path.")
 
 
+class BootSelection(MigrationError):
+    def __init__(self, number, records):
+        self.number = number
+        self.records = records
+        super().__init__(f"Для продолжения выберите FurrBoot (Boot{number}) "
+                         "в разовом меню UEFI и повторите ту же команду.")
+
+
+def direct_furrboot(records, uuid):
+    matches = []
+    for number, entry in re.findall(r"(?im)^Boot([0-9a-f]{4})\*[ \t]+([^\n]+)", records):
+        part = EFI_PARTITION_PATH.search(entry)
+        if (part and part[1].lower() == uuid.lower()
+                and re.fullmatch(r"(?i)/(?:File\(\\EFI\\FurrOS\\furrboot\.efi\)|"
+                                 r"\\EFI\\FurrOS\\furrboot\.efi)(?:RC|0000424f)?[ \t]*",
+                                 entry[part.end():])):
+            matches.append(number.upper())
+    if len(matches) == 1 and len(re.findall(rf"(?im)^Boot{matches[0]}[* \t]", records)) == 1:
+        return matches[0]
+    return None
+
+
+def offer_boot_once(selection, writable):
+    number, records = selection.number, selection.records
+    print(selection)
+    if re.search(r"(?im)^BootNext:", records):
+        print("Разовая загрузка уже назначена. Проверьте её через sudo efibootmgr -v.")
+        return
+    if not writable or not sys.stdin.isatty():
+        print(f"Разовая загрузка с этого ПК: sudo efibootmgr -n {number}")
+        return
+    answer = input(f"Назначить Boot{number} только на следующую загрузку? "
+                   "ПК останется включён. [д/Н] ")
+    if answer.strip().lower() not in {"да", "д", "yes", "y"}:
+        return
+    if firmware_boot_records() != records:
+        raise MigrationError("Записи UEFI изменились. Проверьте их повторно.")
+    run("efibootmgr", "-n", number)
+    updated = firmware_boot_records()
+    if not re.search(rf"(?im)^BootNext:[ \t]*{number}[ \t]*$", updated):
+        raise MigrationError("UEFI не подтвердила BootNext. Проверьте sudo efibootmgr -v.")
+    print("Разовая загрузка подтверждена. Сохраните работу и перезагрузитесь.")
+
+
 def legacy_esp():
     records = firmware_boot_records()
     current = re.search(r"(?m)^BootCurrent:\s*([0-9A-Fa-f]{4})\s*$", records)
@@ -546,7 +593,15 @@ def legacy_esp():
                              "Boot the installed system from its FurrBoot UEFI entry.")
     entries = re.findall(rf"(?im)^Boot{current[1]}\*?[ \t]+([^\n]+)", records)
     partition = EFI_PARTITION_PATH.search(entries[0]) if len(entries) == 1 else None
-    if not partition or not FURRBOOT_PATH.match(entries[0][partition.end():]):
+    alternate = None
+    if partition and re.fullmatch(
+            r"(?i)/(?:File\(\\EFI\\BOOT\\BOOTX64\.EFI\)|\\EFI\\BOOT\\BOOTX64\.EFI)(?:RC|0000424f)?[ \t]*",
+            entries[0][partition.end():]):
+        alternate = direct_furrboot(records, partition[1])
+        if not alternate:
+            raise MigrationError("Загрузка через BOOTX64.EFI. Нет однозначной активной записи "
+                                 "FurrBoot на этом разделе. Сохраните вывод sudo efibootmgr -v.")
+    elif not partition or not FURRBOOT_PATH.match(entries[0][partition.end():]):
         raise MigrationError("Boot from your existing FurrBoot entry before running legacy migration.")
     esp = run("bootctl", "--print-esp-path").strip()
     if esp not in {"/boot", "/boot/efi", "/efi"}:
@@ -560,6 +615,9 @@ def legacy_esp():
         raise MigrationError("FurrBoot's EFI file or menu updater is missing.")
     if FURROS_SETTINGS.is_symlink() or not FURROS_SETTINGS.parent.is_dir():
         raise MigrationError("Expected the existing /etc/furros settings directory.")
+    if alternate:
+        verify_boot_scope(Path(esp))
+        raise BootSelection(alternate, records)
     LOG.info("Verified current FurrBoot UEFI entry %s on %s", current[1], esp)
     return Path(esp)
 
@@ -1105,6 +1163,19 @@ def preserve_preferences(configs):
         atomic_text(path, json.dumps(merged, ensure_ascii=False, indent=2) + "\n")
 
 
+def next_kernel_boot(esp):
+    print("При следующей загрузке снова выберите FurrBoot в меню UEFI.")
+    records = firmware_boot_records()
+    current = re.search(r"(?im)^BootCurrent:[ \t]*([0-9a-f]{4})[ \t]*$", records)
+    order = re.search(r"(?im)^BootOrder:[ \t]*([0-9a-f]{4})(?:,|$)", records)
+    if not current or not order or order[1].upper() == current[1].upper():
+        return
+    uuid = run("findmnt", "-rn", "--mountpoint", str(esp), "--output", "PARTUUID").strip()
+    number = direct_furrboot(records, uuid)
+    if number and number == current[1].upper():
+        offer_boot_once(BootSelection(number, records), True)
+
+
 def finish_arch_phase(esp, marker, boot_id, installed, config):
     verify_boot_scope(esp, save=True)
     verify_boot_backup(esp)
@@ -1115,6 +1186,11 @@ def finish_arch_phase(esp, marker, boot_id, installed, config):
     atomic_text(marker, boot_id + "\n")
     progress("Загрузка", 100, "Штатное ядро добавлено в меню")
     print("🐾 Этап 1 завершён." if GUIDED else "Phase 1 complete.", reboot_hint(kind))
+    if GUIDED:
+        try:
+            next_kernel_boot(esp)
+        except (MigrationError, OSError, EOFError) as error:
+            print(f"Выберите FurrBoot вручную. {error}")
 
 
 def finish_release(esp, from_legacy, installed, journal):
@@ -1529,7 +1605,12 @@ def main():
             if args.inspect:
                 inspect_migration(args.from_legacy)
             else:
-                migrate(Path(__file__).resolve().parent, args.check, args.from_legacy)
+                try:
+                    migrate(Path(__file__).resolve().parent, args.check, args.from_legacy)
+                except BootSelection as selection:
+                    LOG.info("Waiting for direct FurrBoot boot: %s", selection)
+                    offer_boot_once(selection, GUIDED and not args.check)
+                    return 20
         LOG.info("Finished successfully")
         return 0
     except (MigrationError, OSError, ValueError, KeyError, EOFError) as error:

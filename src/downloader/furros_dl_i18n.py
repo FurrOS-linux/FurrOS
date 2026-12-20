@@ -456,8 +456,8 @@ TR_DE = {
         "Im FurrOS-Installer partitionieren",
     "Prepare Live":
         "Live-System vorbereiten",
-    "Preview · 4.5":
-        "Vorschau · 4.5",
+    "Preview · 4.6":
+        "Vorschau · 4.6",
     "Recovery did not complete after an error. Return to the ISO. Contact support and check UEFI boot order before preparing Live again.":
         "Die Wiederherstellung nach einem Fehler blieb unvollständig. Kehre zur ISO-Auswahl zurück. Kontaktiere den Support und prüfe vor dem nächsten Versuch die UEFI-Startreihenfolge.",
     "Release channel":

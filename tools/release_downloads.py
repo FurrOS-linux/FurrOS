@@ -32,10 +32,14 @@ def parts(directory, image, preview=False):
     return [numbered[i] for i in sorted(numbered)]
 
 
-def verify(directory, image, keyring, preview=False):
-    if os.name == "nt" and Path(keyring).is_absolute():
+def gpg_path(path):
+    if os.name == "nt" and Path(path).is_absolute():
         # MSYS gpgv interprets the colon in a drive letter as a URL scheme.
-        keyring = "./" + Path(os.path.relpath(keyring)).as_posix()
+        return "./" + Path(os.path.relpath(path)).as_posix()
+    return str(path)
+
+
+def verify(directory, image, keyring, preview=False):
     paths = parts(directory, image, preview)
     checksum = directory / (image + (".ubuntu.sha256" if image.startswith("furros-ubuntu-") else ".sha256"))
     signature = directory / (image + ".sig")
@@ -44,7 +48,7 @@ def verify(directory, image, keyring, preview=False):
         raise ValueError(f"Invalid manifest for {image}")
     digest = hashlib.sha256()
     # Check the concatenated stream itself, even when a full ISO is also present.
-    with subprocess.Popen(["gpgv", "--keyring", str(keyring), str(signature), "-"],
+    with subprocess.Popen(["gpgv", "--keyring", gpg_path(keyring), gpg_path(signature), "-"],
                           stdin=subprocess.PIPE) as verifier:
         with verifier.stdin:
             for path in paths:
@@ -57,13 +61,17 @@ def verify(directory, image, keyring, preview=False):
     return paths + [checksum, signature]
 
 
-def table(directory, version, keyring, preview=False):
+def table(directory, version, keyring, preview=False, *, candidate=None):
     r4 = preview and version == "1.0-beta.4.3.2.1"
     tag = f"v{version}-r4" if r4 else f"v{version}"
+    if candidate is not None:
+        if not preview or r4 or not re.fullmatch(re.escape(tag) + r"-rc[1-9][0-9]{0,3}", candidate):
+            raise ValueError("Invalid candidate tag for these images")
+        tag = candidate
     url = f"https://github.com/FurrOS-linux/FurrOS/releases/download/{tag}/"
     rows = ["| ISO | Файлы |", "|---|---|"]
     editions = [("Lite", "furros"), ("Offline", "furros-offline")]
-    if version == "1.0-beta.4.5":
+    if version in ("1.0-beta.4.5", "1.0-beta.4.6"):
         editions = [("Ubuntu LTS", "furros-ubuntu"), ("Arch Lite", "furros"), ("Arch Offline", "furros-offline")]
     for edition, prefix in editions:
         if r4 and edition == "Lite":
@@ -80,6 +88,8 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("--keyring", type=Path, required=True, help="Independently verified ISO keyring")
     parser.add_argument("--preview", action="store_true", help="Verify .iso.preview.partN downloads")
+    parser.add_argument("--tag", help="Release candidate tag for the download links")
     args = parser.parse_args()
     keyring = args.keyring.resolve(strict=True)
-    print(table(args.directory, (ROOT / "VERSION").read_text().strip(), keyring, preview=args.preview))
+    print(table(args.directory, (ROOT / "VERSION").read_text().strip(), keyring,
+                preview=args.preview, candidate=args.tag))

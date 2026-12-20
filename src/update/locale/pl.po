@@ -65,3 +65,6 @@ msgstr "Nie udało się sprawdzić, czy są nowe pliki konfiguracyjne."
 
 msgid "System packages were updated. One or more later steps failed."
 msgstr "Pakiety systemowe zaktualizowano. Co najmniej jeden z kolejnych kroków zakończył się błędem."
+
+msgid "Could not read the fstab mount table."
+msgstr "Nie można odczytać tablicy montowania fstab."

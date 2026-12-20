@@ -367,13 +367,6 @@ def desktop_boot(source, size, guid, efi, lang, action):
     return 410
 
 
-def read_space():
-    try:
-        return layout.inspect()
-    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
-        return None
-
-
 def worker(path, lang, *, resume=False, cancel=False, action=None):
     if sys.platform != "win32" or not getattr(sys, "frozen", False) or not checks.administrator_token():
         return 1

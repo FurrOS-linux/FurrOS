@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the update center in the ISO root tree, outside the branding package."""
+"""Stage Control Center launchers and update UI for both Live and installed systems."""
 
 import argparse
 from pathlib import Path

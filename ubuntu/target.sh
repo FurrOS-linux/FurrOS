@@ -16,11 +16,12 @@ desktop_source() {
     esac
 }
 split_apps() {
-    debs=() apps=() remove_firefox=0
+    debs=() apps=() remove_firefox=0 enable_snapper=0
     for item in "$@"; do
         case "$item" in
             fp:*) apps+=("${item#fp:}");;
             no-firefox) remove_firefox=1;;
+            enable-snapper) enable_snapper=1;;
             *) debs+=("$item");;
         esac
     done
@@ -49,13 +50,8 @@ if [[ $phase == fetch ]]; then
     session=$1
     shift
     split_apps "$@"
-    if (( ${#apps[@]} )); then
-        export FLATPAK_SYSTEM_DIR=/var/cache/furros-flatpak
-        flatpak remote-add --system --if-not-exists flathub /usr/share/furros/flathub.flatpakrepo
-        for app in "${apps[@]}"; do
-            flatpak remote-info --system flathub "$app" >/dev/null
-        done
-    fi
+    # Flatpaks are installed by furros-apps.service on the first online boot.
+    # Probing Flathub here would block an otherwise fully offline Xfce install.
     set -- "${debs[@]}"
     (( $# )) || exit 0
     # Keep a cancelled attempt from changing the live session's APT sources.
@@ -99,7 +95,8 @@ if [[ $phase == configure ]]; then
         etc/systemd/system/multi-user.target.wants/furros-liveuser.service \
         etc/systemd/system/furros-liveuser.service usr/local/bin/furros-liveuser \
         usr/share/applications/furros-installer.desktop usr/local/bin/furros-installer \
-        usr/share/furros/ubuntu-live etc/casper.conf etc/sddm.conf.d/furros.conf
+        usr/share/furros/ubuntu-live etc/casper.conf etc/sddm.conf.d/furros.conf \
+        etc/sddm.conf etc/sddm.conf.d/99-furros-live-safe.conf usr/share/xsessions/furros-safe.desktop
     rm -rf usr/lib/furros/installer
     : > etc/machine-id
     rm -f var/lib/dbus/machine-id etc/ssh/ssh_host_* etc/resolv.conf
@@ -111,6 +108,7 @@ if [[ $phase == configure ]]; then
     printf '%s\n' "$zone" > etc/timezone
     printf 'LANG=%s\n' "$locale" > etc/default/locale
     [[ etc/default/locale -ef etc/locale.conf ]] || cp etc/default/locale etc/locale.conf
+    echo FURROS_CONFIG_LOCALE
     inside locale-gen "$locale"
     mapfile -t keys < <(tr , '\n' <<< "$layouts")
     codes=() variants=()
@@ -151,7 +149,7 @@ if [[ $phase == configure ]]; then
                 if [[ -n ${var//,/} ]]; then printf '    xkb_variant "%s"\n' "$var"; fi
                 printf '    xkb_options "%s"\n}\n' "$toggle"
             } > etc/skel/.config/furros/keyboard-sway.conf
-            if [[ $toggle == grp:win_space_toggle ]]; then sed -i '/^bindsym \$mod+space /d' etc/skel/.config/sway/config; fi
+            if [[ $toggle == grp:win_space_toggle ]]; then sed -i '/^bindsym [$]mod+space /d' etc/skel/.config/sway/config; fi
             ;;
         niri)
             conf=etc/skel/.config/niri/config.kdl
@@ -220,8 +218,9 @@ if [[ $phase == configure ]]; then
         printf '%s\n' "${apps[@]}" > var/lib/furros/flatpak-queue
         inside systemctl enable furros-apps.service
     fi
+    echo FURROS_CONFIG_DEBS
     if (( remove_firefox )); then
-        inside apt-get -y --no-download purge firefox firefox-l10n-ru firefox-l10n-pl firefox-l10n-es-es
+        inside apt-get -y --no-download purge firefox firefox-l10n-ru firefox-l10n-pl firefox-l10n-es-es firefox-l10n-de
     fi
     set -- "${debs[@]}"
     if (( $# )); then
@@ -237,9 +236,10 @@ if [[ $phase == configure ]]; then
     if [[ -f etc/xdg/autostart/light-locker.desktop ]]; then
         sed -i '/^OnlyShowIn=/d; /^\[Desktop Entry\]$/a OnlyShowIn=XFCE;' etc/xdg/autostart/light-locker.desktop
     fi
+    echo FURROS_CONFIG_SYSTEM
     inside apt-get -y --no-download purge casper
     rm -f usr/sbin/policy-rc.d
-    if [[ " $* " == *" snapper "* ]] && mountpoint -q "$root/.snapshots"; then
+    if (( enable_snapper )) && mountpoint -q "$root/.snapshots"; then
         install -Dm640 usr/share/snapper/config-templates/default etc/snapper/configs/root
         printf 'SNAPPER_CONFIGS="root"\n' > etc/default/snapper
         inside snapper --no-dbus -c root set-config TIMELINE_LIMIT_HOURLY=5 TIMELINE_LIMIT_DAILY=7 \
@@ -247,7 +247,14 @@ if [[ $phase == configure ]]; then
             NUMBER_LIMIT=10 NUMBER_LIMIT_IMPORTANT=5 ALLOW_GROUPS=sudo SYNC_ACL=yes
         inside systemctl enable snapper-timeline.timer snapper-cleanup.timer
     fi
+    # Configure the new system without applying any rules to the Live kernel.
+    # Existing installations keep their own policy during package updates.
+    test -x usr/sbin/ufw
+    sed -i 's/^ENABLED=.*/ENABLED=yes/' etc/ufw/ufw.conf
+    grep -qx ENABLED=yes etc/ufw/ufw.conf
+    inside systemctl enable ufw.service
     inside /usr/local/bin/furros-brand
+    echo FURROS_CONFIG_BOOT
     inside update-initramfs -u -k all
     exit 0
 fi
@@ -289,6 +296,7 @@ if [[ -d /sys/firmware/efi ]]; then
     inside furrboot-install --esp "$esp"
     test -s "$root$esp/EFI/FurrOS/furrboot.efi"
     grep -qs '^linux ' "$root$esp"/loader/entries/*.conf
+    printf '%s\n' "$esp" > etc/furros/furrboot-esp
 else
     [[ $mode == whole && -b $disk ]]
     mkdir -p boot/grub/themes etc/default/grub.d

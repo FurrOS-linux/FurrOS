@@ -1,4 +1,4 @@
-"""What FurrOS can install: desktops, app bundles, wallpapers. Shared by the GUI and the backend."""
+"""Shared build data for desktop profiles, wallpapers and Rust planner checks."""
 
 # Automatic layouts include boot partitions in this budget. Manual mode
 # validates the selected root partition independently of the existing ESP.
@@ -195,25 +195,8 @@ TILING_CONFIGS = {
     "awesome": ("awesome/furros-theme.lua", "awesome/furros-keys.lua"),
     "qtile": ("qtile/config.py",),
 }
-TILING = set(TILING_CONFIGS)
 
 X11_PACKAGES =["xorg-server", "xorg-xinit", "xorg-xrandr"]
-
-MANUAL_BOOT_MIN = 1024 ** 3
-LINUX_PARTITIONS = {"0fc63daf-8483-4772-8e79-3d69d8477de4", "4f68bce3-e8cd-4db1-96e7-fbcaf984b709", "0x83", "83"}
-
-
-def manual_luks_candidate(partition, *, boot=False):
-    """Only Linux partitions with a known format can be chosen for manual LUKS."""
-    kind = (partition.get("parttype") or "").lower()
-    filesystem = (partition.get("fstype") or "").lower()
-    formats = {"", "ext2", "ext3", "ext4"}
-    if not boot:
-        formats.update(("btrfs", "xfs", "f2fs", "crypto_luks"))
-    minimum = MANUAL_BOOT_MIN if boot else FURROS_MIN
-    return (kind in LINUX_PARTITIONS and filesystem in formats
-            and int(partition.get("size") or 0) >= minimum and partition.get("ro") not in (True, "1"))
-
 
 # id, title, blurb, packages, default-on
 APP_BUNDLES = [
@@ -333,7 +316,6 @@ ANIMATED_STEMS = frozenset(stem for stem, _, _ in ANIMATED)
 # desktops where the video actually moves; everywhere else a still frame is used
 # live (video) wallpapers: KDE (Smart Video Wallpaper), Wayland tilers (mpvpaper), X11 tilers (xwinwrap + mpv)
 VIDEO_DESKTOPS = {"kde", "hyprland", "sway", "niri", "cosmic", "i3", "bspwm", "awesome", "qtile"}   # COSMIC: mpvpaper
-MIN_PASSWORD_LENGTH = 8
 X11_VIDEO_DESKTOPS = {"i3", "bspwm", "awesome", "qtile"}
 
 # Keep the standard Arch kernel as a fallback when Zen or LTS is selected.
@@ -511,27 +493,3 @@ LAYOUT_TOGGLES = [
 
 def desktop(did):
     return next(d for d in DESKTOPS if d["id"] == did)
-
-SLIDES = [
-    ("furrboot", "FurrBoot",
-     "Если образ включает FurrBoot, в меню загрузки можно выбирать стрелками и мышью, а клавишей T менять тему."),
-    ("snapshots", "Машина времени",
-     "Снимки Btrfs позволяют вернуться к прежнему состоянию системы. Храни резервные копии личных файлов отдельно."),
-    ("academy", "Школа Лапы",
-     "После первого входа откроется Школа Лапы: 14 глав, тесты и терминал-песочница, где ничего не сломаешь."),
-    ("wallpapers", "Обои на любой вкус",
-     "Статичные и живые обои с Лапой, Велвет, Мими и Даньком меняются в приложении «Настройка FurrOS»."),
-    ("update", "Обновления одной командой",
-     "<b>furros-update</b> обновит систему, AUR и Flatpak разом, а FurrOS сама напомнит, когда пора."),
-    ("keys", "Забыл клавиши?",
-     "Шпаргалка по клавишам твоего рабочего стола есть в Школе Лапы, а в плиточных оболочках открывается по Super+F1."),
-    ("desktops", "Захочешь другой рабочий стол?",
-     "Ещё одну оболочку можно поставить потом и выбирать её на экране входа."),
-    ("community", "Мы рядом",
-     "Вопросы и идеи пиши в наш Discord и Telegram: ссылки на них есть в Школе Лапы."),
-]
-
-INSTALL_STEPS = [("prepare", "Подготовка и зеркала"), ("download", "Загрузка и проверка пакетов"),
-             ("disk", "Разметка диска"), ("packages", "Установка пакетов"),
-             ("branding", "Оформление FurrOS"), ("system", "Язык, время, загрузка"), ("user", "Аккаунт"),
-             ("desktop", "Рабочий стол"), ("extras", "Дополнения"), ("boot", "Загрузчик"), ("finish", "Завершение")]

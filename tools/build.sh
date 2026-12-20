@@ -138,7 +138,11 @@ fi
 bash "$AIR/usr/local/bin/furros-brand" --write-os-release \
     "$AIR/usr/share/furros/build-version" "$AIR/etc/os-release"
 installer="$AIR/usr/lib/furros/installer"
-if [[ $STAGE_PACKAGES != 1 ]]; then
+if [[ $STAGE_PACKAGES == 1 ]]; then
+    cargo build --manifest-path "$SRC/src/installer/ui/Cargo.toml" --locked --release \
+        --bin furros-control-center --target-dir "$WORK/rust"
+    install -Dm755 "$WORK/rust/release/furros-control-center" "$AIR/usr/local/bin/furros-control-center"
+else
     bash "$SRC/tools/build-installer.sh" "$installer" "$WORK/rust"
     install -Dm755 "$installer/furros-installer" "$AIR/usr/local/bin/furros-installer"
     mv "$installer/furros-control-center" "$AIR/usr/local/bin/furros-control-center"
@@ -269,11 +273,11 @@ Type = Package
 Target = glibc
 
 [Action]
-Description = Generating FurrOS locales (en, ru, pl, es)...
+Description = Generating FurrOS locales (en, ru, pl, es, de)...
 When = PostTransaction
 Depends = glibc
 Depends = sh
-Exec = /bin/sh -c "printf 'en_US.UTF-8 UTF-8\nru_RU.UTF-8 UTF-8\npl_PL.UTF-8 UTF-8\nes_ES.UTF-8 UTF-8\n' >> /etc/locale.gen && locale-gen"
+Exec = /bin/sh -c "printf 'en_US.UTF-8 UTF-8\nru_RU.UTF-8 UTF-8\npl_PL.UTF-8 UTF-8\nes_ES.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\n' >> /etc/locale.gen && locale-gen"
 EOF
 sed -i 's/^HOOKS=(base udev /HOOKS=(base udev plymouth /' "$AIR/etc/mkinitcpio.conf.d/archiso.conf"
 grep -q plymouth "$AIR/etc/mkinitcpio.conf.d/archiso.conf" || { echo "plymouth hook not added"; exit 1; }
@@ -307,6 +311,8 @@ file_permissions+=(
   ["/usr/local/bin/furros-liveuser"]="0:0:755"
   ["/usr/lib/furros/live-identities"]="0:0:755"
   ["/usr/local/bin/furros-installer"]="0:0:755"
+  ["/usr/local/bin/furros-control-center"]="0:0:755"
+  ["/usr/lib/furros/update-center/center.py"]="0:0:755"
   ["/usr/local/bin/furros-labwc-fix"]="0:0:755"
   ["/usr/local/bin/furros-academy"]="0:0:755"
   ["/usr/local/bin/furros-welcome"]="0:0:755"
@@ -377,6 +383,9 @@ log "List of FurrOS files the installer copies to the new system"
 (
   cd "$AIR"
   for p in usr/lib/furros/academy usr/lib/furros/drivers usr/local/bin/furros-drivers usr/local/bin/furros-update usr/local/bin/furros-report usr/local/bin/furros-report-gui usr/share/applications/furros-report.desktop usr/local/bin/furros-brand usr/local/bin/furros-firstrun usr/local/bin/furros-wallpaper usr/local/bin/furros-set-wallpaper usr/local/bin/furros-wallpapers-app usr/local/bin/furros-customization usr/local/bin/furros-pacman-hint usr/lib/furros/wallpapers usr/local/bin/furros-academy usr/local/bin/furros-welcome usr/local/bin/furros-labwc-fix \
+           usr/local/bin/furros-control-center usr/share/applications/furros-control-center.desktop \
+           usr/lib/furros/update-center/center.py usr/share/applications/furros-update-center.desktop \
+           usr/lib/furros/snapshot-before-upgrade etc/pacman.d/hooks/05-furros-snapshot.hook \
            usr/local/bin/furros-ssh-setup usr/lib/furros/ssh-setup usr/share/applications/furros-ssh-setup.desktop usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy \
            usr/local/bin/furros-about usr/local/bin/furros-lapa usr/share/applications/furros-about.desktop etc/xdg/autostart/furros-lapa.desktop usr/share/furros-staya \
            usr/share/furros usr/share/applications/furros-artists.desktop usr/share/backgrounds/furros usr/share/plymouth/themes/furros usr/share/grub/themes/furros \
@@ -547,6 +556,13 @@ bash "$WORK/mkarchiso" -v -w "$WORK/work" -o "$OUT" "$PROFILE"
 ) > "$OUT/wallpapers.sha256"
 cd "$OUT"
 for iso in *.iso; do
+    if [[ -n ${FURROS_REPO_SIGNER:-} ]]; then
+        log "Checking packaged Live executable modes and signed payload"
+        # Extract the multi-GiB squashfs on the build volume, even with a small tmpfs at /tmp.
+        TMPDIR="$WORK" python3 "$SRC/tools/verify_release_payload.py" --iso "$iso" --version "$BUILD_VERSION" \
+            --repository-version "$REPOSITORY_VERSION" --repository signed --against-checkout \
+            > "$iso.payload.json"
+    fi
     sha256sum "$iso" > "$iso.sha256"
     if [[ -n ${FURROS_ISO_SIGNER:-} ]]; then
         : "${FURROS_ISO_SIGNING_HOME:?Set the ISO signing GnuPG home}"

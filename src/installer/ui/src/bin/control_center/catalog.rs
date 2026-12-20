@@ -6,7 +6,21 @@ pub(super) struct Item {
     pub arch: Vec<String>,
     pub ubuntu: Vec<String>,
 }
-const CATALOG: &str = include_str!("../../../resources/catalog.json");
+impl Item {
+    // These are the only optional signed desktop archives in the Ubuntu image.
+    // Derive the choice from the package set, never from localized UI text.
+    pub fn archive(&self) -> Option<(&'static str, &'static str)> {
+        match self.ubuntu.first()?.as_str() {
+            "niri" => Some((
+                "niri",
+                "Dux Labs · ppa.launchpadcontent.net/duxlabs/dux-repo",
+            )),
+            "cosmic-session" => Some(("cosmic", "System76 · apt.pop-os.org/release")),
+            _ => None,
+        }
+    }
+}
+const CATALOG: &str = include_str!(concat!(env!("OUT_DIR"), "/center-catalog.json"));
 const UBUNTU_DESKTOPS: &str = include_str!("../../../../rust/ubuntu-desktops.tsv");
 
 fn packages(value: &serde_json::Value) -> Vec<String> {
@@ -79,9 +93,10 @@ const UBUNTU_APPS: &[(&str, &str, &str)] = &[
     ("Принтеры", "system-config-printer", "system-config-printer"),
     ("Orca", "orca", "orca"),
     ("Snapper", "snapper", "snapper"),
-    ("Btrfs Assistant", "btrfs-assistant", ""),
+    ("Btrfs Assistant", "btrfs-assistant", "btrfs-assistant"),
     ("Blender", "blender", "blender"),
-    ("Thunderbird", "thunderbird", "thunderbird"),
+    // Ubuntu's transitional .deb installs snapd, which is intentionally disabled.
+    ("Thunderbird", "thunderbird", "@org.mozilla.Thunderbird"),
     ("FileZilla", "filezilla", "filezilla"),
     ("Git", "git", "git"),
     (
@@ -97,9 +112,6 @@ pub(super) fn items() -> &'static (Vec<Item>, Vec<Item>) {
         let catalog: serde_json::Value = serde_json::from_str(CATALOG).expect("installer catalog");
         let mut apps = BTreeMap::new();
         for group in catalog["apps"].as_array().into_iter().flatten() {
-            if group.get("aur").is_some() {
-                continue;
-            }
             for package in packages(&group["packages"]) {
                 apps.insert(
                     package.clone(),
@@ -173,35 +185,159 @@ pub(super) fn items() -> &'static (Vec<Item>, Vec<Item>) {
     })
 }
 
-pub(super) fn installed(base: super::Base) -> (BTreeSet<String>, BTreeSet<String>) {
-    let parse = |text: String| {
+#[derive(Default)]
+pub(super) struct Inventory {
+    packages: BTreeSet<String>,
+    flatpaks: BTreeSet<String>,
+    queued: BTreeSet<String>,
+    flatpak_read: bool,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Status {
+    Checking,
+    Missing,
+    Partial,
+    Installed,
+    Queued,
+    Unknown,
+}
+impl Inventory {
+    pub fn healthy(&self) -> bool {
+        !self.packages.is_empty()
+    }
+
+    pub fn pending(&self) -> usize {
+        self.queued.difference(&self.flatpaks).count()
+    }
+
+    pub fn status(&self, names: &[String]) -> Status {
+        if let [package] = names {
+            if let Some(id) = package.strip_prefix('@') {
+                return if self.flatpaks.contains(id) {
+                    Status::Installed
+                } else if self.queued.contains(id) {
+                    Status::Queued
+                } else if !self.flatpak_read {
+                    Status::Unknown
+                } else {
+                    Status::Missing
+                };
+            }
+        }
+        let count = names
+            .iter()
+            .filter(|name| self.packages.contains(*name))
+            .count();
+        if !self.healthy() || names.is_empty() {
+            Status::Unknown
+        } else if count == names.len() {
+            Status::Installed
+        } else if count > 0 {
+            Status::Partial
+        } else {
+            Status::Missing
+        }
+    }
+}
+fn local_query(args: &[&str]) -> Option<String> {
+    let reply = std::process::Command::new("/usr/bin/timeout")
+        .args(["-k", "2", "20"])
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    reply
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&reply.stdout).into_owned())
+}
+
+pub(super) fn installed(base: super::Base) -> Inventory {
+    let parse = |text: &str| {
         text.lines()
-            .filter_map(|line| line.split_whitespace().next().map(str::to_owned))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
             .collect()
     };
-    let system = match base {
-        super::Base::Arch => parse(super::output("/usr/bin/pacman", &["-Qq"])),
-        super::Base::Ubuntu => super::output(
+    let packages = match base {
+        super::Base::Arch => parse(&local_query(&["/usr/bin/pacman", "-Qq"]).unwrap_or_default()),
+        super::Base::Ubuntu => local_query(&[
             "/usr/bin/dpkg-query",
-            &["-W", "-f=${db:Status-Status}\t${Package}\n"],
-        )
+            "-W",
+            "-f=${db:Status-Status}\t${Package}\n",
+        ])
+        .unwrap_or_default()
         .lines()
         .filter_map(|line| line.strip_prefix("installed\t").map(str::to_owned))
         .collect(),
         super::Base::Unknown => BTreeSet::new(),
     };
-    (
-        system,
-        parse(super::output(
-            "/usr/bin/flatpak",
-            &["list", "--app", "--columns=application"],
-        )),
-    )
+    let flatpaks = local_query(&["/usr/bin/flatpak", "list", "--app", "--columns=application"]);
+    let queued = if base == super::Base::Ubuntu {
+        parse(&super::read("/var/lib/furros/flatpak-queue"))
+    } else {
+        BTreeSet::new()
+    };
+    Inventory {
+        packages,
+        queued,
+        flatpak_read: flatpaks.is_some(),
+        flatpaks: parse(&flatpaks.unwrap_or_default()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn center_embeds_only_shared_package_choices() {
+        let all: serde_json::Value =
+            serde_json::from_str(include_str!("../../../resources/catalog.json")).unwrap();
+        let projected: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
+        assert_eq!(projected.as_object().unwrap().len(), 2);
+        let expected = all["apps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|group| group.get("aur").is_none())
+            .map(|group| &group["packages"]);
+        let actual = projected["apps"].as_array().unwrap().iter().map(|group| {
+            assert_eq!(group.as_object().unwrap().len(), 1);
+            &group["packages"]
+        });
+        assert!(expected.eq(actual));
+        let sessions = projected["desktops"].as_array().unwrap();
+        let source = all["desktops"].as_array().unwrap();
+        assert_eq!(sessions.len(), source.len());
+        for (item, original) in sessions.iter().zip(source) {
+            assert_eq!(item.as_object().unwrap().len(), 3);
+            for key in ["id", "name", "packages"] {
+                assert_eq!(item[key], original[key]);
+            }
+        }
+    }
+
+    #[test]
+    fn pending_flatpaks_are_not_offered_for_a_duplicate_install() {
+        let mut inv = Inventory::default();
+        let app = ["@org.chromium.Chromium".into()];
+        assert_eq!(inv.status(&app), Status::Unknown);
+        inv.queued.insert("org.chromium.Chromium".to_owned());
+        assert_eq!(inv.status(&app), Status::Queued);
+        assert_eq!(inv.pending(), 1);
+        inv.flatpaks.insert("org.chromium.Chromium".to_owned());
+        assert_eq!(inv.pending(), 0);
+        assert_eq!(inv.status(&app), Status::Installed);
+        let set = ["xfce4".into(), "xfce4-terminal".into()];
+        assert_eq!(inv.status(&set), Status::Unknown);
+        inv.packages.insert("bash".into());
+        assert_eq!(inv.status(&set), Status::Missing);
+        inv.packages.insert("xfce4".into());
+        assert_eq!(inv.status(&set), Status::Partial);
+        inv.packages.insert("xfce4-terminal".into());
+        assert_eq!(inv.status(&set), Status::Installed);
+    }
 
     #[test]
     fn catalog_has_packages_and_safe_sessions() {
@@ -211,6 +347,9 @@ mod tests {
         assert!(apps
             .iter()
             .any(|a| a.ubuntu == ["@com.valvesoftware.Steam"]));
+        assert!(apps
+            .iter()
+            .any(|a| a.ubuntu == ["@org.mozilla.Thunderbird"]));
         assert!(sessions.iter().all(|item| {
             item.arch.iter().chain(&item.ubuntu).all(|p| {
                 package_name(p) && !["sddm", "gdm", "gdm3", "lightdm"].contains(&p.as_str())

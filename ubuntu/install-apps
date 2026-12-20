@@ -2,20 +2,25 @@
 set -euo pipefail
 queue=/var/lib/furros/flatpak-queue
 mapfile -t apps < "$queue"
-(( ${#apps[@]} ))
+(( ${#apps[@]} )) || exit 78
 for app in "${apps[@]}"; do
     case "$app" in
         org.telegram.desktop|com.discordapp.Discord|org.chromium.Chromium|com.valvesoftware.Steam|com.visualstudio.code|com.github.tchx84.Flatseal|io.github.flattool.Warehouse) ;;
-        *) exit 2 ;;
+        *) echo "Invalid FurrOS Flatpak queue." >&2; exit 78 ;;
     esac
 done
-# network-online.target may be reached before DHCP provides working DNS.
+# Never hold up the login screen. systemd retries on a later connection.
+online=0
 for delay in 2 4 8 16 30; do
-    if timeout 5 getent ahosts dl.flathub.org >/dev/null; then break; fi
+    if timeout 5 getent ahosts dl.flathub.org >/dev/null; then online=1; break; fi
     sleep "$delay"
 done
+(( online )) || { echo "Flathub is offline. Keeping the app queue for the next try." >&2; exit 75; }
 flatpak remote-add --system --if-not-exists flathub /usr/share/furros/flathub.flatpakrepo
+failed=0
 for app in "${apps[@]}"; do
-    flatpak info --system "$app" >/dev/null 2>&1 || flatpak install --system -y --noninteractive flathub "$app"
+    flatpak info --system "$app" >/dev/null 2>&1 && continue
+    flatpak install --system -y --noninteractive flathub "$app" || failed=1
 done
+(( failed == 0 )) || exit 1
 rm -f -- "$queue"

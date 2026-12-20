@@ -1,4 +1,4 @@
-"""Promote a sealed 4.5 preview draft only after the matching main checks pass."""
+"""Promote a sealed 4.6 preview draft only after the matching main checks pass."""
 import argparse
 import base64
 import hashlib
@@ -10,15 +10,18 @@ import subprocess
 import tempfile
 
 import release_downloads
+import update_feeds
 
 REPO = "FurrOS-linux/FurrOS"
 MANIFEST = "FurrOS-preview.json"
 SIGNER = "37B416746728B351E93F41265FFA17E1067D5A38"
 PUBLIC_KEY = base64.b64decode("mDMEaxlqYBYJKwYBBAHaRw8BAQdAN8e9JZTg7fZr6b6LzQkf2pRG+kMiAx74ix/YTdJSwU+0EkZ1cnJPUyBJU08gU2lnbmluZ4iWBBMWCgA+FiEEN7QWdGcos1HpP0EmX/oX4QZ9WjgFAmsZamACGwMFCQHhM4AFCwkIBwIGFQoJCAsCBBYCAwECHgECF4AACgkQX/oX4QZ9Wji0FgD/QS33uQBBxEWtKcjUSUWs+xWZzSUhwkH41ZttVVZ517sBAJ+pQxFtsbb2lBow0fVuTCRQ6QH0QYojGDdr/D2W8ysI")
 CHECKS = ("iso.yml", "ubuntu.yml", "downloader.yml")
-VERSION = "1.0-beta.4.5"
-DOWNLOADER = "FurrOS-Downloader-4.3.2.1-4.5.exe"
-TAG = r"v1\.0-beta\.4\.5-rc[1-9][0-9]{0,3}"
+VERSION = "1.0-beta.4.6"
+DOWNLOADER = "FurrOS-Downloader-4.3.2.1-4.6.exe"
+MIGRATION = "FurrOS-Migrate-to-4.6.sh"
+PROGRAM_LIMITS = {DOWNLOADER: 128 * 1024**2, MIGRATION: 16 * 1024**2}
+TAG = r"v1\.0-beta\.4\.6-rc[1-9][0-9]{0,3}"
 
 
 def api(path, *args):
@@ -34,7 +37,7 @@ def seal(draft, assets, commit):
     if (draft["draft"] is not True or draft["prerelease"] is not True
             or not re.fullmatch(TAG, tag) or not re.fullmatch("[0-9a-f]{40}", commit)
             or not draft["body"] or not draft["name"]):
-        raise ValueError("Expected a complete 4.5 RC prerelease draft")
+        raise ValueError("Expected a complete 4.6 RC prerelease draft")
     files = {}
     for item in assets:
         name = item["name"]
@@ -46,6 +49,14 @@ def seal(draft, assets, commit):
         files[name] = item["digest"]
     for name in (MANIFEST, MANIFEST + ".sig"):
         files.pop(name, None)
+    validate_inventory(tag, files)
+    fields = dict(repository=REPO, commit=commit, tag=tag, release_id=draft["id"],
+                  title=draft["name"], notes=draft["body"], files=files)
+    return (json.dumps(fields, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def validate_inventory(tag, files):
+    """Require the same payload locally and on the draft, excluding the draft seal."""
     expected = set()
     for prefix in ("furros", "furros-offline", "furros-ubuntu"):
         image = f"{prefix}-{VERSION}-x86_64.iso"
@@ -57,13 +68,14 @@ def seal(draft, assets, commit):
         expected.update(image + suffix + f".part{i}" + (f"-of-{len(parts)}" if ubuntu else "")
                         for i in range(1, len(parts) + 1))
         expected.update((image + ".sig", image + (".ubuntu.sha256" if ubuntu else ".sha256")))
-    if DOWNLOADER in files:
-        expected.update(DOWNLOADER + ext for ext in ("", ".sig", ".sha256"))
+    for program in (DOWNLOADER, MIGRATION):
+        expected.update(program + ext for ext in ("", ".sig", ".sha256"))
+    updates = update_feeds.expected_assets(tag)
+    if any(files.get(name) != digest for name, digest in updates.items()):
+        raise ValueError("Missing or modified signed native update assets")
+    expected.update(updates)
     if set(files) != expected:
-        raise ValueError("Expected all numbered ISO parts, checksums and release signatures only")
-    fields = dict(repository=REPO, commit=commit, tag=tag, release_id=draft["id"],
-                  title=draft["name"], notes=draft["body"], files=files)
-    return (json.dumps(fields, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode()
+        raise ValueError("Expected ISO parts, downloader, migration tool, update feeds, checksums and signatures")
 
 
 def verify(payload, signature):
@@ -74,7 +86,8 @@ def verify(payload, signature):
         sig = root / "manifest.sig"
         sig.write_bytes(signature)
         result = subprocess.check_output(
-            ["gpgv", "--status-fd", "1", "--keyring", str(key), str(sig), "-"], input=payload)
+            ["gpgv", "--status-fd", "1", "--keyring", release_downloads.gpg_path(key),
+             release_downloads.gpg_path(sig), "-"], input=payload)
         if not any(row.startswith(f"[GNUPG:] VALIDSIG {SIGNER} ".encode())
                    for row in result.splitlines()):
             raise ValueError("A production release signature is required")
@@ -110,23 +123,41 @@ def load(release_id, commit):
         a["name"]: {k: a[k] for k in ("id", "size", "digest")} for a in items}
 
 
+def verify_program(assets, program, limit):
+    def fetch(suffix, maximum):
+        item = assets[program + suffix]
+        if not 0 < item["size"] <= maximum:
+            raise ValueError(f"Invalid asset size for {program + suffix}")
+        data = api(f"releases/assets/{item['id']}", "-H", "Accept: application/octet-stream")
+        if len(data) != item["size"] or "sha256:" + hashlib.sha256(data).hexdigest() != item["digest"]:
+            raise ValueError(f"Corrupt asset for {program + suffix}")
+        return data
+
+    verify_program_files(program, fetch, limit)
+
+
+def verify_program_files(program, fetch, limit):
+    payload = fetch("", limit)
+    if fetch(".sha256", 1024).decode("ascii").split() != [hashlib.sha256(payload).hexdigest(), program]:
+        raise ValueError(f"Checksum mismatch for {program}")
+    verify(payload, fetch(".sig", 8192))
+
+
+def migration_command(tag, digest):
+    if not re.fullmatch(TAG, tag) or not re.fullmatch("[a-f0-9]{64}", digest):
+        raise ValueError("Invalid candidate or migration checksum")
+    download = f"https://github.com/{REPO}/releases/download/{tag}/{MIGRATION}"
+    return ('(d=$(mktemp -d) && cd "$d" && '
+            f"curl -q -fsSL --proto '=https' --proto-redir '=https' '{download}' -o upgrade.sh && "
+            f"echo '{digest}  upgrade.sh' | sha256sum -c - && sudo bash ./upgrade.sh)")
+
+
 def verify_images(assets, tag):
     pins = json.loads(Path(__file__).with_name(f"images-{VERSION}.json").read_bytes())
     if pins.get("tag") != tag:
         raise ValueError("The downloader is built for a different preview")
-    if DOWNLOADER in assets:
-        def fetch(suffix, limit):
-            item = assets[DOWNLOADER + suffix]
-            if item["size"] > limit:
-                raise ValueError("Oversized downloader asset")
-            data = api(f"releases/assets/{item['id']}", "-H", "Accept: application/octet-stream")
-            if "sha256:" + hashlib.sha256(data).hexdigest() != item["digest"]:
-                raise ValueError("Corrupt downloader asset")
-            return data
-        exe = fetch("", 128 * 1024**2)
-        if fetch(".sha256", 1024).decode("ascii").split() != [hashlib.sha256(exe).hexdigest(), DOWNLOADER]:
-            raise ValueError("Downloader checksum mismatch")
-        verify(exe, fetch(".sig", 8192))
+    for program, limit in PROGRAM_LIMITS.items():
+        verify_program(assets, program, limit)
     # Keep one image at a time. Never run or mount any downloaded payload.
     for prefix in ("furros", "furros-offline", "furros-ubuntu"):
         image = f"{prefix}-{VERSION}-x86_64.iso"
@@ -146,6 +177,8 @@ def verify_images(assets, tag):
                         raise ValueError("Uploaded bytes differ from the signed manifest")
             paths = release_downloads.verify(root, image, key, preview=True)
             if (sum(p.stat().st_size for p in paths[:-2]) != pins[image]["length"]
+                    or [assets[p.name]["digest"] for p in paths[:-2]]
+                    != ["sha256:" + digest for digest in pins[image]["parts"]]
                     or paths[-2].read_text(encoding="ascii").split()[0] != pins[image]["sha256"]):
                 raise ValueError("The ISO does not match the downloader")
 
@@ -163,7 +196,10 @@ def publish(release_id, commit):
     if read(MANIFEST) != payload:
         raise ValueError("The draft has changed since signing")
     verify(payload, read(MANIFEST + ".sig"))
-    verify_images(assets, json.loads(payload)["tag"])
+    data = json.loads(payload)
+    if migration_command(data["tag"], assets[MIGRATION]["digest"][7:]) not in data["notes"]:
+        raise ValueError("Release notes do not contain the verified migration command")
+    verify_images(assets, data["tag"])
     check_runs(commit)
     if load(release_id, commit) != (payload, assets):
         raise ValueError("The draft changed during verification")
@@ -185,5 +221,10 @@ if __name__ == "__main__":
     if args.publish:
         publish(args.release_id, args.commit)
     else:
+        payload, assets = load(args.release_id, args.commit)
+        data = json.loads(payload)
+        command = migration_command(data["tag"], assets[MIGRATION]["digest"][7:])
+        if command not in data["notes"]:
+            parser.error("Add this command to the release notes before signing:\n" + command)
         with Path(MANIFEST).open("xb") as file:
-            file.write(load(args.release_id, args.commit)[0])
+            file.write(payload)

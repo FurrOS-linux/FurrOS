@@ -37,7 +37,12 @@ pacman() {
 }
 furros-desktop() { printf '%s\n' "$DESKTOP"; }
 findmnt() {
-    if [[ -n "$FSTAB_FIXTURE" ]]; then printf '%s\n' "$FSTAB_FIXTURE"; else return 1; fi
+    [[ -n "$FSTAB_FIXTURE" ]] || return 1
+    case "$*" in
+        *" TARGET") printf '%s\n' "$FSTAB_FIXTURE" ;;
+        *"--fstab"*) printf '%s\n' /dev/test1 ;;
+        *) printf '%s\n' "${DEVICE:-/dev/test1}" ;;
+    esac
 }
 mountpoint() { [[ $MOUNTS == *" $2 "* ]]; }
 yay() { echo aur; return "$AUR_RESULT"; }
@@ -61,7 +66,7 @@ class UpdateTests(unittest.TestCase):
         settings = dict(
             REPOS="core\nextra", REPO_RESULT="0", REPO_SIGLEVEL=SIGNATURES,
             SIGLEVEL=SIGNATURES, RESULT="0", PACKAGES="", UID_FIXTURE="1000",
-            INSTALLED="", DESKTOP="", FSTAB_FIXTURE="", MOUNTS="", PACMAN_ERROR="",
+            INSTALLED="", DESKTOP="", FSTAB_FIXTURE="/", MOUNTS="", PACMAN_ERROR="",
             PACMAN_RESULT="0", AUR_RESULT="0", FLATPAK_RESULT="0",
             PACDIFF_RESULT="0", PACNEW="", XDG_SESSION_TYPE="",
         )
@@ -165,6 +170,16 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(run.returncode, 1)
         self.assertIn("installed system", run.stderr)
         self.assertNotIn("transaction", run.stdout)
+
+    def test_wrong_boot_device_or_unreadable_fstab(self):
+        for config in (dict(FSTAB_FIXTURE=""),
+                       dict(FSTAB_FIXTURE="/\n/boot/efi", MOUNTS=" /boot/efi ", DEVICE="/dev/test2"),
+                       dict(FSTAB_FIXTURE="/\n/boot", MOUNTS=" /boot ", DEVICE="/dev/test1\n/dev/test2")):
+            with self.subTest(config=config):
+                run = self.invoke(**config)
+                self.assertEqual(run.returncode, 1)
+                self.assertIn("fstab", run.stderr)
+                self.assertNotIn("transaction", run.stdout)
 
     def test_optional_failures_leave_pacnew_diagnostics_visible(self):
         run = self.invoke(AUR_RESULT=3, FLATPAK_RESULT=4, PACNEW="/etc/pacman.conf.pacnew")

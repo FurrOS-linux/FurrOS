@@ -10,16 +10,23 @@ kv() { sed -n "s/^$1=//p" "$2" 2>/dev/null | tail -n1 | sed -e "s/^'\(.*\)'\$/\1
 L=$(kv UI_LANG /etc/furros/settings.conf)
 [[ -n $L ]] || L=${LANG:-en}
 L=${L:0:2}
-say() { case $L in ru) echo "$1" ;; pl) echo "${3:-$2}" ;; es) echo "${4:-$2}" ;; *) echo "$2" ;; esac; }
+say() { case $L in ru) echo "$1" ;; pl) echo "${3:-$2}" ;; es) echo "${4:-$2}" ;; de) echo "${5:-$2}" ;; *) echo "$2" ;; esac; }
 
 count() {
-    local n=0
-    if command -v apt >/dev/null 2>&1; then
-        n=$(LC_ALL=C apt list --upgradable 2>/dev/null | grep -c '/' || true)
-    fi
+    local n=0 listed fn
+    listed=$(LC_ALL=C apt list --upgradable 2>/dev/null) || {
+        say "Не удалось прочитать список обновлений APT." "Could not read the APT update list." \
+            "Nie można odczytać listy aktualizacji APT." "No se pudo leer la lista de actualizaciones de APT." "Die APT-Aktualisierungsliste konnte nicht gelesen werden." >&2
+        return 1
+    }
+    n=$(awk '/^[^[:space:]]+\// {n++} END {print n+0}' <<< "$listed")
     if command -v flatpak >/dev/null 2>&1; then
-        local fn
-        fn=$(flatpak remote-ls --updates --columns=application 2>/dev/null | grep -c . || true)
+        listed=$(flatpak remote-ls --updates --columns=application 2>/dev/null) || {
+            say "Не удалось проверить обновления Flatpak." "Could not check Flatpak updates." \
+                "Nie można sprawdzić aktualizacji Flatpak." "No se pudieron comprobar las actualizaciones de Flatpak." "Flatpak-Aktualisierungen konnten nicht geprüft werden." >&2
+            return 1
+        }
+        fn=$(awk 'NF {n++} END {print n+0}' <<< "$listed")
         n=$((n + fn))
     fi
     echo "$n"
@@ -32,17 +39,18 @@ fi
 
 case ${1:-} in
 --check)
-    count
+    count || exit 1
     exit 0 ;;
 --notify)
-    n=$(count)
+    n=$(count) || exit 1
     if (( n > 0 )); then
         notify-send -a FurrOS -i furros \
-            "$(say "Доступно обновлений: $n" "$n updates available" "Dostępne aktualizacje: $n" "Actualizaciones disponibles: $n")" \
-            "$(say "Открой терминал и выполни furros-update — Лапа всё обновит, а перед этим сделает снимок системы." \
-                   "Open a terminal and run furros-update: Lapa updates everything and takes a system snapshot first." \
-                   "Otwórz terminal i wpisz furros-update: Łapa wszystko zaktualizuje, a najpierw zrobi migawkę systemu." \
-                   "Abre una terminal y ejecuta furros-update: Lapa lo actualiza todo y antes hace una instantánea del sistema.")"
+            "$(say "Доступно обновлений: $n" "$n updates available" "Dostępne aktualizacje: $n" "Actualizaciones disponibles: $n" "Verfügbare Aktualisierungen: $n")" \
+            "$(say "Открой центр управления или выполни furros-update в терминале." \
+                   "Open the Control Center or run furros-update in a terminal." \
+                   "Otwórz Centrum sterowania lub uruchom furros-update w terminalu." \
+                   "Abre el centro de control o ejecuta furros-update en una terminal." \
+                   "Öffne das Kontrollzentrum oder führe furros-update im Terminal aus.")"
     fi
     exit 0 ;;
 -h|--help)
@@ -56,11 +64,32 @@ if [[ -f /usr/share/furros/ubuntu-live ]]; then
     say "Перезагрузись в установленную систему перед обновлением." \
         "Reboot into your installed system before updating." \
         "Uruchom zainstalowany system przed aktualizacją." \
-        "Arranca el sistema instalado antes de actualizar." >&2
+        "Arranca el sistema instalado antes de actualizar." \
+        "Starte vor der Aktualisierung das installierte System." >&2
     exit 1
 fi
 
-c "$(say "Центр обновлений FurrOS (Ubuntu LTS)" "FurrOS update center (Ubuntu LTS)" "Centrum aktualizacji FurrOS (Ubuntu LTS)" "Centro de actualizaciones de FurrOS (Ubuntu LTS)")"
+# Updating a kernel without its boot filesystem mounted can strand the old
+# loader and new modules on different filesystems.
+targets=$(findmnt --fstab --noheadings --raw --output TARGET) || {
+    say "Не удалось прочитать таблицу монтирования fstab." "Could not read the fstab mount table." \
+        "Nie można odczytać tablicy montowania fstab." "No se pudo leer la tabla de montaje fstab." "Die Einhängetabelle fstab konnte nicht gelesen werden." >&2
+    exit 1
+}
+for path in /boot /boot/efi /efi; do
+    [[ $'\n'$targets$'\n' == *$'\n'"$path"$'\n'* ]] || continue
+    expected=$(findmnt -rn --fstab --evaluate --mountpoint "$path" -o SOURCE) || expected=
+    actual=$(findmnt -rn --nofsroot --mountpoint "$path" -o SOURCE) || actual=
+    if ! mountpoint -q "$path" || [[ -z $expected || -z $actual || $expected == *$'\n'* || $actual == *$'\n'* ]] ||
+        [[ $expected != "$actual" && ! $expected -ef $actual ]]; then
+        say "Перед обновлением подключи к $path раздел из fstab." "Mount the filesystem listed in fstab at $path before updating." \
+            "Zamontuj system plików z fstab w $path przed aktualizacją." "Monta en $path el sistema de archivos de fstab antes de actualizar." \
+            "Hänge vor der Aktualisierung das in fstab angegebene Dateisystem unter $path ein." >&2
+        exit 1
+    fi
+done
+c "$(say "Центр обновлений FurrOS (Ubuntu LTS)" "FurrOS update center (Ubuntu LTS)" "Centrum aktualizacji FurrOS (Ubuntu LTS)" "Centro de actualizaciones de FurrOS (Ubuntu LTS)" \
+        "FurrOS-Aktualisierungszentrum (Ubuntu LTS)")"
 command -v furros-pacman-hint >/dev/null && furros-pacman-hint
 
 kernel_before=$(dpkg-query -W -f='${Package} ${Version}\n' 'linux-image-*' 2>/dev/null | sort || true)
@@ -68,11 +97,13 @@ kernel_before=$(dpkg-query -W -f='${Package} ${Version}\n' 'linux-image-*' 2>/de
 # Optional Btrfs snapshot before APT upgrade if snapper is configured on /
 if [[ -s /etc/snapper/configs/root ]] && command -v snapper >/dev/null; then
     say "Создаю снимок системы перед обновлением." "Creating a system snapshot before updating." \
-        "Tworzę migawkę systemu przed aktualizacją." "Creando una instantánea del sistema."
+        "Tworzę migawkę systemu przed aktualizacją." "Creando una instantánea del sistema." \
+        "Vor der Aktualisierung wird ein System-Snapshot erstellt."
     sudo snapper -c root create -c number -d "furros-update $(date -u '+%Y-%m-%d %H:%M')" || exit 1
 fi
 
-c "$(say "Системные пакеты (APT)" "System packages (APT)" "Pakiety systemowe (APT)" "Paquetes del sistema (APT)")"
+c "$(say "Системные пакеты (APT)" "System packages (APT)" "Pakiety systemowe (APT)" "Paquetes del sistema (APT)" \
+        "Systempakete (APT)")"
 sudo dpkg --configure -a || exit 1
 
 for try in 1 2 3; do
@@ -81,7 +112,8 @@ for try in 1 2 3; do
         say "Не удалось обновить списки пакетов — проверь интернет." \
             "Could not refresh package lists — check your internet connection." \
             "Nie udało się odświeżyć list pakietów — sprawdź połączenie z internetem." \
-            "No se pudieron actualizar las listas de paquetes — comprueba tu conexión a internet."
+            "No se pudieron actualizar las listas de paquetes — comprueba tu conexión a internet." \
+        "Die Paketlisten konnten nicht aktualisiert werden. Prüfe deine Internetverbindung."
         exit 1
     }
     sleep 3
@@ -94,7 +126,8 @@ for try in 1 2 3; do
     say "Не все пакеты скачались — докачиваю, попытка $((try + 1)) из 3." \
         "Some packages didn't download, retrying ($((try + 1)) of 3)." \
         "Nie wszystkie pakiety się pobrały — ponawiam ($((try + 1)) z 3)." \
-        "No se descargaron todos los paquetes, reintentando ($((try + 1)) de 3)."
+        "No se descargaron todos los paquetes, reintentando ($((try + 1)) de 3)." \
+        "Es fehlen noch Pakete. Erneuter Download, Versuch $((try + 1)) von 3."
     sleep 3
 done
 
@@ -102,14 +135,15 @@ sudo apt-get --no-download full-upgrade || {
     say "APT завершился с ошибкой — дальше не иду." \
         "APT failed, stopping here." \
         "APT zakończył się błędem — dalej nie idę." \
-        "APT falló, me detengo aquí."
+        "APT falló, me detengo aquí." \
+        "APT ist fehlgeschlagen. Die Aktualisierung wurde angehalten."
     exit 1
 }
 
 
 
 # Safe key-value lookup for live wallpaper dependencies (no bash sourcing!)
-vid=$(kv WALLPAPER_VIDEO "${XDG_CONFIG_HOME:-$HOME/.config}/furros/wallpaper.conf")
+vid=$(kv WALLPAPER_VIDEO "${XDG_CONFIG_HOME:-${HOME:-/root}/.config}/furros/wallpaper.conf")
 [[ -n $vid ]] || vid=$(kv WALLPAPER_VIDEO /etc/furros/settings.conf)
 desk=$(kv DESKTOP /etc/furros/settings.conf)
 if [[ -n $vid ]]; then
@@ -134,8 +168,8 @@ fi
 
 # Refresh FurrOS branding & FurrBoot menu if installed
 if [[ -x /usr/local/bin/furros-brand ]]; then sudo /usr/local/bin/furros-brand || exit 1; fi
-if [[ -x /usr/bin/furrboot-update ]] && [[ -d /sys/firmware/efi ]]; then
-    sudo /usr/bin/furrboot-update || exit 1
+if [[ -x /etc/kernel/postinst.d/zz-furrboot ]] && [[ -d /sys/firmware/efi ]]; then
+    sudo /etc/kernel/postinst.d/zz-furrboot || exit 1
 fi
 
 # Notify if dpkg left .dpkg-dist config files to review
@@ -144,15 +178,18 @@ if (( ${#dpkgnew[@]} )); then
     c "$(say "Новые версии настроек (.dpkg-dist): ${#dpkgnew[@]}" \
           "New config versions (.dpkg-dist): ${#dpkgnew[@]}" \
           "Nowe wersje ustawień (.dpkg-dist): ${#dpkgnew[@]}" \
-          "Nuevas versiones de ajustes (.dpkg-dist): ${#dpkgnew[@]}")"
+          "Nuevas versiones de ajustes (.dpkg-dist): ${#dpkgnew[@]}" \
+        "Neue Konfigurationsdateien (.dpkg-dist): ${#dpkgnew[@]}")"
     printf '  %s\n' "${dpkgnew[@]}"
 fi
 
 kernel_after=$(dpkg-query -W -f='${Package} ${Version}\n' 'linux-image-*' 2>/dev/null | sort || true)
 if [[ "$kernel_after" != "$kernel_before" ]] || [[ -f /var/run/reboot-required ]]; then
-    c "$(say "Обновилось ядро — перезагрузись, чтобы оно заработало." \
-          "The kernel was updated: reboot to start using it." \
-          "Zaktualizowano jądro — uruchom ponownie komputer, żeby zaczęło działać." \
-          "Se actualizó el kernel: reinicia para empezar a usarlo.")"
+    c "$(say "Перезагрузись, чтобы завершить обновление." \
+          "Restart the computer to complete the update." \
+          "Uruchom ponownie komputer, aby zakończyć aktualizację." \
+          "Reinicia el equipo para completar la actualización." \
+        "Starte den Computer neu, um die Aktualisierungen abzuschließen.")"
 fi
-c "$(say "Готово! Гав!" "Done! Woof!" "Gotowe! Hau!" "¡Listo! ¡Guau!")"
+c "$(say "Готово! Гав!" "Done! Woof!" "Gotowe! Hau!" "¡Listo! ¡Guau!" \
+        "Fertig! Wuff!")"

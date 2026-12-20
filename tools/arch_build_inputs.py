@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Supply exact published inputs for release builds, or just pinned drivers for source CI."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+
+import update_feeds as feeds
+
+DRIVERS = ("nvidia-580xx-utils", "lib32-nvidia-580xx-utils", "nvidia-580xx-dkms")
+
+
+def drivers(index):
+    result = {}
+    for package in DRIVERS:
+        names = [name for name in index if name.startswith(package + "-") and name.endswith(".pkg.tar.zst")]
+        if len(names) != 1:
+            raise ValueError(f"Expected one signed driver archive for {package}")
+        name = names[0]
+        result[name] = index[name]
+    return result
+
+
+def checked_copy(source, destination, expected):
+    sha = hashlib.sha256()
+    with destination.open("xb") as target:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            sha.update(chunk)
+            target.write(chunk)
+    if sha.hexdigest() != expected:
+        raise ValueError(f"Unexpected digest for {destination.name}")
+
+
+def unpack(archive, directory, expected):
+    """The input hash is pinned separately. Never extract paths or links from a tar."""
+    missing = set(expected)
+    with tarfile.open(archive, "r:") as entries:
+        for item in entries:
+            if item.isdir() and item.name == ".":
+                continue
+            name = item.name.removeprefix("./")
+            if (not item.isreg() or name not in missing or name != Path(name).name
+                    or "\\" in name or name in (".", "..") or not 0 < item.size <= 1024**3):
+                raise ValueError(f"Unexpected Arch snapshot member: {item.name}")
+            with entries.extractfile(item) as source:
+                checked_copy(source, directory / name, expected[name])
+            missing.remove(name)
+    if missing:
+        raise ValueError(f"Incomplete Arch snapshot: {sorted(missing)}")
+
+
+def fetch(name, expected, urls, output, cache):
+    if cache is not None:
+        with (cache / name).open("rb") as source:
+            checked_copy(source, output, expected)
+        return
+    for url in urls:
+        result = subprocess.run(["curl", "-q", "--proto", "=https", "--proto-redir", "=https",
+                                 "--connect-timeout", "12", "--max-time", "900", "--max-filesize",
+                                 str(1024**3), "--speed-limit", "102400", "--speed-time", "45",
+                                 "-fsSL", url, "-o", str(output)])
+        if not result.returncode and feeds.digest(output) == expected:
+            return
+        output.unlink(missing_ok=True)
+    raise RuntimeError(f"No verified copy of {name} available")
+
+
+def prepare(edition, destination, cache=None):
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    tag = feeds.channel.preview_tag()
+    pins = json.loads(feeds.MANIFEST.read_bytes())
+    feeds.pins(pins, tag)
+    index = pins["arch"]
+    gpu = drivers(index)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        temp = Path(tmp)
+        stage = temp / "packages"
+        stage.mkdir()
+        if edition == "drivers":
+            for name, digest in gpu.items():
+                sources = feeds.channel.urls("arch")
+                fetch(name, digest, [url + "/" + name for url in sources], stage / name, cache)
+        else:
+            name = f"arch-{edition}-{tag.removeprefix('v1.0-beta.')}.tar"
+            digest = feeds.arch_archives(tag)[name]
+            urls = [f"https://{host}/downloads/releases/{tag}/{name}" for host in feeds.channel.HOSTS]
+            urls.append(f"{feeds.channel.RELEASES}/{tag}/{name}")
+            fetch(name, digest, urls, temp / name, cache)
+            if edition == "lite":
+                # Lite has its own independently signed index and no proprietary drivers.
+                excluded = {*gpu, *(key + ".sig" for key in gpu), "furros.db", "furros.files",
+                            "furros.db.sig", "furros.files.sig"}
+                index = {k: v for k, v in index.items() if k not in excluded}
+                index.update(json.loads(feeds.ARCH_INPUTS.read_bytes())["lite_indexes"])
+            unpack(temp / name, stage, index)
+        stage.rename(destination)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("edition", choices=["lite", "offline", "drivers"])
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--cache", type=Path, help="Use only locally staged files")
+    args = parser.parse_args()
+    prepare(args.edition, args.destination, args.cache)

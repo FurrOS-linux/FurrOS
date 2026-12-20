@@ -30,13 +30,13 @@ if ($PublicChannel) {
     }
     $numbers = @($version.Split('.') | ForEach-Object { [int]$_ }) + 0
     $flags = 0
-    $name = if ($CombinedPublisherSha256) { "FurrOS-Downloader-4.3.2.1-4.5-$version" }
-    elseif ($CombinedChannels) { 'FurrOS-Downloader-4.3.2.1-4.5' }
+    $name = if ($CombinedPublisherSha256) { "FurrOS-Downloader-4.3.2.1-4.6-$version" }
+    elseif ($CombinedChannels) { 'FurrOS-Downloader-4.3.2.1-4.6' }
     else { "FurrOS-Downloader-$version" }
 } else {
     $version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
-    if ($version -eq '1.0-beta.4.5') {
-        $numbers = @(4, 5, 0, 0)
+    if ($version -eq '1.0-beta.4.6') {
+        $numbers = @(4, 6, 0, 0)
     } elseif ($version -cmatch '^1\.0-beta\.4\.3\.2\.[1-9][0-9]{0,5}$') {
         $numbers = @(4, 3, 2, [int]($version.Split('.')[-1]))
     } else { throw 'Expected a Rust preview version' }
@@ -63,21 +63,22 @@ if ($FolderBuild -and (Test-Path -LiteralPath (Join-Path $dist $name))) { throw 
 if (Test-Path (Join-Path $dist "$name.exe")) { throw 'Choose a new output directory' }
 $entry = Join-Path $src 'preview_entry.py'
 $osVersion = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
-if ($CombinedChannels -and $osVersion -ne '1.0-beta.4.5') { throw 'CombinedChannels requires the 4.5 source tree' }
-if ($osVersion -eq '1.0-beta.4.5' -and -not $local -and (-not $PublicChannel -or $LiveBundle)) {
-    if (-not $LiveBundle) { throw '4.5 needs verified ISO and EFI inputs in -LiveBundle' }
-    $previewTag = "v$osVersion"
+if ($CombinedChannels -and $osVersion -ne '1.0-beta.4.6') { throw 'CombinedChannels requires the 4.6 source tree' }
+if ($osVersion -eq '1.0-beta.4.6' -and -not $local -and (-not $PublicChannel -or $LiveBundle)) {
+    if (-not $LiveBundle) { throw '4.6 needs verified ISO and EFI inputs in -LiveBundle' }
+    $previewTag = (Get-Content -Raw -LiteralPath (Join-Path $root 'tools/migration/preview-tag')).Trim()
+    if ($previewTag -cnotmatch '^v1\.0-beta\.4\.6-rc[1-9][0-9]{0,3}\z') {
+        throw 'Invalid preview tag'
+    }
     if ($UseReleaseManifest) {
         $manifest = Get-Content -Raw -LiteralPath (Join-Path $root "tools/images-$osVersion.json") | ConvertFrom-Json
-        if ($manifest.PSObject.Properties['tag']) {
-            if ($manifest.tag -isnot [string] -or $manifest.tag -cnotmatch '^v1\.0-beta\.4\.5-rc[1-9][0-9]{0,3}\z') {
-                throw 'Invalid preview tag'
-            }
-            $previewTag = $manifest.tag
+        if ($manifest.tag -isnot [string] -or $manifest.tag -cne $previewTag) {
+            throw 'The preview images and update channel must have the same release tag'
         }
     }
     $pinLines = @()
     $hashLines = @()
+    $partLines = @()
     $sizes = @()
     if ($CombinedChannels) { $sizes += 4865916928L, 2445475840L }
     foreach ($prefix in 'furros', 'furros-offline', 'furros-ubuntu') {
@@ -86,8 +87,19 @@ if ($osVersion -eq '1.0-beta.4.5' -and -not $local -and (-not $PublicChannel -or
         if ($UseReleaseManifest) {
             $file = $manifest.$imageName
             $digest = $file.sha256
-            if ($digest -cnotmatch '^[a-f0-9]{64}$' -or $file.Length -isnot [ValueType] -or
+            if ($digest -isnot [string] -or $digest -cnotmatch '^[a-f0-9]{64}\z' -or
+                ($file.Length -isnot [int] -and $file.Length -isnot [long]) -or
                 "$($file.Length)" -cnotmatch '^[1-9][0-9]{9,10}$') { throw "Invalid manifest entry for $imageName" }
+            if ($file.parts -isnot [array] -or $file.parts.Count -ne [Math]::Ceiling($file.Length / 700MB)) {
+                throw "Incorrect part count for $imageName"
+            }
+            foreach ($part in $file.parts) {
+                if ($part -isnot [string] -or $part -cnotmatch '^[a-f0-9]{64}\z') {
+                    throw "Invalid part checksum for $imageName"
+                }
+            }
+            $partHashes = $file.parts -join "', '"
+            $partLines += "    '$imageName': ($($file.Length), ['$partHashes']),"
         } else {
             $file = Get-Item -LiteralPath (Join-Path $LiveBundle $imageName)
             $digest = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -100,7 +112,7 @@ if ($osVersion -eq '1.0-beta.4.5' -and -not $local -and (-not $PublicChannel -or
         $pinLines += "    $($file.Length): ('$digest', '$base'),"
     }
     if ($PublicChannel) {
-        $entry = Join-Path $work 'public45.py'
+        $entry = Join-Path $work 'public46.py'
         $combined = if ($CombinedChannels) { 'True' } else { 'False' }
         @"
 import furros_dl_core
@@ -108,6 +120,9 @@ import furros_dl_live
 import furros_dl_update
 import furros_dl_preview
 furros_dl_preview.PREVIEW_TAG = "$previewTag"
+furros_dl_preview.PREVIEW_PARTS = {
+$($partLines -join [Environment]::NewLine)
+}
 from furros_downloader_gui import public_entry
 furros_dl_update.COMBINED_PUBLISHER_SHA256 = "$CombinedPublisherSha256"
 furros_dl_live.DIRECT = True
@@ -123,7 +138,7 @@ if __name__ == "__main__":
 "@ | Set-Content -Encoding utf8 -LiteralPath $entry
     } else {
     $sourceEntry = Get-Content -Raw -LiteralPath $entry
-    $entry = Join-Path $work 'preview45.py'
+    $entry = Join-Path $work 'preview46.py'
     "import furros_dl_live`nfurros_dl_live.PINS = {`n$($pinLines -join [Environment]::NewLine)`n}`nimport furros_dl_preview`nfurros_dl_preview.PREVIEW_TAG = '$previewTag'`nfurros_dl_preview.PINNED_VERSION = '$version'`n$sourceEntry" | Set-Content -Encoding utf8 -LiteralPath $entry
     }
 }
@@ -161,11 +176,11 @@ $arguments = @($bundle, '--windowed', '--noupx', '--name', $name, '--distpath', 
     '--version-file', $metadata,
     '--specpath', $work, '--workpath', $work, '--paths', $src, '--hidden-import', 'certifi',
     '--add-data', "$(Join-Path $src 'assets');assets")
-if ($version -ne '1.0-beta.4.5' -and -not $PublicChannel -and -not $local -and -not $LiveEfiTemplate) {
+if ($version -ne '1.0-beta.4.6' -and -not $PublicChannel -and -not $local -and -not $LiveEfiTemplate) {
     throw 'Provide -LiveEfiTemplate for the combined R4 downloader'
 }
 if ($LiveBundle) {
-    if ($osVersion -ne '1.0-beta.4.5' -or $local) { throw 'Live bundle requires the 4.5 release or preview' }
+    if ($osVersion -ne '1.0-beta.4.6' -or $local) { throw 'Live bundle requires the 4.6 release or preview' }
     foreach ($base in 'ubuntu','arch') {
         $template = Join-Path $LiveBundle "$base.efi"
         $expected = python -c "import sys; sys.path.insert(0,sys.argv[1]); import furros_dl_live as live; print(live.TEMPLATES[sys.argv[2]])" $src $base

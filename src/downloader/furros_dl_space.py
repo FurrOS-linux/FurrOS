@@ -9,7 +9,6 @@ import furros_dl_nousb as checks
 
 GIB = checks.GIB
 RESERVE = 20 * GIB
-MIN_GIB = checks.MIN_UNALLOCATED // GIB
 GPT_TAIL = 256 * 1024  # reserve the backup GPT before rounding down to MiB
 
 DISK = r"""
@@ -24,27 +23,13 @@ if ($v.FileSystem -ne 'NTFS' -or $v.HealthStatus -ne 'Healthy') {throw 'Windows 
 """
 READ = DISK + r"""
 $min=0
-$since=Get-Date
 try { $min=(Get-PartitionSupportedSize -DriveLetter C -ErrorAction Stop).SizeMin } catch {}
-$blocker=''
-$fresh=$false
-try {
-    $items=Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Microsoft-Windows-Defrag';Id=259;StartTime=$since.AddMinutes(-30)} -MaxEvents 16 -ErrorAction Stop
-    foreach ($event in $items) {
-        $fields=$event.Properties.Value
-        if ($fields.Count -ge 3 -and $fields[1] -eq $v.Path.TrimEnd('\')) {
-            $blocker=[string]$fields[2]
-            $fresh=$event.TimeCreated -ge $since
-            break
-        }
-    }
-} catch {}
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 $parts = @(Get-Partition -DiskNumber $d.Number | Sort-Object Offset | ForEach-Object {
     @{ offset=$_.Offset; size=$_.Size; guid=[string]$_.Guid }
 })
 if ($parts.Count -ne $d.NumberOfPartitions) {throw 'Partition list changed'}
-@{blocker=$blocker; fresh=$fresh; parts=$parts; capacity=$d.Size; number=$d.Number; disk=[string]$d.Guid; guid=[string]$c.Guid; size=$c.Size; minimum=$min; free=$v.SizeRemaining; gap=$d.LargestFreeExtent; offset=$c.Offset} | ConvertTo-Json -Compress
+@{parts=$parts; capacity=$d.Size; number=$d.Number; disk=[string]$d.Guid; guid=[string]$c.Guid; size=$c.Size; minimum=$min; free=$v.SizeRemaining; gap=$d.LargestFreeExtent; offset=$c.Offset} | ConvertTo-Json -Compress
 """
 # On stripped Windows builds the BitLocker cmdlet and WMI provider may both be missing.
 # Only accept a direct plain NTFS boot sector on the active OS disk without an FVE driver.
@@ -106,8 +91,6 @@ class Layout:
     # Each entry contains the byte offset, length and unique partition GUID.
     parts: tuple
     capacity: int
-    blocker: str = ""
-    fresh: bool = False
 
     def extent(self, amount=0):
         """Conservative MiB boundaries, matching Live's first largest aligned gap."""
@@ -190,55 +173,6 @@ def inspect():
            (state.size, state.minimum, state.number, state.free, state.offset, state.gap)):
         raise ValueError("Invalid layout")
     return state
-
-
-def blocker_hint(path, ru):
-    if not path:
-        return ""
-    name = path.split(":", 1)[0].split("\\")[-1][:80]
-    key = name.casefold()
-    if key.endswith(".evtx"):
-        ru_msg, en_msg = "Журнал Windows. Не очищай его. Для большего сжатия используй загрузочную флешку.", "Windows log. Keep it intact. Use a bootable USB for a larger offline shrink."
-    elif key in ("pagefile.sys", "swapfile.sys"):
-        ru_msg, en_msg = "Подкачка Windows. Во время работы системы переместить её нельзя.", "Windows paging file. It cannot be moved while in use."
-    elif key == "hiberfil.sys":
-        ru_msg, en_msg = "Файл гибернации. Консолидация его не переместит.", "Hibernation file. Consolidation cannot move it."
-    elif "\\system volume information\\" in path.casefold():
-        name = "System Volume Information"
-        ru_msg, en_msg = "Системные данные. Точки восстановления сохранятся.", "System data. Restore points will be preserved."
-    elif key.startswith("$"):
-        ru_msg, en_msg = "Метаданные NTFS. Может потребоваться сжатие вне Windows.", "NTFS metadata. Offline shrinking may be needed."
-    elif "\\_mei" in path.casefold():
-        ru_msg, en_msg = "Временные файлы. Закрой другие копии мастера и повтори проверку.", "Temporary files. Close other wizard instances and check again."
-    else:
-        ru_msg, en_msg = "Закрой приложение, которое использует файл, и повтори проверку.", "Close the app using this file and check again."
-    return name + " · " + (ru_msg if ru else en_msg)
-
-
-# The elevated process gets a fixed command. No event data or external paths are executed.
-CONSOLIDATE = r"""
-$ErrorActionPreference='Stop'
-$tool=Join-Path ([Environment]::SystemDirectory) 'defrag.exe'
-try {
-    $job=Start-Process -FilePath $tool -ArgumentList 'C:','/X' -Verb RunAs -WindowStyle Hidden -Wait -PassThru
-    exit $job.ExitCode
-} catch {
-    if ($_.Exception.NativeErrorCode -eq 1223 -or $_.Exception.InnerException.NativeErrorCode -eq 1223) {exit 1223}
-    exit 1
-}
-"""
-
-
-def consolidate(plan):
-    try:
-        current = inspect()
-        if (current.identity() != plan.identity() or not current.minimum
-                or current.free < RESERVE or current.free * 100 < current.size * 15):
-            return 414
-        return subprocess.run(boot.powershell(boot.system_directory(), CONSOLIDATE),
-                              creationflags=subprocess.CREATE_NO_WINDOW).returncode
-    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
-        return 1
 
 
 def apply(plan, amount, reserve=0):

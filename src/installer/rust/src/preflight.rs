@@ -31,9 +31,15 @@ pub fn check(p: &Value, dry: bool) -> Result<Value> {
     } else {
         super::keep_windows::detect()?
     };
-    let checked = plan::validate(
-        &json!({"plan":p,"catalog":CATALOG["policy"],"uefi":uefi,"keep_windows":protected}),
-    )?;
+    let mut policy = CATALOG["policy"].clone();
+    if let Some(desktop) = p["desktop"]
+        .as_str()
+        .filter(|d| super::ubuntu::offline_desktop(d))
+    {
+        policy["offline_desktop"] = json!(desktop);
+    }
+    let checked =
+        plan::validate(&json!({"plan":p,"catalog":policy,"uefi":uefi,"keep_windows":protected}))?;
     system::account(
         &json!({"username":p["username"],"fullname":p.get("fullname").unwrap_or(&p["username"]),"lock_root":p.get("lock_root").unwrap_or(&Value::Bool(true))}),
     )?;

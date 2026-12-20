@@ -41,7 +41,7 @@ fn decode(bytes: &[u8]) -> Option<String> {
     )
 }
 
-pub(super) fn loader_var(name: &str) -> String {
+fn loader_var(name: &str) -> String {
     use std::io::Read;
     let mut buffer = Vec::new();
     if fs::File::open(Path::new(EFI).join(format!("{name}-{LOADER_GUID}")))
@@ -79,8 +79,11 @@ pub(super) fn action(id: &str) -> Option<Vec<&'static str>> {
 }
 
 pub(super) fn check(id: &str) -> io::Result<()> {
-    let unavailable =
-        || io::Error::other("Действие недоступно для текущей системы или меню загрузки");
+    let unavailable = || {
+        io::Error::other(super::tr(
+            "Действие недоступно для текущей системы или меню загрузки",
+        ))
+    };
     if id.starts_with("default-") || id.starts_with("timeout-") {
         let entries = loader_var("LoaderEntries");
         if !loader_var("LoaderInfo").starts_with("FurrBoot ") || entries.is_empty() {
@@ -105,7 +108,7 @@ pub(super) fn check(id: &str) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn theme() -> String {
+fn theme() -> String {
     let raw = fs::read(Path::new(EFI).join(THEME_VAR)).unwrap_or_default();
     let value = raw
         .get(4..)
@@ -119,9 +122,70 @@ pub(super) fn theme() -> String {
         .into()
 }
 
+/// Read EFI variables on opening the page or returning from the terminal.
+/// The privileged request independently re-checks them at execution time.
+#[derive(Default)]
+pub(super) struct Settings {
+    pub entries: String,
+    pub default: String,
+    pub timeout: String,
+    pub theme: String,
+    pub efi: bool,
+}
+impl Settings {
+    pub fn load() -> Self {
+        if !Path::new(EFI).is_dir() {
+            return Self::default();
+        }
+        let mut data = Self {
+            efi: true,
+            theme: theme(),
+            ..Self::default()
+        };
+        if loader_var("LoaderInfo").starts_with("FurrBoot ") {
+            data.entries = loader_var("LoaderEntries");
+            data.default = loader_var("LoaderEntryDefault");
+            data.timeout = loader_var("LoaderConfigTimeout");
+        }
+        data
+    }
+
+    pub fn selected(&self) -> (usize, usize, usize) {
+        let entry = ENTRIES
+            .iter()
+            .position(|row| {
+                row.2 == self.default && self.entries.split('\0').any(|item| item == row.2)
+            })
+            .unwrap_or(0);
+        let timeout = TIMEOUTS
+            .iter()
+            .position(|row| row.2 == self.timeout)
+            .unwrap_or(0);
+        let theme = THEMES
+            .iter()
+            .position(|row| row.1 == self.theme)
+            .unwrap_or(0);
+        (entry, timeout, theme)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn select_effective_settings_and_exclude_missing_loaders() {
+        let mut data = Settings {
+            entries: "furros.conf\0auto-windows".into(),
+            default: "auto-windows".into(),
+            timeout: "20".into(),
+            theme: THEMES[4].1.into(),
+            efi: true,
+        };
+        assert_eq!(data.selected(), (2, 3, 4));
+        data.entries = "furros.conf".into();
+        data.timeout = "unsupported".into();
+        assert_eq!(data.selected(), (0, 0, 4));
+    }
     #[test]
     fn decodes_firmware_payload_only() {
         let mut bytes = vec![7, 0, 0, 0];

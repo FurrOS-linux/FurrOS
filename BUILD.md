@@ -6,40 +6,48 @@
 
 ```bash
 sudo pacman -Syu --needed archiso python gettext git rust python-fonttools
-sudo bash tools/build.sh "$PWD" "$PWD/out"
+sudo bash tools/build.sh "$PWD" "$PWD/../out"
 ```
 
-По умолчанию собирается облегчённый ISO. Для образа с пакетами Xfce и Firefox, который устанавливается без интернета, запустите `sudo env FURROS_ISO_EDITION=offline bash tools/build.sh "$PWD" "$PWD/out-offline"`. В имени этого ISO будет префикс `furros-offline-`.
+По умолчанию собирается облегчённый ISO. Для образа с пакетами Xfce и Firefox, который устанавливается без интернета, запустите `sudo env FURROS_ISO_EDITION=offline bash tools/build.sh "$PWD" "$PWD/../out-offline"`. В имени этого ISO будет префикс `furros-offline-`.
 
-### Экспериментальный установщик 4.3.2.1
+### Установщик 4.6 и Центр управления
 
-В Live устанавливаются два бинарника Rust в `/usr/lib/furros/installer`. Интерфейс `furros-installer` использует eframe и X11. Исполнитель `furros-installer-backend` проверяет план и пакеты, готовит диски, запускает pacstrap и настраивает систему. Для запуска установщика Python не требуется. Готовые ресурсы лежат в `src/installer/ui/resources`. Интерфейс и бэкенд читают один файл `src/installer/ui/resources/catalog.json` при компиляции. Переводы редактируйте в нём. Статические шрифты лежат рядом. Условия в каталоге и в `profile/airootfs/usr/share/furros/TERMS.md` проверяются командой `cargo test --locked --manifest-path src/installer/ui/Cargo.toml --test resources`. Входная точка `/usr/local/bin/furros-installer` использует тот же бинарник Rust, что и графический мастер.
+Обе Live-системы запускают общий интерфейс на Rust и отдельный исполнитель установки. Код находится в `src/installer/ui` и `src/installer/rust`. Центр управления собирается из того же Cargo-проекта, что и интерфейс, и поставляется в пакете `furros-branding`. Проверьте владельца файла `/usr/local/bin/furros-control-center` в установленной системе с помощью `pacman -Qo` или `dpkg -S`.
 
-Для совместимого тестового образа 4.3.2.1 со старыми подписанными пакетами задайте `FURROS_REPOSITORY_VERSION=1.0-beta.4.3.2` вместе с `FURROS_SIGNED_REPO_DIR` и передайте обе переменные через `sudo --preserve-env`. Тестовый Live будет показывать 4.3.2.1, а версия установленной системы и зеркало будут взяты из набора 4.3.2. Для нового подписанного набора оставьте `FURROS_REPOSITORY_VERSION` пустой. Версия репозитория тогда совпадёт с версией ISO.
+Для сборки Ubuntu нужен отдельный стенд Ubuntu 26.04. Подготовка окружения, пакеты и параметры сборки описаны в [.github/workflows/ubuntu.yml](.github/workflows/ubuntu.yml). Работающий пример запускается из корня проекта в одноразовой ВМ. Задайте `FURROS_WORK` вне checkout и `SOURCE_DATE_EPOCH` в секундах UTC.
 
-Для проверки в Linux выполните из корня проекта в окружении с PySide6 и Python 3.11 или новее.
+~~~bash
+sudo env FURROS_WORK="$FURROS_WORK" SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" bash ubuntu/build.sh
+~~~
+
+Для тёмной темы Xfce скрипт [stage-xfce-theme.sh](ubuntu/stage-xfce-theme.sh) получает `adw-gtk3v6.5.tar.xz` и проверяет SHA-256 архива и файла `gtk.css`. Чтобы взять тему из локального кэша, передайте через `sudo env` переменную `FURROS_XFCE_THEME_ARCHIVE` с абсолютным путём к этому архиву. Проверки сохраняются. В образе вместе с темой остаются лицензия и ссылка на исходники.
+
+Проверки исходников на Linux требуют Rust, Python 3.11 или новее с зависимостями тестов и Node.js.
 
 ~~~bash
 cargo test --locked --manifest-path src/installer/ui/Cargo.toml
 cargo test --locked --manifest-path src/installer/rust/Cargo.toml
 cargo build --locked --manifest-path src/installer/rust/Cargo.toml
 QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tools
-python3 -m unittest discover -s tools/migration
-python3 -m unittest discover -s src/downloader/tests
+PYTHONPATH=tools/furros_data python3 -m unittest discover -s tools/migration
+QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s src/downloader/tests
+QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s src/update-center
+node tools/test_academy.js
 ~~~
 
-Для единого EXE под Windows подготовьте в Live R4 шаблон загрузчика командой `python3 tools/build_live_efi.py live.efi`. Перенесите файл в корень рабочей копии на Windows. В PowerShell с Python 3.13 x64 выполните
+### Загрузчик для Windows
 
-```powershell
+Для сборки с двумя каналами подготовьте проверенные шаблоны `r4-live.efi`, `arch.efi` и `ubuntu.efi` в одной папке. Точные источники и контрольные суммы указаны в [.github/workflows/downloader.yml](.github/workflows/downloader.yml). Укажите через `$bundle` путь к этой папке, а через `$out` новый каталог вне репозитория.
+
+~~~powershell
 python -m pip install --only-binary=:all: -r src/downloader/requirements-build.txt
-./tools/build-preview.ps1 -Output ../preview-dist -LiveEfiTemplate ./live.efi
-```
+./tools/build-preview.ps1 -Output $out -LiveBundle $bundle -UseReleaseManifest -PublicChannel -CombinedChannels -LiveEfiTemplate (Join-Path $bundle 'r4-live.efi')
+~~~
 
-Сборка проверит SHA-256 шаблона и создаст EXE и файл контрольной суммы. [Порядок проверки запуска без флешки](docs/windows-live-qa.md).
+В режиме `-UseReleaseManifest` сборщик берёт размеры и контрольные суммы из `tools/images-1.0-beta.4.6.json`. Номер RC должен совпадать с `tools/migration/preview-tag`. Стабильный канал использует 4.3.2.1 R4b. Проверяйте выбор каждого ISO, обрыв и возобновление загрузки, недоступность одного зеркала и [запуск Live без флешки](docs/windows-live-qa.md).
 
-Тестовый EXE читает `VERSION` из ветки `main`. Для 1.0-beta.4.3.2.1 используется тег `v1.0-beta.4.3.2.1-r4`. По умолчанию выбран Offline. Чтобы скачать Lite, снимите галочку Offline. Мастер использует только файлы R4a этого тега. Он проверяет размер образа, число частей и встроенную контрольную сумму SHA-256. Для последующих версий 1.0-beta.4.3.2.N загрузчик ожидает обе редакции в предварительном выпуске `v<версия>`. Если выпуск недоступен, загрузчик сообщает об ошибке. У тестовой сборки отдельные настройки и история загрузок.
-
-Для каждого ISO используйте части `<имя>.iso.preview.part1`, `<имя>.iso.preview.part2` и далее. Контрольная сумма и подпись сохраняют имена `<имя>.iso.sha256` и `<имя>.iso.sig`. Не включайте в такой выпуск обычные `.iso` и `.iso.partN`, иначе старый загрузчик может предложить тестовую сборку. Проверить локальный каталог можно командой `python3 tools/release_downloads.py out/preview --preview --keyring ./furros-iso-signing.gpg`. Проверка не публикует файлы.
+Перед выгрузкой проверьте весь комплект по [инструкции предрелиза](docs/preview-release.md). У частей Arch суффикс `.preview.partN`, у Ubuntu `.ubuntu.partN-of-M`. Для Ubuntu в GitHub Releases используйте `.ubuntu.sha256` и обычную подпись `.iso.sig`.
 
 ### Подготовка выпуска
 

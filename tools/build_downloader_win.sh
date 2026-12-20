@@ -8,13 +8,18 @@ PY=venv/Scripts/python.exe
 NAME=FurrOS-Downloader
 W=build-dl/win
 rm -rf "$W" && mkdir -p "$W" build-dl/out
-cp src/downloader/furros_downloader_gui.py src/downloader/furros_dl_core.py src/downloader/furros_dl_i18n.py \
-   src/downloader/furros_dl_winusb.py src/downloader/furros_dl_boot.py src/downloader/furros_dl_boot_ui.py \
-   src/downloader/furros_dl_nousb.py src/downloader/furros_dl_nousb_ui.py src/downloader/furros_dl_layout.py "$W/"
+for module in src/downloader/furros_downloader_gui.py src/downloader/furros_dl_*.py; do
+    [[ $module == */furros_dl_build.py ]] || cp "$module" "$W/"
+done
 cp -r src/downloader/assets "$W/assets"
 if [[ ${1:-} == --testers ]]; then
-    echo 'REPO = "Vitlikxbox/FurrOS-testers"' > "$W/furros_dl_build.py"
+    testers_repo=${FURROS_TESTERS_REPO:?Set FURROS_TESTERS_REPO to the private owner/repository}
+    [[ $testers_repo =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9._-]+$ ]] || exit 1
+    printf 'REPO = "%s"\n' "$testers_repo" > "$W/furros_dl_build.py"
     NAME=$NAME-testers
+elif [[ -n ${1:-} ]]; then
+    printf 'Usage: %s [--testers]\n' "$0" >&2
+    exit 2
 fi
 "$PY" -c "from PIL import Image; Image.open('$W/assets/paw.png').convert('RGBA').save('$W/paw.ico', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])"
 cd "$W"

@@ -9,6 +9,61 @@ import migrate
 
 
 class FirmwareBootRecordsTests(unittest.TestCase):
+    part = "58022bbf-f2fe-40ec-83fe-56cf23c35cc9"
+    hd = f"HD(1,GPT,{part},0x800,0x200000)/"
+    fallback = "BootCurrent: 000D\nBootOrder: 000D,0002\nBoot000D* UEFI OS\t" + hd + r"\EFI\BOOT\BOOTX64.EFI0000424f"
+    entry = "\nBoot0002* FurrBoot\t" + hd + r"\EFI\FURROS\FURRBOOT.EFI"
+
+    def test_fallback_requires_confirmed_direct_boot(self):
+        records = self.fallback + self.entry
+        with (patch.object(migrate, "firmware_boot_records", return_value=records),
+              patch.object(migrate, "run", side_effect=["/boot", f"vfat {self.part} rw"]),
+              patch.object(migrate.Path, "is_file", return_value=True),
+              patch.object(migrate.Path, "is_dir", return_value=True),
+              patch.object(migrate.Path, "is_symlink", return_value=False),
+              patch.object(migrate.shutil, "which", return_value="/usr/bin/furrboot-update"),
+              patch.object(migrate, "verify_boot_scope") as scope,
+              self.assertRaises(migrate.BootSelection) as ex):
+            migrate.legacy_esp()
+        scope.assert_called_once_with(Path("/boot"))
+        self.assertEqual(ex.exception.number, "0002")
+
+    def test_ambiguous_disabled_and_wrong_disk(self):
+        for entry in ("", self.entry.replace("*", ""), self.entry.replace(self.part, "0"*36),
+                      self.entry + self.entry.replace("0002", "0003"), self.entry + ".bak"):
+            self.assertIsNone(migrate.direct_furrboot(self.fallback + entry, self.part))
+
+    def test_return_to_direct_entry_for_stock_kernel(self):
+        records = self.fallback.replace("Current: 000D", "Current: 0002") + self.entry
+        with (patch.object(migrate, "firmware_boot_records", return_value=records) as firmware,
+              patch.object(migrate, "run", return_value=self.part),
+              patch.object(migrate, "offer_boot_once") as offer):
+            migrate.next_kernel_boot(Path("/boot"))
+            self.assertEqual(offer.call_args.args[0].number, "0002")
+            firmware.return_value = records.replace("000D,0002", "0002,000D")
+            migrate.next_kernel_boot(Path("/boot"))
+            self.assertEqual(offer.call_count, 1)
+
+    @patch.object(migrate.sys.stdin, "isatty", return_value=True)
+    @patch.object(migrate, "run")
+    def test_bootnext_is_opt_in(self, run, tty):
+        records = self.fallback + self.entry
+        selection = migrate.BootSelection("0002", records)
+        with patch("builtins.input", return_value="") as prompt:
+            migrate.offer_boot_once(selection, False)
+            migrate.offer_boot_once(migrate.BootSelection("0002", "BootNext: 0001\n" + records), True)
+            prompt.assert_not_called()
+            migrate.offer_boot_once(selection, True)
+        run.assert_not_called()
+        with (patch("builtins.input", return_value="да"),
+              patch.object(migrate, "firmware_boot_records", side_effect=[
+                  records + "\nBootNext: 0001", records, "BootNext: 0002\n" + records])):
+            with self.assertRaises(migrate.MigrationError):
+                migrate.offer_boot_once(selection, True)
+            run.assert_not_called()
+            migrate.offer_boot_once(selection, True)
+            run.assert_called_once_with("efibootmgr", "-n", "0002")
+
     @patch.object(migrate.Path, "is_dir", return_value=False)
     @patch.object(migrate, "run")
     def test_missing_efi_interface_stops_before_reading_records(self, run, is_dir):

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
-use eframe::egui::{self, Color32 as Color, RichText as Text, Vec2};
+use eframe::egui::{self, Color32 as Color, RichText as Text};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, VecDeque},
@@ -8,6 +8,7 @@ use std::{
     sync::{mpsc::Receiver, LazyLock},
 };
 mod classic;
+mod feedback;
 mod launch;
 mod live_tools;
 mod model;
@@ -18,15 +19,8 @@ mod recovery;
 use model::*;
 use process::{Event, Inventory, Job};
 
-const BG: Color = Color::from_rgb(30, 18, 24);
-const SIDE: Color = Color::from_rgb(14, 8, 11);
-const CARD: Color = Color::from_rgb(58, 36, 48);
-const INK: Color = Color::from_rgb(255, 236, 236);
-const DIM: Color = Color::from_rgb(200, 170, 180);
-const AQUA: Color = Color::from_rgb(127, 240, 240);
-const PINK: Color = Color::from_rgb(255, 140, 190);
-const WARN: Color = Color::from_rgb(255, 191, 100);
-const BAD: Color = Color::from_rgb(255, 113, 124);
+mod skin;
+use skin::*;
 fn ubuntu() -> bool {
     Path::new("/usr/share/furros/ubuntu-live").is_file()
 }
@@ -34,7 +28,16 @@ fn cat() -> &'static Value {
     static DATA: LazyLock<Value> = LazyLock::new(|| {
         let mut catalog: Value =
             serde_json::from_str(include_str!("../resources/catalog.json")).unwrap();
+        let notices: serde_json::Map<String, Value> =
+            serde_json::from_str(include_str!("../resources/notices.json")).unwrap();
+        catalog["strings"].as_object_mut().unwrap().extend(notices);
         if ubuntu() {
+            // Casper configures the target before applying the shared branding.
+            let steps = catalog["steps"].as_array_mut().unwrap();
+            let system = steps.iter().position(|row| row[0] == "system").unwrap();
+            let branding = steps.iter().position(|row| row[0] == "branding").unwrap();
+            steps.swap(system, branding);
+            steps.retain(|row| row[0] != "extras");
             catalog["desktops"]
                 .as_array_mut()
                 .unwrap()
@@ -44,46 +47,23 @@ fn cat() -> &'static Value {
             let package_tip =
                 "Дополнительные программы из репозиториев Ubuntu можно установить через apt.";
             catalog["tip"][6] = Value::from(package_tip);
-            catalog["strings"][package_tip] = serde_json::json!({
-                "en": "You can install more software from the Ubuntu repositories with apt.",
-                "pl": "Dodatkowe programy z repozytoriów Ubuntu można zainstalować przez apt.",
-                "es": "Puedes instalar más programas de los repositorios de Ubuntu con apt."
-            });
-            for (id, ru, en, pl, es) in [
+            for (id, ru) in [
                 (
                     "dev",
                     "Сборка, Python, Node.js, rustup и VS Code из Flathub.",
-                    "Build tools, Python, Node.js, rustup and VS Code from Flathub.",
-                    "Narzędzia kompilacji, Python, Node.js, rustup i VS Code z Flathub.",
-                    "Herramientas de compilación, Python, Node.js, rustup y VS Code de Flathub.",
                 ),
                 (
                     "gaming",
                     "Lutris, Wine, GameMode, MangoHud, Gamescope и Steam из Flathub.",
-                    "Lutris, Wine, GameMode, MangoHud, Gamescope and Steam from Flathub.",
-                    "Lutris, Wine, GameMode, MangoHud, Gamescope i Steam z Flathub.",
-                    "Lutris, Wine, GameMode, MangoHud, Gamescope y Steam de Flathub.",
                 ),
-                (
-                    "chat",
-                    "Telegram и Discord из Flathub.",
-                    "Telegram and Discord from Flathub.",
-                    "Telegram i Discord z Flathub.",
-                    "Telegram y Discord de Flathub.",
-                ),
+                ("chat", "Telegram и Discord из Flathub."),
             ] {
                 for app in catalog["apps"].as_array_mut().unwrap() {
                     if app["id"] == id {
                         app["blurb"] = Value::from(ru);
                     }
                 }
-                catalog["strings"][ru] = serde_json::json!({"en":en,"pl":pl,"es":es});
             }
-            catalog["strings"]["Chromium и приложения из Flathub загрузятся после установки при подключении к сети."] = serde_json::json!({
-                "en":"Chromium and apps from Flathub will download after installation when online.",
-                "pl":"Chromium i aplikacje z Flathub zostaną pobrane po instalacji po połączeniu z siecią.",
-                "es":"Chromium y las aplicaciones de Flathub se descargarán después de instalar el sistema cuando haya conexión."
-            });
             catalog["apps"].as_array_mut().unwrap().retain(|app| {
                 !matches!(
                     app["id"].as_str(),
@@ -112,50 +92,13 @@ fn assets() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../profile/airootfs/usr/share/furros")
     }
 }
-fn style(ctx: &egui::Context) {
-    classic::fonts(ctx);
-    let mut v = egui::Visuals::dark();
-    v.panel_fill = BG;
-    v.window_fill = CARD;
-    v.extreme_bg_color = SIDE;
-    v.faint_bg_color = CARD;
-    v.override_text_color = Some(INK);
-    v.selection.bg_fill = Color::from_rgb(103, 46, 74);
-    v.selection.stroke = egui::Stroke::new(1.5_f32, PINK);
-    v.widgets.inactive.bg_fill = CARD;
-    v.widgets.inactive.weak_bg_fill = CARD;
-    v.widgets.hovered.bg_fill = Color::from_rgb(102, 55, 80);
-    v.widgets.hovered.weak_bg_fill = v.widgets.hovered.bg_fill;
-    v.widgets.active.fg_stroke = egui::Stroke::new(2_f32, AQUA);
-    ctx.set_visuals(v);
-    ctx.style_mut(|s| {
-        s.spacing.item_spacing = Vec2::new(10., 10.);
-        s.spacing.button_padding = Vec2::new(14., 8.);
-        s.spacing.interact_size.y = 32.;
-        s.spacing.icon_width = 26.;
-        s.spacing.icon_width_inner = 16.;
-        s.spacing.icon_spacing = 10.;
-        s.spacing.scroll.floating_width = 12.;
-        s.spacing.scroll.bar_width = 12.;
-        s.spacing.scroll.dormant_handle_opacity = 1.;
-        s.spacing.scroll.active_handle_opacity = 1.;
-        s.spacing.scroll.foreground_color = false;
-        s.spacing.scroll.dormant_background_opacity = 0.;
-        s.spacing.text_edit_width = 280.;
-        s.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(3_f32, SIDE);
-        s.visuals.widgets.inactive.corner_radius = 10.into();
-        s.visuals.selection.bg_fill = classic::MAROON;
-        for k in [egui::TextStyle::Body, egui::TextStyle::Button] {
-            s.text_styles.insert(k, egui::FontId::proportional(15.));
-        }
-    });
-}
 struct Capture {
     path: PathBuf,
     frames: u32,
 }
 
 struct Wizard {
+    startup_window: skin::StartupWindow,
     capture: Option<Capture>,
     preferred_zoom: f32,
     applied_zoom: f32,
@@ -205,6 +148,7 @@ impl Wizard {
             f.mode = "alongside".into();
         }
         let mut wizard = Self {
+            startup_window: Default::default(),
             capture: None,
             preferred_zoom: ctx.zoom_factor(),
             applied_zoom: ctx.zoom_factor(),
@@ -280,7 +224,7 @@ impl Wizard {
                 ui.ctx().load_texture(
                     name,
                     egui::ColorImage::from_rgba_unmultiplied(size, &img),
-                    egui::TextureOptions::LINEAR,
+                    skin::ARTWORK,
                 ),
             );
         }
@@ -327,10 +271,13 @@ impl Wizard {
                     && self.inventory.recovery.is_empty()
                     && f.disk_valid(&self.inventory.disks, self.uefi)
             }
-            5 => f.offline || self.inventory.network,
+            5 | 6 => {
+                !f.requires_network(ubuntu()) || (self.recheck.is_none() && self.inventory.network)
+            }
             9 => {
                 self.inventory.recovery.is_empty()
-                    && (f.offline || (self.recheck.is_none() && self.inventory.network))
+                    && (!f.requires_network(ubuntu())
+                        || (self.recheck.is_none() && self.inventory.network))
                     && f.plan(&self.inventory.disks, self.uefi).is_some()
             }
             8 => f.account_valid(),
@@ -347,23 +294,35 @@ impl Wizard {
                 }
             }
         }
-        if let Some(v) = self.scan.as_ref().and_then(|r| r.try_recv().ok()) {
+        if let Some(v) = self.scan.as_ref().and_then(|r| match r.try_recv() {
+            Ok(v) => Some(v),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(_) => Some(Inventory {
+                error: "Disk inventory interrupted".into(),
+                ..Inventory::default()
+            }),
+        }) {
             self.inventory = v;
             if self.f.keep_windows && self.f.disk.is_empty() && self.inventory.disks.len() == 1 {
                 let disk = &self.inventory.disks[0];
                 self.f.disk = s(&disk["path"]).into();
-                let mut esp = rows(&disk["parts"])
-                    .iter()
-                    .filter(|p| self.f.eligible(p, "esp"));
-                if let Some(part) = esp.next() {
-                    if esp.next().is_none() {
-                        self.f.esp = s(&part["path"]).into();
-                    }
-                }
+                self.f.suggest_esp(disk);
             }
             self.scan = None;
         }
-        while let Some(event) = self.job.as_ref().and_then(|j| j.events.try_recv().ok()) {
+        // Bound each frame even when package hooks emit a burst of log lines.
+        for _ in 0..128 {
+            let Some(event) = self.job.as_ref().and_then(|j| match j.events.try_recv() {
+                Ok(event) => Some(event),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(_) => Some(Event::Done(Err(tr(
+                    &self.f.lang,
+                    "Потеряна связь с установщиком. Проверь журнал перед повтором.",
+                )
+                .into()))),
+            }) else {
+                break;
+            };
             match event {
                 Event::Done(result) => {
                     if let Err(e) = result {
@@ -381,13 +340,24 @@ impl Wizard {
                 }
                 Event::Line(line) => {
                     if let Some(stage) = line.strip_prefix("@@S ") {
+                        let stage = if stage == "configure" {
+                            "system"
+                        } else {
+                            stage
+                        };
                         if self.stages.last().is_none_or(|s| s != stage) {
                             self.stages.push(stage.into());
                         }
                     } else if let Some(p) = line.strip_prefix("@@P ") {
                         if let Some((n, msg)) = p.split_once(' ') {
-                            self.progress = n.parse::<f32>().unwrap_or_default() / 100.;
-                            self.status = msg.into();
+                            if let Some(value) = n
+                                .parse::<f32>()
+                                .ok()
+                                .filter(|v| (0.0..=100.0).contains(v) && *v / 100. >= self.progress)
+                            {
+                                self.progress = value / 100.;
+                                self.status = msg.into();
+                            }
                         }
                     } else if let Some(e) = line.strip_prefix("@@E ") {
                         self.error = e.into();
@@ -422,7 +392,7 @@ impl Wizard {
         }
         if self.page < 9 {
             self.page += 1;
-            if self.page == 9 && !self.dry && !self.f.offline {
+            if self.page == 9 && !self.dry && self.f.requires_network(ubuntu()) {
                 self.recheck = Some(process::recheck(ctx.clone()));
             }
             return;
@@ -463,6 +433,9 @@ fn fit_zoom(size: egui::Vec2, current_zoom: f32, preferred_zoom: f32) -> f32 {
 
 impl eframe::App for Wizard {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        if !self.dry {
+            self.startup_window.apply(ctx, true);
+        }
         let zoom = ctx.zoom_factor();
         let size = ctx.screen_rect().size();
         if size.x > 0. && size.y > 0. {
@@ -506,6 +479,10 @@ impl eframe::App for Wizard {
             }
             ctx.request_repaint();
         }
+        if self.job.is_some() || self.scan.is_some() || self.recheck.is_some() {
+            // A worker that panics cannot send a repaint event on disconnect.
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        }
         if (self.job.is_some() || self.tool.is_some())
             && ctx.input(|i| i.viewport().close_requested())
         {
@@ -538,25 +515,23 @@ fn main() -> eframe::Result {
         .map(|a| a[1].as_str())
         .filter(|l| cat()["languages"][l].is_array())
         .unwrap_or("ru");
+    let size = capture
+        .as_ref()
+        .and_then(|_| {
+            let value = args.windows(2).find(|a| a[0] == "--size")?;
+            let (w, h) = value[1].split_once('x')?;
+            let (w, h) = (w.parse::<u16>().ok()?, h.parse::<u16>().ok()?);
+            ((380..=4096).contains(&w) && (265..=2160).contains(&h))
+                .then_some([f32::from(w), f32::from(h)])
+        })
+        .unwrap_or([1180., 780.]);
     let opts = eframe::NativeOptions {
+        centered: true,
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1180., 780.])
+            .with_inner_size(size)
             .with_min_inner_size([380., 265.])
-            .with_maximized(!dry)
             .with_app_id("furros-installer")
-            .with_icon({
-                let img = image::load_from_memory(include_bytes!(
-                    "../../../../profile/airootfs/usr/share/furros/furros-logo.png"
-                ))
-                .expect("FurrOS icon")
-                .thumbnail(128, 128)
-                .to_rgba8();
-                egui::IconData {
-                    width: img.width(),
-                    height: img.height(),
-                    rgba: img.into_raw(),
-                }
-            }),
+            .with_icon(skin::icon()),
         ..Default::default()
     };
     eframe::run_native(
@@ -572,6 +547,14 @@ fn main() -> eframe::Result {
                 if page == 9 {
                     app.f.username = "furqa".into();
                     app.f.fullname = "Furry".into();
+                } else if page == 10 {
+                    app.progress = 0.50;
+                    app.stages = rows(&cat()["steps"])
+                        .iter()
+                        .take(4)
+                        .map(|row| s(&row[0]).to_owned())
+                        .collect();
+                    app.status = tr(lang, s(&cat()["steps"][3][1])).into();
                 }
                 app.page = page;
                 app.capture = Some(Capture { path, frames: 0 });
@@ -685,31 +668,231 @@ mod tests {
         assert!(tx.send(false).is_err());
     }
     #[test]
-    fn check_all_pages() {
+    fn protocol_ignores_invalid_progress_and_maps_ubuntu_configuration() {
+        let ctx = egui::Context::default();
+        let mut wizard = Wizard::new(&ctx, true, "de");
+        let (tx, rx) = std::sync::mpsc::channel();
+        wizard.job = Some(Job {
+            events: rx,
+            reply: std::sync::mpsc::channel().0,
+        });
+        for line in [
+            "@@S configure",
+            "@@P 66.0 Ubuntu",
+            "@@P 41.0 old",
+            "@@P NaN invalid",
+            "@@P 105.0 excess",
+            "@@P -1 invalid",
+            "@@P x broken",
+        ] {
+            tx.send(Event::Line(line.into())).unwrap();
+        }
+        wizard.poll();
+        assert_eq!(wizard.stages.last().unwrap(), "system");
+        assert_eq!(wizard.progress, 0.66);
+        assert_eq!(wizard.status, "Ubuntu");
+        assert!(wizard.job.is_some());
+    }
+    #[test]
+    fn disconnected_workers_never_report_success_or_stay_busy() {
+        let ctx = egui::Context::default();
+        let mut wizard = Wizard::new(&ctx, true, "ru");
+        wizard.scan = Some(std::sync::mpsc::channel().1);
+        wizard.page = 2;
+        wizard.poll();
+        assert!(wizard.scan.is_none());
+        assert!(!wizard.inventory.error.is_empty());
+        assert!(!wizard.valid());
+        wizard.job = Some(Job {
+            events: std::sync::mpsc::channel().1,
+            reply: std::sync::mpsc::channel().0,
+        });
+        wizard.page = 10;
+        wizard.poll();
+        assert_eq!(wizard.page, 11);
+        assert!(wizard.job.is_none() && !wizard.error.is_empty());
+        assert!(wizard.show_log);
+    }
+    #[test]
+    fn terms_checkbox_stays_visible_when_scrolling_or_resizing() {
+        let ctx = egui::Context::default();
+        let mut wizard = Wizard::new(&ctx, true, "ru");
+        wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+        wizard.page = 1;
+        for lang in ["ru", "de", "en", "es", "pl"] {
+            wizard.f.language(lang);
+            let consent = tr(lang, "Я прочитал(а) и принимаю условия использования");
+            let hint = tr(lang, s(&cat()["tip"][1]));
+            for size in [
+                egui::vec2(1280., 749.),
+                MIN_LAYOUT_SIZE,
+                egui::vec2(800., 600.),
+                egui::vec2(1366., 690.),
+            ] {
+                let mut first = None;
+                for scroll in [false, true] {
+                    let mut input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        ..Default::default()
+                    };
+                    if scroll {
+                        input.events.push(egui::Event::PointerMoved(egui::pos2(
+                            size.x * 0.6,
+                            size.y * 0.4,
+                        )));
+                        input.events.push(egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0., -720.),
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    }
+                    let frame = ctx.run(input, |ctx| wizard.shell(ctx));
+                    let locate = |needle: &str| {
+                        frame
+                            .shapes
+                            .iter()
+                            .find_map(|shape| {
+                                if let egui::Shape::Text(t) = &shape.shape {
+                                    if t.galley.text() == needle {
+                                        let r = egui::Rect::from_min_size(t.pos, t.galley.size());
+                                        assert!(
+                                            shape.clip_rect.expand(1.).contains_rect(r),
+                                            "clipped text: {needle}, {size:?}, {r:?}"
+                                        );
+                                        return Some(r);
+                                    }
+                                }
+                                None
+                            })
+                            .unwrap_or_else(|| panic!("missing {needle} for {size:?}"))
+                    };
+                    let ack = locate(consent);
+                    assert!(ack.bottom() < locate(hint).top());
+                    assert_eq!(*first.get_or_insert(ack), ack);
+                    assert!(!wizard.f.accepted && !wizard.valid());
+                }
+                let point = first.unwrap().center();
+                for pressed in [true, false] {
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        events: vec![
+                            egui::Event::PointerMoved(point),
+                            egui::Event::PointerButton {
+                                pos: point,
+                                button: egui::PointerButton::Primary,
+                                pressed,
+                                modifiers: egui::Modifiers::NONE,
+                            },
+                        ],
+                        ..Default::default()
+                    };
+                    let _ = ctx.run(input, |ctx| wizard.shell(ctx));
+                }
+                assert!(wizard.f.accepted && wizard.valid(), "{lang} at {size:?}");
+                wizard.f.accepted = false;
+            }
+        }
+    }
+
+    #[test]
+    fn localized_hints_fit_inside_navigation() {
+        let ctx = egui::Context::default();
+        let mut wizard = Wizard::new(&ctx, true, "ru");
+        wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+        let sizes = [
+            MIN_LAYOUT_SIZE,
+            egui::vec2(800., 600.),
+            egui::vec2(1020., 690.),
+            egui::vec2(1280., 720.),
+        ];
+        for size in sizes {
+            for lang in ["ru", "en", "pl", "es", "de"] {
+                wizard.f.language(lang);
+                for page in 0..10 {
+                    wizard.page = page;
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        ..Default::default()
+                    };
+                    let frame = ctx.run(input, |ctx| wizard.shell(ctx));
+                    let hint = tr(lang, s(&cat()["tip"][page]));
+                    let (bounds, clip) = frame
+                        .shapes
+                        .iter()
+                        .find_map(|shape| {
+                            if let egui::Shape::Text(t) = &shape.shape {
+                                if t.galley.text() == hint {
+                                    return Some((
+                                        egui::Rect::from_min_size(t.pos, t.galley.size()),
+                                        shape.clip_rect,
+                                    ));
+                                }
+                            }
+                            None
+                        })
+                        .unwrap_or_else(|| panic!("missing hint for {lang}, {page}, {size:?}"));
+                    assert!(
+                        clip.expand(1.).contains_rect(bounds),
+                        "clipped hint for {lang}, {page}, {size:?}: {bounds:?} vs {clip:?}"
+                    );
+                    assert!(bounds.top() > size.y * 0.65, "navigation obscures the form");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn check_all_pages_fit_the_horizontal_viewport() {
         let ctx = egui::Context::default();
         let mut wizard = Wizard::new(&ctx, true, "ru");
         wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
         wizard.f.disk = "/dev/vda".into();
         wizard.f.mode = "whole".into();
-        for lang in ["ru", "en", "pl", "es"] {
+        let mut problems = Vec::new();
+        for lang in ["ru", "de", "en", "es", "pl"] {
             wizard.f.language(lang);
-            for page in 0..=11 {
-                wizard.page = page;
-                let input = egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        if lang == "ru" {
-                            egui::vec2(1180., 780.)
-                        } else {
-                            egui::vec2(800., 600.)
-                        },
-                    )),
-                    ..Default::default()
-                };
-                let frame = ctx.run(input, |ctx| wizard.shell(ctx));
-                assert!(!frame.shapes.is_empty());
+            for size in [
+                MIN_LAYOUT_SIZE,
+                egui::vec2(800., 600.),
+                egui::vec2(1024., 718.),
+                egui::vec2(1180., 780.),
+                egui::vec2(1280., 749.),
+            ] {
+                for page in 0..=11 {
+                    wizard.page = page;
+                    let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                    let input = egui::RawInput {
+                        screen_rect: Some(viewport),
+                        ..Default::default()
+                    };
+                    let frame = ctx.run(input, |ctx| wizard.shell(ctx));
+                    assert!(!frame.shapes.is_empty());
+                    for shape in frame.shapes {
+                        if let egui::Shape::Text(t) = shape.shape {
+                            let clip = shape.clip_rect.intersect(viewport);
+                            let bounds = egui::Rect::from_min_size(t.pos, t.galley.size());
+                            if bounds.bottom() <= clip.top() || bounds.top() >= clip.bottom() {
+                                continue;
+                            }
+                            if bounds.right() > clip.right() + 1.
+                                || bounds.left() < clip.left() - 1.
+                            {
+                                problems.push(format!(
+                                    "{lang}/{page}/{size:?} {bounds:?} vs {clip:?}: {:.48}",
+                                    t.galley.text()
+                                ));
+                            }
+                        }
+                    }
+                }
             }
         }
+        assert!(
+            problems.is_empty(),
+            "{} clipped labels:\n{}",
+            problems.len(),
+            problems.join("\n")
+        );
     }
     #[test]
     fn verify_wallpaper_assets() {

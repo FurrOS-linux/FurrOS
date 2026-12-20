@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       draft_id:
-        description: Numeric ID of the sealed 4.5 RC prerelease draft
+        description: Numeric ID of the sealed 4.6 RC prerelease draft
         required: true
         type: string
   workflow_run:

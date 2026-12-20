@@ -14,23 +14,25 @@ alias treat='furros-update'
 # pacman and yay ask questions newcomers can't read ([Y/n], [y/N], a number, an invisible password):
 # say once per terminal what to type (furros-pacman-hint). yay's build menus (clean / diff / edit) are skipped:
 # they are for packagers (yay(8): --cleanmenu, --diffmenu, --editmenu).
-_furros_hint() { [[ -n ${FURROS_HINT_SHOWN-} ]] && return; FURROS_HINT_SHOWN=1; command -v furros-pacman-hint >/dev/null && furros-pacman-hint; }
-sudo() {
-    if [[ ${1-} == pacman && ${2-} == -[SUR]* ]]; then _furros_hint; fi
-    command sudo "$@"
-}
-pacman() {
-    if [[ ${1-} == -[SUR]* ]]; then _furros_hint; fi
-    command pacman "$@"
-}
-yay() {
-    if [[ $# -eq 0 || ${1-} == -S* ]]; then
-        _furros_hint
-        command yay --cleanmenu=false --diffmenu=false --editmenu=false --removemake "$@"
-    else
-        command yay "$@"
-    fi
-}
+if [[ -x /usr/bin/pacman ]]; then
+    _furros_hint() { [[ -n ${FURROS_HINT_SHOWN-} ]] && return; FURROS_HINT_SHOWN=1; command -v furros-pacman-hint >/dev/null && furros-pacman-hint; }
+    sudo() {
+        if [[ ${1-} == pacman && ${2-} == -[SUR]* ]]; then _furros_hint; fi
+        command sudo "$@"
+    }
+    pacman() {
+        if [[ ${1-} == -[SUR]* ]]; then _furros_hint; fi
+        command pacman "$@"
+    }
+    yay() {
+        if [[ $# -eq 0 || ${1-} == -S* ]]; then
+            _furros_hint
+            command yay --cleanmenu=false --diffmenu=false --editmenu=false --removemake "$@"
+        else
+            command yay "$@"
+        fi
+    }
+fi
 
 # sourced from /etc/bash.bashrc and again from ~/.bashrc (so the prompt wins); greet only once
 if ! command grep -Fqx FASTFETCH=0 /etc/furros/settings.conf 2>/dev/null &&

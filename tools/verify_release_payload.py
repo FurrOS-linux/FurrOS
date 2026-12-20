@@ -25,6 +25,36 @@ SHARE = "usr/share/furros"
 VERSION = f"{SHARE}/build-version"
 REPOSITORY_VERSION = f"{SHARE}/repository-version"
 REPO = f"{SHARE}/repo"
+CENTER_EXE = "usr/local/bin/furros-control-center"
+CENTER_SOURCES = {
+    "usr/share/applications/furros-control-center.desktop": "src/update-center/furros-control-center.desktop",
+    "usr/share/applications/furros-update-center.desktop": "src/update-center/furros-update-center.desktop",
+    "usr/lib/furros/update-center/center.py": "src/update-center/center.py",
+    "etc/pacman.d/hooks/05-furros-snapshot.hook": "profile/airootfs/etc/pacman.d/hooks/05-furros-snapshot.hook",
+    "usr/lib/furros/snapshot-before-upgrade": "profile/airootfs/usr/lib/furros/snapshot-before-upgrade",
+}
+CENTER_FILES = (CENTER_EXE, *CENTER_SOURCES)
+LIVE_PROGRAMS = (
+    CENTER_EXE, "usr/lib/furros/update-center/center.py", "usr/lib/furros/snapshot-before-upgrade",
+    "usr/local/bin/furros-brand", "usr/local/bin/furros-update", "usr/local/bin/furros-installer",
+    "usr/lib/furros/installer/furros-installer-backend", "usr/local/bin/furros-liveuser",
+    "usr/local/bin/furros-academy", "usr/local/bin/furros-drivers",
+)
+
+
+def verify_live_modes(root):
+    for name in LIVE_PROGRAMS:
+        path = root / name
+        if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o111 != 0o111:
+            raise ValueError(f"Missing executable mode on {name}")
+
+
+def managed_center(version):
+    """Release 4.6 is the first with the native center in the signed package."""
+    numbers = version.removeprefix("1.0-beta.").split(".")
+    return len(numbers) >= 2 and all(n.isdigit() for n in numbers[:2]) and tuple(map(int, numbers[:2])) >= (4, 6)
+
+
 BRANDING_FILES = (
     "usr/local/bin/furros-brand",
     "usr/local/bin/furros-update",
@@ -36,6 +66,7 @@ BRANDING_FILES = (
 LOCALES = tuple(
     f"usr/share/locale/{lang}/LC_MESSAGES/furros-update.mo" for lang in ("es", "pl", "ru")
 )
+GERMAN = "usr/share/locale/de/LC_MESSAGES/furros-update.mo"
 FURRBOOT_FILES = {
     "usr/bin/furrboot-install": "furrboot-install",
     "usr/bin/furrboot-update": "furrboot-update",
@@ -164,11 +195,17 @@ def check_published(repo, mirrors):
 
 
 def verify_checkout(live, checkout):
+    if CENTER_EXE in live:
+        for name, source in CENTER_SOURCES.items():
+            if live[name] != read_nonempty(checkout / source).replace(b"\r\n", b"\n"):
+                raise ValueError(f"Control Center payload {name} differs from the release checkout")
     for name in BRANDING_FILES:
         expected = read_nonempty(checkout / "profile/airootfs" / name).replace(b"\r\n", b"\n")
         if live[name] != expected:
             raise ValueError(f"Live payload {name} differs from the release checkout")
-    for name in LOCALES:
+    for name in (*LOCALES, GERMAN):
+        if name == GERMAN and name not in live:
+            continue
         lang = name.split("/")[3]
         source = checkout / "src/update/locale" / f"{lang}.po"
         expected = subprocess.check_output(["msgfmt", "--check-format", "-o", "-", str(source)])
@@ -190,8 +227,15 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
     expected_repository = repository_version or version
     if declared_version != expected_repository:
         raise ValueError(f"Repository pin {declared_version} differs from expected {expected_repository}")
-    live_paths = (*BRANDING_FILES, *LOCALES)
+    added = (*CENTER_FILES, GERMAN) if managed_center(version) else ()
+    live_paths = (*BRANDING_FILES, *LOCALES, *added)
     live = {name: read_nonempty(root / name) for name in live_paths}
+    if CENTER_EXE in live:
+        if not live[CENTER_EXE].startswith(b"\x7fELF\x02\x01") or live[CENTER_EXE][18:20] != b"\x3e\x00":
+            raise ValueError("Control Center must be an x86_64 Linux executable")
+        for name in (CENTER_EXE, "usr/lib/furros/update-center/center.py", "usr/lib/furros/snapshot-before-upgrade"):
+            if not (root / name).stat().st_mode & 0o111:
+                raise ValueError(f"Missing executable mode on {name}")
     if against_checkout:
         verify_checkout(live, checkout)
     report = {
@@ -228,6 +272,8 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
         packages[name] = {"artifact": archive.name, "sha256": checksum}
 
     branding = selected["furros-branding"]
+    if managed_center(expected_repository) and not branding.name.endswith("-x86_64.pkg.tar.zst"):
+        raise ValueError("The package containing Control Center must target x86_64")
     packaged_version = package_file(branding, VERSION).decode("utf-8").strip()
     if packaged_version != expected_repository:
         raise ValueError(f"Stale branding package installs {packaged_version}. Expected {expected_repository}")
@@ -282,7 +328,8 @@ def extract_iso(iso, temporary):
     value, name = read_nonempty(checksum).decode("ascii").split()
     if name.lstrip("*") != sfs.name or digest(sfs, "sha512") != value.lower():
         raise ValueError("The ISO's SquashFS does not match its SHA-512 record")
-    paths = ["etc/os-release", VERSION, REPOSITORY_VERSION, *BRANDING_FILES, *LOCALES]
+    paths = ["etc/os-release", VERSION, REPOSITORY_VERSION, *BRANDING_FILES, *LOCALES, GERMAN, *CENTER_FILES]
+    paths.extend(name for name in LIVE_PROGRAMS if name not in paths)
     paths.extend(f"{REPO}/{name}" for name in (
         "furros.fingerprint", "furros.gpg", *UPDATE_INDEX, "furros.files", "furros.files.sig",
     ))
@@ -291,6 +338,8 @@ def extract_iso(iso, temporary):
         ["unsquashfs", "-no-progress", "-no-xattrs", "-d", root.name, sfs.name, *paths],
         check=True, stdout=sys.stderr, cwd=temporary,
     )
+    if managed_center(read_nonempty(root / VERSION).decode("ascii").strip()):
+        verify_live_modes(root)
     return root
 
 

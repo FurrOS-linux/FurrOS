@@ -1,0 +1,776 @@
+{
+  "Система": {
+    "en": "System",
+    "de": "System",
+    "pl": "System",
+    "es": "Sistema"
+  },
+  "Обновления": {
+    "en": "Updates",
+    "de": "Aktualisierungen",
+    "pl": "Aktualizacje",
+    "es": "Actualizaciones"
+  },
+  "Драйверы": {
+    "en": "Drivers",
+    "de": "Treiber",
+    "pl": "Sterowniki",
+    "es": "Controladores"
+  },
+  "Приложения": {
+    "en": "Apps",
+    "de": "Programme",
+    "pl": "Aplikacje",
+    "es": "Aplicaciones"
+  },
+  "Рабочий стол": {
+    "en": "Desktop",
+    "de": "Desktop",
+    "pl": "Pulpit",
+    "es": "Escritorio"
+  },
+  "Оформление": {
+    "en": "Appearance",
+    "de": "Erscheinungsbild",
+    "pl": "Wygląd",
+    "es": "Apariencia"
+  },
+  "Производительность": {
+    "en": "Performance",
+    "de": "Leistung",
+    "pl": "Wydajność",
+    "es": "Rendimiento"
+  },
+  "Восстановление": {
+    "en": "Recovery",
+    "de": "Wiederherstellung",
+    "pl": "Odzyskiwanie",
+    "es": "Recuperación"
+  },
+  "Не определена": {
+    "en": "Unknown",
+    "de": "Unbekannt",
+    "pl": "Nieznana",
+    "es": "Desconocida"
+  },
+  "ГиБ": {
+    "en": "GiB",
+    "de": "GiB",
+    "pl": "GiB",
+    "es": "GiB"
+  },
+  "из": {
+    "en": "of",
+    "de": "von",
+    "pl": "z",
+    "es": "de"
+  },
+  "Перед выходом сохрани открытые документы.": {
+    "en": "Save open documents before signing out.",
+    "de": "Speichere offene Dokumente vor dem Abmelden.",
+    "pl": "Przed wylogowaniem zapisz otwarte dokumenty.",
+    "es": "Guarda los documentos abiertos antes de cerrar la sesión."
+  },
+  "FurrBoot обновит файлы на системном разделе EFI. Новая запись может стать первой в порядке загрузки.": {
+    "en": "FurrBoot will update files on the EFI system partition. The new entry may become first in the boot order.",
+    "de": "FurrBoot aktualisiert Dateien auf der EFI-Systempartition. Der neue Eintrag kann an die erste Stelle der Startreihenfolge rücken.",
+    "pl": "FurrBoot zaktualizuje pliki na partycji systemowej EFI. Nowy wpis może stać się pierwszym w kolejności rozruchu.",
+    "es": "FurrBoot actualizará los archivos de la partición del sistema EFI. La nueva entrada podría ser la primera en el orden de arranque."
+  },
+  "Подтвердить действие? [y/N]": {
+    "en": "Confirm action? [y/N]",
+    "de": "Aktion bestätigen? [y/N]",
+    "pl": "Potwierdzić działanie? [y/N]",
+    "es": "¿Confirmar la acción? [y/N]"
+  },
+  "Команда завершилась с ошибкой": {
+    "en": "Command failed",
+    "de": "Befehl fehlgeschlagen",
+    "pl": "Polecenie nie powiodło się",
+    "es": "Error al ejecutar el comando"
+  },
+  "Готово.": {
+    "en": "Done.",
+    "de": "Fertig.",
+    "pl": "Gotowe.",
+    "es": "Listo."
+  },
+  "Установи эмулятор терминала": {
+    "en": "Install a terminal emulator",
+    "de": "Installiere einen Terminalemulator",
+    "pl": "Zainstaluj emulator terminala",
+    "es": "Instala un emulador de terminal"
+  },
+  "Основа": {
+    "en": "Base",
+    "de": "Basis",
+    "pl": "Baza",
+    "es": "Base"
+  },
+  "Ядро": {
+    "en": "Kernel",
+    "de": "Kernel",
+    "pl": "Jądro",
+    "es": "Núcleo"
+  },
+  "Процессор": {
+    "en": "Processor",
+    "de": "Prozessor",
+    "pl": "Procesor",
+    "es": "Procesador"
+  },
+  "Память": {
+    "en": "Memory",
+    "de": "Arbeitsspeicher",
+    "pl": "Pamięć",
+    "es": "Memoria"
+  },
+  "Сеанс": {
+    "en": "Session",
+    "de": "Sitzung",
+    "pl": "Sesja",
+    "es": "Sesión"
+  },
+  "Тип сеанса": {
+    "en": "Session type",
+    "de": "Sitzungstyp",
+    "pl": "Typ sesji",
+    "es": "Tipo de sesión"
+  },
+  "Режим загрузки": {
+    "en": "Boot mode",
+    "de": "Startmodus",
+    "pl": "Tryb rozruchu",
+    "es": "Modo de arranque"
+  },
+  "Файловая система": {
+    "en": "File system",
+    "de": "Dateisystem",
+    "pl": "System plików",
+    "es": "Sistema de archivos"
+  },
+  "Свободно на /": {
+    "en": "Free on /",
+    "de": "Frei auf /",
+    "pl": "Wolne na /",
+    "es": "Espacio libre en /"
+  },
+  "Открыто в отдельном окне": {
+    "en": "Opened in a separate window",
+    "de": "In einem eigenen Fenster geöffnet",
+    "pl": "Otwarto w osobnym oknie",
+    "es": "Se abrió en otra ventana"
+  },
+  "Не удалось открыть инструмент.": {
+    "en": "Could not open the tool.",
+    "de": "Das Werkzeug konnte nicht geöffnet werden.",
+    "pl": "Nie można otworzyć narzędzia.",
+    "es": "No se pudo abrir la herramienta."
+  },
+  "Инструмент недоступен в этой системе": {
+    "en": "This tool is unavailable on this system.",
+    "de": "Dieses Werkzeug ist auf diesem System nicht verfügbar.",
+    "pl": "To narzędzie jest niedostępne w tym systemie.",
+    "es": "Esta herramienta no está disponible en este sistema."
+  },
+  "Чтобы менять систему по умолчанию и таймер, загрузись через FurrBoot.": {
+    "en": "Boot via FurrBoot to change the default system and timeout.",
+    "de": "Starte über FurrBoot, um das Standardsystem und die Wartezeit zu ändern.",
+    "pl": "Uruchom system przez FurrBoot, aby zmienić domyślny system i czas oczekiwania.",
+    "es": "Arranca desde FurrBoot para cambiar el sistema predeterminado y el tiempo de espera."
+  },
+  "Система по умолчанию": {
+    "en": "Default system",
+    "de": "Standardsystem",
+    "pl": "Domyślny system",
+    "es": "Sistema predeterminado"
+  },
+  "Таймер": {
+    "en": "Timeout",
+    "de": "Wartezeit",
+    "pl": "Czas oczekiwania",
+    "es": "Tiempo de espera"
+  },
+  "Применить систему": {
+    "en": "Set default system",
+    "de": "Standardsystem übernehmen",
+    "pl": "Ustaw system domyślny",
+    "es": "Fijar sistema predeterminado"
+  },
+  "Применить таймер": {
+    "en": "Set timeout",
+    "de": "Wartezeit übernehmen",
+    "pl": "Ustaw czas oczekiwania",
+    "es": "Fijar tiempo de espera"
+  },
+  "Тема при загрузке": {
+    "en": "Boot theme",
+    "de": "Startdesign",
+    "pl": "Motyw rozruchu",
+    "es": "Tema de arranque"
+  },
+  "Применить тему": {
+    "en": "Apply theme",
+    "de": "Design übernehmen",
+    "pl": "Zastosuj motyw",
+    "es": "Aplicar tema"
+  },
+  "Проверка покажет число доступных обновлений. Установку нужно подтвердить отдельно.": {
+    "en": "Check how many updates are available. Installing them requires separate confirmation.",
+    "de": "Prüfe, wie viele Aktualisierungen verfügbar sind. Die Installation bestätigst du separat.",
+    "pl": "Sprawdź liczbę dostępnych aktualizacji. Instalacja wymaga osobnego potwierdzenia.",
+    "es": "Consulta cuántas actualizaciones hay disponibles. La instalación requiere otra confirmación."
+  },
+  "Проверяю пакеты…": {
+    "en": "Checking packages…",
+    "de": "Pakete werden geprüft…",
+    "pl": "Sprawdzanie pakietów…",
+    "es": "Comprobando paquetes…"
+  },
+  "Доступных обновлений в списке пакетов нет.": {
+    "en": "No updates found in the package lists.",
+    "de": "Keine Aktualisierungen in den Paketlisten gefunden.",
+    "pl": "Brak aktualizacji na listach pakietów.",
+    "es": "No se encontraron actualizaciones en las listas de paquetes."
+  },
+  "Доступно обновлений": {
+    "en": "Available updates",
+    "de": "Verfügbare Aktualisierungen",
+    "pl": "Dostępne aktualizacje",
+    "es": "Actualizaciones disponibles"
+  },
+  "Проверка не удалась": {
+    "en": "Check failed",
+    "de": "Prüfung fehlgeschlagen",
+    "pl": "Sprawdzanie nie powiodło się",
+    "es": "No se pudo completar la comprobación"
+  },
+  "Проверить обновления": {
+    "en": "Check for updates",
+    "de": "Nach Updates suchen",
+    "pl": "Sprawdź aktualizacje",
+    "es": "Buscar actualizaciones"
+  },
+  "Запустить furros-update": {
+    "en": "Run furros-update",
+    "de": "furros-update starten",
+    "pl": "Uruchom furros-update",
+    "es": "Ejecutar furros-update"
+  },
+  "Проверка использует текущие списки APT. При запуске обновления APT скачает свежие списки.": {
+    "en": "This check uses the local APT lists. APT refreshes them when you start the update.",
+    "de": "Die Prüfung verwendet die lokalen APT-Listen. APT lädt sie beim Start der Aktualisierung neu.",
+    "pl": "Sprawdzanie używa lokalnych list APT. APT pobierze nowe listy po uruchomieniu aktualizacji.",
+    "es": "La comprobación usa las listas locales de APT. APT descargará las listas nuevas al iniciar la actualización."
+  },
+  "Счётчик учитывает пакеты pacman. При обновлении также проверяются установленные yay и Flatpak.": {
+    "en": "The count covers pacman packages. Updates also check yay and Flatpak if installed.",
+    "de": "Die Anzahl umfasst pacman-Pakete. Bei der Aktualisierung werden auch yay und Flatpak geprüft, wenn sie installiert sind.",
+    "pl": "Licznik obejmuje pakiety pacmana. Aktualizacja sprawdzi też yay i Flatpak, jeśli są zainstalowane.",
+    "es": "El recuento incluye los paquetes de pacman. La actualización también comprueba yay y Flatpak si están instalados."
+  },
+  "История и восстановление": {
+    "en": "History and recovery",
+    "de": "Verlauf und Wiederherstellung",
+    "pl": "Historia i odzyskiwanie",
+    "es": "Historial y recuperación"
+  },
+  "История пакетов": {
+    "en": "Package history",
+    "de": "Paketverlauf",
+    "pl": "Historia pakietów",
+    "es": "Historial de paquetes"
+  },
+  "Откат Btrfs": {
+    "en": "Btrfs rollback",
+    "de": "Btrfs zurücksetzen",
+    "pl": "Cofnij zmiany Btrfs",
+    "es": "Revertir cambios de Btrfs"
+  },
+  "Снимки Snapper": {
+    "en": "Snapper snapshots",
+    "de": "Snapper-Schnappschüsse",
+    "pl": "Migawki Snapper",
+    "es": "Instantáneas de Snapper"
+  },
+  "Дополнительные настройки обновлений": {
+    "en": "Advanced update settings",
+    "de": "Erweiterte Update-Einstellungen",
+    "pl": "Zaawansowane ustawienia aktualizacji",
+    "es": "Ajustes avanzados de actualización"
+  },
+  "Обновить сведения": {
+    "en": "Refresh details",
+    "de": "Angaben aktualisieren",
+    "pl": "Odśwież informacje",
+    "es": "Actualizar información"
+  },
+  "Устройства PCI и используемые модули": {
+    "en": "PCI devices and active drivers",
+    "de": "PCI-Geräte und aktive Treiber",
+    "pl": "Urządzenia PCI i używane sterowniki",
+    "es": "Dispositivos PCI y controladores activos"
+  },
+  "Поддерживаемые устройства fwupd": {
+    "en": "Devices supported by fwupd",
+    "de": "Von fwupd unterstützte Geräte",
+    "pl": "Urządzenia obsługiwane przez fwupd",
+    "es": "Dispositivos compatibles con fwupd"
+  },
+  "Найти совместимые драйверы": {
+    "en": "Find compatible drivers",
+    "de": "Passende Treiber suchen",
+    "pl": "Znajdź zgodne sterowniki",
+    "es": "Buscar controladores compatibles"
+  },
+  "Установить рекомендованные драйверы": {
+    "en": "Install recommended drivers",
+    "de": "Empfohlene Treiber installieren",
+    "pl": "Zainstaluj zalecane sterowniki",
+    "es": "Instalar controladores recomendados"
+  },
+  "Обнаружение и установка драйверов": {
+    "en": "Detect and install drivers",
+    "de": "Treiber erkennen und installieren",
+    "pl": "Wykryj i zainstaluj sterowniki",
+    "es": "Detectar e instalar controladores"
+  },
+  "Доступные сеансы": {
+    "en": "Available sessions",
+    "de": "Verfügbare Sitzungen",
+    "pl": "Dostępne sesje",
+    "es": "Sesiones disponibles"
+  },
+  "На экране входа открой меню сеансов и выбери рабочий стол. Сохрани текущий менеджер входа, если при установке появится запрос. Если настроен автовход, сначала отключи его в настройках экрана входа.": {
+    "en": "Choose a desktop from the session menu on the sign-in screen. Keep your current display manager if asked during installation. Disable automatic sign-in first if enabled.",
+    "de": "Wähle am Anmeldebildschirm im Sitzungsmenü den Desktop. Behalte bei der Installation deinen bisherigen Anmeldemanager bei. Deaktiviere vorher die automatische Anmeldung, falls sie aktiv ist.",
+    "pl": "Wybierz pulpit z menu sesji na ekranie logowania. Jeśli instalator zapyta, zachowaj obecny menedżer logowania. Najpierw wyłącz automatyczne logowanie, jeśli jest włączone.",
+    "es": "Elige un escritorio en el menú de sesiones de la pantalla de acceso. Conserva el gestor de acceso actual si el instalador pregunta. Desactiva primero el inicio automático si está activado."
+  },
+  "Выйти к экрану входа": {
+    "en": "Sign out",
+    "de": "Abmelden",
+    "pl": "Wyloguj się",
+    "es": "Cerrar sesión"
+  },
+  "Название или имя пакета": {
+    "en": "App or package name",
+    "de": "Programm- oder Paketname",
+    "pl": "Nazwa aplikacji lub pakietu",
+    "es": "Nombre de la aplicación o paquete"
+  },
+  "Обновить состояние пакетов": {
+    "en": "Refresh package status",
+    "de": "Paketstatus aktualisieren",
+    "pl": "Odśwież stan pakietów",
+    "es": "Actualizar estado de los paquetes"
+  },
+  "Пакеты из подключённых репозиториев и Flathub. Проверь зависимости в терминале.": {
+    "en": "Apps from configured repositories and Flathub. Review dependencies in the terminal.",
+    "de": "Programme aus den eingerichteten Paketquellen und Flathub. Prüfe die Abhängigkeiten im Terminal.",
+    "pl": "Aplikacje z ustawionych repozytoriów i Flathub. Sprawdź zależności w terminalu.",
+    "es": "Aplicaciones de los repositorios configurados y de Flathub. Revisa las dependencias en la terminal."
+  },
+  "Для этой основы нет набора пакетов": {
+    "en": "Unavailable for this base",
+    "de": "Für diese Basis nicht verfügbar",
+    "pl": "Niedostępne dla tej bazy",
+    "es": "No disponible para esta base"
+  },
+  "Проверка…": {
+    "en": "Checking…",
+    "de": "Prüfung läuft…",
+    "pl": "Sprawdzanie…",
+    "es": "Comprobando…"
+  },
+  "Установлено": {
+    "en": "Installed",
+    "de": "Installiert",
+    "pl": "Zainstalowano",
+    "es": "Instalado"
+  },
+  "Установлено частично": {
+    "en": "Partially installed",
+    "de": "Teilweise installiert",
+    "pl": "Zainstalowano częściowo",
+    "es": "Instalación parcial"
+  },
+  "Доступно к установке при наличии в источнике": {
+    "en": "Requires an available package source",
+    "de": "Verfügbare Paketquelle erforderlich",
+    "pl": "Wymaga dostępnego źródła pakietów",
+    "es": "Requiere un origen de paquetes disponible"
+  },
+  "Установить": {
+    "en": "Install",
+    "de": "Installieren",
+    "pl": "Zainstaluj",
+    "es": "Instalar"
+  },
+  "Совпадений нет.": {
+    "en": "No matches.",
+    "de": "Keine Treffer.",
+    "pl": "Brak wyników.",
+    "es": "Sin resultados."
+  },
+  "Проверить меню": {
+    "en": "Check menu",
+    "de": "Menü prüfen",
+    "pl": "Sprawdź menu",
+    "es": "Comprobar menú"
+  },
+  "Обои и оформление FurrOS": {
+    "en": "FurrOS wallpapers and appearance",
+    "de": "Hintergründe und Design von FurrOS",
+    "pl": "Tapety i wygląd FurrOS",
+    "es": "Fondos y apariencia de FurrOS"
+  },
+  "Цвета, курсоры и темы": {
+    "en": "Colors, pointers and themes",
+    "de": "Farben, Mauszeiger und Designs",
+    "pl": "Kolory, kursory i motywy",
+    "es": "Colores, cursores y temas"
+  },
+  "Курсор, значки и оформление GNOME": {
+    "en": "GNOME pointer, icons and appearance",
+    "de": "Mauszeiger, Symbole und Design von GNOME",
+    "pl": "Kursor, ikony i wygląd GNOME",
+    "es": "Cursor, iconos y apariencia de GNOME"
+  },
+  "Текущий профиль": {
+    "en": "Current profile",
+    "de": "Aktuelles Profil",
+    "pl": "Bieżący profil",
+    "es": "Perfil actual"
+  },
+  "Проверить профиль": {
+    "en": "Check profile",
+    "de": "Profil prüfen",
+    "pl": "Sprawdź profil",
+    "es": "Comprobar perfil"
+  },
+  "Экономия": {
+    "en": "Power saver",
+    "de": "Energiesparen",
+    "pl": "Oszczędzanie energii",
+    "es": "Ahorro de energía"
+  },
+  "Баланс": {
+    "en": "Balanced",
+    "de": "Ausgewogen",
+    "pl": "Zrównoważony",
+    "es": "Equilibrado"
+  },
+  "Для игры в Steam задай параметры запуска gamemoderun %command%. GameMode и профили питания доступны в разделе приложений.": {
+    "en": "Set the Steam launch options for your game to gamemoderun %command%. GameMode and power profiles are in Apps.",
+    "de": "Trage in Steam bei den Startoptionen des Spiels gamemoderun %command% ein. GameMode und Energieprofile findest du unter Programme.",
+    "pl": "W opcjach uruchamiania gry na Steam wpisz gamemoderun %command%. GameMode i profile zasilania znajdziesz w sekcji Aplikacje.",
+    "es": "Usa gamemoderun %command% en los parámetros de lanzamiento del juego en Steam. GameMode y los perfiles de energía están en Aplicaciones."
+  },
+  "Активность GameMode": {
+    "en": "GameMode activity",
+    "de": "GameMode-Aktivität",
+    "pl": "Aktywność GameMode",
+    "es": "Actividad de GameMode"
+  },
+  "Проверить GameMode": {
+    "en": "Test GameMode",
+    "de": "GameMode testen",
+    "pl": "Przetestuj GameMode",
+    "es": "Probar GameMode"
+  },
+  "Для снимков нужен корневой раздел Btrfs с конфигурацией Snapper root.": {
+    "en": "Snapshots require a Btrfs root partition and a Snapper configuration named root.",
+    "de": "Schnappschüsse erfordern eine Btrfs-Systempartition und eine Snapper-Konfiguration namens root.",
+    "pl": "Migawki wymagają partycji głównej Btrfs i konfiguracji programu Snapper o nazwie root.",
+    "es": "Las instantáneas requieren una partición raíz Btrfs y una configuración de Snapper llamada root."
+  },
+  "Создать снимок Btrfs": {
+    "en": "Create Btrfs snapshot",
+    "de": "Btrfs-Schnappschuss erstellen",
+    "pl": "Utwórz migawkę Btrfs",
+    "es": "Crear instantánea Btrfs"
+  },
+  "Список снимков": {
+    "en": "List snapshots",
+    "de": "Schnappschüsse anzeigen",
+    "pl": "Lista migawek",
+    "es": "Ver instantáneas"
+  },
+  "Восстановление из снимка": {
+    "en": "Restore from a snapshot",
+    "de": "Aus Schnappschuss wiederherstellen",
+    "pl": "Przywróć z migawki",
+    "es": "Restaurar desde una instantánea"
+  },
+  "Ошибки текущей загрузки": {
+    "en": "Errors since startup",
+    "de": "Fehler seit dem Start",
+    "pl": "Błędy od uruchomienia",
+    "es": "Errores desde el arranque"
+  },
+  "Диски и точки монтирования": {
+    "en": "Disks and mount points",
+    "de": "Datenträger und Einhängepunkte",
+    "pl": "Dyski i punkty montowania",
+    "es": "Discos y puntos de montaje"
+  },
+  "Проверить меню FurrBoot": {
+    "en": "Check FurrBoot menu",
+    "de": "FurrBoot-Menü prüfen",
+    "pl": "Sprawdź menu FurrBoot",
+    "es": "Comprobar menú de FurrBoot"
+  },
+  "Пересобрать меню FurrBoot": {
+    "en": "Rebuild FurrBoot menu",
+    "de": "FurrBoot-Menü neu erstellen",
+    "pl": "Przebuduj menu FurrBoot",
+    "es": "Reconstruir menú de FurrBoot"
+  },
+  "Проверить восстановление файла и записи UEFI": {
+    "en": "Preview EFI file and boot entry repair",
+    "de": "Reparatur von EFI-Datei und Starteintrag prüfen",
+    "pl": "Podgląd naprawy pliku EFI i wpisu rozruchowego",
+    "es": "Ver reparación del archivo EFI y la entrada de arranque"
+  },
+  "Восстановить файл и запись FurrBoot в UEFI": {
+    "en": "Restore FurrBoot file and UEFI entry",
+    "de": "FurrBoot-Datei und UEFI-Eintrag wiederherstellen",
+    "pl": "Przywróć plik FurrBoot i wpis UEFI",
+    "es": "Restaurar archivo de FurrBoot y entrada UEFI"
+  },
+  "На BIOS доступна пересборка меню. Восстановление BIOS с повреждённым загрузочным сектором выполняется из Live USB.": {
+    "en": "On BIOS you can rebuild the menu. Use a Live USB to repair a damaged BIOS boot sector.",
+    "de": "Bei BIOS kannst du das Menü neu erstellen. Verwende einen Live-USB-Stick zur Reparatur eines beschädigten BIOS-Bootsektors.",
+    "pl": "W trybie BIOS możesz przebudować menu. Uszkodzony sektor rozruchowy BIOS napraw z nośnika Live USB.",
+    "es": "En BIOS puedes reconstruir el menú. Usa un USB Live para reparar un sector de arranque dañado."
+  },
+  "Центр управления": {
+    "en": "Control Center",
+    "de": "Kontrollzentrum",
+    "pl": "Centrum sterowania",
+    "es": "Centro de control"
+  },
+  "Live · управление пакетами доступно после установки.": {
+    "en": "Live · package management is available after installation.",
+    "de": "Live · Die Paketverwaltung ist nach der Installation verfügbar.",
+    "pl": "Live · zarządzanie pakietami jest dostępne po instalacji.",
+    "es": "Live · Podrás gestionar paquetes después de la instalación."
+  },
+  "Нажми Enter для выхода": {
+    "en": "Press Enter to exit",
+    "de": "Eingabetaste zum Beenden drücken",
+    "pl": "Naciśnij Enter, aby wyjść",
+    "es": "Pulsa Intro para salir"
+  },
+  "Средства сборки": {
+    "en": "Build tools",
+    "de": "Entwicklungswerkzeuge",
+    "pl": "Narzędzia programistyczne",
+    "es": "Herramientas de compilación"
+  },
+  "Принтеры": {
+    "en": "Printers",
+    "de": "Drucker",
+    "pl": "Drukarki",
+    "es": "Impresoras"
+  },
+  "Профили питания": {
+    "en": "Power profiles",
+    "de": "Energieprofile",
+    "pl": "Profile zasilania",
+    "es": "Perfiles de energía"
+  },
+  "Конфигурация FurrBoot": {
+    "en": "FurrBoot settings",
+    "de": "FurrBoot-Einstellungen",
+    "pl": "Ustawienia FurrBoot",
+    "es": "Ajustes de FurrBoot"
+  },
+  "5 с": {
+    "en": "5 s",
+    "de": "5 s",
+    "pl": "5 s",
+    "es": "5 s"
+  },
+  "10 с": {
+    "en": "10 s",
+    "de": "10 s",
+    "pl": "10 s",
+    "es": "10 s"
+  },
+  "20 с": {
+    "en": "20 s",
+    "de": "20 s",
+    "pl": "20 s",
+    "es": "20 s"
+  },
+  "30 с": {
+    "en": "30 s",
+    "de": "30 s",
+    "pl": "30 s",
+    "es": "30 s"
+  },
+  "60 с": {
+    "en": "60 s",
+    "de": "60 s",
+    "pl": "60 s",
+    "es": "60 s"
+  },
+  "Комикс": {
+    "en": "Comic",
+    "de": "Comic",
+    "pl": "Komiks",
+    "es": "Cómic"
+  },
+  "Неон": {
+    "en": "Neon",
+    "de": "Neon",
+    "pl": "Neon",
+    "es": "Neón"
+  },
+  "Пастель": {
+    "en": "Pastel",
+    "de": "Pastell",
+    "pl": "Pastel",
+    "es": "Pastel"
+  },
+  "Ночь": {
+    "en": "Night",
+    "de": "Nacht",
+    "pl": "Noc",
+    "es": "Noche"
+  },
+  "Лес": {
+    "en": "Forest",
+    "de": "Wald",
+    "pl": "Las",
+    "es": "Bosque"
+  },
+  "Монохром": {
+    "en": "Monochrome",
+    "de": "Einfarbig",
+    "pl": "Monochromatyczny",
+    "es": "Monocromo"
+  },
+  "Действие недоступно для текущей системы или меню загрузки": {
+    "en": "This action is unavailable with this system or boot menu.",
+    "de": "Diese Aktion ist für dieses System oder Startmenü nicht verfügbar.",
+    "pl": "Działanie niedostępne w tym systemie lub menu rozruchu.",
+    "es": "Acción no disponible para este sistema o menú de arranque."
+  },
+  "Проверь подключение и доступность репозиториев.": {
+    "en": "Check your connection and package sources.",
+    "de": "Prüfe die Internetverbindung und die Paketquellen.",
+    "pl": "Sprawdź połączenie i źródła pakietów.",
+    "es": "Comprueba la conexión y los repositorios."
+  },
+  "Сервер не ответил за 90 секунд. Попробуй ещё раз.": {
+    "en": "The server did not respond within 90 seconds. Try again.",
+    "de": "Der Server hat 90 Sekunden lang nicht geantwortet. Versuche es erneut.",
+    "pl": "Serwer nie odpowiedział w ciągu 90 sekund. Spróbuj ponownie.",
+    "es": "El servidor no respondió en 90 segundos. Vuelve a intentarlo."
+  },
+  "Проверка прервалась.": {
+    "en": "The check was interrupted.",
+    "de": "Die Prüfung wurde unterbrochen.",
+    "pl": "Sprawdzanie zostało przerwane.",
+    "es": "Se interrumpió la comprobación."
+  },
+  "Скопировать": {
+    "en": "Copy",
+    "de": "Kopieren",
+    "pl": "Kopiuj",
+    "es": "Copiar"
+  },
+  "Закрыть": {
+    "en": "Close",
+    "de": "Schließen",
+    "pl": "Zamknij",
+    "es": "Cerrar"
+  },
+  "Нет записей.": {
+    "en": "No entries.",
+    "de": "Keine Einträge.",
+    "pl": "Brak wpisów.",
+    "es": "Sin entradas."
+  },
+  "Проверка заняла больше 30 секунд. Повтори попытку.": {
+    "en": "The check took over 30 seconds. Try again.",
+    "de": "Die Prüfung dauerte länger als 30 Sekunden. Versuche es erneut.",
+    "pl": "Sprawdzanie trwało ponad 30 sekund. Spróbuj ponownie.",
+    "es": "La comprobación tardó más de 30 segundos. Vuelve a intentarlo."
+  },
+  "Показано начало отчёта.": {
+    "en": "Only the beginning of the report is shown.",
+    "de": "Nur der Anfang des Berichts wird angezeigt.",
+    "pl": "Wyświetlono początek raportu.",
+    "es": "Se muestra el inicio del informe."
+  },
+  "Перед отправкой отчёта проверь, нет ли в нём личных данных.": {
+    "en": "Check for personal information before sharing the report.",
+    "de": "Prüfe den Bericht vor dem Teilen auf persönliche Daten.",
+    "pl": "Przed udostępnieniem raportu sprawdź, czy nie zawiera danych osobowych.",
+    "es": "Comprueba si hay datos personales antes de compartir el informe."
+  },
+  "Сторонний источник": {
+    "en": "Third-party repository",
+    "de": "Drittanbieterquelle",
+    "pl": "Repozytorium zewnętrzne",
+    "es": "Repositorio externo"
+  },
+  "Будет подключён сторонний источник для этого рабочего стола": {
+    "en": "This desktop will enable a third-party repository",
+    "de": "Für diesen Desktop wird eine Drittanbieterquelle aktiviert",
+    "pl": "Dla tego środowiska zostanie włączone repozytorium zewnętrzne",
+    "es": "Para este escritorio se habilitará un repositorio externo"
+  },
+  "Только установленные": {
+    "en": "Installed only",
+    "de": "Nur installierte Apps",
+    "pl": "Tylko zainstalowane",
+    "es": "Solo instaladas"
+  },
+  "В очереди Flathub": {
+    "en": "Queued for Flathub",
+    "de": "Flathub-Warteschlange",
+    "pl": "W kolejce Flathub",
+    "es": "En cola de Flathub"
+  },
+  "Статус неизвестен": {
+    "en": "Unknown status",
+    "de": "Status unbekannt",
+    "pl": "Nieznany stan",
+    "es": "Estado desconocido"
+  },
+  "FurrOS установит выбранные приложения при подключении к сети.": {
+    "en": "FurrOS will install your selected apps once you are online.",
+    "de": "FurrOS installiert deine Auswahl, sobald du online bist.",
+    "pl": "Po połączeniu z internetem FurrOS zainstaluje wybrane aplikacje.",
+    "es": "FurrOS instalará las aplicaciones seleccionadas cuando tengas conexión."
+  },
+  "Продолжить загрузку": {
+    "en": "Resume download",
+    "de": "Download fortsetzen",
+    "pl": "Wznów pobieranie",
+    "es": "Reanudar descarga"
+  },
+  "Не удалось прочитать список установленных пакетов. Повтори проверку.": {
+    "en": "Could not read the installed package list. Try again.",
+    "de": "Die Liste installierter Pakete konnte nicht gelesen werden. Versuche es erneut.",
+    "pl": "Nie można odczytać listy zainstalowanych pakietów. Spróbuj ponownie.",
+    "es": "No se pudo leer la lista de paquetes instalados. Vuelve a intentarlo."
+  },
+  "Скопировать сведения": {
+    "en": "Copy system info",
+    "de": "Systeminfos kopieren",
+    "pl": "Kopiuj informacje",
+    "es": "Copiar información"
+  },
+  "Сведения о системе скопированы.": {
+    "en": "System info copied.",
+    "de": "Systeminformationen kopiert.",
+    "pl": "Skopiowano informacje o systemie.",
+    "es": "Información del sistema copiada."
+  }
+}

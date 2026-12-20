@@ -332,14 +332,10 @@ class Actor(AnimatedWidget):
         self.show()
         a = QPropertyAnimation(self, b"pos", self, duration=ms, startValue=start, endValue=end,
                                easingCurve=QEasingCurve.OutBack)
-        QTimer.singleShot(delay, lambda: a.start(QPropertyAnimation.DeleteWhenStopped))
-        return a
-
-    def slide_out(self, end, ms=450):
-        a = QPropertyAnimation(self, b"pos", self, duration=ms, startValue=self.pos(), endValue=end,
-                               easingCurve=QEasingCurve.InBack)
-        a.finished.connect(self.hide)
-        a.start(QPropertyAnimation.DeleteWhenStopped)
+        if delay:
+            QTimer.singleShot(delay, lambda: a.start(QPropertyAnimation.DeleteWhenStopped))
+        else:
+            a.start(QPropertyAnimation.DeleteWhenStopped)
 
 
 class Bubble(QWidget):
@@ -349,7 +345,7 @@ class Bubble(QWidget):
 
     TAIL, SHADOW, GAP = 22, 5, 4
 
-    def __init__(self, parent=None, tail=None, width=380):
+    def __init__(self, parent=None, *, width=380):
         super().__init__(parent)
         self.tail_x = width / 2
         self.preferred_width = width
@@ -397,13 +393,6 @@ class Bubble(QWidget):
         self.tail_x = min(max(head.x() - x, 34), self.width() - 34 - self.SHADOW)
         self.move(x, head.y() - self.height() + self.GAP)
         self.update()
-
-    def finish_typing(self):
-        if self.typer.isActive():
-            self.typer.stop()
-            self.lbl.setText(self.full)
-            return True
-        return False
 
     def typing(self):
         return self.typer.isActive()
@@ -925,7 +914,7 @@ class IntroPage(Page):
         self.danyok = Actor("danyok.png", 250, self, flip=True, head=0.62)
         for a in (self.lapa, self.pixie, self.danyok):
             a.hide()
-        self.bubble = Bubble(self, None, 400)
+        self.bubble = Bubble(self, width=400)
         self.bubble.hide()
         self.skip = QPushButton(T("Пропустить ›", "Skip ›"), self)
         self.skip.setObjectName("skip")
@@ -1023,12 +1012,13 @@ class SetupPage(Page):
         self.lapa = Actor("lapa-hoodie.png", 300, self)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(56, 46, 56, 40)
-        title = label("FurrOS 1.0", "title")
-        outer.addWidget(title)
+        self.title = label("FurrOS 1.0", "title")
+        outer.addWidget(self.title)
         self.base_title = label(T("Выбери основу FurrOS", "Choose your FurrOS base"), "dim")
         self.base_title.hide()
         outer.addWidget(self.base_title)
         outer.addSpacing(22)
+        self.title_space = outer.itemAt(outer.count() - 1).spacerItem()
         self.card = QWidget()
         self.card.setObjectName("card")
         self.card.setMaximumWidth(560)
@@ -1043,7 +1033,7 @@ class SetupPage(Page):
             release_label.setBuddy(self.channels)
             self.channels.setAccessibleName(release_label.text())
             self.channels.addItem(T("Стабильный · 4.3.2.1 R4b", "Stable · 4.3.2.1 R4b"), "stable")
-            self.channels.addItem(T("Предрелизный · 4.5", "Preview · 4.5"), "preview")
+            self.channels.addItem(T("Предрелизный · 4.6", "Preview · 4.6"), "preview")
             self.channels.setCurrentIndex(self.channels.findData(self.win.channel))
             self.channels.currentIndexChanged.connect(self.change_channel)
             cl.addWidget(release_label)
@@ -1101,6 +1091,7 @@ class SetupPage(Page):
         cl.addLayout(row)
         outer.addWidget(self.card)
         outer.addSpacing(26)
+        self.action_space = outer.itemAt(outer.count() - 1).spacerItem()
         self.go = QPushButton(T("Скачать FurrOS", "Download FurrOS"))
         self.go.setObjectName("go")
         self.go.setEnabled(False)
@@ -1139,7 +1130,7 @@ class SetupPage(Page):
         self.checked_at_startup = False
         self.silent_check = False
         outer.addStretch()
-        self.bubble = Bubble(self, None, 300)
+        self.bubble = Bubble(self, width=300)
         self.bubble.hide()
         self.scan = None
         self.scan_timer = QTimer(self)
@@ -1195,17 +1186,69 @@ class SetupPage(Page):
             if answer == QMessageBox.Yes:
                 self.run_downloader_update(install, update)
 
+    def fit_to_viewport(self, width, height):
+        super().fit_to_viewport(width, height)
+        # Keep the primary action close to the edition selector on small screens.
+        compact = height < 780
+        short = height < 600
+        if compact:
+            side = 20 if width < 820 else 38
+            self.layout().setContentsMargins(side, 10 if short else 20, side, 20)
+        self.title.setVisible(not short)
+        self.title_space.changeSize(0, 0 if short else 6 if compact else 22)
+        self.action_space.changeSize(0, 10 if compact else 26)
+        self.layout().invalidate()
+        self.card.layout().setSpacing(6 if compact else 10)
+        card_margins = (16, 12, 16, 14) if compact else (24, 20, 24, 22)
+        self.card.layout().setContentsMargins(*card_margins)
+        self.fit_card()
+
+    def fit_card(self):
+        # Qt calculates the scroll page height using the full viewport width.
+        # The card has a narrower maximum, so its translated hints wrap sooner.
+        margins = self.layout().contentsMargins()
+        width = min(self.card.maximumWidth(), self.width() - margins.left() - margins.right())
+        if width > 0:
+            height = self.card.layout().totalHeightForWidth(width)
+            if height > 0 and height != self.card.minimumHeight():
+                self.card.setMinimumHeight(height)
+
+    def event(self, event):
+        if event.type() == QEvent.Type.LayoutRequest and hasattr(self, "card"):
+            self.fit_card()
+        return super().event(event)
+
     def lapa_spot(self):
         return QPoint(self.width() - self.lapa.width() - 50, self.height() - self.lapa.height() - 24)
 
+    def room_for_lapa(self):
+        right = self.layout().contentsMargins().left() + self.card.maximumWidth()
+        return self.width() - right >= max(self.lapa.width() + 70, self.bubble.preferred_width + 40)
+
     def resizeEvent(self, _):
-        self.lapa.place(self.lapa_spot())
+        self.fit_card()
+        if not self.room_for_lapa():
+            self.lapa.hide()
+            self.bubble.hide()
+            return
+        self.lapa.show()
+        end = self.lapa_spot()
+        if self.lapa.home != end:
+            # A resize during the entrance must not move Lapa back off-screen.
+            for animation in self.lapa.findChildren(QPropertyAnimation):
+                if animation.propertyName() == b"pos":
+                    animation.stop()
+            self.lapa.place(end)
         if self.bubble.isVisible():
             self.bubble.aim(self.lapa)
 
     def enter(self):
-        end = self.lapa_spot()
-        self.lapa.slide_in(QPoint(self.width() + 10, end.y()), end)
+        if self.room_for_lapa():
+            end = self.lapa_spot()
+            self.lapa.slide_in(QPoint(self.width() + 10, end.y()), end)
+        else:
+            self.lapa.hide()
+            self.bubble.hide()
         if hasattr(self, "downloader_update") and not self.checked_at_startup:
             self.checked_at_startup = True
             self.silent_check = True
@@ -1272,7 +1315,7 @@ class SetupPage(Page):
         QTimer.singleShot(500, lambda: self.build_found_tip(b))
 
     def build_found_tip(self, build):
-        if self.win.current is self and self.win.build is build:
+        if self.win.current is self and self.win.build is build and self.room_for_lapa():
             self.bubble.say(self.lapa, T("Лапа", "Lapa"),
                             T("Сборка нашлась! Выбери папку и жми кнопку.",
                               "Found the build! Pick a folder and press the button."))
@@ -1428,7 +1471,7 @@ class DownloadPage(Page):
         self.danyok.hide()
         self.disc = DiscMerge(self.scene)
         self.disc.hide()
-        self.tip = Bubble(self.scene, None, 380)
+        self.tip = Bubble(self.scene)
         self.tip.hide()
         self.tips = list(TIPS)
         random.shuffle(self.tips)

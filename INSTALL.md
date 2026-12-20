@@ -16,34 +16,39 @@
 
 ## 1. Скачай образ
 
-На [странице выпуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2) выбери Windows-загрузчик (.exe) или скачай все части одного ISO (Lite — 3, Offline — 7), его .sha256 и .sig. Lite требует сети, Offline устанавливает Xfce и Firefox без сети.
+На [странице стабильного выпуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4) выбери загрузчик для Windows или скачай все части одной сборки **R4b**. В Lite четыре части, в Offline семь. К ним нужны файлы `.sha256` и `.sig` именно этого образа. Lite требует сети. Offline устанавливает Xfce и Firefox без интернета.
+
+Примеры ниже относятся к стабильной R4b на Arch. [Предрелиз 4.5](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.5) также включает Ubuntu. Для [кандидата 4.6](docs/4.6.md) есть отдельная инструкция. Не смешивай части из разных выпусков.
 
 Используй отдельную папку для каждой сборки. Если скачал цельный ISO с сайта, пропусти объединение и проверь его хеш и подпись. В Linux выбери одну строку image. Для проверки подписи получи открытый ключ ISO у команды проекта, сверь полный отпечаток по независимому каналу и сохрани проверенный ключ в формате GPG в furros-iso-signing.gpg. При ошибке остановись.
 
 ~~~bash
-image=furros-1.0-beta.4.3.2-x86_64.iso       # Lite
-# image=furros-offline-1.0-beta.4.3.2-x86_64.iso
-cat "$image".part[1-9] > "$image" &&
+image=furros-1.0-beta.4.3.2.1-r4b-x86_64.iso       # Lite
+# image=furros-offline-1.0-beta.4.3.2.1-r4b-x86_64.iso
+(set -C; cat "$image".r4b.part[1-9] > "$image") &&
   sha256sum -c "$image.sha256" &&
   gpgv --keyring "$PWD/furros-iso-signing.gpg" "$image.sig" "$image"
 ~~~
 
 - macOS: `shasum -a 256 -c "$image.sha256"`
-- Windows (PowerShell)
+- Windows (PowerShell). Установи GnuPG и убедись, что доступна команда `gpgv`. Если уже есть цельный ISO, выполни только последние пять команд начиная с `$expected`.
 
 ~~~powershell
-$image = 'furros-1.0-beta.4.3.2-x86_64.iso'
-# $image = 'furros-offline-1.0-beta.4.3.2-x86_64.iso'
-$count = if ($image -like 'furros-offline-*') { 7 } else { 3 }
+$image = 'furros-1.0-beta.4.3.2.1-r4b-x86_64.iso'
+# $image = 'furros-offline-1.0-beta.4.3.2.1-r4b-x86_64.iso'
+$count = if ($image -like 'furros-offline-*') { 7 } else { 4 }
 $output = [IO.File]::Open((Join-Path $PWD $image), 'CreateNew', 'Write')
 try {
     foreach ($n in 1..$count) {
-        $part = [IO.File]::OpenRead((Join-Path $PWD "$image.part$n"))
+        $part = [IO.File]::OpenRead((Join-Path $PWD "$image.r4b.part$n"))
         try { $part.CopyTo($output) } finally { $part.Dispose() }
     }
 } finally { $output.Dispose() }
-$expected = (Get-Content "$image.sha256" -ErrorAction Stop -Raw).Split(' ')[0]
-if ((Get-FileHash $image).Hash -ne $expected) { throw 'SHA-256 mismatch' }
+$expected = ((Get-Content -LiteralPath "$image.sha256" -ErrorAction Stop -Raw).Trim() -split "\s+")[0]
+if ($expected -notmatch "^[a-f0-9]{64}$" -or (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash -ne $expected) { throw "SHA-256 mismatch" }
+if (-not (Get-Command gpgv -CommandType Application -ErrorAction Stop)) { throw "Install GnuPG" }
+gpgv --keyring "./furros-iso-signing.gpg" "$image.sig" "$image"
+if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
 ~~~
 
 ## 2. Запиши флешку
@@ -52,10 +57,10 @@ if ((Get-FileHash $image).Hash -ne $expected) { throw 'SHA-256 mismatch' }
 
 ## 3. Подготовь компьютер
 
-- **Secure Boot выключи** в настройках UEFI (обычно клавиша Del, F2 или F10 при включении): FurrOS с ним не загрузится.
+- Проверь режим загрузки. Для установки рядом с Windows нужна UEFI. До изменения настроек прошивки сохрани ключ восстановления BitLocker отдельно от компьютера, если диск зашифрован. Для запуска FurrOS потребуется отключить Secure Boot.
 - **Если хочешь оставить Windows** (только в режиме UEFI), сначала загрузи Windows и:
-  1. Если диск C: зашифрован **BitLocker** (часто на ноутбуках с Windows 11): сохрани ключ восстановления (aka.ms/myrecoverykey), освободи место сам: Win+X → «Управление дисками» → правой кнопкой по C: → «Сжать том», хотя бы 20 ГиБ. Приостанови защиту BitLocker прямо перед отключением Secure Boot.
-  2. Без BitLocker ничего сжимать не надо — установщик сам возьмёт у Windows столько места, сколько скажешь.
+  1. Если включён BitLocker, освободи место из Windows через Win+X → «Управление дисками» → правой кнопкой по C: → «Сжать том». Оставь пространство нераспределённым. Установщику потребуется минимум 20 ГиБ, а с дополнительными программами больше.
+  2. Незашифрованный NTFS установщик может уменьшить только в пределах доступного размера. Если нужного объёма нет, вернись в Windows и проверь состояние тома. Перед подтверждением сверь диск и объём.
   3. Когда закончишь подготовку разделов в Windows, сохрани файлы и полностью выключи компьютер командой `shutdown /s /t 0`.
 
 ## 4. Загрузись с флешки
@@ -113,34 +118,39 @@ if ((Get-FileHash $image).Hash -ne $expected) { throw 'SHA-256 mismatch' }
 
 ## 1. Download the image
 
-On the [release page](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2) choose the Windows downloader (.exe) or download all parts of one ISO (3 for Lite, 7 for Offline), its .sha256 and .sig. Lite needs a connection. Offline installs Xfce and Firefox without one.
+Choose the Windows downloader on the [stable release page](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4) or get all **R4b** parts of one image. Lite has four parts and Offline has seven. Get that image’s `.sha256` and `.sig` files too. Lite needs a connection. Offline installs Xfce and Firefox without one.
+
+These examples cover the stable Arch R4b images. [Preview 4.5](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.5) also includes Ubuntu. See [the 4.6 candidate guide](docs/4.6.md) for the next preview. Keep parts from different releases separate.
 
 Use a fresh folder for each build. For a complete ISO from the website skip joining and verify the checksum and signature. On Linux choose one image assignment. Obtain the public ISO key from the team, confirm its full fingerprint independently and save the verified GPG keyring as furros-iso-signing.gpg. Stop on any error.
 
 ~~~bash
-image=furros-1.0-beta.4.3.2-x86_64.iso       # Lite
-# image=furros-offline-1.0-beta.4.3.2-x86_64.iso
-cat "$image".part[1-9] > "$image" &&
+image=furros-1.0-beta.4.3.2.1-r4b-x86_64.iso       # Lite
+# image=furros-offline-1.0-beta.4.3.2.1-r4b-x86_64.iso
+(set -C; cat "$image".r4b.part[1-9] > "$image") &&
   sha256sum -c "$image.sha256" &&
   gpgv --keyring "$PWD/furros-iso-signing.gpg" "$image.sig" "$image"
 ~~~
 
 - macOS: `shasum -a 256 -c "$image.sha256"`
-- Windows (PowerShell)
+- Windows (PowerShell). Install GnuPG and make sure `gpgv` is available. If you have a complete ISO, run only the last five commands starting with `$expected`.
 
 ~~~powershell
-$image = 'furros-1.0-beta.4.3.2-x86_64.iso'
-# $image = 'furros-offline-1.0-beta.4.3.2-x86_64.iso'
-$count = if ($image -like 'furros-offline-*') { 7 } else { 3 }
+$image = 'furros-1.0-beta.4.3.2.1-r4b-x86_64.iso'
+# $image = 'furros-offline-1.0-beta.4.3.2.1-r4b-x86_64.iso'
+$count = if ($image -like 'furros-offline-*') { 7 } else { 4 }
 $output = [IO.File]::Open((Join-Path $PWD $image), 'CreateNew', 'Write')
 try {
     foreach ($n in 1..$count) {
-        $part = [IO.File]::OpenRead((Join-Path $PWD "$image.part$n"))
+        $part = [IO.File]::OpenRead((Join-Path $PWD "$image.r4b.part$n"))
         try { $part.CopyTo($output) } finally { $part.Dispose() }
     }
 } finally { $output.Dispose() }
-$expected = (Get-Content "$image.sha256" -ErrorAction Stop -Raw).Split(' ')[0]
-if ((Get-FileHash $image).Hash -ne $expected) { throw 'SHA-256 mismatch' }
+$expected = ((Get-Content -LiteralPath "$image.sha256" -ErrorAction Stop -Raw).Trim() -split "\s+")[0]
+if ($expected -notmatch "^[a-f0-9]{64}$" -or (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash -ne $expected) { throw "SHA-256 mismatch" }
+if (-not (Get-Command gpgv -CommandType Application -ErrorAction Stop)) { throw "Install GnuPG" }
+gpgv --keyring "./furros-iso-signing.gpg" "$image.sig" "$image"
+if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
 ~~~
 
 ## 2. Write the USB stick
@@ -149,10 +159,10 @@ Any of these works: **Rufus** (pick **DD** mode when asked), **Ventoy** or **bal
 
 ## 3. Prepare the computer
 
-- **Turn Secure Boot off** in the UEFI settings (usually Del, F2 or F10 at power-on): FurrOS won't boot with it on.
+- Check the boot mode. Installing alongside Windows requires UEFI. If BitLocker is enabled, save the recovery key away from the computer before changing firmware settings. FurrOS requires Secure Boot to be off.
 - **To keep Windows** (UEFI mode only), boot Windows first and:
-  1. If drive C: is encrypted with **BitLocker** (common on Windows 11 laptops): save the recovery key (aka.ms/myrecoverykey) and free up space yourself: Win+X → «Disk Management» → right-click C: → «Shrink Volume», at least 20 GiB. Suspend BitLocker protection right before turning off Secure Boot.
-  2. Without BitLocker there's nothing to shrink: the installer takes as much space from Windows as you tell it.
+  1. For BitLocker volumes, free space in Windows. Press Win+X, open Disk Management, right-click C: and choose Shrink Volume. Leave the space unallocated. Allow at least 20 GiB and more for additional software.
+  2. The installer can shrink an unencrypted NTFS volume only within the available limit. If this is too little, check the volume in Windows. Verify the target disk and size before confirming.
   3. When you finish preparing the Windows partitions, save your files and fully shut down Windows with `shutdown /s /t 0`.
 
 ## 4. Boot from the USB stick

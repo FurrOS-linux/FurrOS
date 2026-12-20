@@ -1,5 +1,7 @@
 //! Fetch one frozen pacman transaction. Low-RAM systems can download into
 //! the mounted target only after all missing URLs pass a read-only probe.
+mod progress;
+
 use crate::{
     bootstrap::{capture, config, Base, Scratch},
     cache, json, manifest, mirrors, strings, transaction, Result, Value,
@@ -87,8 +89,8 @@ fn monitored<W: Write>(
 pub fn prepare(multilib: bool, report: &mut impl Write) -> Result<()> {
     let _ = writeln!(report, "@@S prepare\n@@P 1.0 Arch Linux · NTP");
     let _ = capture("/usr/bin/timedatectl", &["set-ntp", "true"]);
-    mirrors::rank(Path::new(mirrors::LIST), |n, total| {
-        let _ = writeln!(report, "@@P 2.0 Arch Linux · {n}/{total}");
+    mirrors::rank(Path::new(mirrors::LIST), |n, _| {
+        let _ = writeln!(report, "@@P 2.0 Checking Arch mirrors · {n}");
     })?;
     crate::session::keyring(|elapsed| {
         let _ = writeln!(report, "@@P 3.0 Arch Linux · {elapsed} s");
@@ -292,10 +294,9 @@ impl Snapshot {
         let names = strings(&base.targets)?;
         let files = manifest::checksums(&self.manifest(cache, "FURROS-PACKAGE %f %h", &names)?)?;
         reusable(dir, &files)?;
-        let bytes =
-            manifest::download_size(&self.manifest(cache, "FURROS-DOWNLOAD-SIZE %s", &names)?)?
-                .as_u64()
-                .ok_or("invalid download size")?;
+        let plan = cache::mirrors(&self.manifest(cache, "FURROS-MIRROR %r %f %s", &names)?)?;
+        let transfer = progress::Transfer::from_plan(&files, &plan)?;
+        let bytes = transfer.bytes;
         let _ = writeln!(report, "@@S download");
         if defer_if_needed(bytes, free(cache)?, target.is_some(), || {
             let empty = Scratch::new(Path::new("/tmp"))?;
@@ -330,10 +331,6 @@ impl Snapshot {
             "-Sw",
             "--noconfirm",
         ];
-        let archives = files
-            .as_object()
-            .filter(|v| !v.is_empty())
-            .ok_or("missing package manifest")?;
         let (start, end) = if self.deferred {
             (45., 54.)
         } else {
@@ -341,15 +338,23 @@ impl Snapshot {
         };
         let started = std::time::Instant::now();
         monitored(&[&args[..], &names].concat(), false, report, |out| {
-            let ready = archives
-                .keys()
-                .filter(|name| dir.join(name).is_file())
-                .count();
-            let percent = start + (end - start) * ready as f64 / archives.len() as f64;
+            let (ready, received) = transfer.sample(dir);
+            let fraction = if bytes == 0 {
+                1.0
+            } else {
+                received as f64 / bytes as f64
+            };
+            let percent = start + (end - start) * fraction;
+            let mib = if received == bytes {
+                received.div_ceil(1 << 20)
+            } else {
+                received >> 20
+            };
             let _ = writeln!(
                 out,
-                "@@P {percent:.1} Arch Linux · {ready}/{} · {} s",
-                archives.len(),
+                "@@P {percent:.1} Arch Linux · {mib}/{} MiB · {ready}/{} · {} s",
+                bytes.div_ceil(1 << 20),
+                transfer.packages,
                 started.elapsed().as_secs()
             );
         })?;

@@ -24,7 +24,7 @@ declare -A previous=()
 for version in "$@"; do
     [[ $version != --disposable-container ]] || continue
     case "$version" in
-        4.2|4.3|4.3.2|4.3.2.1|4.5) ;;
+        4.2|4.3|4.3.2|4.3.2.1|4.5|4.6) ;;
         *) exit 2 ;;
     esac
     cp /tmp/original.conf /etc/pacman.conf
@@ -33,8 +33,13 @@ for version in "$@"; do
         printf 'Server = https://%s/repo/1.0-beta.%s/x86_64\n' "$host" "$version" >>/etc/pacman.conf
     done
     echo "Checking signed Arch packages for $version"
-    if [[ $version == 4.5 ]]; then
-        echo 'Server = https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.5' >>/etc/pacman.conf
+    if [[ $version == 4.5 || $version == 4.6 ]]; then
+        tag="v1.0-beta.$version"
+        if [[ $version == 4.6 ]]; then
+            tag=${PREVIEW_TAG:?Provide the exact signed candidate tag}
+            [[ $tag =~ ^v1\.0-beta\.4\.6-rc[1-9][0-9]{0,3}$ ]] || exit 2
+        fi
+        printf 'Server = https://github.com/FurrOS-linux/FurrOS/releases/download/%s\n' "$tag" >>/etc/pacman.conf
     fi
     timeout 12m pacman --noconfirm --noprogressbar -Syyu --needed "${base[@]}"
     pacman -Dk
@@ -48,6 +53,11 @@ for version in "$@"; do
         fi
         previous[$package]=$current
     done
+    if [[ $version == 4.6 ]]; then
+        test -x /usr/local/bin/furros-control-center
+        [[ $(pacman -Qoq /usr/local/bin/furros-control-center) == furros-branding ]]
+        [[ -s /usr/share/furros/build-version ]]
+    fi
     if [[ -f /usr/share/furros/build-version ]]; then
         [[ $(cat /usr/share/furros/build-version) == "1.0-beta.$version" ]]
     fi

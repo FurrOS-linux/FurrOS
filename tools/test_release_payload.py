@@ -18,6 +18,26 @@ BASH = os.environ.get("FURRBOOT_TEST_BASH") or (shutil.which("bash") if os.name 
 
 
 class ReleasePayloadTest(unittest.TestCase):
+    def test_archiso_explicitly_sets_modes_for_live_commands(self):
+        script = Path(__file__).with_name("build.sh").read_text(encoding="utf-8")
+        for path in gate.LIVE_PROGRAMS:
+            self.assertIn(f'["/{path}"]="0:0:755"', script)
+
+    @unittest.skipIf(os.name == "nt", "requires POSIX modes")
+    def test_live_commands_must_run_as_desktop_user(self):
+        for name in gate.LIVE_PROGRAMS:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+            path.chmod(0o755)
+        gate.verify_live_modes(self.root)
+        for name in gate.LIVE_PROGRAMS:
+            path = self.root / name
+            path.chmod(0o700)
+            with self.assertRaisesRegex(ValueError, "executable mode"):
+                gate.verify_live_modes(self.root)
+            path.chmod(0o755)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -36,6 +56,32 @@ class ReleasePayloadTest(unittest.TestCase):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8", newline="\n")
+
+    def test_native_center_is_required_only_since_46(self):
+        self.assertFalse(gate.managed_center("1.0-beta.4.5"))
+        self.assertTrue(gate.managed_center("1.0-beta.4.10"))
+        version = "1.0-beta.4.6"
+        self.write(gate.VERSION, version + "\n")
+        self.write("etc/os-release", f'VERSION_ID="{version}"\n')
+        for member in gate.CENTER_FILES:
+            self.write(member, member + "\n")
+            (self.root / member).chmod(0o755)
+        with self.assertRaises(FileNotFoundError):
+            gate.inspect(self.root, version)
+        self.write(gate.GERMAN, "de\n")
+        with self.assertRaisesRegex(ValueError, "x86_64 Linux executable"):
+            gate.inspect(self.root, version)
+        (self.root / gate.CENTER_EXE).write_bytes(b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\x00")
+        if os.name == "nt":
+            # NTFS cannot model the Unix permissions on a SquashFS image.
+            with self.assertRaisesRegex(ValueError, "Missing executable mode"):
+                gate.inspect(self.root, version)
+            return
+        report = gate.inspect(self.root, version)
+        self.assertTrue(set(gate.CENTER_FILES).issubset(report["live_sha256"]))
+        (self.root / gate.CENTER_EXE).chmod(0o644)
+        with self.assertRaisesRegex(ValueError, "Missing executable mode"):
+            gate.inspect(self.root, version)
 
     def inspect_signed(self, *, packaged_version=CURRENT, stale=None, mirrors="https://furros.xyz/repo/x86_64",
                        furrboot=None, **options):

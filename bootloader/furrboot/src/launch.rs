@@ -2,7 +2,6 @@
 
 use alloc::format;
 use alloc::string::String;
-use alloc::vec::Vec;
 use core::mem::MaybeUninit;
 use uefi::boot::{self, LoadImageSource, OpenProtocolAttributes, OpenProtocolParams};
 use uefi::proto::BootPolicy;
@@ -104,6 +103,3 @@ pub fn describe(e: &uefi::Error) -> String {
     };
     if name.is_empty() { format!("{s:?}") } else { format!("{name} ({s:?})") }
 }
-
-#[allow(dead_code)]
-fn _keep(_: Vec<u8>) {}

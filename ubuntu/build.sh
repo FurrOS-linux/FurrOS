@@ -101,7 +101,7 @@ rm -f "$AIR/etc/resolv.conf"
 cp /etc/resolv.conf "$AIR/etc/resolv.conf"
 mount_chroot
 
-in_chroot apt-get update
+in_chroot apt-get -o APT::Update::Error-Mode=any update
 in_chroot apt-get install -y ca-certificates curl gnupg locales initramfs-tools localechooser-data
 
 # Official Mozilla APT repo for native .deb Firefox (no Snap!)
@@ -116,7 +116,7 @@ Package: *
 Pin: origin packages.mozilla.org
 Pin-Priority: 1000
 EOF
-    if in_chroot apt-get update; then
+    if in_chroot apt-get -o APT::Update::Error-Mode=any update; then
         HAVE_MOZILLA=1
         log "Official Mozilla APT repository configured (native .deb Firefox)"
     else
@@ -129,24 +129,16 @@ fi
 log "Installing Ubuntu LTS kernel, KDE Plasma 6, SDDM, PipeWire, NetworkManager, BlueZ & FurrOS dependencies..."
 mapfile -t EXTRA_PKGS < <(grep -v '^\s*#' "$SRC/ubuntu/packages" | sed 's/\r$//' | sed '/^\s*$/d')
 if (( HAVE_MOZILLA )); then
-    EXTRA_PKGS+=(firefox firefox-l10n-ru firefox-l10n-pl firefox-l10n-es-es)
+    EXTRA_PKGS+=(firefox firefox-l10n-ru firefox-l10n-pl firefox-l10n-es-es firefox-l10n-de)
 else
     echo "Missing Firefox repository" >&2; exit 1
 fi
 
-# Reject missing packages before composing the desktop.
-INSTALL_PKGS=()
-for p in "${EXTRA_PKGS[@]}"; do
-    cand=$(in_chroot apt-cache policy "$p" 2>/dev/null | awk '/Candidate:/ {print $2}')
-    if [[ -n "$cand" && "$cand" != "(none)" ]]; then
-        INSTALL_PKGS+=("$p")
-    else
-        echo "Missing package: $p ($CODENAME)" >&2; exit 1
-    fi
-done
-
+# Resolve the complete set once, including virtual providers and conflicts.
+# Querying every package separately repeatedly parsed the same APT indexes.
 in_chroot apt-get dist-upgrade -y
-in_chroot apt-get install -y "${INSTALL_PKGS[@]}"
+in_chroot apt-get --simulate install "${EXTRA_PKGS[@]}" > "$WORK/apt-plan.log"
+in_chroot apt-get install -y "${EXTRA_PKGS[@]}"
 install -d "$AIR/usr/share/furros"
 curl -fsSL --retry 3 --max-time 60 https://dl.flathub.org/repo/flathub.flatpakrepo -o "$AIR/usr/share/furros/flathub.flatpakrepo"
 echo "3371dd250e61d9e1633630073fefda153cd4426f72f4afa0c3373ae2e8fea03a  $AIR/usr/share/furros/flathub.flatpakrepo" | sha256sum -c -
@@ -167,6 +159,7 @@ log "Overlaying FurrOS branding, themes, wallpapers, and applications..."
 cp -rT "$SRC/profile/airootfs" "$AIR"
 mkdir -p "$AIR/usr/lib/furros"
 cp -rT "$SRC/ubuntu/overlay" "$AIR"
+bash "$SRC/ubuntu/stage-xfce-theme.sh" "$AIR"
 python3 "$SRC/tools/stage_update_center.py" "$AIR"
 rm -f "$AIR/usr/share/furros/previews/deepin.png" "$AIR/usr/local/bin/furros-dde-wm-guard" \
       "$AIR/etc/systemd/user/"{furros-dde-wm-guard.service,furros-firstrun-dde.service,dde-session@x11.service.d/furros-wm-guard.conf}
@@ -188,9 +181,14 @@ install -Dm755 "$WORK/installer/furros-installer" "$AIR/usr/local/bin/furros-ins
 mv "$AIR/usr/lib/furros/installer/furros-control-center" "$AIR/usr/local/bin/furros-control-center"
 "$WORK/installer/furros-installer-backend" --verify-desktop-templates "$AIR/usr/share/furros/skel"
 printf '%s\n' "$VERSION" > "$AIR/usr/share/furros/ubuntu-live"
+printf '%s\n' "$VERSION" > "$AIR/usr/share/furros/build-version"
+test -s "$AIR/usr/share/xsessions/xfce.desktop"
+grep -qx 'Session=xfce.desktop' "$AIR/etc/sddm.conf.d/furros.conf"
 install -Dm755 "$SRC/ubuntu/ram-live" "$AIR/etc/initramfs-tools/scripts/casper-premount/15furros_ram"
 printf '%s\n' ntfs3 fuse >> "$AIR/etc/initramfs-tools/modules"
 install -Dm755 "$SRC/ubuntu/install-apps" "$AIR/usr/lib/furros/install-apps"
+install -Dm755 "$SRC/ubuntu/install-desktop" "$AIR/usr/lib/furros/install-desktop"
+install -Dm644 "$SRC/src/installer/rust/ubuntu-desktops.tsv" "$AIR/usr/share/furros/ubuntu-desktops.tsv"
 install -Dm755 "$SRC/ubuntu/target.sh" "$AIR/usr/lib/furros/ubuntu-target"
 
 cp -r "$SRC/src/academy" "$AIR/usr/lib/furros/academy"
@@ -224,11 +222,8 @@ if [[ -n $FURRBOOT_EFI && -f $FURRBOOT_EFI ]]; then
         install -m755 "$SRC/bootloader/furros/$tool" "$AIR/usr/bin/$tool"
         sed -i 's/\r$//' "$AIR/usr/bin/$tool"
     done
-    cat > "$AIR/etc/kernel/postinst.d/zz-furrboot" <<'EOF'
-#!/bin/sh
-[ -x /usr/bin/furrboot-update ] && [ -d /sys/firmware/efi ] && /usr/bin/furrboot-update >/dev/null 2>&1 || true
-exit 0
-EOF
+    install -m755 "$SRC/ubuntu/kernel-furrboot" "$AIR/etc/kernel/postinst.d/zz-furrboot"
+    sed -i 's/\r$//' "$AIR/etc/kernel/postinst.d/zz-furrboot"
     cp "$AIR/etc/kernel/postinst.d/zz-furrboot" "$AIR/etc/kernel/postrm.d/zz-furrboot"
     chmod 755 "$AIR/etc/kernel/postinst.d/zz-furrboot" "$AIR/etc/kernel/postrm.d/zz-furrboot"
 fi
@@ -319,6 +314,7 @@ en_US.UTF-8 UTF-8
 ru_RU.UTF-8 UTF-8
 pl_PL.UTF-8 UTF-8
 es_ES.UTF-8 UTF-8
+de_DE.UTF-8 UTF-8
 EOF
 in_chroot locale-gen
 printf 'LANG=ru_RU.UTF-8\n' > "$AIR/etc/default/locale"
@@ -339,6 +335,18 @@ export FLAVOUR="FurrOS"
 EOF
 
 log "Building Ubuntu initramfs with casper live-boot and FurrOS Plymouth Lapa splash..."
+# FurrOS has a signed local APT archive, not a pool on the CD. Casper's
+# cdrom-only cache step still reads /etc/apt/sources.list, blocking an
+# offline boot on DNS and mirror retries. Leave the installed package intact.
+cache_hook="$AIR/etc/initramfs-tools/hooks/furros-live-apt"
+cat > "$cache_hook" <<'EOF'
+#!/bin/sh
+set -eu
+[ "${1:-}" != prereqs ] || exit 0
+test -n "$DESTDIR" && test "$DESTDIR" != / || exit 1
+rm -f -- "$DESTDIR/scripts/casper-bottom/41apt_build_cache_cdrom"
+EOF
+chmod 755 "$cache_hook"
 in_chroot update-initramfs -c -k all || in_chroot update-initramfs -u -k all
 
 # 6. Build file manifest & signed local [furros] APT repository (.deb packages)
@@ -353,8 +361,12 @@ log "Generating FurrOS files.list and GPG signing key..."
            usr/local/bin/furros-labwc-fix usr/local/bin/furros-about usr/local/bin/furros-lapa \
            usr/share/applications/furros-about.desktop etc/xdg/autostart/furros-lapa.desktop \
            etc/xdg/autostart/furros-wallpaper-cosmic.desktop etc/systemd/resolved.conf.d/80-furros-privacy.conf \
+           usr/local/bin/furros-control-center usr/share/applications/furros-control-center.desktop \
+           usr/lib/furros/install-apps usr/lib/furros/install-desktop etc/systemd/system/furros-apps.service \
+           usr/lib/furros/update-center/center.py usr/share/applications/furros-update-center.desktop \
            etc/apt/apt.conf.d/90furros-branding usr/share/furros-staya usr/share/furros usr/share/backgrounds/furros \
            usr/share/plymouth/themes/furros usr/share/grub/themes/furros usr/share/sddm/themes/furros \
+           usr/share/themes/adw-gtk3-dark usr/share/doc/furros-branding/adw-gtk3 \
            usr/share/color-schemes/FurrOS.colors usr/share/konsole/FurrOS.profile usr/share/konsole/FurrOS.colorscheme \
            usr/share/fonts/furros usr/share/pixmaps/furros.png usr/share/applications/furros-academy.desktop \
            usr/share/applications/furros-welcome.desktop usr/share/applications/furros-wallpapers.desktop \
@@ -414,12 +426,25 @@ install -m644 "$REPO_OUT/furros-archive-keyring.gpg" "$AIR/usr/share/furros/furr
 cat > "$AIR/etc/apt/sources.list.d/furros-local.list" <<'EOF'
 deb [signed-by=/usr/share/keyrings/furros-archive-keyring.gpg] file:/var/lib/furros/apt-repo ./
 EOF
+# Keep development builds confined to their local repository. Only the
+# official key is allowed to subscribe an image to the public update channel.
+if [[ $FURROS_SIGN_KEY == 5F0751FABFB70AB57362FFB4B72F620D0762C85A && $VERSION == 1.0-beta.4.6 ]]; then
+    python3 -I "$SRC/tools/migration/channel_46.py" --write-apt "$AIR"
+fi
 
 for tool in xfce4-session unsquashfs grub-install update-initramfs sgdisk mkfs.fat cryptsetup btrfs ntfsresize efibootmgr; do
     in_chroot sh -ec 'command -v "$1"' _ "$tool"
 done
 # Register the staged files so APT can upgrade them and detect ownership conflicts.
 in_chroot sh -ec 'dpkg -i /var/lib/furros/apt-repo/*.deb'
+rm -f -- "$cache_hook"
+for component in usr/local/bin/furros-control-center usr/lib/furros/update-center/center.py \
+                 usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css \
+                 usr/share/applications/furros-control-center.desktop usr/share/furros/build-version; do
+    in_chroot dpkg-query -S "/$component" | grep -Eq '^furros-branding(:amd64)?: '
+done
+test -x "$AIR/usr/local/bin/furros-control-center"
+test -x "$AIR/usr/lib/furros/update-center/center.py"
 # Record installed package manifest and verify dpkg consistency before cleaning APT cache
 audit=$(in_chroot dpkg --audit)
 [[ -z $audit ]] || { echo "$audit" >&2; exit 1; }
@@ -442,6 +467,11 @@ KVER=${VMLINUZ#"$AIR/boot/vmlinuz-"}
 INITRD="$AIR/boot/initrd.img-$KVER"
 [[ -f $VMLINUZ && -f $INITRD ]] || { echo "FATAL: missing kernel ($VMLINUZ) or initrd ($INITRD)" >&2; exit 1; }
 log "Using Ubuntu kernel: $KVER"
+lsinitramfs "$INITRD" > "$WORK/initramfs-files.txt"
+if grep -q 'scripts/casper-bottom/41apt_build_cache_cdrom$' "$WORK/initramfs-files.txt"; then
+    echo "Unexpected network-dependent CD cache in the Live initramfs." >&2
+    exit 1
+fi
 
 cp "$VMLINUZ" "$ISO_DIR/casper/vmlinuz"
 cp "$INITRD" "$ISO_DIR/casper/initrd"

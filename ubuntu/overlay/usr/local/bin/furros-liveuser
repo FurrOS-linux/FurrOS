@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 # Live session only: SDDM autologin and sudo for the local installer.
 set -e
+[[ -f /usr/share/furros/ubuntu-live ]] || exit 1
 if (( EUID == 0 )); then
+    grep -qw 'boot=casper' /proc/cmdline || exit 1
+    session=xfce.desktop
     if grep -qFw 'furros.live=safe' /proc/cmdline; then
-        cat > /etc/sddm.conf.d/99-furros-live-safe.conf <<'EOF'
-[General]
-DisplayServer=x11
-
-[Autologin]
-Session=furros-safe.desktop
-EOF
+        session=furros-safe.desktop
         install -d /usr/share/xsessions
         cat > /usr/share/xsessions/furros-safe.desktop <<'EOF'
 [Desktop Entry]
@@ -18,6 +15,11 @@ Type=Application
 Exec=/usr/bin/env LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software QT_QPA_PLATFORM=xcb /usr/bin/openbox --startup /usr/local/bin/furros-installer
 EOF
     fi
+    # Casper 15autologin writes /etc/sddm.conf after the image is built.
+    # Its Plasma selection overrides every file in sddm.conf.d. Use the
+    # shared Arch Live theme and the requested X11 session in the RAM overlay.
+    test -s "/usr/share/xsessions/$session"
+    sed "s/^Session=.*/Session=$session/" /etc/sddm.conf.d/furros.conf > /etc/sddm.conf
     if ! id furry >/dev/null 2>&1; then
         useradd -m -G sudo,audio,video -s /bin/bash -c "Furry (live)" furry
     fi
@@ -28,7 +30,7 @@ EOF
     # This service must finish before logins. Do not start a PAM session here.
     exec setpriv --reuid=furry --regid=furry --init-groups --reset-env -- /usr/local/bin/furros-liveuser
 fi
-[[ $(id -un) == furry && -f /usr/share/furros/ubuntu-live ]] || exit 1
+[[ $(id -un) == furry ]] || exit 1
 H=$HOME
 desk=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$H/Desktop")
 [[ $desk == "$H" ]] && desk="$H/Desktop"

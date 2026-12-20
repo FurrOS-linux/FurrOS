@@ -6,6 +6,11 @@ pub(super) fn device(v: &Value) -> Result<&str> {
     let name = path.strip_prefix("/dev/").ok_or("invalid device")?;
     if name.is_empty()
         || matches!(name, "." | "..")
+        // lsblk reports RAM disks as writable disks. Neither those nor
+        // loop images and eMMC firmware areas are installation targets.
+        || ["zram", "ram", "loop"].iter().any(|prefix| name.starts_with(prefix))
+        || (name.starts_with("mmcblk")
+            && (name.ends_with("boot0") || name.ends_with("boot1") || name.ends_with("rpmb")))
         || !name
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
@@ -33,7 +38,7 @@ pub fn validate(input: &Value) -> Result<Value> {
     for (field, allowed) in [
         ("filesystem", &["ext4", "btrfs"][..]),
         ("swap", &["zram", "file", "none"][..]),
-        ("ui_lang", &["ru", "en", "es", "pl"][..]),
+        ("ui_lang", &["ru", "en", "es", "pl", "de"][..]),
     ] {
         if let Some(value) = p.get(field) {
             if !allowed.contains(&value.as_str().ok_or("invalid option type")?) {
@@ -55,8 +60,11 @@ pub fn validate(input: &Value) -> Result<Value> {
     }
     let manual = p["mode"] == "manual";
     if let Some(size) = p.get("allocation_bytes") {
-        if p["mode"] != "alongside" || !p["shrink"].is_null()
-            || !size.as_u64().is_some_and(|n| n >= disk::MIN && n % (1 << 20) == 0)
+        if p["mode"] != "alongside"
+            || !p["shrink"].is_null()
+            || !size
+                .as_u64()
+                .is_some_and(|n| n >= disk::MIN && n % (1 << 20) == 0)
         {
             return Err("invalid free space allocation");
         }
@@ -116,4 +124,33 @@ pub fn validate(input: &Value) -> Result<Value> {
         return Err("incompatible offline profile");
     }
     Ok(json!({"kernel":kernel,"targets":targets}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_ephemeral_and_firmware_devices_even_in_supplied_plans() {
+        for path in [
+            "/dev/zram0",
+            "/dev/zram127p1",
+            "/dev/ram1",
+            "/dev/loop10p2",
+            "/dev/mmcblk0boot0",
+            "/dev/mmcblk10boot1",
+            "/dev/mmcblk0rpmb",
+        ] {
+            assert!(device(&json!(path)).is_err(), "{path}");
+        }
+        for path in [
+            "/dev/vda",
+            "/dev/sdaa",
+            "/dev/nvme0n1p2",
+            "/dev/mmcblk0",
+            "/dev/mmcblk1p3",
+        ] {
+            assert_eq!(device(&json!(path)), Ok(path));
+        }
+    }
 }

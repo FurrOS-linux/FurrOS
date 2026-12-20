@@ -85,6 +85,14 @@ xfce_look() {
         [[ $property == /* ]] && settings[$property]=$value
     done <<< "$themes"
     while IFS='|' read -r property stock desired; do
+        # Xubuntu defaults differ from upstream Xfce. Never replace a custom
+        # theme, even if the user reopens the first-run assistant.
+        if [[ -f /etc/debian_version ]]; then
+            case $property in
+                /Net/ThemeName) stock=Greybird ;;
+                /Net/IconThemeName) stock=elementary-xfce-dark ;;
+            esac
+        fi
         [[ ${settings[$property]-$stock} == "$stock" ]] || continue
         q timeout 1s xfconf-query -c xsettings -p "$property" -n -t string -s "$desired" || return 1
     done <<'XFCE_APPEARANCE'

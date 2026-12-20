@@ -56,11 +56,18 @@ require_repo_signatures() {
 }
 
 require_boot_mounts() {
-    local targets path
+    local targets path expected actual
     # Some installs have no separate boot filesystem. Only check targets from fstab.
-    targets=$(findmnt --fstab --noheadings --raw --output TARGET) || return 0
+    targets=$(findmnt --fstab --noheadings --raw --output TARGET) || {
+        error "Could not read the fstab mount table."
+        exit 1
+    }
     for path in /boot /boot/efi /efi; do
-        if [[ $'\n'$targets$'\n' == *$'\n'"$path"$'\n'* ]] && ! mountpoint -q "$path"; then
+        [[ $'\n'$targets$'\n' == *$'\n'"$path"$'\n'* ]] || continue
+        expected=$(findmnt -rn --fstab --evaluate --mountpoint "$path" -o SOURCE) || expected=
+        actual=$(findmnt -rn --nofsroot --mountpoint "$path" -o SOURCE) || actual=
+        if ! mountpoint -q "$path" || [[ -z $expected || -z $actual || $expected == *$'\n'* || $actual == *$'\n'* ]] ||
+            [[ $expected != "$actual" && ! $expected -ef $actual ]]; then
             error "Mount the boot filesystem listed in fstab before updating."
             printf '%s\n' "$path" >&2
             exit 1

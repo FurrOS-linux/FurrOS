@@ -1,4 +1,6 @@
 use super::*;
+#[path = "../../rust/ubuntu_apps.rs"]
+pub mod ubuntu_apps;
 pub const GIB: u64 = 1 << 30;
 pub const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 pub const MSR: &str = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
@@ -100,9 +102,21 @@ impl Form {
             .map(|v| s(&v["id"]).to_owned())
             .collect();
     }
+    /// Arch resolves optional bundles against its local cache and offers to
+    /// skip missing ones. Casper downloads extra debs before partitioning.
+    /// Flatpak-only selections are queued for the first online session.
+    pub fn requires_network(&self, ubuntu: bool) -> bool {
+        !self.offline || (ubuntu && self.apps.iter().any(|id| Self::needs_download(id)))
+    }
+    pub fn needs_download(id: &str) -> bool {
+        ubuntu_apps::selection(id).is_none_or(|(origin, _)| origin == ubuntu_apps::Source::Archive)
+    }
     pub fn clear_disk(&mut self) {
         self.disk.clear();
         self.mode = if self.keep_windows { "alongside" } else { "" }.into();
+        self.reset_partitions();
+    }
+    pub fn reset_partitions(&mut self) {
         self.root.clear();
         self.boot.clear();
         self.esp.clear();
@@ -114,6 +128,65 @@ impl Form {
     }
     pub fn disk_row<'a>(&self, disks: &'a [Value]) -> Option<&'a Value> {
         disks.iter().find(|d| d["path"] == self.disk)
+    }
+    /// Only reuse a unique, unmounted EFI filesystem on the disk that the
+    /// user already chose. Never infer a partition to shrink or format.
+    pub fn suggest_esp(&mut self, disk: &Value) {
+        if self.mode != "alongside"
+            || !self.esp.is_empty()
+            || disk["path"] != self.disk
+            || disk["gpt"] != true
+        {
+            return;
+        }
+        let mut candidates = rows(&disk["parts"])
+            .iter()
+            .filter(|part| self.eligible(part, "esp"));
+        let Some(first) = candidates.next() else {
+            return;
+        };
+        if candidates.next().is_none() && first["mountpoint"].is_null() {
+            self.esp = s(&first["path"]).to_owned();
+        }
+    }
+
+    pub fn space_hint(&self, disk: &Value) -> Option<&'static str> {
+        if self.mode != "alongside" {
+            return None;
+        }
+        if disk["gpt"] != true {
+            return Some("Для установки рядом с Windows нужен диск с разметкой GPT.");
+        }
+        if disk["gap_unavailable"] == true {
+            return Some("Не удалось прочитать свободные области диска. Обнови список дисков.");
+        }
+        if disk["free"].as_u64().unwrap_or_default() >= 20 * GIB {
+            return None;
+        }
+        if self.keep_windows {
+            return Some("Освободи не менее 20 ГиБ нераспределённого места через управление дисками Windows и запусти установку снова.");
+        }
+        let parts = rows(&disk["parts"]);
+        if parts
+            .iter()
+            .any(|part| part["room"].as_u64().unwrap_or_default() >= 20 * GIB)
+        {
+            return None;
+        }
+        if parts
+            .iter()
+            .any(|part| s(&part["fstype"]).eq_ignore_ascii_case("bitlocker"))
+        {
+            return Some("Установщик не сжимает разделы BitLocker. Освободи не менее 20 ГиБ через «Управление дисками» в Windows.");
+        }
+        if parts.iter().any(|part| {
+            part["fstype"] == "ntfs"
+                && part["size"].as_u64().unwrap_or(0) >= 30 * GIB
+                && part["room"].is_null()
+        }) {
+            return Some("Безопасное сжатие NTFS не подтверждено. Проверь диск в Windows, полностью выключи компьютер и повтори проверку.");
+        }
+        Some("Нужна непрерывная свободная область от 20 ГиБ. Сейчас подходящего места нет.")
     }
     pub fn target(&self) -> &str {
         if self.mode == "manual" {
@@ -290,6 +363,7 @@ impl Form {
             }
             "alongside" => {
                 d["gpt"] == true
+                    && d["gap_unavailable"] != true
                     && if d["free"].as_u64().unwrap_or(0) >= 20 * GIB {
                         self.free_allocation(d).is_some()
                     } else {
@@ -507,6 +581,30 @@ mod tests {
         assert!(f.plan(&disks, true).unwrap().get("shrink").is_none());
     }
     #[test]
+    fn ubuntu_offline_defers_flatpaks_but_requires_apt_for_native_extras() {
+        let mut f = ready();
+        f.edition(true);
+        assert!(!f.requires_network(true));
+        f.apps = vec![
+            "chat".into(),
+            "flatpak".into(),
+            "snapshots".into(),
+            "bluetooth".into(),
+            "a11y".into(),
+        ];
+        assert!(!f.requires_network(true));
+        f.apps.push("office".into());
+        assert!(f.requires_network(true));
+        assert!(!f.requires_network(false));
+        f.apps.retain(|a| !Form::needs_download(a));
+        assert_eq!(
+            f.apps,
+            ["chat", "flatpak", "snapshots", "bluetooth", "a11y"]
+        );
+        f.edition(false);
+        assert!(f.requires_network(true) && f.requires_network(false));
+    }
+    #[test]
     fn edition_change_clears_optional_apps() {
         let mut f = ready();
         f.fs = "ext4".into();
@@ -540,6 +638,37 @@ mod tests {
         assert_eq!(p["confirmed_devices"].as_object().unwrap().len(), 3);
         f.give = 61;
         assert!(f.plan(&demo(), true).is_none());
+    }
+    #[test]
+    fn suggests_only_an_unambiguous_shared_esp_and_never_chooses_ntfs() {
+        let mut f = ready();
+        f.mode = "alongside".into();
+        let mut d = demo().remove(0);
+        f.disk = s(&d["path"]).into();
+        f.reset_partitions();
+        let esp = d["parts"][0].clone();
+        d["parts"].as_array_mut().unwrap().push(esp);
+        f.suggest_esp(&d);
+        assert!(f.esp.is_empty());
+        d["parts"].as_array_mut().unwrap().pop();
+        d["parts"][0]["mountpoint"] = json!("/mnt");
+        f.suggest_esp(&d);
+        assert!(f.esp.is_empty());
+        d["parts"][0]["mountpoint"] = Value::Null;
+        f.suggest_esp(&d);
+        assert_eq!(f.esp, "/dev/vda1");
+        assert!(f.ntfs.is_empty());
+        assert_eq!(f.space_hint(&d), None);
+        d["parts"][1]["room"] = Value::Null;
+        assert!(f.space_hint(&d).unwrap().contains("NTFS"));
+        d["parts"][1]["fstype"] = json!("BitLocker");
+        assert!(f.space_hint(&d).unwrap().contains("BitLocker"));
+        d["free"] = json!(30 * GIB);
+        assert!(f.space_hint(&d).is_none());
+        d["gap_unavailable"] = json!(true);
+        assert!(f.space_hint(&d).is_some());
+        d["gpt"] = json!(false);
+        assert!(f.space_hint(&d).unwrap().contains("GPT"));
     }
     #[test]
     fn keep_windows_disallows_shrink_and_other_modes() {

@@ -1,6 +1,6 @@
 [package]
 name = "furros-installer"
-version = "1.0.0-beta.4.5"
+version = "1.0.0-beta.4.6"
 edition = "2021"
 publish = false
 default-run = "furros-installer"
@@ -10,6 +10,9 @@ license = "GPL-3.0-or-later"
 eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "x11"] }
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png","jpeg","webp"] }
+
+[build-dependencies]
+serde_json = "1"
 
 [profile.release]
 strip = true

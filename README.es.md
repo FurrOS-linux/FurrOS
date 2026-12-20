@@ -2,37 +2,42 @@
 
 <img src="brand/furros-logo.png" alt="FurrOS" width="120" />
 
-# FurrOS 1.0 Beta 4.3.2
+# FurrOS 1.0 Beta
 
-[Русский](README.md) · [English](README.en.md) · [Polski](README.pl.md) · **Español**
+[Русский](README.md) · [English](README.en.md) · [Deutsch](README.de.md) · [Polski](README.pl.md) · **Español**
 
 </div>
 
-Una distribución basada en Arch Linux que utiliza el kernel estándar de Arch. La imagen en vivo inicia Xfce y el instalador permite elegir el escritorio del sistema.
+FurrOS es una distribución Linux para equipos x86_64. Inicia una sesión Live para probar el equipo y elegir el escritorio en el instalador.
 
-**Versión preliminar · x86_64 · UEFI y BIOS heredada**
+**[Novedades de 4.6 RC1](docs/4.6.md)** · [Resultados de las pruebas](docs/4.6-checks.md)
 
-## Elige una imagen
+## Descargas
 
-| ISO | Internet durante la instalación | Qué incluye |
+| Canal | Ediciones | Conexión a Internet |
 | --- | --- | --- |
-| [**Lite ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso?rev=432-net) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-1.0-beta.4.3.2-x86_64.iso.sha256?rev=432-net) | Necesario | Descarga los paquetes de los servidores de Arch Linux. Elige el escritorio en el instalador. |
-| [**Offline ISO**](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso?rev=432-net) · [SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/furros-offline-1.0-beta.4.3.2-x86_64.iso.sha256?rev=432-net) | Opcional | Xfce, Firefox y el kernel estándar de Arch ya están en la memoria USB. |
+| [Estable · 4.3.2.1 R4b](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4) | Arch Offline o Arch Lite, de menor tamaño | Offline incluye Xfce y Firefox. Lite descarga los paquetes durante la instalación |
+| [Preliminar · 4.6 RC1](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.6-rc1) | Ubuntu 26.04 LTS para empezar o Arch Linux para quien prefiera actualizaciones continuas | Ubuntu y Arch Offline permiten instalar Xfce sin conexión. Arch Lite y los paquetes adicionales en línea requieren Internet |
 
-[Descargador para Windows (.exe)](https://furros.xyz/downloads/releases/v1.0-beta.4.3.2/FurrOS-Downloader-1.0-beta.4.3.2.exe) · [Todos los archivos, firmas e instrucciones de migración](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2)
+[Estado de los servidores](https://status.furros.ru/) · [Guía de compilación](BUILD.md)
 
-## Novedades de 4.3.2
+## Instalación desde Windows
 
-- **Aplicaciones desde Live.** Con internet, elige la suite ofimática, los programas de mensajería y otras aplicaciones en el instalador. Se instalarán antes de reiniciar. Sin conexión, elige Offline y deja los extras sin marcar.
-- **Zapret2 y TG WS Proxy** son opcionales. La compilación desde AUR requiere internet. Zapret2 se inicia con el sistema. Abre TG WS Proxy desde el menú de aplicaciones.
-- **FurrBoot** busca Windows Boot Manager en las particiones UEFI de todos los discos disponibles. Si solo hay una entrada, inicia Windows directamente. Si hay varias, puedes elegir el disco.
-- **La Escuela de Lapa** y la página de artistas están disponibles desde la memoria USB sin internet.
+1. Descarga [FurrOS Downloader para Windows](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.6-rc1/FurrOS-Downloader-4.3.2.1-4.6.exe). Elige el canal y la carpeta de destino. El canal preliminar selecciona Ubuntu de forma predeterminada.
+2. Espera a que termine la verificación SHA-256. Graba la imagen en una memoria USB o inicia la sesión Live desde el disco interno en equipos UEFI compatibles. Esta última opción es experimental.
+3. Haz una copia de seguridad antes de modificar las particiones. Para conservar Windows, elige espacio sin asignar o reduce una partición NTFS compatible. Revisa los cambios antes de confirmarlos.
+
+El EXE de 4.6 RC1 enlazado usa un certificado de prueba de SignPath. Windows puede mostrar una advertencia sobre el editor. Encontrarás las sumas de verificación y las firmas en la página de la versión. Las [pruebas de instalación junto a Windows](docs/windows-live-qa.md) se hicieron en discos NTFS virtuales. Quedan pendientes las pruebas con Windows instalado, BitLocker y el reinicio en Windows.
+
+## Novedades de 4.6
+
+Las dos ediciones Live usan Xfce y el mismo instalador escrito en Rust, ahora también en alemán. Desde el centro de control puedes actualizar el sistema, comprobar los controladores y añadir otros escritorios. Guarda tu trabajo, cierra la sesión y elige el nuevo escritorio en la pantalla de acceso. COSMIC y Niri son opcionales en Ubuntu. Deepin DDE está disponible en Arch.
+
+## Actualización
+
+Ejecuta `furros-update` para actualizar desde los repositorios configurados. Si están vinculados a una versión concreta, es posible que no cambie la versión de FurrOS. Consulta las guías de [actualización a 4.6](docs/4.6.md#обновление), [versiones antiguas](tools/migration/README.md) y [migración a R4b](tools/migration/R4.md). Para cambiar entre Arch y Ubuntu hay que instalar desde una ISO.
 
 La primera implementación de la instalación de Zapret2 y TG WS Proxy es de [@lastzwein](https://github.com/lastzwein) ([PR #46](https://github.com/FurrOS-linux/FurrOS/pull/46)).
-
-## Actualizar desde versiones anteriores
-
-Para FurrOS 4.2 o anterior, empieza con la comprobación de compatibilidad de la [guía de migración](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2). Las versiones antiguas de FurrBoot pueden requerir un reinicio mediante UEFI.
 
 [furros.xyz](https://furros.xyz/) · [Telegram](https://t.me/FurrOS_Linux) · [Discord](https://discord.gg/ZA3GuBYKwG)
 

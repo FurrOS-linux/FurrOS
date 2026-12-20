@@ -1,0 +1,23 @@
+#!/bin/sh
+# dpkg invokes the same hook on kernel installation and removal. Only the
+# installed Ubuntu system that owns this boot menu may rebuild it.
+set -eu
+[ ! -e /usr/share/furros/ubuntu-live ] || exit 0
+esp=/boot/efi
+if [ -f /etc/furros/furrboot-esp ]; then
+    # Installer records the choice after the first successful menu creation.
+    # In a rescue chroot /sys/firmware/efi may be missing even for a UEFI disk.
+    [ "$(cat /etc/furros/furrboot-esp)" = "$esp" ] || exit 1
+elif [ ! -d /sys/firmware/efi ] || [ ! -s "$esp/EFI/FurrOS/furrboot.efi" ]; then
+    # 4.5 predates the marker. Leave BIOS/GRUB and fresh install chroots alone.
+    exit 0
+fi
+failed() { echo "FurrBoot: $*" >&2; exit 1; }
+expected=$(findmnt -rn --fstab --evaluate --mountpoint "$esp" -o SOURCE) ||
+    failed "cannot resolve $esp in fstab"
+actual=$(findmnt -rn --mountpoint "$esp" -t vfat -o SOURCE) ||
+    failed "mount the EFI system partition at $esp"
+[ -n "$expected" ] && [ "$expected" = "$actual" ] ||
+    failed "wrong EFI partition at $esp"
+[ -s "$esp/EFI/FurrOS/furrboot.efi" ] || failed "missing FurrBoot on $esp"
+exec /usr/bin/furrboot-update --boot "$esp"

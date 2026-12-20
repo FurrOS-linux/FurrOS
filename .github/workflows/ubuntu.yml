@@ -23,6 +23,7 @@ jobs:
         with:
           persist-credentials: false
       - run: PYTHONPATH=tools/furros_data python3 -m unittest discover -v -s tools/migration
+      - run: bash ubuntu/test-update.sh && bash ubuntu/test-kernel-hook.sh && bash ubuntu/test-apps.sh && bash ubuntu/test-desktop.sh
 
   iso:
     name: Ubuntu development ISO
@@ -74,9 +75,21 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends acl python3-pexpect qemu-system-x86 ovmf squashfs-tools xorriso
+          sudo apt-get install -y --no-install-recommends python3-pexpect qemu-system-x86 ovmf squashfs-tools xorriso
+          # Exercise exactly the EFI template embedded in the Windows EXE.
+          template="$RUNNER_TEMP/ubuntu.efi"
+          tag=$(python3 -B -c 'from tools.migration.channel_46 import preview_tag; print(preview_tag())')
+          for domain in furros.ru furros.online furros.xyz; do
+            if curl -q --proto '=https' -fsSL --connect-timeout 10 --max-time 60 \
+                "https://$domain/downloads/releases/$tag/ubuntu.efi" -o "$template" &&
+                echo "9486c819957ad7439410589731bfcd53e2abbbebe7179bcc7fc7aa256a1a0ee2  $template" | sha256sum -c -; then
+              break
+            fi
+            rm -f -- "$template"
+          done
+          test -s "$template"
           # udev can reset a per-user ACL between successive guest boots.
-          sudo -u "$USER" -g kvm -- bash ubuntu/test-iso.sh "$RUNNER_TEMP/ubuntu-iso" "$RUNNER_TEMP/ubuntu-live.log"
+          sudo -n runuser -u "$USER" -g kvm -- bash ubuntu/test-iso.sh "$RUNNER_TEMP/ubuntu-iso" "$RUNNER_TEMP/ubuntu-live.log" "$template"
       - name: Upload QA logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -71,21 +71,84 @@ fn responds(url: &str) -> bool {
         .output()
         .is_ok_and(|r| r.status.success() && r.stdout == b"206 1024")
 }
+fn ubuntu_candidates(text: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    for line in text.lines() {
+        let mut words = line.split_ascii_whitespace();
+        if words.next() != Some("deb") {
+            continue;
+        }
+        let Some(base) = words.next() else { continue };
+        if words.next() != Some("resolute")
+            || base.contains(['@', '?', '#', '$', '[', ']', '{', '}'])
+        {
+            continue;
+        }
+        if !base.starts_with("https://") && !base.starts_with("http://") {
+            continue;
+        }
+        let url = format!("{}/dists/resolute/InRelease", base.trim_end_matches('/'));
+        if !urls.contains(&url) {
+            urls.push(url);
+        }
+        if urls.len() == 3 {
+            break;
+        }
+    }
+    // Keep in sync with fetch_with_fallback in ubuntu/target.sh.
+    let fallback = "https://archive.ubuntu.com/ubuntu/dists/resolute/InRelease".to_string();
+    if !urls.contains(&fallback) {
+        urls.push(fallback);
+    }
+    urls
+}
+
+fn ubuntu_responds(url: &str) -> bool {
+    // A portal's HTTP 200 page is not a mirror. APT itself verifies the
+    // signatures of these indexes during the pre-partition fetch.
+    Command::new("/usr/bin/curl")
+        .args([
+            "-q",
+            "--silent",
+            "--fail",
+            "--location",
+            "--max-redirs",
+            "2",
+            "--proto",
+            "=https,http",
+            "--proto-redir",
+            "=https",
+            "--connect-timeout",
+            "3",
+            "--max-time",
+            "7",
+            "--max-filesize",
+            "2097152",
+            "--",
+            url,
+        ])
+        .output()
+        .is_ok_and(|r| r.status.success() && looks_like_release(&r.stdout))
+}
+
+fn looks_like_release(data: &[u8]) -> bool {
+    data.starts_with(b"-----BEGIN PGP SIGNED MESSAGE-----")
+        && data
+            .split(|b| *b == b'\n')
+            .any(|line| line == b"Codename: resolute")
+        && data
+            .windows(b"-----BEGIN PGP SIGNATURE-----".len())
+            .any(|v| v == b"-----BEGIN PGP SIGNATURE-----")
+}
+
 pub fn online() -> bool {
     if super::ubuntu::active() {
-        return Command::new("/usr/bin/curl")
-            .args([
-                "-q",
-                "--silent",
-                "--fail",
-                "--max-time",
-                "8",
-                "--output",
-                "/dev/null",
-                "https://archive.ubuntu.com/ubuntu/dists/resolute/InRelease",
-            ])
-            .status()
-            .is_ok_and(|s| s.success());
+        let tasks: Vec<_> =
+            ubuntu_candidates(&fs::read_to_string("/etc/apt/sources.list").unwrap_or_default())
+                .into_iter()
+                .map(|u| std::thread::spawn(move || ubuntu_responds(&u)))
+                .collect();
+        return tasks.into_iter().any(|t| t.join().unwrap_or(false));
     }
     let mut urls = candidates(&fs::read_to_string("/etc/pacman.d/mirrorlist").unwrap_or_default());
     if urls.len() > 8 {
@@ -264,6 +327,22 @@ pub fn notes() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ubuntu_uses_live_archives_and_rejects_captive_portals() {
+        let urls = ubuntu_candidates("deb http://local/ubuntu/ resolute main\ndeb http://local/ubuntu resolute main\ndeb https://private@invalid/ resolute main\ndeb file:/media resolute main\ndeb https://mirror resolute-security main\n# deb https://invalid resolute main");
+        assert_eq!(
+            urls,
+            [
+                "http://local/ubuntu/dists/resolute/InRelease",
+                "https://archive.ubuntu.com/ubuntu/dists/resolute/InRelease"
+            ]
+        );
+        assert!(!looks_like_release(b"<html>Login</html>"));
+        assert!(!looks_like_release(
+            b"-----BEGIN PGP SIGNED MESSAGE-----\nCodename: noble\n-----BEGIN PGP SIGNATURE-----"
+        ));
+        assert!(looks_like_release(b"-----BEGIN PGP SIGNED MESSAGE-----\nCodename: resolute\n-----BEGIN PGP SIGNATURE-----"));
+    }
     #[test]
     fn only_package_mirrors() {
         let v=candidates("Server = http://bad/$repo\nServer=https://u@bad/$repo\nServer = https://m/$repo/os/$arch/ # ok\nServer=https://m/$repo/os/$arch\n#Server=https://bad/$repo\nServer=https://bad/no");

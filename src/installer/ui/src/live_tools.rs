@@ -9,7 +9,7 @@ enum Tool {
 }
 fn available(page: usize, dry: bool, protected: bool, manual: bool) -> Option<Tool> {
     match (page, dry, protected, manual) {
-        (2, false, _, _) => Some(Tool::Network),
+        (2 | 5 | 6 | 9, false, _, _) => Some(Tool::Network),
         (4, false, false, true) => Some(Tool::Partitions),
         _ => None,
     }
@@ -17,7 +17,7 @@ fn available(page: usize, dry: bool, protected: bool, manual: bool) -> Option<To
 impl Wizard {
     pub(super) fn live_controls(&mut self, ui: &mut egui::Ui) {
         let l = &self.f.lang;
-        let busy = self.scan.is_some() || self.tool.is_some();
+        let busy = self.scan.is_some() || self.recheck.is_some() || self.tool.is_some();
         let kind = available(
             self.page,
             self.dry,
@@ -56,8 +56,10 @@ impl Wizard {
         });
         if let Some(tool) = launch {
             self.tool_failed = false;
-            self.f.clear_disk();
-            self.inventory.disks.clear();
+            if tool == Tool::Partitions {
+                self.f.clear_disk();
+                self.inventory.disks.clear();
+            }
             let (tx, rx) = channel();
             self.tool = Some(rx);
             let ctx = ui.ctx().clone();
@@ -102,7 +104,11 @@ impl Wizard {
             result => {
                 self.tool = None;
                 self.tool_failed = !matches!(result, Ok(true));
-                self.scan = Some(process::scan(ctx.clone(), self.dry));
+                if matches!(self.page, 5 | 6 | 9) {
+                    self.recheck = Some(process::recheck(ctx.clone()));
+                } else {
+                    self.scan = Some(process::scan(ctx.clone(), self.dry));
+                }
                 false
             }
         }
@@ -120,5 +126,8 @@ mod tests {
         }
         assert_eq!(available(4, false, false, true), Some(Tool::Partitions));
         assert_eq!(available(2, false, true, false), Some(Tool::Network));
+        for page in [5, 6, 9] {
+            assert_eq!(available(page, false, true, true), Some(Tool::Network));
+        }
     }
 }

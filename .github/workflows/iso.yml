@@ -15,6 +15,10 @@ on:
         description: Check first boot, KDE login, BIOS and NTFS coexistence
         type: boolean
         default: false
+      signed_candidate:
+        description: Require the pinned candidate repositories from staging
+        type: boolean
+        default: false
       compare_rebuild:
         description: Compare the ISO hash from two clean builds
         type: boolean
@@ -39,6 +43,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/qa"
           "$RUNNER_TEMP/qa/bin/pip" install PySide6-Essentials==6.10.2
       - run: node tools/test_academy.js
+      - run: python3 tools/check-i18n.py
       - run: cargo test --locked --manifest-path src/installer/rust/Cargo.toml
       - run: cargo test --locked --manifest-path src/installer/ui/Cargo.toml
       - run: cargo build --locked --manifest-path src/installer/rust/Cargo.toml
@@ -81,6 +86,7 @@ jobs:
           persist-credentials: false
       - name: Check signed updates in a disposable Arch container
         env:
+          SIGNED_BUILD: ${{ inputs.signed_candidate || inputs.compare_rebuild }}
           VERSIONS: ${{ matrix.versions }}
         run: |
           set -euo pipefail
@@ -90,14 +96,18 @@ jobs:
             docker pull "$image"
           fi
           read -ra chain <<< "$VERSIONS"
+          if [[ "$GITHUB_REF" == refs/tags/v* || "$SIGNED_BUILD" == true ]]; then
+            chain+=(4.6)
+          fi
           docker run --rm --pull=never --mount "type=bind,source=$PWD/tools/migration/test_signed_chain.sh,target=/check.sh,readonly" \
-            "$image" bash /check.sh --disposable-container "${chain[@]}"
+            --env "PREVIEW_TAG=$(cat tools/migration/preview-tag)" "$image" bash /check.sh --disposable-container "${chain[@]}"
 
   iso:
-    needs: [tests, windows-downloader]
+    needs: [tests, windows-downloader, package-transitions]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
+      SIGNED_BUILD: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.signed_candidate || inputs.compare_rebuild }}
       ARCH_IMAGE: archlinux@sha256:25f10772416c8021a1a6bbdc2598c76b71645cc405335b52c02d13bdf37059a3
       FURROS_ARCH_SNAPSHOT: "2026/12/01"
     steps:
@@ -107,46 +117,35 @@ jobs:
       - name: Build from a read-only checkout
         run: |
           set -euo pipefail
-          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]
+          export SOURCE_DATE_EPOCH
           # Keep the same digest if Docker Hub rate-limits the runner.
           if ! docker pull --platform linux/amd64 "$ARCH_IMAGE"; then
             ARCH_IMAGE="mirror.gcr.io/library/$ARCH_IMAGE"
             docker pull --platform linux/amd64 "$ARCH_IMAGE"
           fi
-          test "$(tr -d '\r\n' < VERSION)" = 1.0-beta.4.5
-          fetch_repo() {
-            local edition=$1 digest=$2 zone
-            local dest="$RUNNER_TEMP/packages-$1" archive="$RUNNER_TEMP/packages-$1.tar"
-            mkdir "$dest"
-            for zone in xyz ru online; do
-              if curl --proto '=https' -fsSL --connect-timeout 12 --max-time 900 --speed-limit 102400 --speed-time 45 \
-                "https://furros.$zone/downloads/releases/v1.0-beta.4.5/arch-$edition-4.5-r5.tar" -o "$archive" &&
-                echo "$digest  $archive" | sha256sum -c -; then
-                tar -xf "$archive" --no-same-owner -C "$dest"
-                rm -- "$archive"
-                return 0
-              fi
+          test "$(tr -d '\r\n' < VERSION)" = 1.0-beta.4.6
+          if [[ "$SIGNED_BUILD" == true ]]; then
+            mode=signed
+            for edition in lite offline; do
+              python3 tools/arch_build_inputs.py "$edition" "$RUNNER_TEMP/packages-$edition"
             done
-            echo "Failed to fetch verified $edition packages" >&2
-            return 1
-          }
-          fetch_repo lite 69c3deb33cec022a06704700a6ddaf0035c9b239f33e6ea7ec60ba36faa83b71
-          fetch_repo offline 7fb15c687f1e118703779626efa8a7a615babdb54536252cd986b59f7d1aded4
+          else
+            mode=development
+            mkdir "$RUNNER_TEMP/packages-lite"
+            python3 tools/arch_build_inputs.py drivers "$RUNNER_TEMP/packages-offline"
+            rustup target add x86_64-unknown-uefi
+            cargo build --locked --release --target x86_64-unknown-uefi --manifest-path bootloader/furrboot/Cargo.toml
+          fi
           build() {
             mkdir -p "$1"
             docker run --pull=never --rm --privileged --platform linux/amd64 \
               --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
               --mount "type=bind,source=$1,target=/out" \
               --mount "type=bind,source=$RUNNER_TEMP/packages-$2,target=/packages,readonly" \
-              --env FURROS_SIGNED_REPO_DIR=/packages \
-              --env FURROS_REPO_SIGNER=5F0751FABFB70AB57362FFB4B72F620D0762C85A \
-              --env SOURCE_DATE_EPOCH --env FURROS_ARCH_SNAPSHOT --env "FURROS_ISO_EDITION=$2" "$ARCH_IMAGE" bash -euo pipefail -c '
-                printf "Server = https://archive.archlinux.org/repos/%s/\$repo/os/\$arch\n" "$FURROS_ARCH_SNAPSHOT" > /etc/pacman.d/mirrorlist
-                pacman-key --init
-                pacman-key --populate archlinux
-                pacman -Syyuu --needed --noconfirm archiso git gettext python python-fonttools rust
-                bash /src/tools/build.sh /src /out
-              '
+              --env SOURCE_DATE_EPOCH --env FURROS_ARCH_SNAPSHOT --env "FURROS_ISO_EDITION=$2" \
+              "$ARCH_IMAGE" bash /src/tools/ci-arch-build.sh "$mode"
           }
           output="$RUNNER_TEMP/furros-iso"
           build "$output/lite" lite
@@ -166,30 +165,33 @@ jobs:
           for edition in lite offline; do
             directory="$RUNNER_TEMP/furros-iso/$edition"
             python3 tools/verify_release_payload.py --iso "$directory/"*.iso --version "$version" \
-              --repository signed --against-checkout > "$directory/release-payload.json"
+              --repository signed --require-furrboot --against-checkout > "$directory/release-payload.json"
           done
       - name: Check installation and first boot
         if: inputs.smoke || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf acl
-          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf
+          sudo -n runuser -u "$USER" -g kvm -- bash -c '[[ -r /dev/kvm && -w /dev/kvm ]]'
           uefi=(--code /usr/share/OVMF/OVMF_CODE_4M.fd --vars /usr/share/OVMF/OVMF_VARS_4M.fd)
           smoke() (
             label=$1 edition=$2
             shift 2
             mkdir "$RUNNER_TEMP/qa-$label"
             cd "$RUNNER_TEMP/qa-$label"
-            python3 "$GITHUB_WORKSPACE/tools/qemu_smoke.py" "$edition" \
+            # Keep access across udev resets of /dev/kvm on successive guest boots.
+            sudo -n runuser -u "$USER" -g kvm -- python3 "$GITHUB_WORKSPACE/tools/qemu_smoke.py" "$edition" \
               "$RUNNER_TEMP/furros-iso/$edition/"*.iso "$@"
             rm -- disk.qcow2
           )
-          smoke offline offline "${uefi[@]}"
+          smoke offline offline "${uefi[@]}" --check-live
           smoke bios offline --bios
           smoke free offline "${uefi[@]}" --alongside free
-          smoke shrink offline "${uefi[@]}" --alongside shrink
-          smoke lite lite "${uefi[@]}"
+          smoke free-4kn offline "${uefi[@]}" --alongside free --sector-size 4096
+          smoke shrink offline "${uefi[@]}" --alongside shrink --filesystem btrfs
+          smoke fixed offline "${uefi[@]}" --fixed-iso
+          smoke lite lite "${uefi[@]}" --check-live
           smoke kde lite "${uefi[@]}" --desktop kde
       - name: Upload VM logs
         if: always() && (inputs.smoke || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))

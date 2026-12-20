@@ -44,6 +44,8 @@ unsquashfs -cat "$squash" usr/share/applications/furros-update-center.desktop |
 unsquashfs -cat "$squash" usr/share/applications/furros-control-center.desktop |
     cmp - "$src/../src/update-center/furros-control-center.desktop"
 unsquashfs -cat "$squash" usr/local/bin/furros-control-center > "$tmp/control-center"
+unsquashfs -cat "$squash" usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css > "$tmp/theme.css"
+echo "090a03d1b02b4a74fc92857ff108c94ac75389a7731dd40e82f01554d9f4e8a9  $tmp/theme.css" | sha256sum -c -
 [[ $(head -c 4 "$tmp/control-center") == $'\x7fELF' ]]
 unsquashfs -cat "$squash" usr/share/keyrings/furros-archive-keyring.gpg > "$tmp/apt.gpg"
 for file in Release InRelease Release.gpg Packages; do
@@ -53,7 +55,7 @@ gpgv --status-fd 1 --keyring "$tmp/apt.gpg" "$tmp/Release.gpg" "$tmp/Release" |
     awk -v expected="$apt_key" '$2=="VALIDSIG" && $NF==expected {n++} END {exit n!=1}'
 gpgv --status-fd 1 --keyring "$tmp/apt.gpg" --output "$tmp/plain" "$tmp/InRelease" |
     awk -v expected="$apt_key" '$2=="VALIDSIG" && $NF==expected {n++} END {exit n!=1}'
-cmp "$tmp/plain" "$tmp/Release"
+cmp -s "$tmp/plain" "$tmp/Release" || { cat "$tmp/Release"; printf '\n'; } | cmp - "$tmp/plain"
 (
     cd "$tmp"
     awk '/^SHA256:/ {section=1; next} /^[^ ]/ {section=0}
@@ -62,4 +64,9 @@ cmp "$tmp/plain" "$tmp/Release"
 )
 rm -- "$squash"
 python3 "$src/test-live-boot.py" "$PWD/$iso" "$tmp/casper" "$log"
-python3 "$src/test-installed.py" "$PWD/$iso" "$tmp/casper" "$log"
+for scenario in free btrfs bios kde; do
+    python3 "$src/test-installed.py" "$PWD/$iso" "$tmp/casper" "$log" --case "$scenario"
+done
+if [[ -n ${3:-} ]]; then
+    python3 "$src/test-installed.py" "$PWD/$iso" "$tmp/casper" "$log" --case fixed --template "$3"
+fi

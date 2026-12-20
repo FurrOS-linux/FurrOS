@@ -14,6 +14,8 @@ DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "fu
 STORE = DATA / "achievements.json"
 SCHOOL = DATA / "school.json"          # written by Lapa's School (furros-academy) on every save
 PACMAN_LOG = Path("/var/log/pacman.log")
+APT_HISTORY = Path("/var/log/apt/history.log")
+APT_BASE = Path("/etc/debian_version").is_file()
 
 # id, emoji, then (title, how to get it) in ru / en / pl / es
 ACH = [
@@ -98,6 +100,41 @@ def _pacman_counts():
     return up, inst
 
 
+def _apt_marks(uid):
+    """Most recent completed interactive update and install for this account.
+
+    APT rotates history.log. A simple line count would miss new installs after
+    rotation, and system jobs or a different user's actions must not count.
+    """
+    updated = installed = 0
+    transaction = {}
+    try:
+        with APT_HISTORY.open(encoding="utf-8", errors="replace") as log:
+            for line in log:
+                field, _, value = line.partition(": ")
+                if field == "Start-Date":
+                    transaction = {}
+                elif field in ("Commandline", "Requested-By", "Error", "Install", "Upgrade"):
+                    transaction[field] = value.strip()
+                elif field == "End-Date":
+                    record, transaction = transaction, {}
+                    if "Error" in record or not record.get("Requested-By", "").endswith(f"({uid})"):
+                        continue
+                    stamp = re.sub(r"[-: ]", "", value.strip())
+                    if not re.fullmatch(r"[0-9]{14}", stamp):
+                        continue
+                    args = record.get("Commandline", "").split()
+                    if not args or Path(args[0]).name not in ("apt", "apt-get"):
+                        continue
+                    if "install" in args and "Install" in record:
+                        installed = max(installed, int(stamp))
+                    elif "Upgrade" in record and {"upgrade", "full-upgrade", "dist-upgrade"}.intersection(args):
+                        updated = max(updated, int(stamp))
+    except OSError:
+        pass
+    return updated, installed
+
+
 def _history_len():
     n = 0
     for name in (".bash_history", ".zsh_history", ".local/share/fish/fish_history"):
@@ -136,12 +173,17 @@ def check():
         isinstance(base.get(key), int) for key in ("up", "inst", "hist")
     )
     if reset_baseline or "update" not in d or "install" not in d:
-        up, inst = _pacman_counts()
+        up, inst = _apt_marks(os.getuid()) if APT_BASE else _pacman_counts()
     else:
         up, inst = base["up"], base["inst"]
     hist = _history_len() if reset_baseline or "terminal" not in d else base["hist"]
     if reset_baseline:
         base = d["_base"] = {"up": up, "inst": inst, "hist": hist, "since": int(now)}
+    # Older Ubuntu editions used pacman counters. Keep earned badges, the
+    # original first login date and terminal progress when changing the source.
+    new_apt_baseline = APT_BASE and not base.get("apt")
+    if new_apt_baseline:
+        base.update(apt=True, up=up, inst=inst)
     new = []
 
     def give(aid, cond):
@@ -160,7 +202,7 @@ def check():
         give("school_all", done >= LAPA_CHAPTERS)
     give("night", 3 <= time.localtime(now).tm_hour < 5)
     give("week", now - base.get("since", now) >= 7 * 86400)
-    if reset_baseline or new:
+    if reset_baseline or new_apt_baseline or new:
         save(d)
     return new
 
@@ -169,5 +211,12 @@ def text(aid, lang):
     for a, emoji, t in ACH:
         if a == aid:
             title, how = t.get(lang, t["en"])
+            if APT_BASE and aid == "install":
+                how = {
+                    "ru": "Установи программу через APT",
+                    "en": "Install an application with APT",
+                    "pl": "Zainstaluj program za pomocą APT",
+                    "es": "Instala un programa con APT",
+                }.get(lang, "Install an application with APT")
             return emoji, title, how
     return "🐾", aid, ""

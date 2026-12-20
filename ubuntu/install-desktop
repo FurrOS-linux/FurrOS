@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Optional Niri and COSMIC sources are shipped but inactive. Called by the
+# installed control center only after an explicit choice of that desktop.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 022
+[[ $EUID -eq 0 && $# == 1 && ! -e /usr/share/furros/ubuntu-live ]] || exit 2
+grep -qx 'ID=furros' /etc/os-release
+grep -qxE 'VERSION_CODENAME="?resolute"?' /etc/os-release
+case $1 in
+    niri) origin=LP-PPA-duxlabs-dux-repo; host=ppa.launchpadcontent.net ;;
+    cosmic) origin=pop-os-release; host=apt.pop-os.org ;;
+    *) exit 2 ;;
+esac
+desktop=$1
+data=/usr/share/furros/apt/$desktop
+list=/etc/apt/sources.list.d/furros-$desktop.list
+pin=/etc/apt/preferences.d/furros-$desktop
+exec 8>/run/furros-desktop.lock
+flock -n 8 || { echo "Another desktop installation is in progress." >&2; exit 1; }
+for f in "$data"/{key.asc,pin,source.list}; do [[ -s $f && ! -L $f ]]; done
+grep -Fqx "Pin: release o=$origin" "$data/pin"
+grep -Fq "signed-by=$data/key.asc] https://$host/" "$data/source.list"
+names=$(awk -F'\t' -v id="$desktop" '$1==id {print $3}' /usr/share/furros/ubuntu-desktops.tsv)
+read -r -a packages <<< "$names"
+(( ${#packages[@]} > 0 ))
+for pkg in "${packages[@]}"; do [[ $pkg =~ ^[a-z0-9][a-z0-9+.-]*$ ]]; done
+# Leave custom APT configuration alone. Clean up newly activated sources on
+# network failure or cancellation, but never strand a partly installed package.
+added_pin=0 added_list=0 baseline=
+state() { dpkg-query -W -f='${binary:Package} ${Version} ${db:Status-Abbrev}\n' | sha256sum; }
+cleanup() {
+    local rc=$?
+    (( rc != 0 )) || return 0
+    if [[ -n $baseline ]]; then
+        local current
+        current=$(state) || return "$rc"
+        [[ $current == "$baseline" ]] || return "$rc"
+    fi
+    if (( added_list )) && cmp -s "$list" "$data/source.list"; then rm -- "$list"; fi
+    if (( added_pin )) && cmp -s "$pin" "$data/pin"; then rm -- "$pin"; fi
+    return "$rc"
+}
+trap cleanup EXIT
+check() {
+    if [[ -L $1 ]] || { [[ -e $1 ]] && { [[ ! -f $1 ]] || ! cmp -s "$1" "$2"; }; }; then
+        echo "Custom APT settings in $1. No changes were made." >&2
+        exit 1
+    fi
+}
+check "$list" "$data/source.list"
+check "$pin" "$data/pin"
+if [[ ! -e $pin ]]; then ( set -C; cat "$data/pin" > "$pin" ); added_pin=1; fi
+if [[ ! -e $list ]]; then ( set -C; cat "$data/source.list" > "$list" ); added_list=1; fi
+apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=2 update
+args=(--no-remove --no-install-recommends install "${packages[@]}")
+apt-get --simulate "${args[@]}" >/dev/null
+baseline=$(state)
+apt-get "${args[@]}"

@@ -39,7 +39,6 @@ def gpus(lspci_text=None):
     return res
 
 
-BROADCOM = "14e4"
 # Only select the proprietary wl driver for this list. Its blacklist would disable
 # the in-kernel drivers used by other Broadcom adapters.
 BROADCOM_WL = {"4311", "4312", "4727", "4328", "432b", "4353", "4357", "4358", "4359", "4331", "43b1", "43a0",

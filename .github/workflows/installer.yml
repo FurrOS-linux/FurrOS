@@ -33,7 +33,9 @@ jobs:
           test -x "$RUNNER_TEMP/installer/furros-control-center"
           test "$(find "$RUNNER_TEMP/installer" -type f | wc -l)" -eq 3
           "$RUNNER_TEMP/installer/furros-installer-backend" --verify-desktop-templates profile/airootfs/usr/share/furros/skel
-          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]
+          export SOURCE_DATE_EPOCH
           git rev-parse HEAD > "$RUNNER_TEMP/commit.txt"
           cd "$RUNNER_TEMP"
           tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \

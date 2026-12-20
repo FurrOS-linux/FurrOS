@@ -19,7 +19,7 @@ BINARY = planner.BINARY if planner.BINARY.is_file() else (
 def app_bundle_packages(plan, bundle):
     packages = [name for name in bundle["packages"] if not name.startswith("firefox-i18n-")]
     if "firefox" in packages:
-        ff = {"ru": "firefox-i18n-ru", "pl": "firefox-i18n-pl", "es": "firefox-i18n-es-es"}.get(plan.get("ui_lang", "ru"))
+        ff = {"ru": "firefox-i18n-ru", "pl": "firefox-i18n-pl", "es": "firefox-i18n-es-es", "de": "firefox-i18n-de"}.get(plan.get("ui_lang", "ru"))
         if ff:
             packages.append(ff)
     if "flatpak" in packages:

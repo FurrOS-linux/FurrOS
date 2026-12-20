@@ -3,12 +3,16 @@
 set -u
 
 write_os_release() {
-    cat > "$1" <<'EOF'
+    local version
+    version=$(cat /usr/share/furros/build-version 2>/dev/null || true)
+    if [[ ! $version =~ ^[0-9]+([.][0-9]+)+(-[[:alnum:].]+)?$ ]]; then version=Ubuntu; fi
+    cat > "$1" <<EOF
 NAME="FurrOS"
-PRETTY_NAME="FurrOS (Ubuntu 26.04 LTS)"
+PRETTY_NAME="FurrOS $version (Ubuntu 26.04 LTS)"
 ID=furros
 ID_LIKE="ubuntu debian"
-VERSION="Ubuntu"
+VERSION="$version"
+FURROS_VERSION="$version"
 VERSION_ID="26.04"
 VERSION_CODENAME=resolute
 UBUNTU_CODENAME=resolute

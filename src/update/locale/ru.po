@@ -65,3 +65,6 @@ msgstr "Не удалось проверить наличие новых фай�
 
 msgid "System packages were updated. One or more later steps failed."
 msgstr "Системные пакеты обновлены. Некоторые последующие шаги завершились с ошибкой."
+
+msgid "Could not read the fstab mount table."
+msgstr "Не удалось прочитать таблицу монтирования fstab."

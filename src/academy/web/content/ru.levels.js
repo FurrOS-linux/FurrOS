@@ -757,7 +757,7 @@ window.CONTENT.ru.levels = {
       intro: "Git, баг-репорты, Arch Wiki и как помочь FurrOS.",
       lessons: [
         { title: "Git за пять минут", blocks: [
-          { cmd: "git clone https://github.com/Vitlikxbox/FurrOS.git && cd FurrOS", noRun: true },
+          { cmd: "git clone https://github.com/FurrOS-linux/FurrOS.git && cd FurrOS", noRun: true },
           { table: { head: ["Команда", "Что делает"], rows: [
             ["<code>git status</code>", "Что изменено"], ["<code>git diff</code>", "Сами изменения"],
             ["<code>git add файл</code>", "Подготовить к сохранению"], ["<code>git commit -m \"что сделал\"</code>", "Сохранить версию"],

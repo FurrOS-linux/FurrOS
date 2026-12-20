@@ -72,7 +72,9 @@ jobs:
       - name: Build from a read-only checkout without signing keys
         run: |
           set -euo pipefail
-          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]
+          export SOURCE_DATE_EPOCH
           mkdir -p "$RUNNER_TEMP/package"
           docker run --rm --platform linux/amd64 \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
@@ -82,7 +84,7 @@ jobs:
               printf "Server = https://archive.archlinux.org/repos/%s/\$repo/os/\$arch\n" "$FURROS_ARCH_SNAPSHOT" > /etc/pacman.d/mirrorlist
               pacman-key --init
               pacman-key --populate archlinux
-              pacman -Syyuu --needed --noconfirm archiso git gettext python python-fonttools base-devel
+              pacman -Syyuu --needed --noconfirm archiso git gettext python python-fonttools base-devel rust
               useradd -m builder
               if [[ $PACKAGE == furrboot ]]; then
                 export FURROS_FURRBOOT_EFI=/src/bootloader/furrboot/target/x86_64-unknown-uefi/release/furrboot.efi

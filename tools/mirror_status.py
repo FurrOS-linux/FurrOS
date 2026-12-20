@@ -1,12 +1,14 @@
 """Check published ISO byte ranges against samples from verified images."""
+import argparse
 import concurrent.futures
 import datetime
 import hashlib
 import html
 import http.client
+import json
 import os
 from pathlib import Path
-import sys
+import re
 import urllib.request
 
 HOSTS = ("furros.xyz", "furros.ru", "furros.online")
@@ -15,9 +17,6 @@ DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 IMAGES = {
     "4.3.2.1 · Arch Lite": ("4.3.2.1-r4", "furros-1.0-beta.4.3.2.1-r4b", 2445475840),
     "4.3.2.1 · Arch Offline": ("4.3.2.1-r4", "furros-offline-1.0-beta.4.3.2.1-r4b", 4865916928),
-    "4.5 · Ubuntu": ("4.5", "furros-ubuntu-1.0-beta.4.5", 2840985600),
-    "4.5 · Arch Lite": ("4.5", "furros-1.0-beta.4.5", 2112913408),
-    "4.5 · Arch Offline": ("4.5", "furros-offline-1.0-beta.4.5", 4830961664),
 }
 
 
@@ -33,21 +32,6 @@ SAMPLES = {
         (32768, "e35f5c683d6ebe25e4a0897d8db596e09d4dc44fb4059b4148b567926e68b7a1"),
         (1621972309, "7e5f3e0589f021756d8b05545a43092e44b7f6ae6cf54d4f248a45b3cedf4e31"),
         (3243944618, "7b9b186668055c79381599c40606c26ba71730004e6a67172e226b5c9ab2865a"),
-    ),
-    "furros-ubuntu-1.0-beta.4.5": (
-        (32768, "e5bac0882269a397fb305be13038dab71d0d2e745bde407a428f2eab23d4d88b"),
-        (946995200, "2466ce536235b11a597857283799262aa1ba19efebfd8ef5c0f122ec932cf57e"),
-        (1893990400, "44d79965a279f6dfc7b43e12e5a0efba98d04f6bda3e6752e8e1692a528277be"),
-    ),
-    "furros-1.0-beta.4.5": (
-        (32768, "6441c9eca08506aacff119b323d95c651127720ae43b9dabc89f6fa55b24babe"),
-        (704304469, "26d9cedaadc76debe72f9b25f663f218c02525be68b53c13b973a57bc1385228"),
-        (1408608938, "16e2a9f48601ac3162aabb579b0320fa16875fa6799d4ddf5ff2a1b80924c563"),
-    ),
-    "furros-offline-1.0-beta.4.5": (
-        (32768, "bce28ac6bd12def84ff3257dc52102bfd5e45136fb66f936a04f29a2e89b5bf1"),
-        (1610320554, "bf7ce21fad2610bd1d75431ef81180e12b985f5c4c14243c293dd8d5a444d4ef"),
-        (3220641109, "d291e75a16040426ca85cfe99a8b2581c16735d5a20e069494e20940b61391ea"),
     ),
 }
 
@@ -75,25 +59,55 @@ def check_range(url, size, offset, expected):
         return "bad"
 
 
-def probe(pair):
+def preview_images(path):
+    """Use only the manifest staged for this candidate, never discover a build by URL."""
+    pins = json.loads(path.read_bytes())
+    tag = pins.get("tag")
+    if not isinstance(tag, str) or not re.fullmatch(r"v1\.0-beta\.4\.6-rc[1-9][0-9]{0,3}", tag):
+        raise ValueError("Expected a FurrOS 4.6 candidate tag")
+    version = tag.removeprefix("v1.0-beta.")
+    images, samples = {}, {}
+    for prefix, edition in (("furros-ubuntu", "Ubuntu"), ("furros", "Arch Lite"),
+                            ("furros-offline", "Arch Offline")):
+        name = f"{prefix}-1.0-beta.4.6"
+        row = pins.get(name + "-x86_64.iso", {})
+        size = row.get("length")
+        ranges = row.get("samples")
+        if (type(size) is not int or size < 1024**3 or not isinstance(ranges, list) or len(ranges) != 3
+                or not all(isinstance(item, list) and len(item) == 2 and type(item[0]) is int
+                           and 0 <= item[0] <= size - SAMPLE_SIZE and isinstance(item[1], str)
+                           and re.fullmatch(r"[a-f0-9]{64}", item[1]) for item in ranges)
+                or any(right[0] < left[0] + SAMPLE_SIZE for left, right in zip(ranges, ranges[1:]))):
+            raise ValueError(f"Invalid verified samples for {name}")
+        images[f"{version} · {edition}"] = (version, name, size)
+        samples[name] = ranges
+    return images, samples
+
+
+def probe(pair, images=IMAGES, samples=SAMPLES):
     host, label = pair
-    version, name, size = IMAGES[label]
+    version, name, size = images[label]
     url = f"https://{host}/downloads/releases/v1.0-beta.{version}/{name}-x86_64.iso"
-    for offset, digest in SAMPLES[name]:
+    for offset, digest in samples[name]:
         state = check_range(url, size, offset, digest)
         if state != "ok":
             return state
     return "ok"
 
 
-def main(folder):
-    pairs = [(host, label) for label in IMAGES for host in HOSTS]
+def main(folder, preview=None):
+    images, samples = IMAGES.copy(), SAMPLES.copy()
+    if preview:
+        additional, ranges = preview_images(preview)
+        images.update(additional)
+        samples.update(ranges)
+    pairs = [(host, label) for label in images for host in HOSTS]
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        results = dict(zip(pairs, pool.map(probe, pairs)))
+        results = dict(zip(pairs, pool.map(lambda pair: probe(pair, images, samples), pairs)))
     when = datetime.datetime.now(datetime.timezone.utc)
     state = {"ok": "Проверка пройдена", "full": "Только целиком", "bad": "Ошибка", "mismatch": "Содержимое отличается"}
     rows = ""
-    for label in IMAGES:
+    for label in images:
         rows += "<tr><th>" + html.escape(label) + "</th>"
         for host in HOSTS:
             value = results[host, label]
@@ -122,4 +136,8 @@ td,th{padding:16px;border-bottom:1px solid #55384a;white-space:nowrap}p{color:#d
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--preview", type=Path, help="Activate the signed candidate's images manifest after publishing")
+    options = parser.parse_args()
+    main(options.folder, options.preview)
