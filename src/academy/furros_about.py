@@ -55,6 +55,13 @@ T = {
            "pack_empty": "Aquí aparecerán los nombres de quienes apoyen FurrOS con el nivel «Manada».",
            "pack_join": "Únete a la Manada", "ach_head": "Logros: {0} de {1}", "locked": "aún no conseguido",
            "copy": "Copiar", "copied": "¡Copiado!", "close": "Cerrar"},
+    "de": {"title": "Über FurrOS", "tabs": ("System", "Das Rudel", "Erfolge"),
+           "rows": ("Version", "Kernel", "Desktop", "Prozessor", "Grafik", "Arbeitsspeicher", "Datenträger", "Bootloader"),
+           "free": "{0} frei von {1}", "pack_head": "Das FurrOS-Rudel",
+           "pack_text": "Diese Menschen unterstützen FurrOS auf Boosty mit der Stufe «Rudel». Danke, dass ihr bei uns seid! 🐺",
+           "pack_empty": "Hier erscheinen die Namen derer, die FurrOS mit der Stufe «Rudel» unterstützen.",
+           "pack_join": "Dem Rudel beitreten", "ach_head": "Erfolge: {0} von {1}", "locked": "noch nicht erreicht",
+           "copy": "Kopieren", "copied": "Kopiert!", "close": "Schließen"},
 }
 
 CSS = """

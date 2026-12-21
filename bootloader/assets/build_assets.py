@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE.parent / "mockup"))
 import make_mockup as mk  # noqa: E402  (sticker() and art() are shared with the mockups)
 
 
-# Everything the four menu languages can show: Basic Latin + Latin-1 (EN, ES), Latin Extended-A (PL: ą ć ę ł ń ś ź ż),
+# Everything the five menu languages can show: Basic Latin + Latin-1 (EN, ES, DE: ä ö ü ß), Latin Extended-A (PL: ą ć ę ł ń ś ź ż),
 # Cyrillic (RU), general punctuation (— … « »), №. Entry titles come from the system, so whole blocks, not just the
 # letters in i18n.rs.
 RANGES = [(0x20, 0x7E), (0xA0, 0xFF), (0x100, 0x17F), (0x400, 0x45F), (0x2010, 0x2027), (0x2030, 0x203A), (0x2116, 0x2116)]

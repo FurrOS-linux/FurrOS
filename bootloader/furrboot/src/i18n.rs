@@ -1,8 +1,8 @@
-//! Interface strings in the four FurrOS languages. The language comes from furrboot.conf
+//! Interface strings in the five FurrOS languages. The language comes from furrboot.conf
 //! (written by furrboot-update from the system language).
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Lang { Ru, En, Pl, Es }
+pub enum Lang { Ru, En, Pl, Es, De }
 
 impl Lang {
     pub fn from_code(s: &str) -> Lang {
@@ -10,6 +10,7 @@ impl Lang {
             "ru" | "uk" | "be" | "kk" => Lang::Ru,
             "pl" => Lang::Pl,
             "es" => Lang::Es,
+            "de" => Lang::De,
             _ => Lang::En,
         }
     }
@@ -87,7 +88,7 @@ pub struct Strings {
 }
 
 pub fn get(l: Lang) -> &'static Strings {
-    match l { Lang::Ru => &RU, Lang::En => &EN, Lang::Pl => &PL, Lang::Es => &ES }
+    match l { Lang::Ru => &RU, Lang::En => &EN, Lang::Pl => &PL, Lang::Es => &ES, Lang::De => &DE }
 }
 
 pub static RU: Strings = Strings {
@@ -400,4 +401,82 @@ pub static ES: Strings = Strings {
     cap_safe: "Sin el driver de la tarjeta gráfica (nomodeset)",
     burst_label: "s",
     kernels_n: "kernels para elegir: {n}",
+};
+
+pub static DE: Strings = Strings {
+    default_badge: "Standard",
+    snapshots: "System-Snapshots",
+    snapshots_count: "{n} Snapshots\nzuletzt {t}",
+    windows: "Windows",
+    windows_sub: "Windows Boot Manager",
+    windows_choose: "Windows-Bootmanager wählen",
+    windows_button: "Windows starten",
+    windows_note: ["Wenn sich mehrere Systeme einen Bootmanager teilen,", "wähle das System im Windows-Menü."],
+    other_linux: "Anderes Linux",
+    linux_choose: "Linux-Bootmanager wählen",
+    linux_button: "Linux starten",
+    linux_note: ["Das Bootmenü des gewählten Systems öffnet sich.", "Dort kannst du den Kernel wählen."],
+    partition: "Partition",
+    safe: "Sichere Grafik",
+    other_kernel: "Anderer Kernel",
+    uefi: "UEFI-Einstellungen",
+    reboot: "Neustart",
+    poweroff: "Ausschalten",
+    autoboot_stopped: "Autostart gestoppt — wähle, was gestartet werden soll",
+    key_select: "wählen",
+    key_boot: "starten",
+    key_edit: "Startoptionen",
+    key_help: "Hilfe",
+    key_back: "zurück",
+    snap_title: "Zurück in die Vergangenheit",
+    snap_what: "Was war",
+    snap_kernel: "Kernel",
+    snap_type: "Typ",
+    snap_note: ["Ein Snapshot wird nur zur Ansicht geöffnet:", "Alle Änderungen gehen beim Neustart verloren.", "Dauerhaft zurückkehren kannst du im Programm", "„Snapshots“ innerhalb von FurrOS."],
+    snap_button: "Diesen Snapshot starten",
+    snap_none: "Noch keine Snapshots",
+    kern_title: "Kernel wählen",
+    kern_when: "Wann wählen",
+    kern_once: "Merken",
+    kern_once_value: "nein, nur dieses Mal",
+    kern_note: ["Wenn damit alles funktioniert, schreib im Discord", "von FurrOS — wir helfen, den Hauptkernel zu reparieren."],
+    kern_button: "Mit diesem Kernel starten",
+    tag_now: "aktuell",
+    tag_bad: "nicht gestartet",
+    instead_of: "statt „{bad}“",
+    fell_back: "„{bad}“ ist mehrmals hintereinander nicht gestartet — ich starte „{good}“",
+    unreadable: "Die FurrOS-Partition ist nicht lesbar. Nutze das Boot-Menü des Computers (F11, F12 oder F8)",
+    tag_update: "Update",
+    tag_install: "Installation",
+    tag_important: "wichtig",
+    edit_title: "Startoptionen",
+    launching: "{name} wird gestartet…",
+    failed: "Start fehlgeschlagen: {err}",
+    theme_toast: "Thema: {name}",
+    theme_names: ["Comic", "Neon", "Pastell", "Nacht", "Wald", "Mono"],
+    help_title: "So benutzt du FurrBoot",
+    help_lines: [
+        ("LRUD", "Eintrag wählen"),
+        ("Enter", "Gewähltes starten"),
+        ("E", "Kernel-Startoptionen ändern"),
+        ("Esc", "zurück"),
+        ("Maus", "Klick auf eine Karte startet sie"),
+        ("F1", "diese Hilfe"),
+        ("T", "Thema wechseln (wird gemerkt)"),
+        ("Beliebige Taste", "Autostart stoppen"),
+    ],
+    months: ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"],
+    weekdays: ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"],
+    today: "Heute",
+    yesterday: "Gestern",
+    nothing: "Nichts zu starten: keine Einträge gefunden. Prüfe die Partition /boot.",
+    say_main: "Das ist dein FurrOS. Drück Enter, los geht's!",
+    say_newyear: "Frohes neues Jahr! Drück Enter, los geht's!",
+    say_snap: "Ist etwas kaputtgegangen? Gehen wir zurück, als es noch lief.",
+    say_win: "Windows ist auch hier. Komm bald wieder!",
+    say_safe: "Schwarzer Bildschirm nach einem Treiber? Ich starte mit einfacher Grafik.",
+    say_kern: "Macht der Hauptkernel Ärger? Nimm den Ersatzkernel.",
+    cap_safe: "Ohne Grafiktreiber (nomodeset)",
+    burst_label: "s",
+    kernels_n: "Kernel zur Auswahl: {n}",
 };

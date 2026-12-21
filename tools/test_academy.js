@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const web = file => read("src/academy/web/" + file);
-const languages = ["ru", "en", "pl", "es"];
+const languages = ["ru", "en", "pl", "es", "de"];
 for (const apt of [false, true]) {
   const ctx = vm.createContext({ window: {} });
   for (const lang of languages) vm.runInContext(web("content/" + lang + ".js"), ctx);

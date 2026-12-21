@@ -45,7 +45,7 @@ def ui_lang():
     except OSError:
         pass
     lang = (os.environ.get("LANG") or "ru")[:2]
-    return lang if lang in ("ru", "en", "pl", "es") else "en"
+    return lang if lang in ("ru", "en", "pl", "es", "de") else "en"
 
 
 def terminal_cmd(cmd):

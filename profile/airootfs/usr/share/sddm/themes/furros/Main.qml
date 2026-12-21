@@ -27,7 +27,9 @@ Rectangle {
         "pl": ["Wyłącz", "Uruchom ponownie", "Uśpij", "Cześć", "Hasło", "Zaloguj →",
                "Grr! Złe hasło", "Wącham hasło…", "To twoja FurrOS. Zaloguj się i lecimy!", "Hau! 🐾"],
         "es": ["Apagar", "Reiniciar", "Suspender", "Hola", "Contraseña", "Entrar →",
-               "¡Grr! Contraseña incorrecta", "Olfateando la contraseña…", "Esta es tu FurrOS. ¡Entra y vamos!", "¡Guau! 🐾"] })
+               "¡Grr! Contraseña incorrecta", "Olfateando la contraseña…", "Esta es tu FurrOS. ¡Entra y vamos!", "¡Guau! 🐾"],
+        "de": ["Herunterfahren", "Neustart", "Ruhezustand", "Hallo", "Passwort", "Anmelden →",
+               "Grr! Falsches Passwort", "Ich schnüffle am Passwort…", "Das ist dein FurrOS. Melde dich an, los geht's!", "Wuff! 🐾"] })
     readonly property var labels: words[Qt.locale().name.substring(0, 2)] || words["en"]
     readonly property string fallbackAvatar: "/usr/share/furros/avatars/furros-danyok.png"
 

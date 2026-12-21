@@ -22,7 +22,7 @@ if __name__ == "__main__":
     folder = Path(__file__).resolve().parent
     url = QUrl.fromLocalFile(str(folder / "artists.html"))
     lang = sys.argv[1] if len(sys.argv) > 1 else QLocale.system().name()[:2]
-    url.setFragment(lang if lang in ("ru", "pl", "es", "en") else "en")
+    url.setFragment(lang if lang in ("ru", "pl", "es", "de", "en") else "en")
     view = QWebEngineView()
     view.setPage(CreditsPage(view))
     view.setWindowIcon(QIcon(str(folder / "furros-logo.png")))

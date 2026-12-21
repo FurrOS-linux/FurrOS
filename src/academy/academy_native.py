@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-LANGUAGES = {"ru": "Русский", "en": "English", "pl": "Polski", "es": "Español"}
+LANGUAGES = {"ru": "Русский", "en": "English", "pl": "Polski", "es": "Español", "de": "Deutsch"}
 LEVELS = ("lapa", "pixie", "danyok")
 USER_ROLE = Qt.ItemDataRole.UserRole
 QUICK_ACTIONS = {

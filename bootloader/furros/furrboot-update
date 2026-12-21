@@ -97,7 +97,7 @@ fi
 LANG_CODE=en
 if [ -r /etc/locale.conf ]; then
     l=$(sed -n 's/^LANG=//p' /etc/locale.conf | tr -d '"' | cut -c1-2)
-    case "$l" in ru|en|pl|es) LANG_CODE=$l ;; esac
+    case "$l" in ru|en|pl|es|de) LANG_CODE=$l ;; esac
 fi
 [ -n "${FURRBOOT_LANG:-}" ] && LANG_CODE=$FURRBOOT_LANG   # tests, or a menu language other than the system's
 case "$LANG_CODE" in
@@ -113,6 +113,10 @@ case "$LANG_CODE" in
         T_SNAP="Instantánea"; T_SCHEDULED="programada"; T_MANUAL="manual"; T_AUTO="automática (snap-pac)"
         T_UPDATE="antes de actualizar paquetes"; T_INSTALL="antes de instalar programas"; T_REMOVE="antes de quitar programas"
         T_SPARE="de repuesto: si algo salió mal"; T_LTS="soporte largo, para equipos antiguos"; T_ZEN="para juegos, de Zen"; T_FRESH="FurrOS recién instalado"; T_STD="Kernel estándar" ;;
+    de) T_MAIN_SUB="FurrOS-Kernel"; T_MAIN_WHEN="für Spiele und den Desktop"; T_SAFE="Sichere Grafik"
+        T_SNAP="Snapshot"; T_SCHEDULED="geplant"; T_MANUAL="manuell"; T_AUTO="automatisch (snap-pac)"
+        T_UPDATE="vor einem Paket-Update"; T_INSTALL="vor der Installation von Programmen"; T_REMOVE="vor dem Entfernen von Programmen"
+        T_SPARE="Ersatz: falls etwas schiefgelaufen ist"; T_LTS="Langzeitunterstützung, für ältere Hardware"; T_ZEN="für Spiele, von Zen"; T_FRESH="frische FurrOS-Installation"; T_STD="Standard-Kernel" ;;
     *)  T_MAIN_SUB="FurrOS kernel"; T_MAIN_WHEN="for games and the desktop"; T_SAFE="Safe graphics"
         T_SNAP="Snapshot"; T_SCHEDULED="scheduled"; T_MANUAL="manual"; T_AUTO="automatic (snap-pac)"
         T_UPDATE="before a package update"; T_INSTALL="before installing programs"; T_REMOVE="before removing programs"

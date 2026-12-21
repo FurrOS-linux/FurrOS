@@ -47,7 +47,7 @@ footer p{max-width:660px}
 <body>
 <main>
 <header><a class="brand" href="https://furros.ru/"><img src="furros-logo.png" alt=""><span>Furr<b>OS</b></span></a>
-<select aria-label="Язык / Language" id="lang"><option value="ru">Русский</option><option value="en">English</option><option value="pl">Polski</option><option value="es">Español</option></select></header>
+<select aria-label="Язык / Language" id="lang"><option value="ru">Русский</option><option value="en">English</option><option value="pl">Polski</option><option value="es">Español</option><option value="de">Deutsch</option></select></header>
 <h1 data-i="0">Художники FurrOS</h1>
 <p data-i="1">Спасибо тем, кто нарисовал наших героев и оживил рабочий стол.</p>
 <div class="hero">
@@ -78,7 +78,8 @@ footer p{max-width:660px}
 const texts = {
  en:["FurrOS artists","Thank you to the artists who drew our characters and brought the desktop to life.","FurrOS character","Danyok","Illustrations of Danyok","Characters and illustrations","Lapa","Velvet","Mimi","Pixie","Live wallpapers","Animation credits are based on titles and public posts. Some matches are still being checked.","All rights remain with their respective holders. Please contact us about corrections or removal."],
  pl:["Artyści FurrOS","Dziękujemy artystom, którzy narysowali nasze postacie i ożywili pulpit.","Postać FurrOS","Danyok","Ilustracje z Danyokiem","Postacie i ilustracje","Łapa","Velvet","Mimi","Pixie","Animowane tapety","Autorów animacji podajemy na podstawie napisów i publikacji. Niektóre przypisania jeszcze sprawdzamy.","Prawa do prac pozostają przy ich właścicielach. Napisz do nas, aby poprawić podpis lub poprosić o usunięcie pracy."],
- es:["Artistas de FurrOS","Gracias a quienes dibujaron nuestros personajes y dieron vida al escritorio.","Personaje de FurrOS","Danyok","Ilustraciones de Danyok","Personajes e ilustraciones","Lapa","Velvet","Mimi","Pixie","Fondos animados","Los créditos de las animaciones se basan en los títulos y las publicaciones. Algunas atribuciones siguen en revisión.","Los derechos pertenecen a sus titulares. Escríbenos para corregir un crédito o solicitar que retiremos una obra."]
+ es:["Artistas de FurrOS","Gracias a quienes dibujaron nuestros personajes y dieron vida al escritorio.","Personaje de FurrOS","Danyok","Ilustraciones de Danyok","Personajes e ilustraciones","Lapa","Velvet","Mimi","Pixie","Fondos animados","Los créditos de las animaciones se basan en los títulos y las publicaciones. Algunas atribuciones siguen en revisión.","Los derechos pertenecen a sus titulares. Escríbenos para corregir un crédito o solicitar que retiremos una obra."],
+ de:["FurrOS-Künstler","Danke an alle, die unsere Figuren gezeichnet und den Desktop zum Leben erweckt haben.","FurrOS-Figur","Danyok","Illustrationen mit Danyok","Figuren und Illustrationen","Lapa","Velvet","Mimi","Pixie","Animierte Hintergründe","Die Urheber der Animationen sind nach Titeln und öffentlichen Beiträgen angegeben. Manche Zuordnungen prüfen wir noch.","Die Rechte an den Werken verbleiben bei ihren Inhabern. Wenn uns bei einer Angabe ein Fehler unterlaufen ist oder du ein Werk entfernen lassen möchtest, schreib uns."]
 };
 const nodes = [...document.querySelectorAll("[data-i]")];
 texts.ru = nodes.map(n=>n.textContent);

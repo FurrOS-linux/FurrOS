@@ -190,7 +190,7 @@ install -Dm755 "$SRC/ubuntu/target.sh" "$AIR/usr/lib/furros/ubuntu-target"
 
 cp -r "$SRC/src/academy" "$AIR/usr/lib/furros/academy"
 # Both Qt readers load each language's levels file after the basic course.
-for lang in ru en pl es; do
+for lang in ru en pl es de; do
     cat "$SRC/ubuntu/academy-apt.js" >> "$AIR/usr/lib/furros/academy/web/content/$lang.levels.js"
 done
 sed -i 's/sudo pacman -Sc/sudo apt clean/g' "$AIR/usr/lib/furros/academy/furros_lapa.py"

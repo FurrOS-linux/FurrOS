@@ -118,6 +118,12 @@ TEXT = {
            "Pulsa «Actualizar el sistema»: normalmente lo arregla. Si no, cierra la sesión, elige otro escritorio "
            "en la pantalla de inicio y envíanos el archivo ~/.cache/furros/dde-wm.log.",
            "Actualizar el sistema", "Cerrar sesión", "Cerrar"),
+    "de": ("Der Deepin-Fenstermanager wurde nicht gestartet",
+           "Ohne ihn lassen sich Fenster nicht verschieben oder schließen und können winzig werden.\n\n"
+           "Das passiert meist nach einem Update, wenn ein Teil der Pakete schon neu und ein Teil noch alt ist. "
+           "Klicke auf „System aktualisieren“ — das behebt es normalerweise. Wenn nicht, melde dich ab, wähle auf "
+           "dem Anmeldebildschirm einen anderen Desktop und schicke uns die Datei ~/.cache/furros/dde-wm.log.",
+           "System aktualisieren", "Abmelden", "Schließen"),
     "en": ("The Deepin window manager did not start",
            "Without it windows can't be moved or closed and may end up tiny.\n\n"
            "This usually happens after an update when some packages are already new and others still old. "
