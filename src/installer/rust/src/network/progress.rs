@@ -88,12 +88,23 @@ impl<'a> Transfer<'a> {
 mod tests {
     use super::*;
     use crate::{bootstrap::Scratch, json};
+    // Do not require the Linux-only private workspace helper in filesystem tests.
+    fn temp_cache() -> Scratch {
+        let path = std::env::temp_dir().join(format!(
+            "furros-cache-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        fs::create_dir(&path).unwrap();
+        Scratch(path)
+    }
+
     const BIG: &str = "browser-1-1-x86_64.pkg.tar.zst";
     const SMALL: &str = "icons-1-1-any.pkg.tar.zst";
 
     #[test]
     fn tracks_staged_partial_and_completed_archives_once() {
-        let temp = Scratch::new(&std::env::temp_dir()).unwrap();
+        let temp = temp_cache();
         let cache = &temp.0;
         let staged = cache.join("download-1aAbB0");
         fs::create_dir(&staged).unwrap();
@@ -119,7 +130,7 @@ mod tests {
         let files = json!({(BIG):"a",(SMALL):"b"});
         let plan = json!({(BIG):["extra",0],(SMALL):["extra",0]});
         let transfer = Transfer::from_plan(&files, &plan).unwrap();
-        let temp = Scratch::new(&std::env::temp_dir()).unwrap();
+        let temp = temp_cache();
         assert_eq!(transfer.sample(&temp.0), (2, 0));
         for invalid in [
             json!({(BIG):["extra",3]}),
@@ -134,7 +145,7 @@ mod tests {
     #[test]
     fn ignores_links_unrelated_folders_and_oversize_partials() {
         use std::os::unix::fs::symlink;
-        let temp = Scratch::new(&std::env::temp_dir()).unwrap();
+        let temp = temp_cache();
         let cache = &temp.0;
         let other = cache.join("download-elsewhere");
         fs::create_dir(&other).unwrap();

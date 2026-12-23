@@ -244,7 +244,7 @@ case "$desk" in
 esac
 
 # a short FurrOS chime on every login
-LOGIN_SOUND=/usr/share/sounds/furros/stereo/desktop-login.oga
+LOGIN_SOUND=/usr/share/sounds/furros/stereo/boot.ogg
 [[ ${LOGIN_CHIME:-1} == 1 && -f $LOGIN_SOUND ]] && (sleep 2; pw-play "$LOGIN_SOUND") >/dev/null 2>&1 &
 
 if [[ ${ACADEMY_ON_FIRST_LOGIN:-1} == 1 && ! -e $state/academy-shown ]]; then

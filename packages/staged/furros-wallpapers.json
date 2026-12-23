@@ -1,6 +1,6 @@
 {
   "pkgver": "1.0.r202612150306",
-  "pkgrel": 2,
+  "pkgrel": 4,
   "description": "FurrOS wallpapers and desktop customization",
   "dependencies": [
     "python",

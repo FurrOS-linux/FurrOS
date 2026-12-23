@@ -1,4 +1,6 @@
 use super::*;
+#[path = "../../rust/space.rs"]
+mod space;
 #[path = "../../rust/ubuntu_apps.rs"]
 pub mod ubuntu_apps;
 pub const GIB: u64 = 1 << 30;
@@ -220,25 +222,19 @@ impl Form {
         mode == "whole" || (uefi && matches!(mode, "alongside" | "manual"))
     }
     pub fn estimated_install_mib(&self) -> u64 {
-        let estimates = &cat()["storage_estimates_mib"];
-        let base = if super::ubuntu() { "ubuntu" } else { "arch" };
-        estimates["base"][base].as_u64().unwrap_or(0)
-            + estimates["desktops"][self.desktop.as_str()]
-                .as_u64()
-                .unwrap_or(0)
-            + rows(&cat()["apps"])
-                .iter()
-                .filter(|app| self.apps.iter().any(|id| app["id"] == id.as_str()))
-                .filter(|app| app["needs_btrfs"] != true || self.fs == "btrfs")
-                .filter(|app| {
-                    app["id"] != "aur"
-                        || !self.apps.iter().any(|id| {
-                            matches!(id.as_str(), "dev" | "bypass-zapret2" | "bypass-tgwsproxy")
-                        })
-                })
-                .map(|app| estimates["apps"][s(&app["id"])].as_u64().unwrap_or(0))
-                .sum::<u64>()
-            + if self.swap == "file" { self.swap_mb } else { 0 }
+        space::estimate_mib(
+            cat(),
+            super::ubuntu(),
+            &self.desktop,
+            &self.apps.iter().map(String::as_str).collect::<Vec<_>>(),
+            self.fs == "btrfs",
+            if self.swap == "file" { self.swap_mb } else { 0 },
+        )
+    }
+
+    pub fn fits_root(&self, disk: &Value) -> bool {
+        self.estimated_root_bytes(disk)
+            .is_some_and(|capacity| space::fits(capacity, self.estimated_install_mib(), 0))
     }
 
     pub fn estimated_root_bytes(&self, disk: &Value) -> Option<u64> {
@@ -431,6 +427,9 @@ impl Form {
             return None;
         }
         let d = self.disk_row(disks)?;
+        if !self.fits_root(d) {
+            return None;
+        }
         let mut plan = json!({"mode":self.mode,"disk":self.disk,"ui_lang":self.lang,"locale":self.locale,"timezone":self.timezone,"layouts":self.layouts,"layout_toggle":self.toggle,
             "offline":self.offline,"desktop":self.desktop,"kernel":self.kernel,"apps":[],"live_apps":[],
             "filesystem":self.fs,"encrypt":self.encrypt,"swap":self.swap,"swap_size_mb":self.swap_mb,
@@ -541,6 +540,13 @@ mod tests {
         let p = f.plan(&demo(), true).unwrap();
         assert_eq!(p["academy"], false);
         assert_eq!(p["fastfetch"], false);
+    }
+    #[test]
+    fn oversized_install_cannot_be_confirmed() {
+        let mut f = ready();
+        f.swap = "file".into();
+        f.swap_mb = 256 * 1024;
+        assert!(f.plan(&demo(), true).is_none());
     }
     #[test]
     fn exact_confirmation() {

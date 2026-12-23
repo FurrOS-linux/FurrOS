@@ -187,6 +187,7 @@ jobs:
           )
           smoke offline offline "${uefi[@]}" --check-live
           smoke bios offline --bios
+          smoke manual offline "${uefi[@]}" --manual --filesystem btrfs
           smoke free offline "${uefi[@]}" --alongside free
           smoke free-4kn offline "${uefi[@]}" --alongside free --sector-size 4096
           smoke shrink offline "${uefi[@]}" --alongside shrink --filesystem btrfs

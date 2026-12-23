@@ -103,7 +103,7 @@ print("QA devices:", [d["path"] for d in disks], file=sys.stderr)
 if len(disks) != 1 or disks[0]["path"] != "/dev/vda" or plan["disk"] != "/dev/vda":
     raise SystemExit("Unexpected guest disk")
 disk = disks[0]
-expected = {plan["disk"]}
+expected = {plan["root_part"], plan["esp"]} if plan["mode"] == "manual" else {plan["disk"]}
 if plan["mode"] == "alongside":
     expected.add(plan["esp"])
     if plan.get("shrink"):
@@ -187,7 +187,9 @@ def base_plan(offline, desktop="xfce", filesystem="ext4"):
 
 
 def install(offline, test_aur=False, desktop="xfce", alongside=None, *, filesystem="ext4", sector_size=512,
-            fixed_iso=False, ubuntu=False, applications=(), casper45=False):
+            fixed_iso=False, ubuntu=False, applications=(), casper45=False, manual=False):
+    if manual and (alongside or fixed_iso or casper45):
+        raise ValueError("manual requires a separate UEFI fixture")
     if casper45 and not (ubuntu and offline and alongside == "free" and not fixed_iso):
         raise ValueError("The 4.5 compatibility profile is only for a Casper upgrade test")
     plan = base_plan(offline, desktop, filesystem)
@@ -213,6 +215,29 @@ echo ALLOCATION_OK
             layout = "lsblk -bnro PARTUUID,START,SIZE /dev/vda1 /dev/vda2"
             setup += f'original_system_parts=$({layout})\ntest -n "$original_system_parts"\n'
             verify += f'test "$original_system_parts" = "$({layout})"\necho ESP_MSR_OK\n'
+    if manual:
+        plan.update(mode="manual", esp="/dev/vda1", root_part="/dev/vda4")
+        # Give the selected root an existing signature. Verify that only this
+        # filesystem was replaced and no GPT entry or Windows file was lost.
+        setup = NTFS_SETUP.replace("NTFS_END", "+14G") + """
+sgdisk -n 4:0:+22G -t 4:8300 /dev/vda
+partprobe /dev/vda
+udevadm settle
+mkfs.ext4 -L QA_OLD /dev/vda4
+udevadm settle
+old_root=$(blkid -s UUID -o value /dev/vda4)
+test -n "$old_root"
+old_layout=$(lsblk -bnro PARTUUID,START,SIZE /dev/vda)
+test -n "$old_layout"
+"""
+        verify = NTFS_CHECK.replace("RELEASE_BYTES", "0") + f"""
+test "$old_layout" = "$(lsblk -bnro PARTUUID,START,SIZE /dev/vda)"
+test "$(blkid -s TYPE -o value /dev/vda4)" = "{filesystem}"
+test "$(blkid -s LABEL -o value /dev/vda4)" = FurrOS
+test "$old_root" != "$(blkid -s UUID -o value /dev/vda4)"
+test ! -e /run/furros-storage-transaction
+echo MANUAL_OK
+"""
     if applications:
         if test_aur:
             raise ValueError("use one application fixture at a time")
@@ -313,6 +338,7 @@ def main():
     parser.add_argument("image", type=Path, help="release ISO or installed legacy FurrBoot qcow2")
     parser.add_argument("--alongside", choices=["free", "shrink"],
                         help="Install beside a synthetic NTFS volume on the disposable UEFI disk")
+    parser.add_argument("--manual", action="store_true", help="Reuse a test root and ESP on the disposable UEFI disk")
     parser.add_argument("--fixed-iso", action="store_true",
                         help="Stage the Offline ISO on synthetic NTFS, then boot it into RAM without a CD")
     parser.add_argument("--bios", action="store_true", help="Use QEMU's default SeaBIOS")
@@ -328,6 +354,8 @@ def main():
     parser.add_argument("--test-aur", action="store_true",
                         help="Use networking even on Offline and check both optional AUR packages after reboot")
     args = parser.parse_args()
+    if args.manual and (args.bios or args.fixed_iso or args.alongside or args.mode == "migration"):
+        parser.error("--manual requires a separate UEFI ISO installation")
     if args.fixed_iso:
         if args.mode != "offline" or args.bios or args.test_aur or args.alongside == "shrink":
             parser.error("--fixed-iso requires offline UEFI, no network and free space")
@@ -377,7 +405,8 @@ bash /run/migrate.sh --check
     else:
         subprocess.run(create + ["disk.qcow2", "40G"], check=True)
         script = install(args.mode == "offline", args.test_aur, args.desktop, args.alongside,
-                         filesystem=args.filesystem, sector_size=args.sector_size, fixed_iso=args.fixed_iso)
+                         filesystem=args.filesystem, sector_size=args.sector_size, fixed_iso=args.fixed_iso,
+                         manual=args.manual)
         if args.fixed_iso:
             boot(args, "stage", stage_fixed_iso(args.image.stat().st_size), args.image)
         if args.check_live:

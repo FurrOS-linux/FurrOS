@@ -17,7 +17,6 @@ use libm::sinf;
 
 pub struct Art {
     pub logo: Image,
-    pub pixie: Image,
     pub danyok: Image,
     pub pixie_lying: Image,
     pub danyok_sketch: Image,
@@ -616,7 +615,7 @@ impl App {
                 (title, cap, if self.festive { st.say_newyear } else { st.say_main }, b'd')  // the mascot: Danyok (25.11.2026)
             }
             Item::Snapshots => (st.snapshots.into(), self.snap_summary(), st.say_snap, b'l'),
-            Item::Windows => (st.windows.into(), self.windows_sub(), st.say_win, b'p'),  // b'p' = Velvet now
+            Item::Windows => (st.windows.into(), self.windows_sub(), st.say_win, b'l'),
             Item::Safe => (st.safe.into(), st.cap_safe.into(), st.say_safe, b's'),
             Item::OtherLinux => (st.other_linux.into(), st.linux_choose.into(), st.linux_note[0], b's'),
             Item::Kernels => {
@@ -627,7 +626,7 @@ impl App {
     }
 
     fn art_for(&self, which: u8) -> &Image {
-        match which { b'p' => &self.art.pixie, b'l' => &self.art.pixie_lying, b'd' => &self.art.danyok, _ => &self.art.danyok_sketch }
+        match which { b'l' => &self.art.pixie_lying, b'd' => &self.art.danyok, _ => &self.art.danyok_sketch }
     }
 
     fn item_label(&self, it: Item) -> (String, String) {
@@ -720,7 +719,7 @@ impl App {
             let bubble_k = back(((now - self.sel_t) - 120.0) / 300.0).max(0.0).min(1.05);
             let bubble_k = if t_in < 700.0 { back((t_in - 450.0) / 300.0).max(0.0) } else { bubble_k };
             let (bx, by) = (SPLASH.left_at(SPLASH.y + 440.0) + 60.0, SPLASH.y + 372.0);
-            let (spx, spy) = match which { b'l' => (SPLASH.x + 660.0, SPLASH.y + 330.0), b'p' => (SPLASH.x + 650.0, SPLASH.y + 300.0), _ => (SPLASH.x + 690.0, SPLASH.y + 250.0) };
+            let (spx, spy) = match which { b'l' => (SPLASH.x + 660.0, SPLASH.y + 330.0), _ => (SPLASH.x + 690.0, SPLASH.y + 250.0) };
             comic::speech(&mut self.cv, &mut self.fonts, &th, bx, by, if which == b'l' { 500.0 } else { 560.0 }, say, spx, spy, if focus { bubble_k } else { 0.0 });
 
             // countdown burst on the top-right corner of the splash (breaks the frame too)
@@ -821,7 +820,7 @@ impl App {
     fn draw_art(&mut self, which: u8, floor: f32, opacity: f32, dx: f32) {
         let img = self.art_for(which);
         let (w, h) = (img.w as f32 / self.cv.s, img.h as f32 / self.cv.s);
-        let cx = match which { b'l' => SPLASH.x + 870.0, _ => SPLASH.x + 820.0 };
+        let cx = SPLASH.x + 820.0;
         let x = cx - w / 2.0 + dx;
         // the lying pose rests on the floor; standing characters are cut by it (they "stand" in the panel)
         let y = match which { b'l' => floor - h - 10.0, _ => floor - h + 40.0 };

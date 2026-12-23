@@ -181,8 +181,37 @@ pub(super) fn manual(
     run(&["udevadm", "settle"], None)?;
     inactive(root)?;
     targets.verify()?;
-    run(&["wipefs", "-af", root], None)?;
     Ok(layout)
+}
+
+// The barrier must survive every error starting with the first destructive call.
+pub(super) fn begin_manual(
+    begin: impl FnOnce() -> Result<()>,
+    wipe: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    begin()?;
+    wipe()
+}
+
+#[test]
+fn manual_records_before_wiping_and_keeps_interrupted_state() {
+    assert_eq!(
+        begin_manual(|| Err("journal unavailable"), || panic!()),
+        Err("journal unavailable")
+    );
+    let marked = std::cell::Cell::new(false);
+    let result = begin_manual(
+        || {
+            marked.set(true);
+            Ok(())
+        },
+        || {
+            assert!(marked.get());
+            Err("interrupted wipe")
+        },
+    );
+    assert_eq!(result, Err("interrupted wipe"));
+    assert!(marked.get());
 }
 // Never include old trailing free space in a size chosen on the NTFS slider.
 // A different free gap, even if larger, is not the confirmed shrink target.

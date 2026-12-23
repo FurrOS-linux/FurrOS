@@ -136,7 +136,23 @@ fn disk_path(row: &Value) -> Option<&str> {
     super::plan::device(&row["path"]).ok()
 }
 
-pub fn scan(diagnostics: bool) -> Result<Value> {
+// The CLI keeps full scans by default. The wizard first lists disks without
+// opening NTFS volumes, then requests analysis only for a selected disk.
+fn analyze(request: &Value, path: &str) -> bool {
+    request["quick"] != true && request.get("analyze_disk").is_none_or(|v| v == path)
+}
+
+#[test]
+fn analysis_is_opt_in_for_quick_inventory() {
+    assert!(analyze(&json!({}), "/dev/sda"));
+    assert!(!analyze(&json!({"quick":true}), "/dev/sda"));
+    let selected = json!({"analyze_disk":"/dev/sda"});
+    assert!(analyze(&selected, "/dev/sda"));
+    assert!(!analyze(&selected, "/dev/sdb"));
+}
+
+pub fn scan(request: &Value) -> Result<Value> {
+    let diagnostics = request["diagnostics"] == true;
     let recovery = super::recovery::status()?;
     let keep_windows = super::keep_windows::detect()?;
     let source = if keep_windows.is_some() {
@@ -217,8 +233,16 @@ pub fn scan(diagnostics: bool) -> Result<Value> {
                 && gap.is_some()
                 && free < disk::MIN
                 && size >= 30 << 30
-                && output("ntfs-3g.probe", &["--readwrite", dev]).is_some()
             {
+                if !analyze(request, path) {
+                    item["ntfs_pending"] = json!(true);
+                    parts.push(item);
+                    continue;
+                }
+                if output("ntfs-3g.probe", &["--readwrite", dev]).is_none() {
+                    parts.push(item);
+                    continue;
+                }
                 if let Some(text) = output("ntfsresize", &["--force", "--info-mb-only", dev]) {
                     let min = text
                         .lines()

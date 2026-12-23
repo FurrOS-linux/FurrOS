@@ -14,6 +14,7 @@ pub struct Inventory {
     pub battery: bool,
     pub secure: bool,
     pub error: String,
+    pub analysis_failed: bool,
     pub read_only: bool,
     pub live_media: bool,
     pub recovery: String,
@@ -63,6 +64,14 @@ pub fn recheck(ctx: egui::Context) -> Receiver<bool> {
     rx
 }
 pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
+    scan_disk(ctx, dry, None)
+}
+
+pub fn scan_disk(
+    ctx: egui::Context,
+    dry: bool,
+    analyze_disk: Option<String>,
+) -> Receiver<Inventory> {
     let (send, recv) = channel();
     std::thread::spawn(move || {
         let mut v = Inventory::default();
@@ -157,11 +166,23 @@ pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
                     .starts_with("SecureBoot-")
                     && std::fs::read(p).is_ok_and(|b| b.get(4) == Some(&1))
             });
-            let scan = (|| -> Result<Value, String> {
+            let probe_disks = |disk: Option<&str>| -> Result<Value, String> {
+                let (deadline, request) = match disk {
+                    Some(path) => ("300", json!({"diagnostics":true, "analyze_disk":path})),
+                    None => ("45", json!({"diagnostics":true, "quick":true})),
+                };
                 // Only the read-only probe has a deadline. An active install
                 // must never be killed while writing a partition or filesystem.
                 let mut child = Command::new("/usr/bin/timeout")
-                    .args(["-k", "5", "45", "/usr/bin/sudo", "-n", BACKEND, "--scan"])
+                    .args([
+                        "-k",
+                        "5",
+                        deadline,
+                        "/usr/bin/sudo",
+                        "-n",
+                        BACKEND,
+                        "--scan",
+                    ])
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped())
@@ -171,7 +192,7 @@ pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
                     .stdin
                     .take()
                     .unwrap()
-                    .write_all(br#"{"diagnostics":true}"#)
+                    .write_all(request.to_string().as_bytes())
                     .map_err(|e| e.to_string())?;
                 let out = child.wait_with_output().map_err(|e| e.to_string())?;
                 if !out.status.success() {
@@ -183,7 +204,15 @@ pub fn scan(ctx: egui::Context, dry: bool) -> Receiver<Inventory> {
                     return Err(format!("{} · {reason}", out.status));
                 }
                 serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
-            })();
+            };
+            let scan = probe_disks(analyze_disk.as_deref()).or_else(|e| {
+                if analyze_disk.is_none() {
+                    return Err(e);
+                }
+                eprintln!("NTFS analysis failed: {e}");
+                v.analysis_failed = true;
+                probe_disks(None)
+            });
             v.network = mirrors.join().unwrap_or(false);
             match scan {
                 Ok(mut data) => {
@@ -243,6 +272,27 @@ pub fn finish_recovery(ctx: egui::Context) -> Job {
     Job { events, reply }
 }
 
+fn positive_reply(payload: &str) -> &'static str {
+    let Ok(question) = serde_json::from_str::<Value>(payload) else {
+        return "abort";
+    };
+    match question.get("action") {
+        None => "skip",
+        Some(v) if v == "continue" => "continue",
+        Some(v) if v == "retry" => "retry",
+        _ => "abort",
+    }
+}
+
+#[test]
+fn prompts_cannot_skip_required_packages() {
+    assert_eq!(positive_reply(r#"{"action":"continue"}"#), "continue");
+    assert_eq!(positive_reply(r#"{"action":"retry"}"#), "retry");
+    assert_eq!(positive_reply(r#"{"action":"unknown"}"#), "abort");
+    assert_eq!(positive_reply("broken"), "abort");
+    assert_eq!(positive_reply(r#"{"title":"extra"}"#), "skip");
+}
+
 pub fn install(ctx: egui::Context, plan: Value, dry: bool) -> Job {
     let (tx, events) = channel();
     let (reply, rx) = channel();
@@ -278,12 +328,12 @@ pub fn install(ctx: egui::Context, plan: Value, dry: bool) -> Job {
             for raw in lines.split(b'\n') {
                 let Ok(bytes) = raw else { break };
                 let line = String::from_utf8_lossy(&bytes).into_owned();
-                let question = line.starts_with("@@C ");
+                let question = line.strip_prefix("@@C ").map(positive_reply);
                 let _ = tx.send(Event::Line(line));
                 ctx.request_repaint();
-                if question {
+                if let Some(action) = question {
                     let answer = if rx.recv().unwrap_or(false) {
-                        "skip"
+                        action
                     } else {
                         "abort"
                     };

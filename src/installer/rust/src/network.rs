@@ -198,6 +198,7 @@ pub struct Snapshot {
     pub repo: PathBuf,
     pub multilib: bool,
     pub deferred: bool,
+    pub target_cache_bytes: u64,
 }
 impl Snapshot {
     pub fn new(multilib: bool) -> Result<Self> {
@@ -234,6 +235,7 @@ impl Snapshot {
             repo,
             multilib,
             deferred: false,
+            target_cache_bytes: 0,
         })
     }
     pub fn pacman(&self, args: &[&str], names: &[&str]) -> Result<String> {
@@ -261,6 +263,7 @@ impl Snapshot {
         base: &mut Base,
         target: Option<&Value>,
         report: &mut impl Write,
+        ask: &mut crate::extras::Questions,
     ) -> Result<()> {
         if self.deferred != target.is_some() {
             return Err("invalid package cache transition");
@@ -298,6 +301,7 @@ impl Snapshot {
         let transfer = progress::Transfer::from_plan(&files, &plan)?;
         let bytes = transfer.bytes;
         let _ = writeln!(report, "@@S download");
+        let mut peak_cache = 0;
         if defer_if_needed(bytes, free(cache)?, target.is_some(), || {
             let empty = Scratch::new(Path::new("/tmp"))?;
             let plan = cache::mirrors(&self.manifest(
@@ -307,9 +311,10 @@ impl Snapshot {
             )?)?;
             // The target gets a fresh cache. A file in the Live RAM cache may
             // disappear or be unavailable there, so probe the entire transaction.
-            same_archives(&files, &plan)?;
+            peak_cache = progress::Transfer::from_plan(&files, &plan)?.bytes;
             mirrors::available(&plan, report)
         })? {
+            self.target_cache_bytes = peak_cache.saturating_add(32 << 20);
             self.deferred = true;
             let _ = writeln!(
                 report,
@@ -337,26 +342,34 @@ impl Snapshot {
             (10., 40.)
         };
         let started = std::time::Instant::now();
-        monitored(&[&args[..], &names].concat(), false, report, |out| {
-            let (ready, received) = transfer.sample(dir);
-            let fraction = if bytes == 0 {
-                1.0
-            } else {
-                received as f64 / bytes as f64
-            };
-            let percent = start + (end - start) * fraction;
-            let mib = if received == bytes {
-                received.div_ceil(1 << 20)
-            } else {
-                received >> 20
-            };
-            let _ = writeln!(
-                out,
-                "@@P {percent:.1} Arch Linux · {mib}/{} MiB · {ready}/{} · {} s",
-                bytes.div_ceil(1 << 20),
-                transfer.packages,
-                started.elapsed().as_secs()
-            );
+        let args = [&args[..], &names].concat();
+        // Keep the same scratch directory and pinned package database across retries.
+        fetch_archives(report, ask, target.is_some(), |report| {
+            #[cfg(target_os = "linux")]
+            if let Some(devices) = target {
+                transaction::check_mount(devices)?;
+            }
+            monitored(&args, false, report, |out| {
+                let (ready, received) = transfer.sample(dir);
+                let fraction = if bytes == 0 {
+                    1.0
+                } else {
+                    received as f64 / bytes as f64
+                };
+                let percent = start + (end - start) * fraction;
+                let mib = if received == bytes {
+                    received.div_ceil(1 << 20)
+                } else {
+                    received >> 20
+                };
+                let _ = writeln!(
+                    out,
+                    "@@P {percent:.1} Arch Linux · {mib}/{} MiB · {ready}/{} · {} s",
+                    bytes.div_ceil(1 << 20),
+                    transfer.packages,
+                    started.elapsed().as_secs()
+                );
+            })
         })?;
         let _ = writeln!(
             report,
@@ -381,6 +394,72 @@ impl Snapshot {
         Ok(())
     }
 }
+fn fetch_archives<W: Write>(
+    out: &mut W,
+    ask: &mut crate::extras::Questions,
+    on_target: bool,
+    mut fetch: impl FnMut(&mut W) -> Result<()>,
+) -> Result<()> {
+    loop {
+        match fetch(out) {
+            Err("download failed") if on_target && ask.interactive => {
+                ask.confirm_download(out, "retry", "Скачивание прервалось. Восстанови подключение и повтори загрузку без новой разметки.")?;
+            }
+            result => return result,
+        }
+    }
+}
+
+#[test]
+fn retry_preserves_transaction_boundaries() {
+    use crate::extras::Questions;
+    let mut log = Vec::new();
+    let mut answers = &b"retry\n"[..];
+    let mut ask = Questions {
+        interactive: true,
+        input: &mut answers,
+    };
+    let mut attempts = 0;
+    fetch_archives(&mut log, &mut ask, true, |_| {
+        attempts += 1;
+        if attempts == 1 {
+            Err("download failed")
+        } else {
+            Ok(())
+        }
+    })
+    .unwrap();
+    assert_eq!(attempts, 2);
+    assert!(String::from_utf8(log)
+        .unwrap()
+        .contains("\"action\":\"retry\""));
+    for (on_target, interactive, error) in [
+        (true, false, "download failed"),
+        (false, true, "download failed"),
+        (true, true, STALE),
+        (true, true, "pacman transaction failed"),
+        (true, true, "installation mount changed"),
+    ] {
+        let mut log = vec![];
+        ask.interactive = interactive;
+        assert_eq!(
+            fetch_archives(&mut log, &mut ask, on_target, |_| Err(error)),
+            Err(error)
+        );
+        assert!(log.is_empty());
+    }
+    for answer in ["skip\n", "abort\n", "", "retry\n"] {
+        let mut input = answer.as_bytes();
+        let mut ask = Questions {
+            interactive: true,
+            input: &mut input,
+        };
+        assert!(ask
+            .confirm_download(&mut vec![], "continue", "test")
+            .is_err());
+    }
+}
+
 #[test]
 fn retry_only_before_transaction() {
     let msg = "error: failed to retrieve some files\npkg.pkg.tar.zst returned error: 404";

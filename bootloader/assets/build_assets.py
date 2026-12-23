@@ -1,6 +1,6 @@
 """Prepares what FurrBoot carries inside its .efi file:  python build_assets.py
 - fonts: Dela Gothic One + static Nunito 800/900 (OFL, the loader can't use variable fonts)
-- art: logo, Pixie, Danyok, lying Pixie as stickers (white outline + ink edge), in QOI format
+- art: logo, Danyok, lying Pixie as stickers (white outline + ink edge), in QOI format
 Output: ../furrboot/assets/ (included with include_bytes!)."""
 import struct
 import sys
@@ -86,9 +86,10 @@ def art():
     # heights are for a 1080p screen; FurrBoot scales them for other resolutions
     sizes["logo"] = qoi(mk.art("logo", 64), OUT / "logo.qoi")
     # v2 splash panel: characters about half the screen tall, at (close to) their source size
-    sizes["pixie"] = qoi(mk.sticker(mk.art("pixie", 640), 10), OUT / "pixie.qoi")
     sizes["danyok"] = qoi(mk.sticker(mk.art("danyok", 640), 10), OUT / "danyok.qoi")
-    sizes["pixie_lying"] = qoi(mk.sticker(mk.art("pixie-lying", 320), 9), OUT / "pixie_lying.qoi")
+    pixie = mk.Image.open(mk.FUR / "profile/airootfs/usr/share/furros/pixie/pixie-lying-small.png")
+    pixie.thumbnail((408, 320), mk.Image.LANCZOS)
+    sizes["pixie_lying"] = qoi(pixie, OUT / "pixie_lying.qoi")
     sketch = mk.Image.open(mk.FUR / "src/academy/web/img/danyok-sketch.png").convert("RGBA")
     sketch = sketch.resize((round(sketch.width * 640 / sketch.height), 640), mk.Image.LANCZOS)
     sizes["danyok_sketch"] = qoi(sketch, OUT / "danyok_sketch.qoi")  # already has a white outline

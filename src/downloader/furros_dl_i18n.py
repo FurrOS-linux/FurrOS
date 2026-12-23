@@ -81,7 +81,7 @@ TR = {
     "Pause": ("Pauza", "Pausa"),
     "Connecting…": ("Łączę się…", "Conectando…"),
     "Downloading FurrOS": ("Pobieram FurrOS", "Descargando FurrOS"),
-    "Velvet": ("Velvet", "Velvet"),
+    "Pixie": ("Pixie", "Pixie"),
     "Lapa": ("Łapa", "Lapa"),
     "Danyok": ("Danek", "Danyok"),
     "Done! 🎉": ("Gotowe! 🎉", "¡Listo! 🎉"),
@@ -192,9 +192,9 @@ TR = {
     "Hi! I'm Lapa 🐾 We're going to download FurrOS together — it's quicker than it looks!":
         ("Cześć! Jestem Łapa 🐾 Razem pobierzemy FurrOS — to szybsze, niż się wydaje!",
          "¡Hola! Soy Lapa 🐾 Vamos a descargar FurrOS juntos — ¡es más rápido de lo que parece!"),
-    "And I'm Velvet. While it downloads I'll tell you cool stuff. Or just hang out here.":
-        ("A ja jestem Velvet. Gdy się pobiera, opowiem ci ciekawostki. Albo po prostu posiedzę obok.",
-         "Y yo soy Velvet. Mientras se descarga te contaré cosas chulas. O simplemente me quedo por aquí."),
+    "And I'm Pixie. While it downloads I'll tell you cool stuff. Or just hang out here.":
+        ("A ja jestem Pixie. Gdy się pobiera, opowiem ci ciekawostki. Albo po prostu posiedzę obok.",
+         "Y yo soy Pixie. Mientras se descarga te contaré cosas chulas. O simplemente me quedo por aquí."),
     "And I'll glue the image pieces into one. It's faster with a lemon, tested 🍋":
         ("A ja skleję kawałki obrazu w jeden. Z cytryną idzie szybciej, sprawdzone 🍋",
          "Y yo pegaré los trozos de la imagen en uno. Con limón va más rápido, comprobado 🍋"),
@@ -298,8 +298,8 @@ TR_DE = {
         "Verbinde…",
     "Downloading FurrOS":
         "FurrOS wird heruntergeladen",
-    "Velvet":
-        "Velvet",
+    "Pixie":
+        "Pixie",
     "Lapa":
         "Lapa",
     "Danyok":
@@ -408,8 +408,8 @@ TR_DE = {
         "Wenn das Internet abbricht — keine Sorge, der Download geht an derselben Stelle weiter.",
     "Hi! I'm Lapa 🐾 We're going to download FurrOS together — it's quicker than it looks!":
         "Hallo! Ich bin Lapa 🐾 Wir laden FurrOS gemeinsam herunter — das geht schneller, als es aussieht!",
-    "And I'm Velvet. While it downloads I'll tell you cool stuff. Or just hang out here.":
-        "Und ich bin Velvet. Während des Downloads erzähle ich dir coole Sachen. Oder ich hänge einfach hier ab.",
+    "And I'm Pixie. While it downloads I'll tell you cool stuff. Or just hang out here.":
+        "Und ich bin Pixie. Während des Downloads erzähle ich dir coole Sachen. Oder ich hänge einfach hier ab.",
     "And I'll glue the image pieces into one. It's faster with a lemon, tested 🍋":
         "Und ich klebe die Teile des Abbilds zu einem zusammen. Mit einer Zitrone geht es schneller, getestet 🍋",
     "So, shall we? Click when you're ready!":

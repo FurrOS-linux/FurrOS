@@ -218,6 +218,27 @@ class GuestPlanTests(unittest.TestCase):
         self.assertEqual(plan["desktop"], "kde")
         self.assertNotIn("mkfs.ntfs", script)
 
+    def test_manual_uses_only_existing_root_and_esp(self):
+        plan, script = self.plan(True, manual=True, filesystem="btrfs")
+        self.assertEqual(plan["mode"], "manual")
+        self.assertLess(script.index("FURROSQA"), script.index("sgdisk"))
+        self.assertLess(script.index("wipefs -n"), script.index("sgdisk"))
+        for check in ["MANUAL_OK", "NTFS_OK", "furros-storage-transaction", "old_layout"]:
+            self.assertIn(check, script)
+        parts = [{"path": f"/dev/vda{n}", "partuuid": str(n), "size": n << 30} for n in range(1, 5)]
+        disk = {"path": "/dev/vda", "seq": "7", "parts": parts}
+        with (
+            patch("sys.argv", ["confirm", "test-backend"]),
+            patch("sys.stdin", io.StringIO(json.dumps(plan))),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+            patch("sys.stderr", new_callable=io.StringIO),
+            patch("subprocess.check_output", return_value=json.dumps([disk])),
+        ):
+            exec(qemu_smoke.CONFIRM_TARGET, {})
+            self.assertEqual(set(json.loads(output.getvalue())["confirmed_devices"]), {"/dev/vda1", "/dev/vda4"})
+        with self.assertRaises(ValueError):
+            qemu_smoke.install(True, manual=True, alongside="free")
+
     def test_alongside(self):
         for mode in ("free", "shrink"):
             plan, script = self.plan(True, alongside=mode)

@@ -121,6 +121,13 @@ fi
 
 log "Overlay FurrOS files"
 cp -rT "$SRC/profile/airootfs" "$AIR"
+# Keep the boot chime separate from the desktop sound theme's login and logout events.
+sounds="$AIR/usr/share/sounds/furros/stereo"
+test -s "$sounds/boot.ogg"
+for event in desktop-login desktop-logout; do
+    test -s "$sounds/$event.ogg"
+    ln -sf "$event.ogg" "$sounds/$event.oga"
+done
 python3 "$SRC/tools/stage_update_center.py" "$AIR"
 # Archiso queues this local operation behind time-sync.target even without a network.
 # Keep the keyring mount and verification intact. Only change ordering in the Live image.
@@ -192,12 +199,6 @@ backgrounds="$AIR/usr/share/backgrounds/furros"
 mkdir -p "$backgrounds/animated"
 if [[ -n ${FURROS_WALLPAPERS_DIR:-} ]]; then
     [[ -d $FURROS_WALLPAPERS_DIR ]] || { echo 'Wallpaper directory is missing.' >&2; exit 1; }
-    for asset in "$FURROS_WALLPAPERS_DIR"/anim-*.png; do
-        [[ -f $asset ]] || continue
-        name=${asset##*/}
-        [[ $name =~ ^anim-[a-z0-9-]+\.png$ ]] || { echo "Invalid wallpaper file: $name" >&2; exit 1; }
-        install -m 0644 "$asset" "$backgrounds/animated/$name"
-    done
     default_mirrors="https://github.com/FurrOS-linux/FurrOS/releases/download/v$BUILD_VERSION"
     for domain in furros.xyz furros.online furros.ru; do
         default_mirrors+=" https://$domain/downloads/wallpapers/v$BUILD_VERSION"
@@ -213,17 +214,26 @@ if [[ -n ${FURROS_WALLPAPERS_DIR:-} ]]; then
 import hashlib
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 from furros_wallpaper_assets import load_video_manifest
-from catalog import ANIMATED_STEMS
+from catalog import ANIMATED_STEMS, HIDDEN_ANIMATED_STEMS
 
 source, target = map(Path, sys.argv[1:3])
 for asset in source.glob("anim-*"):
-    if asset.suffix in (".png", ".mp4") and asset.stem not in ANIMATED_STEMS:
+    if asset.suffix not in (".png", ".mp4") or asset.stem in HIDDEN_ANIMATED_STEMS:
+        continue
+    if asset.stem not in ANIMATED_STEMS:
         raise SystemExit(f"Wallpaper outside the approved catalog: {asset.name}")
+    if asset.suffix == ".png" and asset.is_file():
+        frame = target.parent / asset.name
+        shutil.copyfile(asset, frame)
+        frame.chmod(0o644)
 videos = {}
 for video in sorted(source.glob("anim-*.mp4")):
+    if video.stem in HIDDEN_ANIMATED_STEMS:
+        continue
     if not re.fullmatch(r"anim-[a-z0-9-]+\.mp4", video.name):
         raise SystemExit(f"Invalid wallpaper filename: {video.name}")
     if not video.with_suffix(".png").is_file() or video.with_suffix(".png").stat().st_size == 0:

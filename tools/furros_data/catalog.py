@@ -258,18 +258,17 @@ WALLPAPERS = [
     ("furros-lapa-hoodie.png", "Лапа: худи"),
     ("furros-lapa-sip.png", "Лапа: прочитано"),
     ("furros-lapa-heart.png", "Лапа: ♥"),
-    ("furros-velvet.png", "Велвет"),
-    ("furros-velvet-2.png", "Велвет: вкусняшка"),
     ("furros-mimi.png", "Мими"),
     ("furros-bubblegum.png", "Bubblegum"),
     ("furros-danyok.png", "Данёк"),
     ("furros-danyok-lemon.png", "Данёк: лимон"),
+    ("furros-with-your-mom.png", "with your mom 🫪"),
 ]
 
 WALLPAPER_ARTISTS = {
     filename: artist
     for filename, _ in WALLPAPERS
-    for key, artist in (("lapa", "LapaLilPup"), ("mimi", "crispytyph"), ("velvet", "sxshely"), ("pixie", "dentola69"))
+    for key, artist in (("lapa", "LapaLilPup"), ("mimi", "crispytyph"), ("pixie", "dentola69"))
     if filename.startswith(f"furros-{key}")
 }
 
@@ -281,18 +280,20 @@ LANGUAGES = {
     "es": ("es_ES.UTF-8", "Español", ["es"], "Europe/Madrid"),
 }
 
+# Keep old local video collections usable while these works are on hold.
+HIDDEN_ANIMATED_STEMS = frozenset({
+    "anim-bloodpop", "anim-bothered", "anim-just-be-competent", "anim-p3t",
+    "anim-pitbull-terrier", "anim-plug-me-in", "anim-two",
+})
+
 # animated wallpapers: (file stem in /usr/share/backgrounds/furros/animated, title, has flashing colours)
 ANIMATED = [
-    ("anim-pitbull-terrier", "Pitbull Terrier", False),
-    ("anim-just-be-competent", "Just Be Competent", False),
-    ("anim-bothered", "Bothered", True),
-    ("anim-two", "Two", True),
     ("anim-kiss-me", "Kiss Me", False),
     ("anim-number", "Number", False),
     ("anim-you-got-curves", "You Got Curves", False),
     ("anim-do-not-push", "Do Not Push", False),
     ("anim-if-i-take-you-home", "If I Take You Home", False),
-    # 13.11.2026: Typh, sxshely, Oniixide, RIGOR MORT1S clips (art/yt-new -> tools/make_anim_new.sh)
+    # 13.11.2026: Typh, Oniixide, RIGOR MORT1S clips (art/yt-new -> tools/make_anim_new.sh)
     ("anim-pretty-cvnt", "Pretty Cvnt", True),
     ("anim-paper-planes", "Paper Planes", True),
     ("anim-kismet", "Kismet", False),
@@ -301,10 +302,7 @@ ANIMATED = [
     ("anim-close-eyes", "Close Eyes", False),
     ("anim-better-luck-next-time", "Better Luck Next Time", False),
     ("anim-contact", "Contact", False),
-    ("anim-plug-me-in", "Plug Me In", False),
-    ("anim-bloodpop", "Bloodpop", False),
     ("anim-gallery-piece", "Gallery Piece", False),
-    ("anim-p3t", "P3T", True),
     ("anim-basshunter-dota", "Basshunter Dota", False),
     ("anim-emo-boy", "Emo Boy", False),
     ("anim-nasty-dog", "Nasty Dog", False),

@@ -1,17 +1,18 @@
 """Native Qt readers for the FurrOS lessons and practice terminal."""
 
 import json
+import os
 import random
 from html import escape
 from pathlib import Path
 from time import monotonic
 
-from PySide6.QtCore import QEvent, QIODevice, QObject, QSaveFile, Qt, QUrl, Slot
-from PySide6.QtGui import QDesktopServices, QFont, QIcon, QKeyEvent, QTextCursor
+from PySide6.QtCore import QEvent, QIODevice, QObject, QPointF, QRectF, QSaveFile, Qt, QUrl, QVariantAnimation, Slot
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeyEvent, QPainter, QPainterPath, QTextCursor
 from PySide6.QtQml import QJSEngine
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-    QPushButton, QSplitter, QTextBrowser, QTextEdit, QTreeWidget,
+    QPushButton, QSplitter, QStyle, QTextBrowser, QTextEdit, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -190,6 +191,53 @@ class TerminalBridge(QObject):
         self.dialog.notice.setText(text)
 
 
+class RippleButton(QPushButton):
+    """Press feedback for lesson actions. Navigation stays a plain QTreeWidget."""
+
+    def __init__(self, label):
+        super().__init__(label)
+        self.wave = QVariantAnimation(self)
+        self.wave.setDuration(200)
+        self.wave.setStartValue(0.0)
+        self.wave.setEndValue(1.0)
+        self.wave.valueChanged.connect(lambda _: self.update())
+        self.origin = self.pointer = None
+        self.pressed.connect(self.start_wave)
+
+    def mousePressEvent(self, event):
+        self.pointer = event.position()
+        super().mousePressEvent(event)
+        self.pointer = None
+
+    def start_wave(self):
+        if os.getenv("FURROS_REDUCED_MOTION") == "1" or not self.style().styleHint(
+                QStyle.StyleHint.SH_Widget_Animate, None, self):
+            return
+        self.origin = self.pointer if self.pointer is not None else QRectF(self.rect()).center()
+        self.wave.stop()
+        self.wave.start()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.origin is None or self.wave.state() != QVariantAnimation.State.Running:
+            return
+        t = self.wave.currentValue()
+        x, y = self.origin.x(), self.origin.y()
+        radius = (max(x, self.width() - x) ** 2 + max(y, self.height() - y) ** 2) ** 0.5
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 4, 4)
+        painter.setClipPath(clip)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(255, 236, 236, round(60 * (1 - t))))
+        painter.translate(self.origin)
+        scale = 1 - (1 - t) ** 2
+        painter.scale(scale, scale)
+        painter.drawEllipse(QPointF(), radius, radius)
+        painter.end()
+
+
 class PracticeTerminal(QDialog):
     def __init__(self, parent, course, language, exercise):
         super().__init__(parent)
@@ -219,7 +267,7 @@ class PracticeTerminal(QDialog):
         layout.addLayout(line)
         self.notice = QLabel()
         layout.addWidget(self.notice)
-        reset = QPushButton(term["reset"])
+        reset = RippleButton(term["reset"])
         reset.setAutoDefault(False)
         reset.clicked.connect(self.reset)
         layout.addWidget(reset, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -381,7 +429,7 @@ class School(QMainWindow):
     def teacher(self, level, mood):
         calm = mood in ("hoodie", "timer", "lying")
         if level == "pixie":
-            return self.web / "img" / ("pixie-lying.png" if calm else "pixie.png")
+            return self.assets / "pixie" / "pixie-lying-small.png"
         if level == "danyok":
             return self.web / "img" / ("danyok-sketch.png" if calm else "danyok.png")
         return self.assets / "lapa" / f"lapa-{mood}-small.png"

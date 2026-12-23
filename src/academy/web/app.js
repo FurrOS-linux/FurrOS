@@ -24,6 +24,36 @@
     if (html !== undefined) e.innerHTML = html;
     return e;
   };
+  // Bind once to the stable lesson container. The chapter menu lives outside it.
+  const lesson = $("#main");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function ripple(event) {
+    if (reducedMotion.matches || event.repeat) return;
+    const control = event.target.closest("button, [role=button]");
+    if (!control || control.matches(":disabled, [aria-disabled=true]") ||
+        control.closest("nav, [role=navigation]")) return;
+
+    const pointer = event.type === "pointerdown";
+    if (pointer && (event.button !== 0 || !event.isPrimary)) return;
+    if (!pointer && event.key !== "Enter" && event.key !== " ") return;
+
+    const rect = control.getBoundingClientRect();
+    const x = pointer ? event.clientX - rect.left - control.clientLeft : control.clientWidth / 2;
+    const y = pointer ? event.clientY - rect.top - control.clientTop : control.clientHeight / 2;
+    const radius = Math.hypot(Math.max(x, control.clientWidth - x), Math.max(y, control.clientHeight - y));
+    const wave = el("span", { class: "press-wave", "aria-hidden": "true" });
+    wave.style.left = (x - radius) + "px";
+    wave.style.top = (y - radius) + "px";
+    wave.style.width = wave.style.height = (radius * 2) + "px";
+    const remove = () => wave.remove();
+    wave.addEventListener("animationend", remove, { once: true });
+    wave.addEventListener("animationcancel", remove, { once: true });
+    control.querySelector(":scope > .press-wave")?.remove();
+    control.append(wave);
+  }
+  lesson.addEventListener("pointerdown", ripple, true);
+  lesson.addEventListener("keydown", ripple, true);
+
   const C = () => content[lang];
   const QUICK = [
     ["⟳", "update", { cmd: "furros-update" }],
@@ -35,9 +65,9 @@
   ];
   const U = (k, ...a) => (C().ui[k] || k).replace(/\{(\d)\}/g, (_, i) => a[i]);
   const lapaImg = (mood) => `${ASSETS}/lapa/lapa-${mood || "hoodie"}-small.png`;
-  // Pixie and Danyok have two arts each: calm moods (hoodie, timer, lying) show the second one
+  // Danyok uses a sketch for calm moods.
   const CALM = ["hoodie", "timer", "lying"];
-  const teacherImg = (lv, mood) => (lv === "pixie" ? (CALM.includes(mood) ? "img/pixie-lying.png" : "img/pixie.png")
+  const teacherImg = (lv, mood) => (lv === "pixie" ? `${ASSETS}/pixie/pixie-lying-small.png`
     : lv === "danyok" ? (CALM.includes(mood) ? "img/danyok-sketch.png" : "img/danyok.png") : lapaImg(mood));
   const chaptersOf = (lv) => lv === "lapa" ? C().chapters : C().levels?.[lv]?.chapters ?? [];
   const levelOf = (id) => LEVELS.find((lv) => chaptersOf(lv).some((ch) => ch.id === id));

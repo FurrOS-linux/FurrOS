@@ -64,6 +64,9 @@ pub(super) fn status(lang: &str, stage: Option<&str>, msg: &str) -> String {
 
 pub(super) fn advice(lang: &str, err: &str) -> Option<&'static str> {
     let key=match err {
+        "download stopped after partitioning"=>"Загрузка прервалась после разметки. Система ещё не установлена. Проверь разделы перед повтором.",
+        "download cancelled before partitioning"=>"Установка отменена до изменения разделов.",
+        "estimated installation exceeds target before partitioning"=>"Недостаточно места для системы и кэша пакетов. Разметка ещё не менялась.",
         "another installation is active"=>"Установка уже запущена. Вернись в первое окно и дождись завершения.",
         "APT download failed before partitioning"=>"Не удалось скачать пакеты Ubuntu. Проверь подключение или убери дополнения. Разметка ещё не менялась.",
         "missing Ubuntu medium"|"incomplete Ubuntu image"|"cannot read Ubuntu filesystem"|"cannot unpack Ubuntu filesystem"=>"Не удалось прочитать образ Ubuntu. Проверь контрольную сумму ISO и установочный носитель.",

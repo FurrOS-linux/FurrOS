@@ -27,7 +27,7 @@ for de in $desktops; do
 import json, sys
 de, lang, apps = sys.argv[1], sys.argv[2], sys.argv[3].split()
 print(json.dumps({"desktop": de, "apps": apps, "ui_lang": lang, "kernel": "linux", "filesystem": "btrfs",
-                  "wallpaper_video": "anim-two.mp4", "encrypt": True}))
+                  "wallpaper_video": "anim-kiss-me.mp4", "encrypt": True}))
 EOF
         pk=$("$CARGO_TARGET_DIR/debug/furros-installer-backend" --list-packages "$plan") || exit 1
         # the FurrOS packages themselves come from [furros], not from Arch

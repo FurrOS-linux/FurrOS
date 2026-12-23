@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialo
 
 from furros_profiles import PROFILES, has_session, install_templates, verify_session
 from furros_wallpaper_assets import load_video_manifest
-from catalog import ANIMATED_STEMS
+from catalog import ANIMATED, ANIMATED_STEMS
 
 ROOT = Path(os.environ.get("FURROS_ROOT", "/"))
 BG = ROOT / "usr/share/backgrounds/furros"
@@ -140,19 +140,16 @@ NAMES = {
     "furros-lapa-wave.png": ("Лапа: привет", "Lapa: hi"), "furros-lapa-timer.png": ("Лапа: таймер", "Lapa: timer"),
     "furros-lapa-grr.png": ("Лапа: грр", "Lapa: grr"), "furros-lapa-hoodie.png": ("Лапа: худи", "Lapa: hoodie"),
     "furros-lapa-sip.png": ("Лапа: прочитано", "Lapa: seen"), "furros-lapa-heart.png": ("Лапа: ♥", "Lapa: ♥"),
-    "furros-velvet.png": ("Велвет", "Velvet"), "furros-velvet-2.png": ("Велвет: вкусняшка", "Velvet: snack time"),
     "furros-mimi.png": ("Мими", "Mimi"),
     "furros-bubblegum.png": ("Bubblegum", "Bubblegum"), "furros-danyok.png": ("Данёк", "Danyok"),
     "furros-danyok-lemon.png": ("Данёк: лимон", "Danyok: lemon"),
+    "furros-with-your-mom.png": ("with your mom 🫪", "with your mom 🫪"),
 }
 # packs of still pictures: (id, title, who/what, accent, cover avatar, file-name keys)
 PACKS = [
     ("pixie", {"ru": "Обои с Пикси", "en": "Pixie pack", "pl": "Tapety z Pixie", "es": "Fondos con Pixie", "de": "Hintergründe mit Pixie"},
      {"ru": "арт dentola69", "en": "art by dentola69", "pl": "rysunki dentola69", "es": "arte de dentola69", "de": "Zeichnungen von dentola69"},
      "#FF8CBE", "", ("pixie",)),
-    ("velvet", {"ru": "Обои с Велвет", "en": "Velvet pack", "pl": "Tapety z Velvet", "es": "Fondos con Velvet", "de": "Hintergründe mit Velvet"},
-     {"ru": "арт sxshely", "en": "art by sxshely", "pl": "rysunki sxshely", "es": "arte de sxshely", "de": "Zeichnungen von sxshely"},
-     "#8FD6A8", "furros-velvet.png", ("velvet",)),
     ("mimi", {"ru": "Обои с Мими", "en": "Mimi pack", "pl": "Tapety z Mimi", "es": "Fondos con Mimi", "de": "Hintergründe mit Mimi"},
      {"ru": "арт crispytyph", "en": "art by crispytyph", "pl": "rysunki crispytyph", "es": "arte de crispytyph", "de": "Zeichnungen von crispytyph"},
      "#D9A67E", "furros-mimi.png", ("mimi",)),
@@ -176,7 +173,7 @@ def pack_of(path):
     return "furros"
 
 
-FLASHING = {"anim-bothered", "anim-two", "anim-pretty-cvnt", "anim-paper-planes", "anim-p3t", "anim-ch4insaww"}
+FLASHING = {stem for stem, _, flashes in ANIMATED if flashes}
 
 
 def name_of(path):
@@ -474,7 +471,9 @@ class Window(QMainWindow):
         self.group.idClicked.connect(lambda i: own.setVisible(i < 2))
         lay.addLayout(tabs)
 
-        stills = sorted(p for p in BG.glob("*.png") if p.name != "current.png" and not p.is_symlink())
+        # Older installations may still have the retired pictures on disk.
+        hidden = {"current.png", "furros-velvet.png", "furros-velvet-2.png"}
+        stills = sorted(p for p in BG.glob("*.png") if p.name not in hidden and not p.is_symlink())
         order = list(NAMES)
         stills.sort(key=lambda p: order.index(p.name) if p.name in order else len(order))
         self.stack.addWidget(self.packs(stills))
@@ -657,7 +656,7 @@ class Window(QMainWindow):
         self.status.setText(message)
 
     def packs(self, stills):
-        """The «Pictures» tab: a section per pack (Pixie, Velvet, Lapa…), pictures without names."""
+        """The «Pictures» tab: a section per pack (Pixie, Mimi, Lapa…), pictures without names."""
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
@@ -699,6 +698,9 @@ class Window(QMainWindow):
             g.setAlignment(Qt.AlignLeft | Qt.AlignTop)
             for i, p in enumerate(pics):
                 c = Card(self, p, "", "", "")
+                title = name_of(p)
+                c.setToolTip(title)
+                c.setAccessibleName(title)
                 self.cards.append(c)
                 g.addWidget(c, i // 3, i % 3)
             v.addLayout(g)

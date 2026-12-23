@@ -240,13 +240,18 @@ impl Wizard {
         } else if !self.inventory.network {
             ui.colored_label(BAD, tr(l, network_check(false, false).1));
             ui.horizontal_wrapped(|ui| {
-                if ui.button(tr(l, "Проверить сеть снова")).clicked() {
+                if ui
+                    .button(tr(l, "Проверить сеть снова"))
+                    .ripple(ui)
+                    .clicked()
+                {
                     self.recheck = Some(process::recheck(ui.ctx().clone()));
                 }
                 if self.page == 6
                     && self.f.offline
                     && ui
                         .button(tr(l, "Убрать дополнения, требующие сети"))
+                        .ripple(ui)
                         .clicked()
                 {
                     self.f.apps.retain(|a| !Form::needs_download(a));
@@ -310,6 +315,7 @@ impl Wizard {
                     let msg = tr(l, match inv.recovery.as_str() {
                         "audited" => "Предыдущая установка прошла проверку. Перед перезагрузкой проверь в терминале, что её разделы размонтированы.",
                         "verified" => "Предыдущая установка прошла проверку, разделы размонтированы. Можно загрузить FurrOS.",
+                        "downloading" => "Загрузка прервалась после разметки. Система ещё не установлена. Проверь разделы перед повтором.",
                         "windows-resize" => "Сжатие Windows было прервано. Проверь файловую систему NTFS и разметку перед установкой.",
                         _ => "Установка прервалась на этапе работы с диском. Проверь разметку и файловые системы перед повторной установкой.",
                     });
@@ -321,7 +327,7 @@ impl Wizard {
                     {
                         let label =
                             tr(l, "Проверить размонтирование и завершить без переустановки");
-                        if ui.button(label).clicked() {
+                        if ui.button(label).ripple(ui).clicked() {
                             self.error.clear();
                             self.job = Some(process::finish_recovery(ui.ctx().clone()));
                             self.started = std::time::Instant::now();
@@ -476,7 +482,7 @@ impl Wizard {
                     && !self.f.offline
                     && !inv.network
                     && !busy
-                    && ui.button(tr(l, offline_label())).clicked()
+                    && ui.button(tr(l, offline_label())).ripple(ui).clicked()
                 {
                     self.f.edition(true);
                 }
@@ -766,6 +772,7 @@ impl Wizard {
                                     );
                                 })
                                 .interact(egui::Sense::click())
+                                .card_ripple(ui)
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .clicked()
                                     && enabled
@@ -903,6 +910,7 @@ impl Wizard {
                                 });
                                 if response
                                     .interact(egui::Sense::click())
+                                    .card_ripple(ui)
                                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                                     .clicked()
                                     && enabled
@@ -1167,6 +1175,7 @@ impl Wizard {
                 })
                 .response
                 .interact(egui::Sense::click())
+                .card_ripple(ui)
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             if response.clicked() && !selected {
                 f.disk = path.into();
@@ -1181,7 +1190,28 @@ impl Wizard {
         }
         let parts = rows(&d["parts"]);
         f.suggest_esp(d);
-        if let Some(reason) = f.space_hint(d) {
+        if f.mode == "alongside" && parts.iter().any(|p| p["ntfs_pending"] == true) {
+            if self.inventory.analysis_failed {
+                ui.colored_label(
+                    WARN,
+                    tr(l, "Проверка NTFS прервалась. Список дисков обновлён."),
+                );
+            }
+            if self.scan.is_some() {
+                ui.label(tr(l, "Проверяю NTFS. Это может занять несколько минут."));
+            } else if ui
+                .button(tr(l, "Проверить возможность сжатия NTFS"))
+                .ripple(ui)
+                .clicked()
+            {
+                f.reset_partitions();
+                self.scan = Some(process::scan_disk(
+                    ui.ctx().clone(),
+                    self.dry,
+                    Some(f.disk.clone()),
+                ));
+            }
+        } else if let Some(reason) = f.space_hint(d) {
             ui.colored_label(WARN, tr(l, reason));
         }
         if f.mode != "whole" && !parts.iter().any(|p| f.eligible(p, "esp")) {
@@ -1263,7 +1293,8 @@ impl Wizard {
                             value,
                             path.into(),
                             format!("{path}  {}  {}", s(&p["fstype"]), gib(&p["size"])),
-                        );
+                        )
+                        .ripple(ui);
                     }
                 });
             }
@@ -1306,6 +1337,7 @@ impl Wizard {
                             id.into(),
                             format!("{id}   NTFS   {}", gib(&part["size"])),
                         )
+                        .ripple(ui)
                         .changed()
                     {
                         f.give = 20;
@@ -1427,6 +1459,7 @@ impl Wizard {
                             }
                         })
                         .interact(egui::Sense::click())
+                        .card_ripple(ui)
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .clicked()
                         {
@@ -1608,6 +1641,7 @@ impl Wizard {
                                 )
                                 .frame(false),
                             )
+                            .ripple(ui)
                             .clicked()
                         {
                             jump = Some(page);
@@ -1897,6 +1931,7 @@ impl Wizard {
                 }
                 if ui
                     .button(tr(l, "Повторить с новой проверкой дисков"))
+                    .ripple(ui)
                     .clicked()
                 {
                     self.retry(ui.ctx());
@@ -1907,12 +1942,25 @@ impl Wizard {
         for w in &self.warnings {
             ui.colored_label(WARN, w);
         }
+        if self.page == 10
+            && self
+                .question
+                .as_ref()
+                .is_some_and(|q| q["action"] == "retry")
+        {
+            self.live_controls(ui);
+        }
         if let Some(q) = &self.question {
             ui.strong(s(&q["title"]));
-            ui.label(s(&q["detail"]));
-            for (reply, label) in [(false, "Прервать установку"), (true, "Пропустить")]
+            let positive = match s(&q["action"]) {
+                "retry" => "Повторить загрузку",
+                "continue" => "Продолжить",
+                _ => "Пропустить",
+            };
+            ui.label(tr(l, s(&q["detail"])));
+            for (reply, label) in [(false, "Прервать установку"), (true, positive)]
             {
-                if ui.button(tr(l, label)).clicked() {
+                if ui.button(tr(l, label)).ripple(ui).clicked() {
                     if let Some(job) = &self.job {
                         let _ = job.reply.send(reply);
                     }
@@ -1950,10 +1998,12 @@ impl Wizard {
         }
         if self.page == 11 {
             ui.horizontal(|ui| {
-                if ui.button(tr(l, "Выйти")).clicked() {
+                if ui.button(tr(l, "Выйти")).ripple(ui).clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
-                if !self.dry && self.error.is_empty() && ui.button(tr(l, "Перезагрузить")).clicked()
+                if !self.dry
+                    && self.error.is_empty()
+                    && ui.button(tr(l, "Перезагрузить")).ripple(ui).clicked()
                 {
                     let _ = std::process::Command::new("systemctl")
                         .arg("reboot")
@@ -1971,6 +2021,9 @@ fn software_estimate(ui: &mut egui::Ui, lang: &str, form: &Form, disk: Option<&V
             .replace("{0}", &format!("{:.1}", estimated as f64 / 1024.)),
     );
     if let Some(capacity) = disk.and_then(|disk| form.estimated_root_bytes(disk)) {
+        if capacity / (1 << 20) < estimated {
+            ui.colored_label(BAD, tr(lang, "Для выбранных программ не хватает места. Выбери раздел побольше или убери часть программ."));
+        }
         ui.colored_label(
             if capacity / (1 << 20) < estimated {
                 WARN

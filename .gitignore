@@ -1,6 +1,8 @@
 /out/
 /out-signed/
 /build-dl/
+/WALLPAPER_LAB_NOT_FOR_REPOSITORY/
+/UTILS_LAB/
 .env
 .env.*
 !.env.example

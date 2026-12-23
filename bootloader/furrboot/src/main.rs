@@ -230,7 +230,6 @@ fn load_art(s: f32) -> ui::Art {
     };
     ui::Art {
         logo: fit(dec(include_bytes!("../assets/logo.qoi"))),
-        pixie: fit(dec(include_bytes!("../assets/pixie.qoi"))),
         danyok: fit(dec(include_bytes!("../assets/danyok.qoi"))),
         pixie_lying: fit(dec(include_bytes!("../assets/pixie_lying.qoi"))),
         danyok_sketch: fit(dec(include_bytes!("../assets/danyok_sketch.qoi"))),

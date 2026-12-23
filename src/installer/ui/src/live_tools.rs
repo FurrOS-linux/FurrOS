@@ -9,7 +9,7 @@ enum Tool {
 }
 fn available(page: usize, dry: bool, protected: bool, manual: bool) -> Option<Tool> {
     match (page, dry, protected, manual) {
-        (2 | 5 | 6 | 9, false, _, _) => Some(Tool::Network),
+        (2 | 5 | 6 | 9 | 10, false, _, _) => Some(Tool::Network),
         (4, false, false, true) => Some(Tool::Partitions),
         _ => None,
     }
@@ -40,6 +40,7 @@ impl Wizard {
                 };
                 if ui
                     .add_enabled(!busy, egui::Button::new(tr(l, text)))
+                    .ripple(ui)
                     .clicked()
                 {
                     launch = Some(tool);
@@ -48,6 +49,7 @@ impl Wizard {
             if self.page == 4 {
                 refresh = ui
                     .add_enabled(!busy, egui::Button::new(tr(l, "Обновить список дисков")))
+                    .ripple(ui)
                     .clicked();
                 if busy {
                     ui.spinner();
@@ -104,6 +106,11 @@ impl Wizard {
             result => {
                 self.tool = None;
                 self.tool_failed = !matches!(result, Ok(true));
+                if self.page == 10 {
+                    // The backend owns the mounted target and is waiting for retry.
+                    // Never start a disk scan in the middle of a transaction.
+                    return false;
+                }
                 if matches!(self.page, 5 | 6 | 9) {
                     self.recheck = Some(process::recheck(ctx.clone()));
                 } else {
@@ -126,7 +133,7 @@ mod tests {
         }
         assert_eq!(available(4, false, false, true), Some(Tool::Partitions));
         assert_eq!(available(2, false, true, false), Some(Tool::Network));
-        for page in [5, 6, 9] {
+        for page in [5, 6, 9, 10] {
             assert_eq!(available(page, false, true, true), Some(Tool::Network));
         }
     }

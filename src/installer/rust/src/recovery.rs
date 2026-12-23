@@ -7,11 +7,13 @@ use std::{
 };
 
 const PATH: &str = "/run/furros-storage-transaction";
+const DOWNLOADING: &[u8] = b"downloading-after-partitioning\n";
 const AUDITED: &[u8] = b"installation-audited\n";
 const FINAL: &[u8] = b"installation-verified-and-released\n";
 
 fn classify(data: &[u8]) -> &'static str {
     match data {
+        DOWNLOADING => "downloading",
         FINAL => "verified",
         AUDITED => "audited",
         b"windows-resize\n" => "windows-resize",
@@ -92,6 +94,14 @@ fn checkpoint(contents: &[u8]) -> Result<()> {
         .map_err(|_| "cannot record verified installation")
 }
 
+pub fn downloading() -> Result<()> {
+    checkpoint(DOWNLOADING)
+}
+
+pub fn installing() -> Result<()> {
+    checkpoint(b"installation\n")
+}
+
 pub fn audited() -> Result<()> {
     checkpoint(AUDITED)
 }
@@ -170,6 +180,7 @@ mod tests {
 
     #[test]
     fn only_a_complete_verified_record_allows_finish() {
+        assert_eq!(classify(DOWNLOADING), "downloading");
         assert_eq!(classify(FINAL), "verified");
         assert_eq!(classify(AUDITED), "audited");
         for i in 0..FINAL.len() {

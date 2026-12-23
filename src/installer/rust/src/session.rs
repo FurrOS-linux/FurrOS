@@ -44,6 +44,7 @@ impl Session {
     ) -> Result<()> {
         #[cfg(target_os = "linux")]
         if super::ubuntu::active() {
+            self.targets.check_space(&self.plan, 0)?;
             let prepared = super::ubuntu::prepare(&self.plan, out)?;
             self.before("release_previous_installation", out)?;
             let devices = self
@@ -95,7 +96,7 @@ impl Session {
                     ask,
                     out,
                 )?;
-                match snapshot.fetch(&mut base, None, out) {
+                match snapshot.fetch(&mut base, None, out, ask) {
                     Err(network::STALE) if !fresh => {
                         network::download(&["-Syy", "--noconfirm"], false, out)?;
                         fresh = true;
@@ -114,11 +115,20 @@ impl Session {
             }
         }
         self.before("release_previous_installation", out)?;
+        self.targets.check_space(
+            &self.plan,
+            pending.as_ref().map_or(0, |s| s.target_cache_bytes),
+        )?;
+        if pending.is_some() && ask.interactive {
+            ask.confirm_download(out, "continue", "В Live мало места. Пакеты будут скачаны после разметки. При обрыве сети установку придётся приостановить. Продолжить?")?;
+        }
         let state = self.partition(out)?.ok_or("missing installation volumes")?;
         self.devices = Some(super::json!({"target":state["target"],"boot":state["boot"]}));
         if let Some(mut snapshot) = pending {
             let base = self.base.as_mut().ok_or("missing download plan")?;
-            snapshot.fetch(base, self.devices.as_ref(), out)?;
+            super::recovery::downloading()?;
+            snapshot.fetch(base, self.devices.as_ref(), out, ask)?;
+            super::recovery::installing()?;
             base.work = Some(snapshot.work);
         }
         for stage in [

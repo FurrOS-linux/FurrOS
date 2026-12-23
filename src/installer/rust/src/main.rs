@@ -41,6 +41,8 @@ mod repository;
 mod resolution;
 mod session;
 mod signed;
+#[path = "../space.rs"]
+mod space;
 mod storage;
 mod system;
 mod transaction;
@@ -64,7 +66,7 @@ fn strings(value: &Value) -> Result<Vec<&str>> {
 fn run(mode: &str, data: &Value) -> Result<Value> {
     match mode {
         "--preflight" => preflight::check(data, false),
-        "--scan" => inventory::scan(data["diagnostics"] == true),
+        "--scan" => inventory::scan(data),
         "--keep-windows" => Ok(keep_windows::detect()?.unwrap_or(Value::Null)),
         "--repo-key" => repository::key(data),
         "--repo-certificate" => repository::certificate(data),

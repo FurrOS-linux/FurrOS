@@ -1,4 +1,64 @@
 {
+    "Проверка NTFS прервалась. Список дисков обновлён.": {
+        "en": "NTFS check interrupted. Disk list refreshed.",
+        "es": "La comprobación de NTFS se interrumpió. Lista de discos actualizada.",
+        "pl": "Przerwano sprawdzanie NTFS. Odświeżono listę dysków.",
+        "de": "NTFS-Prüfung unterbrochen. Laufwerksliste aktualisiert."
+    },
+    "Проверяю NTFS. Это может занять несколько минут.": {
+        "en": "Checking NTFS. This may take a few minutes.",
+        "es": "Comprobando NTFS. Puede tardar unos minutos.",
+        "pl": "Sprawdzam NTFS. Może to potrwać kilka minut.",
+        "de": "NTFS wird geprüft. Dies kann einige Minuten dauern."
+    },
+    "Проверить возможность сжатия NTFS": {
+        "en": "Check if NTFS can be shrunk",
+        "es": "Comprobar si se puede reducir NTFS",
+        "pl": "Sprawdź możliwość zmniejszenia NTFS",
+        "de": "Prüfen, ob NTFS verkleinert werden kann"
+    },
+    "Повторить загрузку": {
+        "en": "Retry download",
+        "es": "Reintentar descarga",
+        "pl": "Ponów pobieranie",
+        "de": "Download wiederholen"
+    },
+    "Продолжить": {
+        "en": "Continue",
+        "es": "Continuar",
+        "pl": "Kontynuuj",
+        "de": "Weiter"
+    },
+    "В Live мало места. Пакеты будут скачаны после разметки. При обрыве сети установку придётся приостановить. Продолжить?": {
+        "en": "Live storage is low. Packages will download after partitioning. A network outage will pause installation. Continue?",
+        "es": "Queda poco espacio en el sistema Live. Los paquetes se descargarán tras particionar. Si se pierde la conexión, la instalación se pausará. ¿Continuar?",
+        "pl": "Mało miejsca w systemie Live. Pakiety zostaną pobrane po podziale dysku. Utrata połączenia wstrzyma instalację. Kontynuować?",
+        "de": "Wenig Platz im Live-System. Pakete werden nach der Partitionierung geladen. Ein Netzausfall unterbricht die Installation. Fortfahren?"
+    },
+    "Скачивание прервалось. Восстанови подключение и повтори загрузку без новой разметки.": {
+        "en": "Download interrupted. Reconnect and retry without repartitioning.",
+        "es": "Se interrumpió la descarga. Vuelve a conectarte y reinténtalo sin volver a particionar.",
+        "pl": "Pobieranie przerwane. Przywróć połączenie i ponów pobieranie bez ponownego podziału dysku.",
+        "de": "Download unterbrochen. Verbindung wiederherstellen und ohne erneute Partitionierung wiederholen."
+    },
+    "Загрузка прервалась после разметки. Система ещё не установлена. Проверь разделы перед повтором.": {
+        "en": "Download stopped after partitioning. The system is not installed yet. Check partitions before retrying.",
+        "es": "La descarga se detuvo tras particionar. El sistema aún no está instalado. Revisa las particiones antes de reintentar.",
+        "pl": "Pobieranie zatrzymano po podziale dysku. System nie jest jeszcze zainstalowany. Sprawdź partycje przed ponowieniem.",
+        "de": "Download nach Partitionierung gestoppt. Das System ist noch nicht installiert. Vor dem nächsten Versuch Partitionen prüfen."
+    },
+    "Установка отменена до изменения разделов.": {
+        "en": "Installation cancelled before any partition changes.",
+        "es": "Instalación cancelada antes de cambiar las particiones.",
+        "pl": "Anulowano instalację przed zmianą partycji.",
+        "de": "Installation vor Änderung der Partitionen abgebrochen."
+    },
+    "Недостаточно места для системы и кэша пакетов. Разметка ещё не менялась.": {
+        "en": "Not enough space for the system and package cache. Partitions are unchanged.",
+        "es": "Falta espacio para el sistema y la caché. No se modificaron las particiones.",
+        "pl": "Brak miejsca na system i pamięć podręczną pakietów. Partycje nie zostały zmienione.",
+        "de": "Zu wenig Platz für System und Paketcache. Die Partitionen sind unverändert."
+    },
     "Репозиторий Ubuntu доступен.": {
         "en": "The Ubuntu repository is reachable.",
         "es": "El repositorio de Ubuntu está disponible.",

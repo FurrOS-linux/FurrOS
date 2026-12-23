@@ -1,20 +1,20 @@
-/* Lapa's School, levels 2 and 3: Velvet (a confident user) and Danyok (the system inside out). 14 chapters each. */
+/* Lapa's School, levels 2 and 3: Pixie (a confident user) and Danyok (the system inside out). 14 chapters each. */
 Object.assign(window.CONTENT.de.ui, {
   levelsTitle: "Stufen", level: "Stufe",
-  levelsIntro: "Drei Lehrer, jeder schwieriger als der vorige. Lapa bringt dir bei, in FurrOS zu leben, Velvet, das System sicher zu beherrschen, Danyok, es bis zur letzten Schraube zu zerlegen.",
-  lvl_lapa: "Lapa", lvl_pixie: "Velvet", lvl_danyok: "Danyok",
+  levelsIntro: "Drei Lehrer, jeder schwieriger als der vorige. Lapa bringt dir bei, in FurrOS zu leben, Pixie, das System sicher zu beherrschen, Danyok, es bis zur letzten Schraube zu zerlegen.",
+  lvl_lapa: "Lapa", lvl_pixie: "Pixie", lvl_danyok: "Danyok",
   diff_lapa: "Einsteiger", diff_pixie: "sicherer Anwender", diff_danyok: "Systemmeister",
   lvlIntro_lapa: "Der Desktop, Dateien, Terminal, Programme, Spiele und Erste Hilfe.",
   lvlIntro_pixie: "Pipes, Prozesse, Dienste, Datenträger, Netzwerk, SSH, das AUR und eigene Skripte.",
   lvlIntro_danyok: "Boot, Kernel, Btrfs, eigene Dienste, Container, VMs, Verschlüsselung und knallharte Reparaturen.",
-  lvlHello_lapa: "Lapas Stufe 🐾", lvlHello_pixie: "Yo, ich bin Velvet. Jetzt unterrichte ich 🖤", lvlHello_danyok: "Hey. Ich bin Danyok, und ich habe eine Zitrone 🍋",
+  lvlHello_lapa: "Lapas Stufe 🐾", lvlHello_pixie: "Yo, ich bin Pixie. Jetzt unterrichte ich 🖤", lvlHello_danyok: "Hey. Ich bin Danyok, und ich habe eine Zitrone 🍋",
   lvlText_lapa: "Die Grundlagen: wie du in FurrOS ohne Angst lebst. Fang hier an, wenn Linux neu für dich ist.",
   lvlText_pixie: "Lapa hat dir beigebracht, das Terminal nicht zu fürchten. Ich bringe dir bei, es zu beherrschen: Befehle verketten, alles finden, Prozesse und Dienste verwalten, per SSH auf andere Computer springen und eigene Skripte schreiben. Es wird etwas schwieriger, aber danach schaffst du in einer Minute, was früher eine Stunde gedauert hat.",
   lvlText_danyok: "Die letzte Stufe. Wir gehen ins Innere: wie das System bootet, was der Kernel tut, wie Btrfs und systemd funktionieren, wie man ein eigenes Paket baut, einen Container und eine VM startet, einen Datenträger verschlüsselt und das System von den Toten erweckt. Lass dir Zeit und probiere Dinge in einer VM oder mit einem frischen Snapshot aus.",
   lvlFirst: "Wir empfehlen, zuerst die Stufe „{0}“ abzuschließen. Aber wenn du dich sicher fühlst, leg einfach los.",
-  says_pixie: "Velvet sagt", says_danyok: "Danyok sagt",
+  says_pixie: "Pixie sagt", says_danyok: "Danyok sagt",
   nextLevel: "Weiter: {0}",
-  diplomaTitle_pixie: "Velvets Diplom 🎓", diplomaText_pixie: "Du hast die Stufe des sicheren Anwenders abgeschlossen: Pipes, Prozesse, Dienste, Datenträger, Netzwerk, SSH, das AUR und Skripte. Das Terminal arbeitet jetzt für dich, nicht umgekehrt. Velvet ist zufrieden 🖤",
+  diplomaTitle_pixie: "Pixies Diplom 🎓", diplomaText_pixie: "Du hast die Stufe des sicheren Anwenders abgeschlossen: Pipes, Prozesse, Dienste, Datenträger, Netzwerk, SSH, das AUR und Skripte. Das Terminal arbeitet jetzt für dich, nicht umgekehrt. Pixie ist zufrieden 🖤",
   diplomaTitle_danyok: "Danyoks Diplom 🎓🍋", diplomaText_danyok: "Du hast alle drei Stufen von Lapas Schule abgeschlossen. Boot, Kernel, Btrfs, systemd, Pakete, Container, Verschlüsselung und Reparaturen gehören jetzt dir. Du bist offiziell ein FurrOS-Meister. Nimm eine Zitrone 🍋",
 });
 
@@ -129,7 +129,7 @@ window.CONTENT.de.levels = {
           { cmd: "diff -u old.conf new.conf", note: "Wie sich zwei Dateien unterscheiden: - entfernt, + hinzugefügt." },
           { cmd: "sed -i 's/alt/neu/g' datei.txt", noRun: true, note: "Überall in der Datei ersetzen. Ohne -i zeigt es nur das Ergebnis und lässt die Datei in Ruhe." },
           { warn: "sed -i bearbeitet die Datei sofort. Bevor du Systemkonfigurationen anfasst, mach eine Kopie: <code>sudo cp datei datei.bak</code>." },
-          { say: "Velvets Trick: <code>sed</code> ohne <code>-i</code> ist eine Vorschau. Ich schaue erst, dann kommt -i dazu. Nicht eine kaputte Konfiguration, schnurr 🖤" },
+          { say: "Pixies Trick: <code>sed</code> ohne <code>-i</code> ist eine Vorschau. Ich schaue erst, dann kommt -i dazu. Nicht eine kaputte Konfiguration, schnurr 🖤" },
         ] },
       ],
       quiz: [
@@ -388,12 +388,12 @@ window.CONTENT.de.levels = {
     },
     {
       id: "p-script", mood: "wave", badge: "⚡ Skripter", title: "Deine eigenen Skripte",
-      intro: "Shebang, Variablen, Bedingungen, Schleifen, Argumente und Velvets Abschluss.",
+      intro: "Shebang, Variablen, Bedingungen, Schleifen, Argumente und Pixies Abschluss.",
       lessons: [
         { title: "Dein erstes Skript", blocks: [
           { p: "Ein Skript ist eine Textdatei voller Befehle. Die erste Zeile (der <b>Shebang</b>) legt fest, was es ausführt:" },
           { cmd: "#!/bin/bash\nset -euo pipefail\nname=${1:-Freund}\necho \"Hallo, $name! Heute ist $(date +%A)\"", noRun: true, note: "set -euo pipefail: beim ersten Fehler anhalten. $1 ist das erste Argument, :-Freund ein Standardwert. $(…) fügt die Ausgabe eines Befehls ein." },
-          { cmd: "nano ~/.local/bin/hello && chmod +x ~/.local/bin/hello", note: "Erstelle das Skript und mache es ausführbar. Dann einfach: hello Velvet" },
+          { cmd: "nano ~/.local/bin/hello && chmod +x ~/.local/bin/hello", note: "Erstelle das Skript und mache es ausführbar. Dann einfach: hello Pixie" },
         ] },
         { title: "Bedingungen und Schleifen", blocks: [
           { cmd: "if [ -f ~/.bashrc ]; then\n  echo \"bashrc ist da\"\nelse\n  echo \"keine bashrc\"\nfi", noRun: true, note: "-f Datei existiert, -d Ordner, -z leere Zeichenkette. Die Leerzeichen innerhalb von [ ] sind Pflicht!" },
@@ -772,7 +772,7 @@ window.CONTENT.de.levels = {
             "Das <b>Arch-Wiki</b> wird von Nutzern wie dir geschrieben. Etwas Falsches gefunden? Korrigiere es — das beste Geschenk an die Linux-Welt.",
             "Hilf Neulingen im Chat: Einem anderen etwas zu erklären ist der beste Weg, es selbst zu verstehen.",
           ] },
-          { say: "Das war's. Drei Lehrer, zweiundvierzig Kapitel. Du bist vom „Was ist ein Terminal“ bis zu chroot und eigenen Paketen gekommen. Lapa ist stolz, Velvet ist zufrieden, und von mir — eine Zitrone. Die hast du dir verdient 🍋🎓" },
+          { say: "Das war's. Drei Lehrer, zweiundvierzig Kapitel. Du bist vom „Was ist ein Terminal“ bis zu chroot und eigenen Paketen gekommen. Lapa ist stolz, Pixie ist zufrieden, und von mir — eine Zitrone. Die hast du dir verdient 🍋🎓" },
         ] },
       ],
       quiz: [

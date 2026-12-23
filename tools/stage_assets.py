@@ -25,7 +25,7 @@ for d in (SHARE / "lapa", SHARE / "thumbs", SHARE / "previews", BG, ROOT / "usr/
 
 # wallpapers: plain files for every desktop + Plasma wallpaper packages
 for p in sorted(BRAND.glob("furros-*.png")):
-    if p.name.startswith(("furros-logo", "furros-lockup")) or p.stem in (
+    if p.name.startswith(("furros-logo", "furros-lockup", "furros-velvet")) or p.stem in (
             "furros-pitbull-terrier", "furros-just-be-competent", "furros-bothered"):
         continue  # these became animated wallpapers
     shutil.copy2(p, BG / p.name)
@@ -56,6 +56,8 @@ for p in (BRAND / "lapa").glob("*.png"):
 for d in (SHARE / "avatars", SHARE / "mascot", ROOT / "usr/share/plasma/avatars", ROOT / "usr/share/pixmaps/faces"):
     d.mkdir(parents=True, exist_ok=True)
 for p in (BRAND / "avatars").glob("furros-*.png"):
+    if p.name == "furros-velvet.png":
+        continue
     for d in (SHARE / "avatars", ROOT / "usr/share/plasma/avatars", ROOT / "usr/share/pixmaps/faces"):
         shutil.copy2(p, d / p.name)
 shutil.copy2(BRAND.parent / "src/academy/web/img/danyok.png", SHARE / "mascot" / "mascot-small.png")

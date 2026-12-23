@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""FurrOS Downloader — the window. Lapa, Velvet and Danyok walk the person through downloading the FurrOS ISO:
-a short intro scene, the download with a paw-print progress bar and Velvet's tips, Danyok gluing the parts together,
+"""FurrOS Downloader — the window. Lapa, Pixie and Danyok walk the person through downloading the FurrOS ISO:
+a short intro scene, the download with a paw-print progress bar and Pixie's tips, Danyok gluing the parts together,
 the check, and a little celebration. It can write a verified ISO to USB on Linux and Windows.
 
     python3 furros_downloader_gui.py              the latest public build
@@ -897,20 +897,20 @@ class IntroPage(Page):
     """The opening scene: the three of them pop in one after another and introduce themselves."""
 
     BEATS = [
-        ("lapa", "lapa-wave.png", "Лапа", "Lapa", "Привет! Я Лапа 🐾 Сейчас мы вместе скачаем FurrOS — это быстрее, чем кажется!",
+        ("lapa", "lapa-wave-ny.png", "Лапа", "Lapa", "Привет! Я Лапа 🐾 Сейчас мы вместе скачаем FurrOS — это быстрее, чем кажется!",
          "Hi! I'm Lapa 🐾 We're going to download FurrOS together — it's quicker than it looks!"),
-        ("pixie", None, "Велвет", "Velvet", "А я Велвет. Пока всё качается, буду рассказывать интересное. Ну, или просто посижу рядом.",
-         "And I'm Velvet. While it downloads I'll tell you cool stuff. Or just hang out here."),
+        ("pixie", None, "Пикси", "Pixie", "А я Пикси. Пока всё качается, буду рассказывать интересное. Ну, или просто посижу рядом.",
+         "And I'm Pixie. While it downloads I'll tell you cool stuff. Or just hang out here."),
         ("danyok", None, "Данёк", "Danyok", "А я склею кусочки образа в один. С лимоном получается быстрее, проверено 🍋",
          "And I'll glue the image pieces into one. It's faster with a lemon, tested 🍋"),
-        ("lapa", "lapa-heart.png", "Лапа", "Lapa", "Ну что, поехали? Жми, когда будешь готов!",
+        ("lapa", "lapa-heart-ny.png", "Лапа", "Lapa", "Ну что, поехали? Жми, когда будешь готов!",
          "So, shall we? Click when you're ready!"),
     ]
 
     def __init__(self, win):
         super().__init__(win)
-        self.lapa = Actor("lapa-wave.png", 330, self)
-        self.pixie = Actor("pixie.png", 150, self, head=0.23)
+        self.lapa = Actor("lapa-wave-ny.png", 330, self)
+        self.pixie = Actor("pixie.png", 100, self, head=0.23)
         self.danyok = Actor("danyok.png", 250, self, flip=True, head=0.62)
         for a in (self.lapa, self.pixie, self.danyok):
             a.hide()
@@ -1009,7 +1009,7 @@ class EditionCheck(QCheckBox):
 class SetupPage(Page):
     def __init__(self, win):
         super().__init__(win)
-        self.lapa = Actor("lapa-hoodie.png", 300, self)
+        self.lapa = Actor("lapa-hoodie-ny.png", 300, self)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(56, 46, 56, 40)
         self.title = label("FurrOS 1.0", "title")
@@ -1465,8 +1465,8 @@ class DownloadPage(Page):
         self.scene = QWidget(self)
         self.scene.setMinimumSize(0, 0)
         outer.addWidget(self.scene, 1)
-        self.lapa = Actor("lapa-timer.png", 210, self.scene)
-        self.pixie = Actor("pixie.png", 120, self.scene, head=0.23)
+        self.lapa = Actor("lapa-timer-ny.png", 210, self.scene)
+        self.pixie = Actor("pixie.png", 80, self.scene, head=0.23)
         self.danyok = Actor("danyok.png", 200, self.scene, flip=True, head=0.62)
         self.danyok.hide()
         self.disc = DiscMerge(self.scene)
@@ -1514,7 +1514,7 @@ class DownloadPage(Page):
             self.tip.hide()
 
     def spots(self):
-        """The cast in one row on the floor: Velvet on the left, the disc, Danyok, Lapa on the right."""
+        """The cast in one row on the floor: Pixie on the left, the disc, Danyok, Lapa on the right."""
         h, w = self.scene.height(), self.scene.width()
         return dict(pixie=QPoint(30, h - self.pixie.height() - 24),
                     disc=QPoint(int(w * 0.30), h - self.disc.height() - 60),
@@ -1533,7 +1533,7 @@ class DownloadPage(Page):
         self.note.setText("")
         self.info.setText(T("Подключаюсь…", "Connecting…"))
         self.stage.setText(self.download_title)
-        self.lapa.set_image("lapa-timer.png")
+        self.lapa.set_image("lapa-timer-ny.png")
         self.danyok.hide()
         self.disc.hide()
         sp = self.spots()
@@ -1549,7 +1549,7 @@ class DownloadPage(Page):
             return
         ru, en = self.tips.pop(0)
         self.tips.append((ru, en))
-        self.say_tip(self.pixie, T("Велвет", "Velvet"), T(ru, en), "pixie")
+        self.say_tip(self.pixie, T("Пикси", "Pixie"), T(ru, en), "pixie")
         self.pixie.hop(18)
 
     def on_progress(self, stage, done, total, speed):
@@ -1578,10 +1578,10 @@ class DownloadPage(Page):
             self.note.clear()
         if stage == "download":
             self.stage.setText(self.download_title)
-            self.lapa.set_image("lapa-timer.png")
+            self.lapa.set_image("lapa-timer-ny.png")
         elif stage == "join":
             self.stage.setText(T("Данёк склеивает части в один ISO", "Danyok is gluing the parts into one ISO"))
-            self.lapa.set_image("lapa-heart.png")
+            self.lapa.set_image("lapa-heart-ny.png")
             self.tip.hide()
             sp = self.spots()
             self.lapa.place(sp["lapa"])  # the new pose has another height: keep her on the floor
@@ -1593,13 +1593,13 @@ class DownloadPage(Page):
         elif stage == "check":
             self.stage.setText(T("Проверяю ISO перед записью", "Checking the ISO before writing") if self.win.usb_writing
                                else T("Проверяю, что всё скачалось без ошибок", "Checking that everything arrived intact"))
-            self.lapa.set_image("lapa-sip.png")
+            self.lapa.set_image("lapa-sip-ny.png")
             self.lapa.place(self.spots()["lapa"])
             self.tip.hide()
             self.disc.set_value(1.0)
         elif stage == "write":
             self.stage.setText(T("Записываю на флешку — не вынимай её", "Writing to the stick — don't unplug it"))
-            self.lapa.set_image("lapa-timer.png")
+            self.lapa.set_image("lapa-timer-ny.png")
             self.lapa.place(self.spots()["lapa"])
         elif stage == "verify-usb":
             self.stage.setText(T("Проверяю записанную флешку", "Verifying the written USB stick"))
@@ -1807,7 +1807,7 @@ class DonePage(Page):
         outer.addLayout(row)
         self.adapt_row(row, centered=True)
         self.actions = row
-        self.actors = [Actor("lapa-wave.png", 250, self), Actor("pixie.png", 120, self, head=0.23), Actor("danyok.png", 210, self)]
+        self.actors = [Actor("lapa-wave-ny.png", 250, self), Actor("pixie.png", 80, self, head=0.23), Actor("danyok.png", 210, self)]
         for a in self.actors:
             a.hide()
         self.confetti = Confetti(self)
@@ -2153,7 +2153,7 @@ class LangPage(Page):
             if code == LANG:
                 glow(b)
         outer.addStretch()
-        self.lapa = Actor("lapa-wave.png", 360, self)
+        self.lapa = Actor("lapa-wave-ny.png", 360, self)
 
     def resizeEvent(self, _):
         self.lapa.move(self.width() - self.lapa.width() - 70, self.height() - self.lapa.height() - 20)

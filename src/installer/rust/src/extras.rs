@@ -15,6 +15,34 @@ pub struct Questions<'a> {
     pub input: &'a mut dyn BufRead,
 }
 impl Questions<'_> {
+    // A skip response from an older frontend must never authorize disk writes.
+    pub fn confirm_download(
+        &mut self,
+        out: &mut impl Write,
+        action: &str,
+        detail: &str,
+    ) -> Result<()> {
+        if !self.interactive {
+            return Err("interactive download confirmation unavailable");
+        }
+        let prompt = json!({"title":"Arch Lite","detail":detail,"action":action});
+        writeln!(out, "@@C {prompt}")
+            .and_then(|_| out.flush())
+            .map_err(|_| "cannot request download confirmation")?;
+        let mut answer = String::new();
+        Read::take(&mut *self.input, 32)
+            .read_line(&mut answer)
+            .map_err(|_| "missing download confirmation")?;
+        if answer.trim() != action {
+            return Err(if action == "retry" {
+                "download stopped after partitioning"
+            } else {
+                "download cancelled before partitioning"
+            });
+        }
+        Ok(())
+    }
+
     pub fn skip(&mut self, report: &mut impl Write, title: &str, detail: &str) -> Result<()> {
         if self.interactive {
             let prompt = json!({"title":title,"detail":detail});

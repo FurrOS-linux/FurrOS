@@ -12,6 +12,8 @@ mod feedback;
 mod launch;
 mod live_tools;
 mod model;
+mod motion;
+use motion::Ripple;
 mod pages;
 mod partition_map;
 mod process;
@@ -99,6 +101,7 @@ struct Capture {
 
 struct Wizard {
     startup_window: skin::StartupWindow,
+    page_fade: motion::PageFade,
     capture: Option<Capture>,
     preferred_zoom: f32,
     applied_zoom: f32,
@@ -149,6 +152,7 @@ impl Wizard {
         }
         let mut wizard = Self {
             startup_window: Default::default(),
+            page_fade: Default::default(),
             capture: None,
             preferred_zoom: ctx.zoom_factor(),
             applied_zoom: ctx.zoom_factor(),
@@ -502,7 +506,15 @@ fn main() -> eframe::Result {
             PathBuf::from(&a[2]),
         )
     });
-    let dry = capture.is_some()
+    // Jump to a design preview without ever selecting a real disk or invoking an installation.
+    let preview = args
+        .windows(2)
+        .find(|a| a[0] == "--preview")
+        .map(|a| a[1].parse::<usize>().unwrap_or_default().min(11));
+    let manual = args.iter().any(|a| a == "--manual-preview");
+    let dry = args.iter().any(|a| a == "--preview")
+        || manual
+        || capture.is_some()
         || args.iter().any(|a| a == "--dry-run")
         || !cfg!(target_os = "linux")
         || (!Path::new("/run/archiso").is_dir() && !ubuntu());
@@ -539,11 +551,21 @@ fn main() -> eframe::Result {
         opts,
         Box::new(move |cc| {
             let mut app = Wizard::new(&cc.egui_ctx, dry, lang);
-            if let Some((page, path)) = capture {
+            if let Some(page) = capture
+                .as_ref()
+                .map(|(page, _)| *page)
+                .or(preview)
+                .or_else(|| manual.then_some(4))
+            {
                 app.offline_available = page != 0;
                 app.f.edition(false);
                 app.f.disk = "/dev/vda".into();
                 app.f.mode = "whole".into();
+                if manual {
+                    app.f.mode = "manual".into();
+                    app.f.esp = "/dev/vda1".into();
+                    app.f.root = "/dev/vda3".into();
+                }
                 if page == 9 {
                     app.f.username = "furqa".into();
                     app.f.fullname = "Furry".into();
@@ -557,7 +579,7 @@ fn main() -> eframe::Result {
                     app.status = tr(lang, s(&cat()["steps"][3][1])).into();
                 }
                 app.page = page;
-                app.capture = Some(Capture { path, frames: 0 });
+                app.capture = capture.map(|(_, path)| Capture { path, frames: 0 });
             }
             Ok(Box::new(app))
         }),

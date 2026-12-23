@@ -57,6 +57,59 @@ impl Targets {
         id.size = new;
         Ok(next)
     }
+    pub fn check_space(&self, p: &Value, cache: u64) -> Result<()> {
+        let size = |key: &str| {
+            self.0
+                .get(p[key].as_str().ok_or("missing device")?)
+                .map(|id| id.size)
+                .ok_or("missing disk identity")
+        };
+        let btrfs = p["filesystem"] == "btrfs";
+        let capacity = match p["mode"].as_str() {
+            Some("whole") => size("disk")?.saturating_sub((1 << 30) + (2 << 20)),
+            Some("manual") => size("root_part")?,
+            Some("alongside") => {
+                let allocation = if !p["shrink"].is_null() {
+                    p["shrink"]["bytes"].as_u64()
+                } else if let Some(n) = p["allocation_bytes"].as_u64() {
+                    Some(n)
+                } else {
+                    probe::free(&p["disk"])?["bytes"].as_u64()
+                }
+                .ok_or("missing free space")?;
+                allocation.saturating_sub(if btrfs && p["encrypt"] != true {
+                    0
+                } else {
+                    1 << 30
+                })
+            }
+            _ => return Err("invalid installation mode"),
+        };
+        let key = if p["offline"] == true {
+            "live_apps"
+        } else {
+            "apps"
+        };
+        let apps = p.get(key).map(strings).transpose()?.unwrap_or_default();
+        let swap = if p["swap"] == "file" {
+            p["swap_size_mb"].as_u64().unwrap_or(4096)
+        } else {
+            0
+        };
+        let mib = crate::space::estimate_mib(
+            &crate::preflight::CATALOG,
+            crate::ubuntu::active(),
+            p["desktop"].as_str().ok_or("missing desktop")?,
+            &apps,
+            btrfs,
+            swap,
+        );
+        if !crate::space::fits(capacity, mib, cache) {
+            return Err("estimated installation exceeds target before partitioning");
+        }
+        Ok(())
+    }
+
     pub fn whole(&self, disk: &str, uefi: bool) -> Result<Value> {
         let id = self.0.get(disk).ok_or("missing disk identity")?;
         if id.kind != "disk" || id.size < super::disk::MIN {
@@ -160,6 +213,17 @@ mod tests {
             .unwrap()
             .0
             .is_empty());
+    }
+    #[test]
+    fn alongside_estimate_reserves_boot_and_cache() {
+        let mut p = json!({"mode":"alongside","filesystem":"ext4","desktop":"xfce","allocation_bytes":20u64<<30});
+        let t = Targets::default();
+        assert!(t.check_space(&p, 0).is_ok());
+        assert!(t.check_space(&p, 13 << 30).is_err());
+        p["filesystem"] = json!("btrfs");
+        assert!(t.check_space(&p, 13 << 30).is_ok());
+        p["encrypt"] = json!(true);
+        assert!(t.check_space(&p, 13 << 30).is_err());
     }
     #[test]
     fn confirmation_matches_only_original_partition() {

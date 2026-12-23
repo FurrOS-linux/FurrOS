@@ -347,17 +347,24 @@ def dalmatian_bg(w, h, seed=1):
 
 def lapa_assets():
     folder = ART / "lapa"
-    if not folder.exists():
-        return
+    seasonal = REPO / "profile/airootfs/usr/share/furros/lapa"
     mdir = OUT / "lapa"
     mdir.mkdir(exist_ok=True)
     for i, (pose, fname) in enumerate(LAPA_POSES.items()):
         src = folder / fname
-        if not src.exists():
+        ny = seasonal / f"lapa-{pose}-ny.png"
+        if pose != "grr" and ny.is_file():
+            # These stickers already have their outline. Keep the existing wallpaper framing.
+            st = Image.open(ny).convert("RGBA")
+            cut_bottom = True
+        elif src.exists():
+            cut = cutout(src)
+            st = sticker(cut)
+            st.save(mdir / f"lapa-{pose}.png")
+            cut_bottom = (cut.getchannel("A").crop((0, cut.height - 1, cut.width, cut.height)).histogram()[255]
+                          > cut.width * 0.2)
+        else:
             continue
-        cut = cutout(src)
-        st = sticker(cut)
-        st.save(mdir / f"lapa-{pose}.png")
         small = st.copy()
         small.thumbnail((520, 520), Image.LANCZOS)
         small.save(mdir / f"lapa-{pose}-small.png")
@@ -365,8 +372,6 @@ def lapa_assets():
         # art cut off at the bottom of the drawing sits lower so its straight edge stays off screen
         w, h = 1920, 1080
         bg = dalmatian_bg(w, h, seed=i + 3)
-        cut_bottom = (cut.getchannel("A").crop((0, cut.height - 1, cut.width, cut.height)).histogram()[255]
-                      > cut.width * 0.2)
         k = min(w * 0.5 / st.width, h * (1.04 if cut_bottom else 0.92) / st.height)
         s = st.resize((round(st.width * k), round(st.height * k)), Image.LANCZOS)
         rot = s.rotate(-3 if i % 2 else 3, expand=True, resample=Image.BICUBIC)
@@ -417,15 +422,8 @@ if __name__ == "__main__":
     icons()
     wall_default()
     wall_pink()
-    thumbs = {
-        "yt_wP_7-zq_zio.jpg": "furros-just-be-competent",
-        "yt_xjqfhoIGWSE.jpg": "furros-pitbull-terrier",
-        "yt_sTMv_SLr0eg.jpg": "furros-bothered",
-    }
-    for src, name in thumbs.items():
-        wall_from_thumb(ART / src, name)
-    # any extra art the user drops into art/taro becomes a wallpaper too
     lapa_assets()
+    # any extra art the user drops into art/taro becomes a wallpaper too
     for folder in ("taro",):
         files = sorted((ART / folder).glob("*.*")) if (ART / folder).exists() else []
         for i, p in enumerate(files):

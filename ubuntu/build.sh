@@ -156,6 +156,13 @@ log "Overlaying FurrOS branding, themes, wallpapers, and applications..."
 cp -rT "$SRC/profile/airootfs" "$AIR"
 mkdir -p "$AIR/usr/lib/furros"
 cp -rT "$SRC/ubuntu/overlay" "$AIR"
+# Keep the boot chime separate from the desktop sound theme's login and logout events.
+sounds="$AIR/usr/share/sounds/furros/stereo"
+test -s "$sounds/boot.ogg"
+for event in desktop-login desktop-logout; do
+    test -s "$sounds/$event.ogg"
+    ln -sf "$event.ogg" "$sounds/$event.oga"
+done
 bash "$SRC/ubuntu/stage-xfce-theme.sh" "$AIR"
 python3 "$SRC/tools/stage_update_center.py" "$AIR"
 rm -f "$AIR/usr/share/furros/previews/deepin.png" "$AIR/usr/local/bin/furros-dde-wm-guard" \
@@ -196,6 +203,7 @@ done
 sed -i 's/sudo pacman -Sc/sudo apt clean/g' "$AIR/usr/lib/furros/academy/furros_lapa.py"
 test -s "$AIR/usr/lib/furros/drivers/furros_hw.py"
 cp -r "$SRC/src/wallpapers" "$AIR/usr/lib/furros/wallpapers"
+install -m 0644 -t "$AIR/usr/lib/furros/wallpapers" "$SRC/tools/furros_data/catalog.py" "$SRC/tools/furros_data/profile_config.py"
 find "$AIR/usr/lib/furros" -name __pycache__ -prune -exec rm -rf {} +
 
 chmod 755 "$AIR"/usr/local/bin/furros-* "$AIR"/etc/grub.d/*furros* \
@@ -234,7 +242,17 @@ EOF
 # Optional animated wallpapers & prebuilt packages (guarded so third-party builds never fail when absent)
 mkdir -p "$AIR/usr/share/backgrounds/furros/animated" "$AIR/usr/share/furros/pkgs"
 if compgen -G "/root/videos/out/anim-*" >/dev/null; then
-    cp /root/videos/out/anim-* "$AIR/usr/share/backgrounds/furros/animated/"
+    PYTHONPATH="$SRC/tools/furros_data" python3 -B - /root/videos/out "$AIR/usr/share/backgrounds/furros/animated" <<'EOF'
+import shutil
+import sys
+from pathlib import Path
+from catalog import ANIMATED_STEMS
+
+source, target = map(Path, sys.argv[1:])
+for asset in source.glob("anim-*"):
+    if asset.stem in ANIMATED_STEMS and asset.suffix in (".png", ".mp4"):
+        shutil.copy(asset, target)
+EOF
 else
     log "NOTE: /root/videos/out not present — shipping static FurrOS wallpapers only"
 fi

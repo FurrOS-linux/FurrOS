@@ -56,6 +56,9 @@ pub fn button(ui: &mut egui::Ui, label: &str, w: f32, color: Color, enabled: boo
         14,
         true,
     );
+    if enabled {
+        motion::paint(ui, &response, rect.shrink(3.), 11., fg);
+    }
     let label = ui.painter().layout(label.into(), bold(15.), fg, w - 12.);
     ui.painter()
         .galley(rect.center() - label.size() * 0.5, label, fg);
@@ -235,6 +238,7 @@ impl Wizard {
                 bottom: 3,
             }))
             .show(ctx, |ui| {
+                self.page_fade.apply(ui, page, self.capture.is_some());
                 let key = if page == 11 && !self.error.is_empty() {
                     "Установка остановлена"
                 } else {
@@ -338,7 +342,7 @@ impl Wizard {
             );
             self.fit_image(
                 ui,
-                "lapa/lapa-wave.png",
+                "lapa/lapa-wave-ny.png",
                 area.shrink2(vec2(0., ((area.height() - 430.) / 2.).max(0.))),
             );
         }
@@ -374,6 +378,7 @@ impl Wizard {
             ui.colored_label(WARN,tr(l,"Установка прервалась. Проверь существующие разделы перед повтором. Пароли и выбор диска не сохранялись."));
             if ui
                 .button(tr(l, "Восстановить выбор программ и рабочего стола"))
+                .ripple(ui)
                 .clicked()
             {
                 self.f = self.recover.take().unwrap();

@@ -224,8 +224,14 @@ fn format(p: &Value, layout: &Value, targets: &Targets, dry: bool) -> Result<Vol
             }
         }
     }
+    // Do not remove any signature until the complete recipe and all targets pass.
     if p["mode"] == "manual" {
-        super::recovery::begin(false)?;
+        let root = device(&layout["root"])?;
+        targets.verify()?;
+        shared::begin_manual(
+            || super::recovery::begin(false),
+            || run(&["wipefs", "-af", root], None),
+        )?;
     }
     apply_recipe(p, &recipe, &mut guard.crypt, &mut guard.mounted, run)?;
     #[cfg(target_os = "linux")]

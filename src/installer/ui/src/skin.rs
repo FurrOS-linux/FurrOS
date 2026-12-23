@@ -92,6 +92,18 @@ pub const MAROON: Color = Color::from_rgb(120, 28, 44);
 
 pub fn fonts(ctx: &egui::Context) {
     let mut defs = egui::FontDefinitions::default();
+    // The bundled egui fonts lack U+1FAEA in the wallpaper picker and summary.
+    let symbols = include_bytes!(
+        "../../../../profile/airootfs/usr/share/fonts/furros/FurrOSSymbols.ttf"
+    );
+    defs.font_data.insert(
+        "FurrOS Symbols".into(),
+        egui::FontData::from_static(symbols).into(),
+    );
+    defs.families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .push("FurrOS Symbols".into());
     for (name, data) in [
         ("Nunito", &include_bytes!("../resources/Nunito-400.ttf")[..]),
         (
@@ -136,6 +148,9 @@ pub fn style(ctx: &egui::Context) {
     v.widgets.active.fg_stroke = egui::Stroke::new(2_f32, AQUA);
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
+        if std::env::var("FURROS_REDUCED_MOTION").as_deref() == Ok("1") {
+            s.animation_time = 0.;
+        }
         s.spacing.item_spacing = Vec2::new(10., 10.);
         s.spacing.button_padding = Vec2::new(14., 8.);
         s.spacing.interact_size.y = 32.;
