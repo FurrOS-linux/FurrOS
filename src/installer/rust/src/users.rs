@@ -5,8 +5,6 @@ use super::{
     json, system, Result, Value,
 };
 
-const MIN_PASSWORD: usize = 8;
-
 fn templates(desktop: &str) -> Result<&'static [&'static str]> {
     Ok(match desktop {
         "hyprland" => &["hypr/hyprland.lua", "waybar/config.jsonc"],
@@ -26,9 +24,12 @@ fn templates(desktop: &str) -> Result<&'static [&'static str]> {
     })
 }
 
-fn password(value: &Value) -> Result<&str> {
+pub(super) fn password(value: &Value) -> Result<&str> {
     let password = value.as_str().ok_or("missing account password")?;
-    if password.chars().count() < MIN_PASSWORD || password.contains(['\0', '\n', '\r']) {
+    let minimum = super::preflight::CATALOG["min_password"]
+        .as_u64()
+        .ok_or("password policy missing")? as usize;
+    if password.chars().count() < minimum || password.contains(['\0', '\n', '\r']) {
         return Err("invalid account password");
     }
     Ok(password)
@@ -339,8 +340,12 @@ mod tests {
 
     #[test]
     fn username_and_account_password_are_validated() {
+        let mut p = request();
+        p["password"] = json!("1234");
+        assert!(create(&p).is_ok());
         for (field, invalid) in [
-            ("password", json!("short")),
+            ("password", json!("123")),
+            ("password", json!("кот")),
             ("password", json!("a-password\nroot:value")),
             ("password", json!("a-password\rroot:value")),
             ("password", json!("a-password\0suffix")),

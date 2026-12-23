@@ -987,7 +987,7 @@ impl Wizard {
                     );
                     c[0].add_space(21.);
                     let n = f.password.chars().count();
-                    let minimum = cat()["min_password"].as_u64().unwrap_or(8) as usize;
+                    let minimum = min_password();
                     let w = c[0].available_width();
                     let (bar, _) =
                         c[0].allocate_exact_size(egui::vec2(w, 13.), egui::Sense::hover());
@@ -1002,7 +1002,11 @@ impl Wizard {
                         c[1].colored_label(WARN, tr(l, "Пароли не совпадают"));
                     }
                     if n > 0 && n < minimum {
-                        c[0].colored_label(WARN, tr(l, "Пароль не короче 8 символов"));
+                        c[0].colored_label(
+                            WARN,
+                            tr(l, "Пароль не короче {0} символов")
+                                .replace("{0}", &minimum.to_string()),
+                        );
                     }
                 });
                 ui.columns(2, |c| {

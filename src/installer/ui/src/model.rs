@@ -15,6 +15,11 @@ pub fn s(v: &Value) -> &str {
 pub fn rows(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
+pub fn min_password() -> usize {
+    cat()["min_password"]
+        .as_u64()
+        .expect("password policy missing") as usize
+}
 pub fn select(list: &mut Vec<String>, id: &str, yes: bool) {
     list.retain(|i| i != id);
     if yes {
@@ -413,7 +418,7 @@ impl Form {
                 .enumerate()
                 .all(|(i, b)| b.is_ascii_alphanumeric() || (i > 0 && b == b'-'))
             && self.password == self.again
-            && self.password.chars().count() >= cat()["min_password"].as_u64().unwrap_or(8) as usize
+            && self.password.chars().count() >= min_password()
             && !self.password.contains(['\n', '\r', '\0'])
     }
     pub fn plan(&self, disks: &[Value], uefi: bool) -> Option<Value> {
@@ -502,6 +507,23 @@ mod tests {
         f.typed = f.disk.clone();
         f
     }
+    #[test]
+    fn account_password_requires_four_matching_characters() {
+        let mut f = ready();
+        for (password, valid) in [
+            ("123", false),
+            ("кот", false),
+            ("1234", true),
+            ("котя", true),
+        ] {
+            f.password = password.into();
+            f.again = f.password.clone();
+            assert_eq!(f.account_valid(), valid);
+        }
+        f.again = "1234".into();
+        assert!(!f.account_valid());
+    }
+
     #[test]
     fn estimate_tracks_selected_options_and_counts_each_bundle_once() {
         let mut f = ready();

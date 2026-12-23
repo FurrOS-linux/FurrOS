@@ -43,15 +43,7 @@ pub fn check(p: &Value, dry: bool) -> Result<Value> {
     system::account(
         &json!({"username":p["username"],"fullname":p.get("fullname").unwrap_or(&p["username"]),"lock_root":p.get("lock_root").unwrap_or(&Value::Bool(true))}),
     )?;
-    let password = p["password"].as_str().ok_or("missing password")?;
-    if password.chars().count()
-        < CATALOG["min_password"]
-            .as_u64()
-            .ok_or("password policy missing")? as usize
-        || password.contains(['\n', '\r', '\0'])
-    {
-        return Err("invalid password");
-    }
+    super::users::password(&p["password"])?;
     if p["encrypt"] == true {
         let pass = p["encrypt_password"]
             .as_str()
@@ -133,13 +125,23 @@ mod tests {
         }
     }
     #[test]
+    fn account_password_requires_four_characters() {
+        let mut p = sample();
+        p["password"] = json!("кот");
+        assert!(check(&p, true).is_err());
+        p["password"] = json!("котя");
+        assert!(check(&p, true).is_ok());
+    }
+    #[test]
     fn encryption_requires_printable_passphrase() {
         let mut p = sample();
         p["encrypt"] = json!(true);
         assert!(check(&p, true).is_err());
         p["encrypt_password"] = json!("тест1234");
         assert!(check(&p, true).is_err());
-        p["encrypt_password"] = json!("example");
+        p["encrypt_password"] = json!("12345");
+        assert!(check(&p, true).is_err());
+        p["encrypt_password"] = json!("123456");
         assert!(check(&p, true).is_ok());
     }
 }
