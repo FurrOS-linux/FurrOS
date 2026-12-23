@@ -449,7 +449,7 @@ window.CONTENT.pl.levels = {
       lessons: [
         { title: "Jądra i moduły", blocks: [
           { cmd: "uname -r", note: "Wersja bieżącego jądra." },
-          { p: "Arch ma kilka jąder: <code>linux</code> (najnowsze), <code>linux-lts</code> (długoterminowe, zapasowe), <code>linux-zen</code> (strojone pod responsywność). FurrOS ma też własne — <code>linux-furros</code>. Można trzymać dwa: menu startowe odświeży się samo, a drugie jądro będzie w pozycji «Inne jądro»." },
+          { p: "Arch ma kilka jąder: <code>linux</code> (najnowsze), <code>linux-lts</code> (długoterminowe, zapasowe), <code>linux-zen</code> (strojone pod responsywność). Projekt CachyOS udostępnia jądro <code>linux-cachyos</code>. Można trzymać dwa: menu startowe odświeży się samo, a drugie jądro będzie w pozycji «Inne jądro»." },
           { cmd: "sudo pacman -S linux-lts linux-lts-headers", noRun: true, note: "Zapasowe jądro: jeśli nowe coś zepsuje, uruchomisz LTS." },
           { cmd: "lsmod | head", note: "Załadowane moduły (sterowniki)." },
           { cmd: "modinfo btusb", note: "Co to za moduł i jakie ma parametry." },

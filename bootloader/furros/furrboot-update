@@ -1,6 +1,6 @@
 #!/bin/bash
 # furrboot-update: writes FurrBoot's menu from what is installed.
-#   - every kernel in /boot (vmlinuz-NAME + initramfs-NAME.img) -> a menu entry; linux-furros is the main one
+#   - every kernel in /boot (vmlinuz-NAME + initramfs-NAME.img) -> a menu entry
 #   - "safe graphics" = the main kernel with nomodeset
 #   - snapper snapshots of / that carry their own kernel -> snapshot entries (booted read-only with a tmpfs overlay)
 #   - \loader\furrboot.conf: language and clock offset follow the system; timeout/theme set by the user are kept
@@ -101,23 +101,23 @@ if [ -r /etc/locale.conf ]; then
 fi
 [ -n "${FURRBOOT_LANG:-}" ] && LANG_CODE=$FURRBOOT_LANG   # tests, or a menu language other than the system's
 case "$LANG_CODE" in
-    ru) T_MAIN_SUB="ядро FurrOS"; T_MAIN_WHEN="для игр и рабочего стола"; T_SAFE="Безопасная графика"
+    ru) T_MAIN_SUB="ядро CachyOS"; T_MAIN_WHEN="для игр и рабочего стола"; T_SAFE="Безопасная графика"
         T_SNAP="Снимок"; T_SCHEDULED="по расписанию"; T_MANUAL="вручную"; T_AUTO="автоматический (snap-pac)"
         T_UPDATE="перед обновлением пакетов"; T_INSTALL="перед установкой программ"; T_REMOVE="перед удалением программ"
         T_SPARE="запасное: если что-то пошло не так"; T_LTS="долгая поддержка, для старого железа"; T_ZEN="для игр, от Zen"; T_FRESH="свежая установка FurrOS"; T_STD="Стандартное ядро" ;;
-    pl) T_MAIN_SUB="jądro FurrOS"; T_MAIN_WHEN="do gier i pracy"; T_SAFE="Bezpieczna grafika"
+    pl) T_MAIN_SUB="jądro CachyOS"; T_MAIN_WHEN="do gier i pracy"; T_SAFE="Bezpieczna grafika"
         T_SNAP="Migawka"; T_SCHEDULED="według harmonogramu"; T_MANUAL="ręcznie"; T_AUTO="automatyczna (snap-pac)"
         T_UPDATE="przed aktualizacją pakietów"; T_INSTALL="przed instalacją programów"; T_REMOVE="przed usunięciem programów"
         T_SPARE="zapasowe: gdy coś poszło nie tak"; T_LTS="długie wsparcie, do starszego sprzętu"; T_ZEN="do gier, od Zen"; T_FRESH="świeża instalacja FurrOS"; T_STD="Standardowe jądro" ;;
-    es) T_MAIN_SUB="kernel FurrOS"; T_MAIN_WHEN="para jugar y trabajar"; T_SAFE="Gráficos seguros"
+    es) T_MAIN_SUB="kernel de CachyOS"; T_MAIN_WHEN="para jugar y trabajar"; T_SAFE="Gráficos seguros"
         T_SNAP="Instantánea"; T_SCHEDULED="programada"; T_MANUAL="manual"; T_AUTO="automática (snap-pac)"
         T_UPDATE="antes de actualizar paquetes"; T_INSTALL="antes de instalar programas"; T_REMOVE="antes de quitar programas"
         T_SPARE="de repuesto: si algo salió mal"; T_LTS="soporte largo, para equipos antiguos"; T_ZEN="para juegos, de Zen"; T_FRESH="FurrOS recién instalado"; T_STD="Kernel estándar" ;;
-    de) T_MAIN_SUB="FurrOS-Kernel"; T_MAIN_WHEN="für Spiele und den Desktop"; T_SAFE="Sichere Grafik"
+    de) T_MAIN_SUB="CachyOS-Kernel"; T_MAIN_WHEN="für Spiele und den Desktop"; T_SAFE="Sichere Grafik"
         T_SNAP="Snapshot"; T_SCHEDULED="geplant"; T_MANUAL="manuell"; T_AUTO="automatisch (snap-pac)"
         T_UPDATE="vor einem Paket-Update"; T_INSTALL="vor der Installation von Programmen"; T_REMOVE="vor dem Entfernen von Programmen"
         T_SPARE="Ersatz: falls etwas schiefgelaufen ist"; T_LTS="Langzeitunterstützung, für ältere Hardware"; T_ZEN="für Spiele, von Zen"; T_FRESH="frische FurrOS-Installation"; T_STD="Standard-Kernel" ;;
-    *)  T_MAIN_SUB="FurrOS kernel"; T_MAIN_WHEN="for games and the desktop"; T_SAFE="Safe graphics"
+    *)  T_MAIN_SUB="CachyOS kernel"; T_MAIN_WHEN="for games and the desktop"; T_SAFE="Safe graphics"
         T_SNAP="Snapshot"; T_SCHEDULED="scheduled"; T_MANUAL="manual"; T_AUTO="automatic (snap-pac)"
         T_UPDATE="before a package update"; T_INSTALL="before installing programs"; T_REMOVE="before removing programs"
         T_SPARE="spare: if something went wrong"; T_LTS="long-term support, for older hardware"; T_ZEN="for games, from Zen"; T_FRESH="FurrOS fresh install"; T_STD="Standard kernel" ;;
@@ -217,12 +217,17 @@ for v in /boot/vmlinuz-*; do
 done
 [ ${#KERNELS[@]} -gt 0 ] || { echo "furrboot-update: no kernels in /boot" >&2; exit 1; }
 # the main entry: the kernel picked in the installer (KERNEL= in /etc/furros/settings.conf) if it is installed,
-# else the FurrOS kernel, else the first one. FURRBOOT_MAIN: for tests
+# Prefer CachyOS over its legacy package name when no installed choice matches.
 WANT_MAIN=${FURRBOOT_MAIN:-$(sed -n 's/^KERNEL=//p' /etc/furros/settings.conf 2>/dev/null | head -1 || true)}
 if [[ -f /etc/lsb-release || -f /etc/apt/sources.list ]]; then
     MAIN=$(printf '%s\n' "${KERNELS[@]}" | sort -V | tail -1)
 fi
-for k in "${KERNELS[@]}"; do [ "$k" = linux-furros ] && MAIN=$k; done
+for k in "${KERNELS[@]}"; do
+    case "$k" in
+        linux-cachyos) MAIN=$k; break ;;
+        linux-furros) MAIN=$k ;;
+    esac
+done
 for k in "${KERNELS[@]}"; do [ -n "$WANT_MAIN" ] && [ "$k" = "$WANT_MAIN" ] && MAIN=$k; done
 [ -n "$MAIN" ] || MAIN=${KERNELS[0]}
 
@@ -264,7 +269,7 @@ for k in "${KERNELS[@]}"; do
         KFAT[$k]=$STORE/kernels/$k/vmlinuz; IFAT[$k]=$STORE/kernels/$k/initramfs.img
     fi
     if [ "$k" = "$MAIN" ]; then
-        case "$k" in linux-furros) sub=$T_MAIN_SUB ;; linux) sub=$T_STD ;; *) sub=$k ;; esac
+        case "$k" in linux-cachyos|linux-furros) sub=$T_MAIN_SUB ;; linux) sub=$T_STD ;; *) sub=$k ;; esac
         sum=$(cat "/boot/vmlinuz-$k" "/boot/${initrd}" | sha256sum | cut -c1-16)
         write_counted_entry furros "$sum" "title FurrOS" "${common[@]}" "options $OPTS" "sort-key 10" \
             "furrboot-kind main" "furrboot-subtitle $sub" "furrboot-when $T_MAIN_WHEN"
@@ -278,7 +283,7 @@ for k in "${KERNELS[@]}"; do
         linux) title=$T_STD; when=$T_SPARE; ewhen="spare: if something went wrong" ;;
         linux-lts) title="Linux LTS"; when=$T_LTS; ewhen="long-term support, for older hardware" ;;
         linux-zen) title="Linux Zen"; when=$T_ZEN; ewhen="for games, from Zen" ;;
-        linux-furros) title="FurrOS"; when=$T_MAIN_WHEN; ewhen="for games and the desktop" ;;
+        linux-cachyos|linux-furros) title="Linux CachyOS"; when=$T_MAIN_WHEN; ewhen="for games and the desktop" ;;
         *) title=$k; when=""; ewhen=$k ;;
     esac
     write_entry "kernel-$k" "title $title" "${common[@]}" "options $OPTS" "sort-key $sort" \

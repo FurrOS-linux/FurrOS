@@ -449,7 +449,7 @@ window.CONTENT.ru.levels = {
       lessons: [
         { title: "Ядра и модули", blocks: [
           { cmd: "uname -r", note: "Версия текущего ядра." },
-          { p: "В Arch есть несколько ядер: <code>linux</code> (свежее), <code>linux-lts</code> (долгой поддержки, запасное), <code>linux-zen</code> (с настройками для отзывчивости). У FurrOS есть и своё — <code>linux-furros</code>. Можно держать два сразу: меню загрузки обновится само, второе ядро будет в пункте «Другое ядро»." },
+          { p: "В Arch есть несколько ядер: <code>linux</code> (свежее), <code>linux-lts</code> (долгой поддержки, запасное), <code>linux-zen</code> (с настройками для отзывчивости). Проект CachyOS выпускает ядро <code>linux-cachyos</code>. Можно держать два сразу: меню загрузки обновится само, второе ядро будет в пункте «Другое ядро»." },
           { cmd: "sudo pacman -S linux-lts linux-lts-headers", noRun: true, note: "Запасное ядро: если новое что-то сломает, загрузишься с LTS." },
           { cmd: "lsmod | head", note: "Загруженные модули (драйверы)." },
           { cmd: "modinfo btusb", note: "Что за модуль и какие у него параметры." },

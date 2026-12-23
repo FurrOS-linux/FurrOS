@@ -39,9 +39,9 @@ class StockMenuTests(unittest.TestCase):
 
     def test_two_furros_labels_and_zen(self):
         self.entry("furros+3.conf", "main", "/@/boot/vmlinuz-linux", "/@/boot/initramfs-linux.img")
-        for pkg in ("linux-furros", "linux-zen"):
-            self.entry(f"kernel-{pkg}.conf", "kernel", f"/vmlinuz-{pkg}", f"/initramfs-{pkg}.img",
-                       "FurrOS" if pkg == "linux-furros" else "Linux Zen")
+        titles = {"linux-furros": "FurrOS", "linux-cachyos": "Linux CachyOS", "linux-zen": "Linux Zen"}
+        for pkg, title in titles.items():
+            self.entry(f"kernel-{pkg}.conf", "kernel", f"/vmlinuz-{pkg}", f"/initramfs-{pkg}.img", title)
         self.assertEqual(migrate.stock_entry(self.esp), "main")
         with patch.object(migrate, "GUIDED", True), patch.object(migrate, "legacy_esp", return_value=self.esp), \
                 patch.object(migrate.os, "uname", return_value=SimpleNamespace(release="7.3.1-4-furros"), create=True), \

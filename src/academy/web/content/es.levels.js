@@ -449,7 +449,7 @@ window.CONTENT.es.levels = {
       lessons: [
         { title: "Kernels y módulos", blocks: [
           { cmd: "uname -r", note: "La versión del kernel en uso." },
-          { p: "Arch tiene varios kernels: <code>linux</code> (el más reciente), <code>linux-lts</code> (soporte largo, de repuesto), <code>linux-zen</code> (ajustado para respuesta rápida). FurrOS también tiene el suyo, <code>linux-furros</code>. Puedes tener dos: el menú de arranque se actualiza solo y el segundo aparece en «Otro kernel»." },
+          { p: "Arch tiene varios kernels: <code>linux</code> (el más reciente), <code>linux-lts</code> (soporte largo, de repuesto), <code>linux-zen</code> (ajustado para respuesta rápida). El proyecto CachyOS mantiene el kernel <code>linux-cachyos</code>. Puedes tener dos: el menú de arranque se actualiza solo y el segundo aparece en «Otro kernel»." },
           { cmd: "sudo pacman -S linux-lts linux-lts-headers", noRun: true, note: "Un kernel de repuesto: si el nuevo rompe algo, arrancas con el LTS." },
           { cmd: "lsmod | head", note: "Módulos (controladores) cargados." },
           { cmd: "modinfo btusb", note: "Qué es un módulo y qué parámetros acepta." },

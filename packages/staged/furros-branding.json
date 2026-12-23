@@ -1,6 +1,6 @@
 {
   "pkgver": "1.0.r202612190000",
-  "pkgrel": 7,
+  "pkgrel": 8,
   "description": "FurrOS Control Center, updates, themes, boot splash, login screen, fonts and settings",
   "dependencies": [
     "bash",

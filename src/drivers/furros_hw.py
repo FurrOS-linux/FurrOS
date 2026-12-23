@@ -211,7 +211,7 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
     return res
 
 
-KERNELS = ("linux", "linux-zen", "linux-lts", "linux-furros")
+KERNELS = ("linux", "linux-zen", "linux-lts", "linux-cachyos", "linux-furros")
 
 
 def broadcom_packages(kernels):
@@ -232,7 +232,7 @@ def module_kernel_versions(root, kernels, module):
 
 def for_kernels(res, kernels, dkms=False):
     """Fit a plan() to the installed kernels. Prebuilt nvidia-open is built for the stock `linux` only: with zen, lts
-    or the FurrOS kernel (dkms=True: it is added later) the module comes from nvidia-open-dkms, built for every kernel,
+    or the CachyOS kernel (including the legacy package) the module comes from nvidia-open-dkms, built for every kernel,
     which needs each kernel's headers."""
     kernels = [k for k in kernels if k in KERNELS] or ["linux"]
     headers = [k + "-headers" for k in kernels]

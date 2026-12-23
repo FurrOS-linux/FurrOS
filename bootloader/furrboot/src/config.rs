@@ -6,16 +6,16 @@
 //!
 //! ```text
 //! title    FurrOS
-//! linux    /vmlinuz-linux-furros
-//! initrd   /initramfs-linux-furros.img
+//! linux    /vmlinuz-linux-cachyos
+//! initrd   /initramfs-linux-cachyos.img
 //! options  root=UUID=... rw quiet splash
 //! sort-key 10
 //! furrboot-kind      main            # main | kernel | safe | snapshot
-//! furrboot-subtitle  ядро FurrOS · KDE Plasma
+//! furrboot-subtitle  ядро CachyOS · KDE Plasma
 //! furrboot-when      для игр и рабочего стола
 //! furrboot-date      2026-11-10 21:40   # snapshots, local time
 //! furrboot-tag       update             # update | install | important
-//! furrboot-kernel    linux-furros
+//! furrboot-kernel    linux-cachyos
 //! furrboot-type      автоматический (snap-pac)
 //! ```
 

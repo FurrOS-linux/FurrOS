@@ -45,6 +45,8 @@ FurrOS — дистрибутив Linux для ПК x86_64. Запустите �
 
 Установку Zapret2 и TG WS Proxy добавил [@lastzwein](https://github.com/lastzwein) в [PR №46](https://github.com/FurrOS-linux/FurrOS/pull/46).
 
+Для [локальной сборки linux-cachyos](kernel/linux-cachyos/) мы используем ядро, конфигурацию и PKGBUILD проекта [CachyOS](https://github.com/CachyOS/linux-cachyos).
+
 [furros.xyz](https://furros.xyz/) · [Telegram](https://t.me/FurrOS_Linux) · [Discord](https://discord.gg/ZA3GuBYKwG)
 
 [Художники FurrOS](https://furros.ru/artists.html?lang=ru) · LapaLilPup · Typh · Ash · Dentola · cobac228_16982 · Chromeble2S

@@ -7,7 +7,7 @@ The FurrOS boot menu. On UEFI PCs it is FurrBoot itself (`/usr/lib/furrboot/furr
 
 The menu is written by `furrboot-update` from what is installed:
 
-- **FurrOS**: the main kernel (`linux-furros` if installed);
+- **FurrOS**: the configured kernel, with fallback support for `linux-cachyos` and its legacy name `linux-furros`;
 - **Safe graphics**: the same kernel with `nomodeset`;
 - **Other kernel**: every other kernel in `/boot`;
 - **System snapshots**: the 12 newest snapper snapshots that carry their own kernel. They boot read-only, and

@@ -449,7 +449,7 @@ window.CONTENT.en.levels = {
       lessons: [
         { title: "Kernels and modules", blocks: [
           { cmd: "uname -r", note: "The running kernel's version." },
-          { p: "Arch has several kernels: <code>linux</code> (latest), <code>linux-lts</code> (long-term support, a spare), <code>linux-zen</code> (tuned for responsiveness). FurrOS has its own too, <code>linux-furros</code>. You can keep two: the boot menu updates itself and the second one shows up under «Other kernel»." },
+          { p: "Arch has several kernels: <code>linux</code> (latest), <code>linux-lts</code> (long-term support, a spare), <code>linux-zen</code> (tuned for responsiveness). The CachyOS project maintains <code>linux-cachyos</code>. You can keep two: the boot menu updates itself and the second one shows up under «Other kernel»." },
           { cmd: "sudo pacman -S linux-lts linux-lts-headers", noRun: true, note: "A spare kernel: if a new one breaks something, boot the LTS one." },
           { cmd: "lsmod | head", note: "Loaded modules (drivers)." },
           { cmd: "modinfo btusb", note: "What a module is and which parameters it takes." },

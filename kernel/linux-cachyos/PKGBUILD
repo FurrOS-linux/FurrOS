@@ -1,10 +1,13 @@
 # Maintainer: Peter Jung ptr1337 <admin@ptr1337.dev>
-# Modified for FurrOS: package name linux-furros, GCC build without LTO, FurrOS description and build host.
 # Maintainer: Piotr Gorski <piotrgorski@cachyos.org>
 # Maintainer: Vasiliy Stelmachenok <ventureo@cachyos.org>
 # Contributor: Jan Alexander Steffens (heftig) <jan.steffens@gmail.com>
 # Contributor: Tobias Powalowski <tpowa@archlinux.org>
 # Contributor: Thomas Baechler <thomas@archlinux.org>
+
+# Upstream: https://github.com/CachyOS/linux-cachyos/tree/099f92d8c38de495015370490290213d72becf1a/linux-cachyos
+# Local packaging changes for FurrOS (2026-12-24): GCC without LTO or a
+# -gcc suffix, pkgrel 3 and the sched_ext BTF patch. See README.md.
 
 ### BUILD OPTIONS
 # Set these variables to ANYTHING that is not null or choose proper variable to enable them
@@ -103,8 +106,7 @@
 : "${_use_lto_suffix:=no}"
 
 # Use suffix -gcc when requested by the user
-# Enabled by default to show the difference between LTO kernels and GCC kernels
-: "${_use_gcc_suffix:=yes}"
+: "${_use_gcc_suffix:=no}"
 
 # KCFI is a proposed forward-edge control-flow integrity scheme for
 # Clang, which is more suitable for kernel use than the existing CFI
@@ -180,7 +182,6 @@ else
     _pkgsuffix=cachyos
 fi
 
-_pkgsuffix=furros
 pkgbase="linux-$_pkgsuffix"
 _major=7.3
 _minor=1
@@ -190,11 +191,11 @@ pkgver=${_major}.${_minor}
 _tagrel=1
 pkgrel=3
 _srcname=cachyos-${_major}.${_minor}-${_tagrel}
-pkgdesc='FurrOS desktop (BORE scheduler, 1000 Hz, full preemption)'
+pkgdesc='CachyOS Linux (local build with sched_ext BTF fix)'
 _kernver="$pkgver-$pkgrel"
 _kernuname="${pkgver}-${_pkgsuffix}"
 arch=('x86_64')
-url="https://github.com/FurrOS-linux/FurrOS"
+url="https://github.com/CachyOS/linux-cachyos"
 license=('GPL-2.0-only')
 options=('!strip' '!debug' '!lto')
 makedepends=(
@@ -305,7 +306,7 @@ case "$_cpusched" in
         source+=("${_patchsource}/misc/0001-rt-i915.patch");;
 esac
 
-export KBUILD_BUILD_HOST=furros
+export KBUILD_BUILD_HOST=cachyos
 export KBUILD_BUILD_USER="$pkgbase"
 export KBUILD_BUILD_TIMESTAMP="$(date -Ru${SOURCE_DATE_EPOCH:+d @$SOURCE_DATE_EPOCH})"
 
@@ -879,4 +880,4 @@ done
 b2sums=('b744477e1202ae7c63020645fdd923625da6edd2bde61d01d9c7755e6d9628fc3fb00e615261f02a5c503d5c890cb9f8e1e9f068aea7ed01fda45b2d64e7216a'
         'SKIP'
         'e21485bd3d917be15837eb51ddb9aeb4a0df5fb7b18ccbf1d520aff2340833935e441f634e4ae8482a21ff38a9dec9f320bec3459aedf15087909b6eb2cff7db'
-        'c992567bd7dd8553432be496ffa1c17e2f5ebe9c7edb51945cf977e1b742dd6517c210d8843bb82744ca705efd07f8027cd7dde41b50215ebd707a34aa81462e')
+        'f7238c3f206e4784c1ac6e3a020fd417667cb5e16c7aaeb4c02f3c4df61687beebac6075665c89b80552392aac915390a12694c8a06b20dcdbdfd8cb52d4a3ff')

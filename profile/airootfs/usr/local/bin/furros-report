@@ -42,7 +42,7 @@ collect() {
     sec "Disks"
     run lsblk -o SIZE,TYPE,FSTYPE,PARTTYPENAME,TRAN,RO,MODEL
     sec "Packages"
-    pacman -Q linux linux-furros linux-zen linux-lts nvidia-open nvidia-open-dkms nvidia-utils mesa furrboot \
+    pacman -Q linux linux-cachyos linux-furros linux-zen linux-lts nvidia-open nvidia-open-dkms nvidia-utils mesa furrboot \
         vulkan-nouveau vulkan-mesa-implicit-layers linux-firmware-nvidia \
         nvidia-580xx-dkms nvidia-580xx-utils lib32-nvidia-580xx-utils \
         furros-branding furros-academy furros-wallpapers furros-drivers 2>/dev/null || true

@@ -15,6 +15,10 @@ for (const apt of [false, true]) {
   vm.runInContext(web("terminal.js"), ctx);
   for (const lang of languages) {
     const course = ctx.window.CONTENT[lang];
+    if (!apt) {
+      assert.match(JSON.stringify(course), /linux-cachyos/);
+      assert.doesNotMatch(JSON.stringify(course), /linux-furros/);
+    }
     const base = course.chapters.find(ch => ch.id === "hello").quiz[0];
     assert.match(base.a[base.ok], apt ? /Ubuntu/ : /Arch Linux/);
     const chapters = course.chapters.filter(ch => ["packages", "updates"].includes(ch.id));

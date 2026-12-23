@@ -74,7 +74,7 @@ for state in /sys/class/drm/card*-*/status; do
 done
 timeout 6s systemctl show -p Id -p ActiveState -p SubState -p Result display-manager.service 2>/dev/null || :
 if command -v pacman >/dev/null; then
-    pacman -Q linux linux-furros linux-zen linux-lts nvidia-open nvidia-open-dkms nvidia-dkms nvidia-utils \
+    pacman -Q linux linux-cachyos linux-furros linux-zen linux-lts nvidia-open nvidia-open-dkms nvidia-dkms nvidia-utils \
         nvidia-580xx-dkms nvidia-580xx-utils furrboot 2>/dev/null || :
     pacman -Qql linux 2>/dev/null | grep -E '^/usr/lib/modules/[0-9][A-Za-z0-9+._-]*/(pkgbase|vmlinuz)$' || :
 fi

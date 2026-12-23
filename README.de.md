@@ -39,6 +39,8 @@ Mit `furros-update` aktualisierst du das System über die eingerichteten Paketqu
 
 Die ursprüngliche Installationsoption für Zapret2 und TG WS Proxy stammt von [@lastzwein](https://github.com/lastzwein) ([PR Nr. 46](https://github.com/FurrOS-linux/FurrOS/pull/46)).
 
+Für unseren [lokalen Build von linux-cachyos](kernel/linux-cachyos/) verwenden wir den Kernel, die Konfiguration und das PKGBUILD von [CachyOS](https://github.com/CachyOS/linux-cachyos).
+
 [furros.xyz](https://furros.xyz/) · [Telegram](https://t.me/FurrOS_Linux) · [Discord](https://discord.gg/ZA3GuBYKwG)
 
 [Illustrationen von FurrOS](https://furros.ru/artists.html?lang=en) · LapaLilPup · Typh · Ash · Dentola · cobac228_16982 · Chromeble2S

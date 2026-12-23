@@ -2,6 +2,7 @@
 *.py text eol=lf
 *.po text eol=lf
 *.patch text eol=lf
+kernel/linux-cachyos/config text eol=lf
 .env.example text eol=lf
 PKGBUILD text eol=lf
 bootloader/furros/furrboot-* text eol=lf

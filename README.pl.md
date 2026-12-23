@@ -39,6 +39,8 @@ Polecenie `furros-update` korzysta ze skonfigurowanych repozytoriów. Jeśli są
 
 Pierwszą wersję instalacji Zapret2 i TG WS Proxy przygotował [@lastzwein](https://github.com/lastzwein) ([PR #46](https://github.com/FurrOS-linux/FurrOS/pull/46)).
 
+W [lokalnej kompilacji linux-cachyos](kernel/linux-cachyos/) używamy jądra, konfiguracji i pliku PKGBUILD projektu [CachyOS](https://github.com/CachyOS/linux-cachyos).
+
 [furros.xyz](https://furros.xyz/) · [Telegram](https://t.me/FurrOS_Linux) · [Discord](https://discord.gg/ZA3GuBYKwG)
 
 [Artyści FurrOS](https://furros.ru/artists.html?lang=pl) · LapaLilPup · Typh · Ash · Dentola · cobac228_16982 · Chromeble2S

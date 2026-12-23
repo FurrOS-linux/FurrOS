@@ -1,6 +1,6 @@
 {
   "pkgver": "1.0.r202612150306",
-  "pkgrel": 2,
+  "pkgrel": 3,
   "description": "FurrOS: detect and install graphics drivers (furros-drivers)",
   "dependencies": [
     "python",

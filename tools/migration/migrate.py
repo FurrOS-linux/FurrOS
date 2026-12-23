@@ -698,10 +698,10 @@ def reboot_hint(kind):
     if GUIDED:
         item = ("на главном экране FurrBoot выберите «FurrOS» с подписью «Стандартное ядро»"
                 if kind == "main" else "в списке ядер FurrBoot выберите «Стандартное ядро» (linux)")
-        return f"Перезагрузитесь, {item} и повторите запуск мигратора. Не выбирайте linux-furros или Zen."
+        return f"Перезагрузитесь, {item} и повторите запуск мигратора. Не выбирайте CachyOS (linux-cachyos, ранее linux-furros) или Zen."
     item = ("the FurrOS tile marked Standard kernel on the main screen"
             if kind == "main" else "Standard kernel (linux) in the FurrBoot kernel list")
-    return f"Reboot, select {item} and rerun the same migration command. Do not select linux-furros or Zen."
+    return f"Reboot, select {item} and rerun the same migration command. Do not select CachyOS (linux-cachyos, formerly linux-furros) or Zen."
 
 
 def verify_stock_boot():
