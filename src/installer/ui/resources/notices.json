@@ -1,4 +1,16 @@
 {
+    "Не удалось прочитать ключ или его отпечаток на установочном носителе. Проверь ISO и запиши его заново. Для собственной сборки нужен подписанный репозиторий FurrOS.": {
+        "en": "Could not read the key or its fingerprint from the installation media. Verify the ISO and write it again. Custom builds need a signed FurrOS repository.",
+        "es": "No se pudo leer la clave o su huella digital en el medio de instalación. Verifica la ISO y vuelve a grabarla. Las imágenes propias necesitan un repositorio firmado de FurrOS.",
+        "pl": "Nie udało się odczytać klucza lub jego odcisku z nośnika instalacyjnego. Sprawdź obraz ISO i nagraj go ponownie. Własne obrazy wymagają podpisanego repozytorium FurrOS.",
+        "de": "Der Schlüssel oder sein Fingerabdruck konnte nicht vom Installationsmedium gelesen werden. Prüfe das ISO und schreibe es erneut auf den Datenträger. Eigene Builds benötigen ein signiertes FurrOS-Paketarchiv."
+    },
+    "Не удалось проверить подпись пакетов FurrOS. Проверь дату и время, сверь контрольную сумму ISO и используй образ из доверенного источника.": {
+        "en": "Could not verify the FurrOS package signatures. Check the date and time, verify the ISO checksum and use an image from a trusted source.",
+        "es": "No se pudieron verificar las firmas de los paquetes de FurrOS. Comprueba la fecha y la hora, verifica la suma de comprobación de la ISO y usa una imagen de una fuente de confianza.",
+        "pl": "Nie udało się zweryfikować podpisów pakietów FurrOS. Sprawdź datę i godzinę oraz sumę kontrolną ISO. Użyj obrazu z zaufanego źródła.",
+        "de": "Die Signaturen der FurrOS-Pakete konnten nicht geprüft werden. Prüfe Datum, Uhrzeit und die ISO-Prüfsumme. Verwende ein Abbild aus einer vertrauenswürdigen Quelle."
+    },
     "Проверка NTFS прервалась. Список дисков обновлён.": {
         "en": "NTFS check interrupted. Disk list refreshed.",
         "es": "La comprobación de NTFS se interrumpió. Lista de discos actualizada.",

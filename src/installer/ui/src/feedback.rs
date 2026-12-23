@@ -64,6 +64,8 @@ pub(super) fn status(lang: &str, stage: Option<&str>, msg: &str) -> String {
 
 pub(super) fn advice(lang: &str, err: &str) -> Option<&'static str> {
     let key=match err {
+        "missing pinned fingerprint"|"invalid signing key fingerprint"|"missing FurrOS certificate"|"missing revocation list"=>"Не удалось прочитать ключ или его отпечаток на установочном носителе. Проверь ISO и запиши его заново. Для собственной сборки нужен подписанный репозиторий FurrOS.",
+        "certificate does not match pinned key"|"revoked signing key"|"invalid, expired or revoked repository signature"|"untrusted repository signature"|"no valid repository signature"|"FurrOS signature verification failed"|"missing or ambiguous FurrOS archive or signature"=>"Не удалось проверить подпись пакетов FurrOS. Проверь дату и время, сверь контрольную сумму ISO и используй образ из доверенного источника.",
         "download stopped after partitioning"=>"Загрузка прервалась после разметки. Система ещё не установлена. Проверь разделы перед повтором.",
         "download cancelled before partitioning"=>"Установка отменена до изменения разделов.",
         "estimated installation exceeds target before partitioning"=>"Недостаточно места для системы и кэша пакетов. Разметка ещё не менялась.",
@@ -83,6 +85,22 @@ pub(super) fn advice(lang: &str, err: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn explains_incomplete_media_in_every_language() {
+        for error in [
+            "missing pinned fingerprint",
+            "missing FurrOS certificate",
+            "FurrOS signature verification failed",
+        ] {
+            let translations: std::collections::HashSet<_> = ["ru", "de", "en", "pl", "es"]
+                .map(|lang| advice(lang, error).unwrap())
+                .into_iter()
+                .collect();
+            assert_eq!(translations.len(), 5);
+            assert!(translations.iter().all(|s| s.contains("ISO")));
+        }
+    }
+
     #[test]
     fn keeps_numbers_and_critical_advice_in_every_language() {
         for lang in ["ru", "de", "en", "pl", "es"] {

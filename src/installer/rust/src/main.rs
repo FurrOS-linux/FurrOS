@@ -124,6 +124,7 @@ fn main() {
     if matches!(
         mode.as_str(),
         "--verify-desktop-templates"
+            | "--verify-repository"
             | "--list-packages"
             | "--list-offline-packages"
             | "--verify-offline-packages"

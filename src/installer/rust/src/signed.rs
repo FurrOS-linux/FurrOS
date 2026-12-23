@@ -69,6 +69,29 @@ pub struct Trust {
     home: Scratch,
     key: Value,
 }
+
+// Check the small local files before starting any mirror or disk work. Read
+// them again when opening the keyring, after the system clock can synchronize.
+pub fn media_key(repo: &Path) -> Result<Value> {
+    let pin = repo.join("furros.fingerprint");
+    let fingerprint = fs::read_to_string(&pin).map_err(|e| {
+        eprintln!("Cannot read {}: {e}", pin.display());
+        "missing pinned fingerprint"
+    })?;
+    let revoked = fs::read_to_string(
+        repo.parent()
+            .ok_or("missing share directory")?
+            .join("revoked-signers"),
+    )
+    .map_err(|_| "missing revocation list")?;
+    let mut key = json!({"fingerprint":fingerprint,"revoked":revoked.lines().collect::<Vec<_>>()});
+    key["fingerprint"] = repository::key(&key)?;
+    if !repo.join("furros.gpg").is_file() {
+        return Err("missing FurrOS certificate");
+    }
+    Ok(key)
+}
+
 impl Trust {
     pub fn fingerprint(&self) -> Result<&str> {
         self.key["fingerprint"]
@@ -103,17 +126,9 @@ impl Trust {
         Self::at(Path::new(REPO))
     }
     pub fn at(repo: &Path) -> Result<Self> {
-        let fingerprint = fs::read_to_string(repo.join("furros.fingerprint"))
-            .map_err(|_| "missing pinned fingerprint")?;
-        let revoked = fs::read_to_string(
-            repo.parent()
-                .ok_or("missing share directory")?
-                .join("revoked-signers"),
-        )
-        .map_err(|_| "missing revocation list")?;
         let mut trust = Self {
+            key: media_key(repo)?,
             home: Scratch::new(Path::new("/tmp"))?,
-            key: json!({"fingerprint":fingerprint.trim().to_ascii_uppercase(),"revoked":revoked.lines().collect::<Vec<_>>()}),
         };
         let cert = repo.join("furros.gpg");
         let cert = cert.to_str().ok_or("invalid certificate path")?;
@@ -121,6 +136,10 @@ impl Trust {
         repository::certificate(&trust.key)?;
         trust.gpg(&["--import", "--", cert])?;
         Ok(trust)
+    }
+    pub fn install_dependencies(&self, repo: &Path, boot: bool) -> Result<Value> {
+        self.verify(&repo.join("furros.db"))?;
+        self.dependencies_at(repo, &names_at(repo, boot)?)
     }
     pub fn verify(&self, path: &Path) -> Result<()> {
         let file = path.to_str().ok_or("invalid signed path")?;
@@ -137,8 +156,8 @@ impl Trust {
                 file
             ])
             .map_err(|e| {
-                eprintln!("Signature verification failed: {file}");
-                e
+                eprintln!("Signature verification failed: {file} ({e})");
+                "FurrOS signature verification failed"
             })?);
         repository::signature(&key)?;
         Ok(())
@@ -186,6 +205,32 @@ fn verified_dependencies(
     }
     repository::dependencies(&json!(meta))
 }
+#[test]
+fn incomplete_or_revoked_pins_fail_before_gpg() {
+    let share = std::env::temp_dir().join(format!("furros-pin-test-{}", std::process::id()));
+    let repo = share.join("repo");
+    let pin = repo.join("furros.fingerprint");
+    let revoked = share.join("revoked-signers");
+    fs::create_dir(&share).unwrap();
+    assert_eq!(Trust::at(&repo).err(), Some("missing pinned fingerprint"));
+    fs::create_dir(&repo).unwrap();
+    fs::write(&pin, "not a fingerprint").unwrap();
+    assert_eq!(Trust::at(&repo).err(), Some("missing revocation list"));
+    fs::write(&revoked, "A".repeat(40)).unwrap();
+    assert_eq!(
+        Trust::at(&repo).err(),
+        Some("invalid signing key fingerprint")
+    );
+    fs::write(&pin, "a".repeat(40)).unwrap();
+    assert_eq!(Trust::at(&repo).err(), Some("revoked signing key"));
+    fs::write(&pin, "b".repeat(40)).unwrap();
+    assert_eq!(Trust::at(&repo).err(), Some("missing FurrOS certificate"));
+    fs::remove_file(pin).unwrap();
+    fs::remove_file(revoked).unwrap();
+    fs::remove_dir(repo).unwrap();
+    fs::remove_dir(share).unwrap();
+}
+
 #[test]
 fn detect_orphan_signature_and_reject_prefix_collision() {
     assert!(matches(

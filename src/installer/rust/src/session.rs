@@ -64,6 +64,7 @@ impl Session {
             super::recovery::clear()?;
             return Ok(());
         }
+        super::signed::media_key(Path::new(super::signed::REPO))?;
         let mut pending = None;
         let mut drivers = crate::drivers::Drivers::default();
         if self.offline {

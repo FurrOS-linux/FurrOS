@@ -14,18 +14,8 @@ case "$1" in
         export FURROS_REPO_SIGNER=5F0751FABFB70AB57362FFB4B72F620D0762C85A
         ;;
     development)
-        # This repository is signed with a disposable key. Only the packages
-        # embedded in this CI image belong to that trust domain.
-        export FURROS_REPO_OFFLINE=1
+        # Exercise the same disposable signing path as a local build.
         useradd -m builder
-        keydir=$(mktemp -d)
-        export FURROS_REPO_SIGNING_HOME="$keydir"
-        gpg --homedir "$keydir" --batch --pinentry-mode loopback --passphrase '' \
-            --quick-generate-key 'FurrOS CI, development builds only <ci@furros.invalid>' ed25519 sign 1d
-        signer=$(gpg --homedir "$keydir" --batch --with-colons --list-secret-keys |
-            awk -F: '$1=="fpr" && !found { print $10; found=1 }')
-        [[ $signer =~ ^[0-9A-F]{40}$ ]]
-        export FURROS_REPO_SIGNER="$signer"
         export FURROS_FURRBOOT_EFI=/src/bootloader/furrboot/target/x86_64-unknown-uefi/release/furrboot.efi
         export FURROS_NVIDIA_580_DIR=/packages
         ;;

@@ -73,8 +73,8 @@ pub fn online(
     let mut targets = strings(&selection)?;
     let groups = groups(&available, &members, &targets)?;
     let trust = signed::Trust::new()?;
-    trust.verify(&Path::new(signed::REPO).join("furros.db"))?;
-    let deps = trust.dependencies(&signed::names(keep_windows::detect()?.is_none())?)?;
+    let deps =
+        trust.install_dependencies(Path::new(signed::REPO), keep_windows::detect()?.is_none())?;
     for name in strings(&deps)? {
         if !targets.contains(&name) {
             targets.push(name)
@@ -147,10 +147,8 @@ pub fn offline(
     let available = pacman(&["-Slq"])?;
     let members = pacman(&["-Sgg"])?;
     let groups = groups(&available, &members, &targets)?;
-    let repo = Path::new(signed::REPO);
-    let trust = signed::Trust::new()?;
-    trust.verify(&repo.join("furros.db"))?;
-    let deps = trust.dependencies(&signed::names(keep_windows::detect()?.is_none())?)?;
+    let deps = signed::Trust::new()?
+        .install_dependencies(Path::new(signed::REPO), keep_windows::detect()?.is_none())?;
     for name in strings(&deps)? {
         if !targets.contains(&name) {
             targets.push(name)

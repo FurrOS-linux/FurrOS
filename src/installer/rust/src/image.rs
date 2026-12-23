@@ -49,6 +49,13 @@ fn output(list: &Value) -> Result<()> {
 pub fn run(args: &[String]) -> Result<()> {
     let (mode, paths) = args.split_first().ok_or("missing command")?;
     match (mode.as_str(), paths) {
+        ("--verify-repository", [root]) => {
+            let repo = Path::new(root);
+            let trust = signed::Trust::at(repo)?;
+            trust.verify(&repo.join("furros.files"))?;
+            trust.install_dependencies(repo, true)?;
+            Ok(())
+        }
         ("--verify-desktop-templates", [root]) => {
             for de in CATALOG["tiling_configs"]
                 .as_object()
@@ -69,16 +76,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ("--list-offline-packages", [repo]) | ("--verify-offline-packages", [_, repo]) => {
             let dir = Path::new(repo);
-            let packages = offline(
-                if dir
-                    .try_exists()
-                    .map_err(|_| "cannot access embedded repository")?
-                {
-                    Some(dir)
-                } else {
-                    None
-                },
-            )?;
+            let packages = offline(Some(dir))?;
             if paths.len() == 1 {
                 return output(&packages);
             }

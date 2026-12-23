@@ -25,6 +25,7 @@ SHARE = "usr/share/furros"
 VERSION = f"{SHARE}/build-version"
 REPOSITORY_VERSION = f"{SHARE}/repository-version"
 REPO = f"{SHARE}/repo"
+BACKEND = "usr/lib/furros/installer/furros-installer-backend"
 CENTER_EXE = "usr/local/bin/furros-control-center"
 CENTER_SOURCES = {
     "usr/share/applications/furros-control-center.desktop": "src/update-center/furros-control-center.desktop",
@@ -37,7 +38,7 @@ CENTER_FILES = (CENTER_EXE, *CENTER_SOURCES)
 LIVE_PROGRAMS = (
     CENTER_EXE, "usr/lib/furros/update-center/center.py", "usr/lib/furros/snapshot-before-upgrade",
     "usr/local/bin/furros-brand", "usr/local/bin/furros-update", "usr/local/bin/furros-installer",
-    "usr/lib/furros/installer/furros-installer-backend", "usr/local/bin/furros-liveuser",
+    BACKEND, "usr/local/bin/furros-liveuser",
     "usr/local/bin/furros-academy", "usr/local/bin/furros-drivers",
 )
 
@@ -83,6 +84,8 @@ FURRBOOT_EFI = "usr/lib/furrboot/furrboot.efi"
 PROJECT_HOSTS = {"furros.xyz", "furros.online", "furros.ru"}
 UPDATE_INDEX = ("furros.db", "furros.db.sig")
 PACKAGE_INPUTS = ("furros-branding", "furros-mirrorlist", "furrboot")
+REPO_METADATA = ("furros.fingerprint", "furros.gpg", *UPDATE_INDEX, "furros.files", "furros.files.sig")
+INSTALL_ARCHIVES = ("furros-*.pkg.tar.zst*", "furrboot-*.pkg.tar.zst*")
 
 
 def digest(path, algorithm="sha256"):
@@ -252,7 +255,10 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
         return {**report, "repository": "source"}
     if repository == "source":
         raise ValueError("The ISO unexpectedly embeds a FurrOS package repository")
-    read_nonempty(repo / "furros.fingerprint")
+    pin = read_nonempty(repo / "furros.fingerprint").strip()
+    if not re.fullmatch(rb"[A-Fa-f0-9]{40}", pin):
+        raise ValueError("Invalid FurrOS repository fingerprint")
+    report["repository_signer"] = pin.decode("ascii").upper()
     read_nonempty(repo / "furros.gpg")
     indexes = [describe_index(repo / name) for name in ("furros.db", "furros.files")]
     for name in ("furros.db.sig", "furros.files.sig"):
@@ -315,6 +321,19 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
     return report
 
 
+def compare_staged_repository(root, staging):
+    """Keep the installer's preflight valid after packing without executing anything from the ISO."""
+    files = [BACKEND, f"{SHARE}/revoked-signers", *(f"{REPO}/{name}" for name in REPO_METADATA)]
+    for name in files:
+        if digest(staging / name) != digest(root / name):
+            raise ValueError(f"Staged file changed in ISO: {name}")
+    for pattern in INSTALL_ARCHIVES:
+        expected = {p.name: digest(p) for p in (staging / REPO).glob(pattern)}
+        actual = {p.name: digest(p) for p in (root / REPO).glob(pattern)}
+        if expected != actual:
+            raise ValueError(f"Embedded packages or signatures differ from staging: {pattern}")
+
+
 def extract_iso(iso, temporary):
     sfs = temporary / "airootfs.sfs"
     checksum = temporary / "airootfs.sha512"
@@ -330,10 +349,8 @@ def extract_iso(iso, temporary):
         raise ValueError("The ISO's SquashFS does not match its SHA-512 record")
     paths = ["etc/os-release", VERSION, REPOSITORY_VERSION, *BRANDING_FILES, *LOCALES, GERMAN, *CENTER_FILES]
     paths.extend(name for name in LIVE_PROGRAMS if name not in paths)
-    paths.extend(f"{REPO}/{name}" for name in (
-        "furros.fingerprint", "furros.gpg", *UPDATE_INDEX, "furros.files", "furros.files.sig",
-    ))
-    paths.extend(f"{REPO}/{name}-*.pkg.tar.zst*" for name in PACKAGE_INPUTS)
+    paths.append(f"{SHARE}/revoked-signers")
+    paths.extend(f"{REPO}/{name}" for name in (*REPO_METADATA, *INSTALL_ARCHIVES))
     subprocess.run(
         ["unsquashfs", "-no-progress", "-no-xattrs", "-d", root.name, sfs.name, *paths],
         check=True, stdout=sys.stderr, cwd=temporary,
@@ -352,21 +369,29 @@ def main():
     parser.add_argument("--repository-version", help="explicit alternative repository version for a QA image")
     parser.add_argument("--checkout", type=Path, default=CHECKOUT, help="release checkout for the FurrBoot sources")
     parser.add_argument("--against-checkout", action="store_true", help="compare the baked-in updater and translations with the checkout")
-    parser.add_argument("--repository", choices=("any", "signed", "source"), default="any")
+    parser.add_argument("--against-staging", type=Path, help="compare the ISO with the preverified Live staging directory")
+    parser.add_argument("--repository", choices=("any", "signed", "source"),
+                        help="Default: signed for a finished ISO, any for a staging directory")
     parser.add_argument("--require-furrboot", action="store_true")
     parser.add_argument("--furrboot-efi", type=Path, help="EFI file from the tested FurrBoot build")
     parser.add_argument("--check-published", action="store_true", help="compare embedded and published signed indexes")
     args = parser.parse_args()
+    if args.against_staging and not args.iso:
+        parser.error("--against-staging requires --iso")
     try:
         def report(root):
             result = inspect(root, args.version, args.repository_version, checkout=args.checkout,
-                             repository=args.repository, require_furrboot=args.require_furrboot,
+                             repository=args.repository or ("signed" if args.iso else "any"),
+                             require_furrboot=args.require_furrboot,
                              expected_efi=args.furrboot_efi, published=args.check_published,
                              against_checkout=args.against_checkout)
             print(json.dumps(result, indent=2, ensure_ascii=False))
         if args.iso:
             with tempfile.TemporaryDirectory(prefix="furros-iso-payload-") as temporary:
-                report(extract_iso(args.iso, Path(temporary)))
+                root = extract_iso(args.iso, Path(temporary))
+                if args.against_staging:
+                    compare_staged_repository(root, args.against_staging)
+                report(root)
         else:
             report(args.root)
     except (OSError, ValueError, subprocess.SubprocessError) as error:

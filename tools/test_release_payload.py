@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -84,9 +85,11 @@ class ReleasePayloadTest(unittest.TestCase):
             gate.inspect(self.root, version)
 
     def inspect_signed(self, *, packaged_version=CURRENT, stale=None, mirrors="https://furros.xyz/repo/x86_64",
-                       furrboot=None, **options):
+                       furrboot=None, fingerprint=b"A" * 40, **options):
         with patch.object(gate, "read_nonempty", wraps=gate.read_nonempty) as read:
             def fixture(path):
+                if path == self.repo / "furros.fingerprint":
+                    return fingerprint
                 if path.parent == self.repo:
                     return b"in-memory repository metadata"
                 return path.read_bytes()
@@ -115,6 +118,52 @@ class ReleasePayloadTest(unittest.TestCase):
         self.assertEqual(gate.inspect(self.root, CURRENT, repository="source")["repository"], "source")
         with self.assertRaisesRegex(ValueError, "does not embed a signed"):
             gate.inspect(self.root, CURRENT, repository="signed")
+
+    def test_finished_iso_rejects_missing_repository_by_default(self):
+        argv = ["verify_release_payload.py", "--iso", "local.iso", "--version", CURRENT]
+        with patch.object(sys, "argv", argv), patch.object(gate, "extract_iso", return_value=self.root):
+            with self.assertRaisesRegex(SystemExit, "does not embed a signed"):
+                gate.main()
+
+    def test_packed_media_preserves_the_preverified_key_and_packages(self):
+        self.write(gate.BACKEND, "installer")
+        self.write(f"{gate.SHARE}/revoked-signers", "retired key")
+        for name in gate.REPO_METADATA:
+            self.write(f"{gate.REPO}/{name}", name)
+        signature = Path(gate.REPO) / "furros-keyring-1-1-any.pkg.tar.zst.sig"
+        self.write(signature, "signature")
+        with tempfile.TemporaryDirectory() as output:
+            packed = shutil.copytree(self.root, Path(output) / "extracted")
+            gate.compare_staged_repository(packed, self.root)
+            (packed / signature).unlink()
+            with self.assertRaisesRegex(ValueError, "signatures differ"):
+                gate.compare_staged_repository(packed, self.root)
+            (packed / gate.REPO / "furros.fingerprint").write_bytes(b"B" * 40)
+            with self.assertRaisesRegex(ValueError, "furros.fingerprint"):
+                gate.compare_staged_repository(packed, self.root)
+
+    def test_signed_payload_requires_a_complete_pin(self):
+        self.assertEqual(self.inspect_signed(fingerprint=b"b" * 40 + b"\n")["repository_signer"], "B" * 40)
+        for bad in (b"", b"F" * 16, b"g" * 40, b"A" * 40 + b"\n" + b"B" * 40):
+            with self.subTest(pin=bad), self.assertRaisesRegex(ValueError, "fingerprint"):
+                self.inspect_signed(fingerprint=bad)
+
+    @unittest.skipUnless(BASH, "Bash is required")
+    def test_partial_release_settings_never_select_a_disposable_signer(self):
+        output = self.root / "iso"
+        settings = {"FURROS_REPO_PUBLIC_KEY": "public.gpg", "FURROS_SIGNED_REPO_DIR": "packages",
+                    "FURROS_REPO_SIGNING_HOME": "keyring", "FURROS_REPO_URL": "https://furros.xyz",
+                    "FURROS_ISO_SIGNER": "A" * 40, "FURROS_REPO_OFFLINE": "0"}
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("FURROS_")}
+        for key, value in settings.items():
+            with self.subTest(setting=key):
+                result = subprocess.run(
+                    [BASH, (gate.CHECKOUT / "tools/build.sh").as_posix(), gate.CHECKOUT.as_posix(), output.as_posix()],
+                    env={**clean, key: value}, text=True, capture_output=True, timeout=15,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("FURROS_REPO_SIGNER", result.stderr)
+                self.assertFalse(output.exists())
 
     def test_pin_must_be_explicit_and_never_qualifies_for_publication(self):
         self.write(gate.REPOSITORY_VERSION, LEGACY + "\n")

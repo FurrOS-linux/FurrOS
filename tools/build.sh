@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build an ISO on Arch Linux. The source-only profile needs no private inputs.
+# Local images use a one-build package key. Release keys are always explicit.
 # Usage: sudo bash tools/build.sh <source-dir> <new-output-dir>
 set -euo pipefail
 export LC_ALL=C TZ=UTC PYTHONDONTWRITEBYTECODE=1
@@ -37,9 +37,33 @@ if [[ $REPOSITORY_VERSION != "$BUILD_VERSION" && -z ${FURROS_SIGNED_REPO_DIR:-} 
     echo 'Set a different FURROS_REPOSITORY_VERSION only when reusing an existing signed repository for QA.' >&2
     exit 1
 fi
-if [[ -n ${FURROS_FURRBOOT_EFI:-} && ( -n ${FURROS_SIGNED_REPO_DIR:-} || -z ${FURROS_REPO_SIGNER:-} ) ]]; then
+if [[ -n ${FURROS_FURRBOOT_EFI:-} && -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
     echo 'Use FURROS_FURRBOOT_EFI when building a package repository. For a signed repository, include the signed FurrBoot package in that repository.' >&2
     exit 1
+fi
+local_repo=0
+if [[ $STAGE_PACKAGES == 0 && -z ${FURROS_REPO_SIGNER:-} ]]; then
+    # Never turn a partially configured release into a locally trusted ISO.
+    if [[ -n ${FURROS_REPO_SIGNING_HOME:-}${FURROS_REPO_URL:-}${FURROS_REPO_MIRRORS:-} ||
+          -n ${FURROS_ISO_SIGNER:-}${FURROS_ISO_SIGNING_HOME:-}${FURROS_PREVIOUS_REPO_DIR:-} ||
+          ${FURROS_REPO_OFFLINE:-1} != 1 ]]; then
+        echo 'Set FURROS_REPO_SIGNER for a release or unset the release settings for a local build.' >&2
+        exit 1
+    fi
+    local_repo=1
+    if [[ -z ${FURROS_BUILD_USER:-} ]]; then
+        if id -u builder >/dev/null 2>&1; then
+            export FURROS_BUILD_USER=builder
+        elif [[ -n ${SUDO_USER:-} && $SUDO_USER != root ]]; then
+            export FURROS_BUILD_USER=$SUDO_USER
+        else
+            export FURROS_BUILD_USER=nobody
+        fi
+    fi
+    if ! uid=$(id -u -- "$FURROS_BUILD_USER") || [[ $uid == 0 ]]; then
+        echo 'Set FURROS_BUILD_USER to an existing non-root account for makepkg.' >&2
+        exit 1
+    fi
 fi
 signing_homes=()
 if [[ -n ${FURROS_REPO_SIGNER:-} && -z ${FURROS_REPO_PUBLIC_KEY:-}${FURROS_SIGNED_REPO_DIR:-} ]]; then
@@ -482,21 +506,42 @@ elif [[ -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
     if [[ -s $live_manifest || -s $package_manifest ]]; then
         cmp -s -- "$live_manifest" "$package_manifest" || { echo 'Wallpaper manifests differ.' >&2; exit 1; }
     fi
-elif [[ -n ${FURROS_REPO_SIGNER:-} ]]; then
-    log 'Building a signed FurrOS package repository'
+else
     chmod 0711 "$WORK"
     nvidia_packages_dir=
     if [[ $ISO_EDITION == offline ]]; then
         nvidia_packages_dir=${FURROS_NVIDIA_580_DIR:-}
     fi
-    FURROS_NVIDIA_580_DIR="$nvidia_packages_dir" bash "$SRC/tools/build_repo.sh" "$AIR" "$WORK/repo"
+    (
+        build_repo=(bash "$SRC/tools/build_repo.sh" "$AIR" "$WORK/repo")
+        if [[ $local_repo == 1 ]]; then
+            # Keep fakeroot's semaphores private when makepkg uses the shared nobody UID.
+            if [[ $uid == 65534 ]]; then
+                build_repo=(unshare --ipc -- "${build_repo[@]}")
+            fi
+            log 'Local build: signing embedded packages with a disposable key. FurrOS update mirrors are disabled.'
+            keydir=$(mktemp -d "$WORK/local-key.XXXXXXXX")
+            trap 'gpgconf --homedir "$keydir" --kill gpg-agent 2>/dev/null || true; rm -rf -- "$keydir"' EXIT
+            export FURROS_REPO_SIGNING_HOME="$keydir" FURROS_REPO_OFFLINE=1
+            # Only the public key survives. The ISO must still install after the build day.
+            gpg --no-options --homedir "$keydir" --batch --pinentry-mode loopback --passphrase '' \
+                --quick-generate-key 'FurrOS local build <local@furros.invalid>' ed25519 sign 0
+            signer=$(gpg --no-options --homedir "$keydir" --batch --with-colons --list-secret-keys |
+                awk -F: '$1=="fpr" && !found { print $10; found=1 }')
+            [[ $signer =~ ^[0-9A-F]{40}$ ]]
+            export FURROS_REPO_SIGNER="$signer"
+        fi
+        FURROS_NVIDIA_580_DIR="$nvidia_packages_dir" "${build_repo[@]}"
+    )
     cp -a -- "$WORK/repo" "$AIR/usr/share/furros/repo"
 fi
 
 embedded_repo="$AIR/usr/share/furros/repo"
-if [[ -d $embedded_repo ]]; then
-    python3 "$SRC/tools/verify_release_payload.py" --root "$AIR" --version "$BUILD_VERSION" \
-        --repository-version "$REPOSITORY_VERSION" --repository signed
+log 'Checking embedded packages with the Live installer'
+"$installer/furros-installer-backend" --verify-repository "$embedded_repo"
+python3 "$SRC/tools/verify_release_payload.py" --root "$AIR" --version "$BUILD_VERSION" \
+    --repository-version "$REPOSITORY_VERSION" --repository signed
+if [[ $local_repo == 0 || $ISO_EDITION == lite || -n ${FURROS_NVIDIA_580_DIR:-} ]]; then
     (
         shopt -s nullglob
         for driver in nvidia-580xx-dkms nvidia-580xx-utils lib32-nvidia-580xx-utils; do
@@ -585,13 +630,11 @@ bash "$WORK/mkarchiso" -v -w "$WORK/work" -o "$OUT" "$PROFILE"
 ) > "$OUT/wallpapers.sha256"
 cd "$OUT"
 for iso in *.iso; do
-    if [[ -n ${FURROS_REPO_SIGNER:-} ]]; then
-        log "Checking packaged Live executable modes and signed payload"
-        # Extract the multi-GiB squashfs on the build volume, even with a small tmpfs at /tmp.
-        TMPDIR="$WORK" python3 "$SRC/tools/verify_release_payload.py" --iso "$iso" --version "$BUILD_VERSION" \
-            --repository-version "$REPOSITORY_VERSION" --repository signed --against-checkout \
-            > "$iso.payload.json"
-    fi
+    log "Checking packaged Live executable modes and signed payload"
+    # Extract the multi-GiB squashfs on the build volume, even with a small tmpfs at /tmp.
+    TMPDIR="$WORK" python3 "$SRC/tools/verify_release_payload.py" --iso "$iso" --version "$BUILD_VERSION" \
+        --repository-version "$REPOSITORY_VERSION" --repository signed --against-checkout --against-staging "$AIR" \
+        > "$iso.payload.json"
     sha256sum "$iso" > "$iso.sha256"
     if [[ -n ${FURROS_ISO_SIGNER:-} ]]; then
         : "${FURROS_ISO_SIGNING_HOME:?Set the ISO signing GnuPG home}"

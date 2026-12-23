@@ -41,13 +41,23 @@ const DEFAULTS: &[(&str, &str)] = &[
         "etc/systemd/journald.conf.d/80-furros.conf",
         concat!(
             "[Journal]\n",
-            "SystemMaxUse=200M\n",
+            "SystemMaxUse=1G\n",
         ),
     ),
     (
         "etc/systemd/system/user@.service.d/80-furros-oomd.conf",
         concat!(
             "[Service]\n",
+            "ManagedOOMMemoryPressure=kill\n",
+            "ManagedOOMMemoryPressureLimit=50%\n",
+        ),
+    ),
+    (
+        // Both managers report the same cgroup. Keep the PSI settings in sync
+        // so a user daemon-reload does not remove it from oomd (systemd #43174).
+        "etc/systemd/user/-.slice.d/80-furros-oomd.conf",
+        concat!(
+            "[Slice]\n",
             "ManagedOOMMemoryPressure=kill\n",
             "ManagedOOMMemoryPressureLimit=50%\n",
         ),
