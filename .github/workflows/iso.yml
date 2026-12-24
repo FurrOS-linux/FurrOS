@@ -110,9 +110,14 @@ jobs:
     needs: [tests, windows-downloader, package-transitions]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: ${{ fromJSON(inputs.refresh_repository && '["lite","offline"]' || '["both"]') }}
     env:
       SIGNED_BUILD: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.signed_candidate || inputs.compare_rebuild }}
       REFRESH_REPOSITORY: ${{ inputs.refresh_repository }}
+      ISO_TARGET: ${{ matrix.edition }}
       ARCH_IMAGE: archlinux@sha256:25f10772416c8021a1a6bbdc2598c76b71645cc405335b52c02d13bdf37059a3
       FURROS_ARCH_SNAPSHOT: "2026/12/01"
     steps:
@@ -131,9 +136,11 @@ jobs:
             docker pull --platform linux/amd64 "$ARCH_IMAGE"
           fi
           test "$(tr -d '\r\n' < VERSION)" = 1.0-beta.4.6
+          editions=("$ISO_TARGET")
+          if [[ "$ISO_TARGET" == both ]]; then editions=(lite offline); fi
           if [[ "$REFRESH_REPOSITORY" == true ]]; then
             mode=signed
-            for edition in lite offline; do
+            for edition in "${editions[@]}"; do
               python3 tools/arch_build_inputs.py "$edition" "$RUNNER_TEMP/packages-$edition" --refresh
             done
           elif [[ "$SIGNED_BUILD" == true ]]; then
@@ -158,10 +165,12 @@ jobs:
               "$ARCH_IMAGE" bash /src/tools/ci-arch-build.sh "$mode"
           }
           output="$RUNNER_TEMP/furros-iso"
-          build "$output/lite" lite
-          build "$output/offline" offline
+          for edition in "${editions[@]}"; do
+            build "$output/$edition" "$edition"
+          done
           if [[ "$GITHUB_REF" == refs/tags/v* || '${{ inputs.compare_rebuild }}' == 'true' ]]; then
             rebuild="$RUNNER_TEMP/furros-rebuild"
+            test "$ISO_TARGET" = both
             build "$rebuild/lite" lite
             build "$rebuild/offline" offline
             bash tools/verify-release-builds.sh "$output/lite" "$rebuild/lite" "$output/offline" "$rebuild/offline"
@@ -172,7 +181,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xorriso squashfs-tools gettext libarchive-tools
           version=$(tr -d '\r\n' < VERSION)
-          for edition in lite offline; do
+          editions=("$ISO_TARGET")
+          if [[ "$ISO_TARGET" == both ]]; then editions=(lite offline); fi
+          for edition in "${editions[@]}"; do
             directory="$RUNNER_TEMP/furros-iso/$edition"
             python3 tools/verify_release_payload.py --iso "$directory/"*.iso --version "$version" \
               --repository signed --require-furrboot --against-checkout > "$directory/release-payload.json"
@@ -195,25 +206,29 @@ jobs:
               "$RUNNER_TEMP/furros-iso/$edition/"*.iso "$@"
             rm -- disk.qcow2
           )
-          smoke offline offline "${uefi[@]}" --check-live
-          smoke bios offline --bios
-          smoke manual offline "${uefi[@]}" --manual --filesystem btrfs
-          smoke free offline "${uefi[@]}" --alongside free
-          smoke free-4kn offline "${uefi[@]}" --alongside free --sector-size 4096
-          smoke shrink offline "${uefi[@]}" --alongside shrink --filesystem btrfs
-          smoke fixed offline "${uefi[@]}" --fixed-iso
-          smoke lite lite "${uefi[@]}" --check-live
-          smoke kde lite "${uefi[@]}" --desktop kde
+          if [[ "$ISO_TARGET" != lite ]]; then
+            smoke offline offline "${uefi[@]}" --check-live
+            smoke bios offline --bios
+            smoke manual offline "${uefi[@]}" --manual --filesystem btrfs
+            smoke free offline "${uefi[@]}" --alongside free
+            smoke free-4kn offline "${uefi[@]}" --alongside free --sector-size 4096
+            smoke shrink offline "${uefi[@]}" --alongside shrink --filesystem btrfs
+            smoke fixed offline "${uefi[@]}" --fixed-iso
+          fi
+          if [[ "$ISO_TARGET" != offline ]]; then
+            smoke lite lite "${uefi[@]}" --check-live
+            smoke kde lite "${uefi[@]}" --desktop kde
+          fi
       - name: Upload VM logs
         if: always() && (inputs.smoke || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: installation-logs
+          name: ${{ matrix.edition == 'both' && 'installation-logs' || format('installation-logs-{0}', matrix.edition) }}
           path: ${{ runner.temp }}/qa-*/*.log
       - name: Upload ISO and manifests
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: furros-source-iso
+          name: ${{ matrix.edition == 'both' && 'furros-source-iso' || format('furros-source-iso-{0}', matrix.edition) }}
           path: ${{ runner.temp }}/furros-iso/
           if-no-files-found: error
           compression-level: 0

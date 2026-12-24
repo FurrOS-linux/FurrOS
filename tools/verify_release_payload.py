@@ -364,7 +364,8 @@ def extract_iso(iso, temporary):
     value, name = read_nonempty(checksum).decode("ascii").split()
     if name.lstrip("*") != sfs.name or digest(sfs, "sha512") != value.lower():
         raise ValueError("The ISO's SquashFS does not match its SHA-512 record")
-    paths = ["etc/os-release", VERSION, REPOSITORY_VERSION, *BRANDING_FILES, *LOCALES, GERMAN, *CENTER_FILES]
+    paths = ["etc/os-release", "etc/pacman.d/mirrorlist", VERSION, REPOSITORY_VERSION,
+             *BRANDING_FILES, *LOCALES, GERMAN, *CENTER_FILES, RELEASE_CHANNEL]
     paths.extend(name for name in LIVE_PROGRAMS if name not in paths)
     paths.append(f"{SHARE}/revoked-signers")
     paths.extend(f"{REPO}/{name}" for name in (*REPO_METADATA, *INSTALL_ARCHIVES))
