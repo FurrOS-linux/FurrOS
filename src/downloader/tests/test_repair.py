@@ -62,6 +62,20 @@ class TestRepair(unittest.TestCase):
             r.repair(lambda: True)
         self.execute.assert_not_called()
 
+    def test_file_read_errors_have_distinct_statuses(self):
+        for error, status in [(FileNotFoundError, "file_missing"), (PermissionError, "file_unreadable")]:
+            self.trusted.side_effect = error
+            with self.subTest(status=status), self.assertRaisesRegex(ValueError, f"^{status}$"):
+                r.plan(state())
+        self.execute.assert_not_called()
+
+    def test_bcd_query_failure_has_own_status(self):
+        self.execute.side_effect = subprocess.CalledProcessError(1, "powershell")
+        with patch.object(r.boot, "firmware_mode", return_value="uefi"), \
+                patch.object(r.boot, "secure_boot_enabled", return_value=False), \
+                self.assertRaisesRegex(ValueError, "^query$"):
+            r.snapshot()
+
     def test_never_retry_uncertain_write(self):
         with patch.object(r, "snapshot", return_value=state()):
             self.assertEqual(r.repair(lambda: True), "verify")
