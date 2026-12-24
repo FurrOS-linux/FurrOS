@@ -30,6 +30,7 @@ OS_RELEASE = Path("/etc/os-release")
 ARCH_KEY = Path("/usr/share/pacman/keyrings/furros.gpg")
 ARCH_TRUST = ARCH_KEY.with_name("furros-trusted")
 ARCH_LIST = Path("/etc/pacman.d/furros-mirrorlist")
+PACMAN_CONFIG = Path("/etc/pacman.conf")
 ARCH_MIRRORS = Path("/etc/pacman.d/mirrorlist")
 ARCH_GEO = b"https://geo.mirror.pkgbuild.com/$repo/os/$arch"
 SYNC = Path("/var/lib/pacman/sync")
@@ -322,31 +323,56 @@ def atomic(path, before, after):
         os.replace(staged, path)
 
 
+def stock_geo_fallbacks(raw):
+    active = [line.partition(b"#")[0].strip() for line in raw.splitlines()]
+    directives = [line for line in active if re.match(rb"(?:Include|Server|CacheServer)\s*=", line)]
+    if len(directives) != 1 or not re.fullmatch(rb"Server\s*=\s*" + re.escape(ARCH_GEO), directives[0]):
+        return raw
+    records = raw.splitlines(keepends=True)
+    for i, line in enumerate(records):
+        if line.partition(b"#")[0].strip() != directives[0]:
+            continue
+        indent = line[:len(line) - len(line.lstrip(b" \t"))]
+        newline = b"\r\n" if line.endswith(b"\r\n") else b"\n"
+        fastly = indent + b"Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch" + newline
+        edge = indent + b"Server = https://mirrors.edge.kernel.org/archlinux/$repo/os/$arch" + newline
+        original = line if line.endswith(b"\n") else line + newline
+        records[i] = fastly + original + edge
+        return b"".join(records)
+    return raw
+
+
+def inline_arch_fallbacks(raw):
+    sections = re.split(rb"(?m)(^[ \t]*\[[^\]\r\n]+\][ \t]*(?:#[^\r\n]*)?\r?\n)", raw)
+    names = [entry.partition(b"#")[0].strip() for entry in sections[1::2]]
+    for i, name in enumerate(names):
+        if name in (b"[core]", b"[extra]", b"[multilib]") and names.count(name) == 1:
+            sections[2 * i + 2] = stock_geo_fallbacks(sections[2 * i + 2])
+    return b"".join(sections)
+
+
 def arch_mirror_repair():
-    if not ordinary(ARCH_MIRRORS):
-        return None
-    before = existing(ARCH_MIRRORS)
-    if before is None:
-        return None
-    active = [line.partition(b"#")[0].strip() for line in before.splitlines()]
-    active = [line for line in active if line]
-    if len(active) != 1 or not re.fullmatch(rb"Server\s*=\s*" + re.escape(ARCH_GEO), active[0]):
-        return None
-    separator = b"" if before.endswith(b"\n") else b"\n"
-    after = (b"Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch\n" + before + separator
-             + b"Server = https://mirrors.edge.kernel.org/archlinux/$repo/os/$arch\n")
-    return before, after
+    changes = []
+    for path, transform in ((PACMAN_CONFIG, inline_arch_fallbacks), (ARCH_MIRRORS, stock_geo_fallbacks)):
+        if ordinary(path):
+            before = existing(path)
+            if before is None:
+                continue
+            after = transform(before)
+            if before != after:
+                changes.append((path, before, after))
+    return changes
 
 
 def apply_arch_mirror_repair(plan):
-    before, after = plan
-    backup = ARCH_MIRRORS.with_name(ARCH_MIRRORS.name + ".before-46")
-    saved = existing(backup)
-    require(saved is None or saved == before, f"Сохранённая копия отличается. Проверьте {backup}.")
-    if saved is None:
-        atomic(backup, None, before)
-    atomic(ARCH_MIRRORS, before, after)
-    print(f"Добавлены резервные зеркала Arch. Исходный список сохранён в {backup}.", flush=True)
+    for path, before, after in plan:
+        backup = path.with_name(path.name + ".before-46")
+        saved = existing(backup)
+        require(saved is None or saved == before, f"Сохранённая копия отличается. Проверьте {backup}.")
+        if saved is None:
+            atomic(backup, None, before)
+        atomic(path, before, after)
+        print(f"Добавлены резервные зеркала Arch. Исходная конфигурация сохранена в {backup}.", flush=True)
 
 
 def sources(base):

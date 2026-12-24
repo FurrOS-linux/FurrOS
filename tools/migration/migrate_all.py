@@ -61,7 +61,11 @@ def detect():
     step = stage(release, JOURNAL.exists(), complete, retry)
     if step == "done":
         channel = runpy.run_path(str(HERE / "channel_46.py"))
-        return "arch" if channel["needs_arch_boot_update"](channel["release"](release)) else step
+        fields = channel["release"](release)
+        if fields.get("VERSION_ID") == TARGET and "arch" in fields.get("ID_LIKE", "").split():
+            if channel["needs_arch_boot_update"](fields) or channel["arch_mirror_repair"]():
+                return "arch"
+        return step
     if step not in ("legacy", "r4") or (JOURNAL.exists() and not complete):
         return step
     previous = STATE / "4.2" / "legacy-boot"

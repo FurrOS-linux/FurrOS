@@ -216,19 +216,43 @@ class ReleaseChannel(unittest.TestCase):
         edge = b"Server = https://mirrors.edge.kernel.org/archlinux/$repo/os/$arch\n"
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "mirrorlist"
-            original = b"# Arch Linux\n" + geo
-            with patch.object(ch, "ARCH_MIRRORS", path):
+            original = b"# Arch Linux\n#" + geo + geo
+            with patch.multiple(ch, ARCH_MIRRORS=path, PACMAN_CONFIG=path.parent / "pacman.conf"):
                 for custom in (fastly, geo + fastly, b"Include = /etc/custom\n" + geo):
                     path.write_bytes(custom)
-                    self.assertIsNone(ch.arch_mirror_repair())
+                    self.assertEqual(ch.arch_mirror_repair(), [])
                 path.write_bytes(original)
                 plan = ch.arch_mirror_repair()
                 self.assertEqual(path.read_bytes(), original)
                 self.assertFalse(path.with_suffix(".before-46").exists())
                 ch.apply_arch_mirror_repair(plan)
-                self.assertEqual(path.read_bytes(), fastly + original + edge)
+                self.assertEqual(path.read_bytes(), b"# Arch Linux\n#" + geo + fastly + geo + edge)
                 self.assertEqual(path.with_suffix(".before-46").read_bytes(), original)
-                self.assertIsNone(ch.arch_mirror_repair())
+                self.assertEqual(ch.arch_mirror_repair(), [])
+
+    def test_inline_arch_fallbacks_preserve_custom_servers_and_furros(self):
+        geo = b"Server = " + ch.ARCH_GEO + b"\n"
+        fastly = b"Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch\n"
+        edge = b"Server = https://mirrors.edge.kernel.org/archlinux/$repo/os/$arch\n"
+        custom = b"Server = https://custom.example/$repo/os/$arch\n"
+        original = (b"[options]\nSigLevel = Required DatabaseOptional\n"
+                    + b"[core]\n" + geo + b"[extra] # Arch\n" + geo + custom
+                    + b"[multilib]\n" + geo + b"[furros]\n" + geo)
+        expected = (b"[options]\nSigLevel = Required DatabaseOptional\n"
+                    + b"[core]\n" + fastly + geo + edge + b"[extra] # Arch\n" + geo + custom
+                    + b"[multilib]\n" + fastly + geo + edge + b"[furros]\n" + geo)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            conf = root / "pacman.conf"
+            conf.write_bytes(original)
+            with patch.multiple(ch, PACMAN_CONFIG=conf, ARCH_MIRRORS=root / "mirrorlist"):
+                plan = ch.arch_mirror_repair()
+                self.assertEqual(plan, [(conf, original, expected)])
+                self.assertEqual(conf.read_bytes(), original)
+                ch.apply_arch_mirror_repair(plan)
+                self.assertEqual(conf.read_bytes(), expected)
+                self.assertEqual((root / "pacman.conf.before-46").read_bytes(), original)
+                self.assertEqual(ch.arch_mirror_repair(), [])
 
     def test_retry_expires_only_project_indexes_and_preserves_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
