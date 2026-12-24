@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 from migration import channel_46 as channel
+from verify_repository_index import describe_index
 
 HERE = Path(__file__).resolve().parent
 MANIFEST = HERE / f"update-assets-{channel.TARGET}.json"
@@ -74,9 +75,13 @@ def verify_arch(root):
         channel.verify(key, [root / (name + ".sig"), root / name])
     subprocess.run([sys.executable, "-I", str(HERE / "verify_repository_index.py"), *packages],
                    check=True, cwd=root)
-    desc = subprocess.check_output(["bsdtar", "-xOf", str(root / "furros.db"), "furros-branding-*/desc"],
-                                   text=True, timeout=30)
-    channel.verify_arch_index(desc)
+    index, _ = describe_index(root / "furros.db")
+    branding, = [name for name, metadata in index.items() if metadata["%NAME%"] == "furros-branding"]
+    marker = subprocess.check_output(
+        ["bsdtar", "-xOf", str(root / branding), "usr/share/furros/build-version"],
+        text=True, timeout=30,
+    )
+    require(marker.strip() == channel.TARGET, "The Arch branding package is for a different release")
 
 
 def check_release_text(detached, inline):
