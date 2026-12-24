@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 
 import release_downloads as downloads
@@ -13,7 +14,7 @@ VERSION = "1.0-beta.4.6"
 PART_BYTES = 700 * 1024**2
 
 
-def split(image, output, limit=PART_BYTES):
+def split(image, output, limit=PART_BYTES, *, copy_signature=True):
     if not 0 < limit < 2**31:
         raise ValueError("Invalid part size")
     checksum = image.with_suffix(".iso.sha256")
@@ -42,8 +43,22 @@ def split(image, output, limit=PART_BYTES):
             raise ValueError(f"Image changed or checksum mismatch: {image.name}")
     manifest = image.name + (".ubuntu.sha256" if ubuntu else ".sha256")
     shutil.copyfile(checksum, output / manifest)
-    signature = image.with_suffix(".iso.sig")
-    shutil.copyfile(signature, output / signature.name)
+    if copy_signature:
+        signature = image.with_suffix(".iso.sig")
+        shutil.copyfile(signature, output / signature.name)
+
+
+def build_parts(destination, images):
+    """Stage build outputs for signing and release publication."""
+    if destination.exists():
+        raise ValueError("Choose a new directory for the ISO parts")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        stage = Path(tmp) / "parts"
+        stage.mkdir()
+        for image in images:
+            split(image, stage, copy_signature=False)
+        stage.rename(destination)
 
 
 def piece_hashes(paths, limit=PART_BYTES):
@@ -94,7 +109,7 @@ def image_pins(stage, tag):
     return pins
 
 
-def prepare(bundle, destination, keyring, *, candidate=None, manifest=None):
+def prepare(bundle, destination, keyring, *, candidate=None, manifest=None, built_parts=()):
     if candidate is not None and candidate != preview_tag():
         raise ValueError("Select the update feed tag in tools/migration/preview-tag before building the ISOs")
     if destination.exists() or destination.resolve().is_relative_to(downloads.ROOT.resolve()):
@@ -107,7 +122,18 @@ def prepare(bundle, destination, keyring, *, candidate=None, manifest=None):
         stage = Path(tmp) / "assets"
         stage.mkdir()
         for prefix in ("furros", "furros-offline", "furros-ubuntu"):
-            split(bundle / f"{prefix}-{VERSION}-x86_64.iso", stage)
+            image = f"{prefix}-{VERSION}-x86_64.iso"
+            if not built_parts:
+                split(bundle / image, stage)
+                continue
+            pattern = image + (".ubuntu.part*" if prefix == "furros-ubuntu" else ".preview.part*")
+            sources = [directory for directory in built_parts if any(directory.glob(pattern))]
+            if len(sources) != 1:
+                raise ValueError(f"Expected one build artifact for {image}")
+            checksum = image + (".ubuntu.sha256" if prefix == "furros-ubuntu" else ".sha256")
+            for path in [*downloads.parts(sources[0], image, preview=True), sources[0] / checksum,
+                         bundle / (image + ".sig")]:
+                shutil.copyfile(path, stage / path.name)
         result = downloads.table(stage, VERSION, keyring, preview=True, candidate=candidate)
         if manifest is not None:
             pins = image_pins(stage, candidate)
@@ -120,11 +146,20 @@ def prepare(bundle, destination, keyring, *, candidate=None, manifest=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ["build-parts"]:
+        parser.add_argument("destination", type=Path)
+        parser.add_argument("images", metavar="ISO", type=Path, nargs="+")
+        args = parser.parse_args(sys.argv[2:])
+        build_parts(args.destination, args.images)
+        sys.exit(0)
+
     parser.add_argument("bundle", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--keyring", type=Path, required=True)
     parser.add_argument("--tag", help="Candidate tag, including the -rcN suffix")
     parser.add_argument("--manifest", type=Path, help="Write verified ISO pins for the Windows downloader")
+    parser.add_argument("--built-parts", type=Path, action="append", default=[],
+                        help="Directory with unpacked CI parts (repeat for additional build artifacts)")
     args = parser.parse_args()
     print(prepare(args.bundle, args.destination, args.keyring.resolve(strict=True),
-                  candidate=args.tag, manifest=args.manifest))
+                  candidate=args.tag, manifest=args.manifest, built_parts=args.built_parts))

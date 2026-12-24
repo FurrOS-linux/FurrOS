@@ -81,3 +81,30 @@ python3 tools/verify_update_mirrors.py --local-port 8080 --rollout 1.0-beta.4.3.
 ## Доверенная подпись в Windows
 
 Первый переход с тестовой подписи выполняется вручную. После выдачи сертификата настройте защищённое окружение `windows-combined-release`, секрет `SIGNPATH_API_TOKEN` и переменную `COMBINED_PUBLISHER_SHA256` со значением SHA-256 DER сертификата издателя в нижнем регистре. Тег `downloader-combined/vX.Y.Z` должен совпадать с `src/downloader/VERSION.combined`. Автообновление требует действительной подписи и совпадения отпечатка. При замене сертификата понадобится ручной переход.
+## Automatic ISO mirror sync
+
+The Arch and Ubuntu ISO workflows attach the 700 MiB shards and checksums as
+`furros-iso-parts-*` and `furros-ubuntu-iso-parts` artifacts. Production signing
+and the sealed draft checks still apply before release publication.
+Pass the unpacked artifact directories to `stage_preview.py` with repeated
+`--built-parts` options. In this mode the bundle only needs the detached
+production ISO signatures. Staging verifies the concatenated parts before
+creating the release inventory.
+
+On each download mirror, run the following command as the account that owns
+the downloads directory, using Python 3.11+ and `gpgv`. The directory must be
+the one served as `/downloads/` on that site.
+
+```sh
+python3 /opt/furros/tools/sync_iso_mirror.py /srv/furros/downloads
+```
+
+Schedule the command with a systemd timer or cron every five minutes. Use
+`flock` for cron to avoid overlapping transfers. The mirror verifies the
+release seal, each part's SHA-256, and the reconstructed ISO's SHA-256 and
+OpenPGP signature with the pinned FurrOS key. The website reads
+`/downloads/iso-current.json`, which is replaced atomically once all editions
+are ready. Serve that index with `Cache-Control: no-cache`. Versioned paths
+under `/downloads/iso/` contain the full ISO, parts, checksum and signature.
+Retain previous revisions for active downloads. Budget disk space for the
+parts and reconstructed ISOs for each retained revision.

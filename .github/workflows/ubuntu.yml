@@ -108,6 +108,17 @@ jobs:
         with:
           name: ubuntu-qa-logs
           path: ${{ runner.temp }}/ubuntu-*.log
+      - name: Split verified ISO into release parts
+        run: |
+          python3 tools/stage_preview.py build-parts "$RUNNER_TEMP/iso-parts" "$RUNNER_TEMP/ubuntu-iso/"*.iso
+      - name: Upload ISO parts for release signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: furros-ubuntu-iso-parts
+          path: ${{ runner.temp }}/iso-parts/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
       - name: Upload development ISO and verification metadata
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

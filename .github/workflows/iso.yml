@@ -225,6 +225,18 @@ jobs:
         with:
           name: ${{ matrix.edition == 'both' && 'installation-logs' || format('installation-logs-{0}', matrix.edition) }}
           path: ${{ runner.temp }}/qa-*/*.log
+      - name: Split verified ISO into release parts
+        run: |
+          shopt -s globstar nullglob
+          python3 tools/stage_preview.py build-parts "$RUNNER_TEMP/iso-parts" "$RUNNER_TEMP/furros-iso/"**/*.iso
+      - name: Upload ISO parts for release signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ format('furros-iso-parts-{0}', matrix.edition) }}
+          path: ${{ runner.temp }}/iso-parts/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
       - name: Upload ISO and manifests
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
