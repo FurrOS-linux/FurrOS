@@ -39,6 +39,54 @@ fn copied_to_ram(cmdline: &str, fstype: &str, backing: &str) -> bool {
         })
 }
 
+// Only recover a direct ISO boot with an identifier supplied by the
+// bootloader. Loop and mapped boots need their actual backing disk identified.
+fn direct_iso_source<'a>(cmdline: &str, devices: &'a Value) -> Option<&'a str> {
+    let mut hints = Vec::new();
+    for arg in cmdline.split_ascii_whitespace() {
+        let Some((key, value)) = arg.split_once('=') else {
+            if matches!(arg, "toram" | "copytoram") {
+                return None;
+            }
+            continue;
+        };
+        let (field, identity) = match key {
+            "img_dev" | "img_loop" | "iso-scan/filename" | "furros_keep_windows" | "toram" => {
+                return None;
+            }
+            "copytoram" if !matches!(value, "n" | "no" | "0") => return None,
+            "archisosearchuuid" => ("uuid", value),
+            "archisolabel" => ("label", value),
+            "archisodevice" => {
+                if let Some(label) = value.strip_prefix("/dev/disk/by-label/") {
+                    ("label", label)
+                } else if let Some(uuid) = value.strip_prefix("/dev/disk/by-uuid/") {
+                    ("uuid", uuid)
+                } else {
+                    ("path", value)
+                }
+            }
+            _ => continue,
+        };
+        if identity.is_empty() || hints.iter().any(|&(known, _)| known == field) {
+            return None;
+        }
+        hints.push((field, identity));
+    }
+    if hints.is_empty() {
+        return None;
+    }
+    let mut matching = devices["blockdevices"].as_array()?.iter().filter(|row| {
+        row["fstype"] == "iso9660"
+            && hints.iter().all(|&(key, expected)| row[key] == expected)
+    });
+    let row = matching.next()?;
+    if matching.next().is_some() || !matches!(row["type"].as_str(), Some("disk" | "part" | "rom")) {
+        return None;
+    }
+    super::plan::device(&row["path"]).ok()
+}
+
 pub(super) fn live_source() -> Option<String> {
     if super::ubuntu::active() {
         let medium = super::ubuntu::medium()?;
@@ -52,12 +100,21 @@ pub(super) fn live_source() -> Option<String> {
     // Archiso unmounts both the ISO and the volume containing it after copytoram.
     // A missing mount alone is not evidence that the disk is safe to offer.
     let cmdline = std::fs::read_to_string("/proc/cmdline").ok()?;
-    let fstype = output(
+    let in_ram = output(
         "findmnt",
         &["-nro", "FSTYPE", "--mountpoint", "/run/archiso/copytoram"],
-    )?;
-    let backing = output("losetup", &["-lnO", "BACK-FILE"])?;
-    copied_to_ram(&cmdline, &fstype, &backing).then(|| "tmpfs".to_owned())
+    )
+    .is_some_and(|fstype| {
+        output("losetup", &["-lnO", "BACK-FILE"])
+            .is_some_and(|backing| copied_to_ram(&cmdline, &fstype, &backing))
+    });
+    if in_ram {
+        return Some("tmpfs".into());
+    }
+    output("findmnt", &["-nro", "SOURCE", "--mountpoint", "/run/archiso/airootfs"])?;
+    let raw = output("lsblk", &["-Jlp", "-o", "PATH,TYPE,FSTYPE,LABEL,UUID"])?;
+    let devices = serde_json::from_str(&raw).ok()?;
+    direct_iso_source(&cmdline, &devices).map(str::to_owned)
 }
 
 fn windows_boot_entry(entries: &str, partuuid: &str) -> bool {
@@ -353,6 +410,41 @@ mod tests {
         assert!(!furros_signatures(&json!({"children":[
             {"type":"part","partlabel":"old FurrOS backup","label":"My Data"}
         ]})));
+    }
+
+    #[test]
+    fn direct_boot_source_is_identified_without_the_iso_mount() {
+        let iso = json!({"path":"/dev/sdb1","type":"part","fstype":"iso9660","label":"FURROS_10","uuid":"2026-12-24-05-00-00-00"});
+        let other = json!({"path":"/dev/sda1","type":"part","fstype":"ext4","label":"FURROS_10"});
+        let mut inventory = json!({"blockdevices":[iso,other]});
+        for args in [
+            "archisosearchuuid=2026-12-24-05-00-00-00",
+            "archisodevice=/dev/disk/by-label/FURROS_10",
+            "archisolabel=FURROS_10",
+            "archisodevice=/dev/sdb1",
+        ] {
+            assert_eq!(direct_iso_source(args, &inventory), Some("/dev/sdb1"));
+        }
+        assert!(live(&json!({"path":"/dev/sdb","children":[iso]}), "/dev/sdb1"));
+        for args in [
+            "",
+            "archisosearchuuid=wrong archisolabel=FURROS_10",
+            "archisolabel=FURROS_10 archisolabel=other",
+            "archisolabel=FURROS_10 img_dev=/dev/sda1",
+            "archisolabel=FURROS_10 img_loop=FurrOS/live.iso",
+            "archisolabel=FURROS_10 copytoram=y",
+            "archisolabel=FURROS_10 toram",
+            "archisolabel=FURROS_10 toram=y",
+        ] {
+            assert_eq!(direct_iso_source(args, &inventory), None, "{args}");
+        }
+        inventory["blockdevices"][0]["type"] = json!("loop");
+        assert_eq!(direct_iso_source("archisolabel=FURROS_10", &inventory), None);
+        inventory["blockdevices"][0] = iso.clone();
+        let mut duplicate = iso;
+        duplicate["path"] = json!("/dev/sdc1");
+        inventory["blockdevices"].as_array_mut().unwrap().push(duplicate);
+        assert_eq!(direct_iso_source("archisolabel=FURROS_10", &inventory), None);
     }
 
     #[test]
