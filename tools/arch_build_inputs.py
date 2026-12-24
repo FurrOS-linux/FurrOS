@@ -201,7 +201,8 @@ def prepare_refresh(edition, destination):
         raise FileExistsError(destination)
     tag = feeds.channel.preview_tag()
     pins = json.loads(REFRESH.read_bytes())
-    if pins.get("tag") != tag or set(pins) != {"tag", "lite", "offline", "ubuntu"}:
+    if (pins.get("tag") != tag or set(pins) != {"tag", "asset_prefix", "lite", "offline", "ubuntu"}
+            or not re.fullmatch(r"[a-z0-9-]{1,30}", pins["asset_prefix"])):
         raise ValueError("Invalid refreshed ISO input manifest")
     expected = pins[edition]
     required = feeds.APT if edition == "ubuntu" else feeds.PACMAN
@@ -221,7 +222,7 @@ def prepare_refresh(edition, destination):
                 raise ValueError(f"Invalid ISO input filename: {name}")
             if not re.fullmatch(r"[a-f0-9]{64}", digest):
                 raise ValueError(f"Invalid ISO input checksum: {name}")
-            asset = f"iso-{edition}-{name}" if name in INDEXES else name
+            asset = f"{pins['asset_prefix']}-{edition}-{name}" if name in INDEXES else name
             fetch(asset, digest, [f"{feeds.channel.RELEASES}/{tag}/{asset}"], stage / name, None)
 
         with ThreadPoolExecutor(max_workers=4) as pool:
