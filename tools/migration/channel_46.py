@@ -3,8 +3,11 @@
 
 This code never runs a package transaction itself. The installed updater keeps
 control of boot mounts, package signatures, downloads, prompts and snapshots.
+On Arch with automounted boot partitions, use the signed channel updater.
 """
+from contextlib import contextmanager
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -13,6 +16,7 @@ import sys
 import tempfile
 
 TARGET = "1.0-beta.4.6"
+BOOT_BRANDING = "1.0.r202612190000-11"
 ARCH_SOURCES = ("1.0-beta.4.3.2.1", "1.0-beta.4.5", TARGET)
 EARLY_ARCH = ("1.0-beta.4.2", "1.0-beta.4.3", "1.0-beta.4.3.2")
 BASE_PACKAGES = {"furros-" + n for n in "academy branding drivers keyring mirrorlist staya wallpapers".split()}
@@ -413,7 +417,52 @@ def package_state(base):
     return sorted(lines("/usr/bin/dpkg-query", "-W", "-f=${Package} ${Version} ${Status}\\n"))
 
 
-def native_update(early=False):
+def arch_boot_automount():
+    mounts = json.loads(subprocess.check_output(
+        ["/usr/bin/findmnt", "--fstab", "--json", "--list", "--output", "TARGET,OPTIONS"],
+        timeout=15))["filesystems"]
+    return any(row["target"] in ("/boot", "/boot/efi", "/efi")
+               and "x-systemd.automount" in (row["options"] or "").split(",")
+               for row in mounts)
+
+
+def needs_arch_boot_update(fields):
+    if fields.get("VERSION_ID") != TARGET or "arch" not in fields.get("ID_LIKE", "").split():
+        return False
+    versions = lines("/usr/bin/pacman", "-Q", "furros-branding")
+    if len(versions) != 1 or not versions[0].startswith("furros-branding "):
+        return False
+    version = versions[0].split(" ", 1)[1]
+    return lines("/usr/bin/vercmp", version, BOOT_BRANDING) == ["-1"] and arch_boot_automount()
+
+
+@contextmanager
+def migration_updater(base, url, early=False):
+    if base != "arch" or early or not arch_boot_automount():
+        yield UPDATER
+        return
+    # The installed updater may reject both layers of a systemd automount.
+    # Run the updater from the authenticated package before the full upgrade.
+    with tempfile.TemporaryDirectory(prefix="furros-updater-", dir="/var/tmp") as tmp:
+        work = Path(tmp)
+        db, sig = work / "furros.db", work / "furros.db.sig"
+        fetch(url + "/furros.db", db)
+        fetch(url + "/furros.db.sig", sig)
+        verify(ARCH_KEY, [sig, db])
+        desc = subprocess.check_output(
+            ["/usr/bin/bsdtar", "-xOf", str(db), "furros-branding-*/desc"], text=True, timeout=15)
+        version = verify_arch_index(desc, url, work)
+        require(lines("/usr/bin/vercmp", version, BOOT_BRANDING) in (["0"], ["1"]),
+                "Для загрузочного автомонтирования нужен обновлённый подписанный пакет furros-branding.")
+        package, = work.glob("furros-branding-*.pkg.tar.zst")
+        script = work / "furros-update"
+        script.write_bytes(subprocess.check_output(
+            ["/usr/bin/bsdtar", "-xOf", str(package), UPDATER.lstrip("/")], timeout=15))
+        script.chmod(0o700)
+        yield str(script)
+
+
+def native_update(early=False, updater=UPDATER):
     # The 4.5 Ubuntu updater reads LANG with nounset enabled, including when
     # an updater launched from a minimal root shell has only LC_ALL set.
     env = os.environ.copy()
@@ -425,12 +474,12 @@ def native_update(early=False):
         uid = env.get("SUDO_UID", "")
         if uid.isdecimal() and int(uid) > 0:
             subprocess.run(["/usr/bin/sudo", "-H", "-u", f"#{int(uid)}", "--",
-                            "/usr/bin/env", "FURROS_KEEP_UPDATE_CHANNEL=1", UPDATER],
+                            "/usr/bin/env", "FURROS_KEEP_UPDATE_CHANNEL=1", updater],
                            cwd="/", env=env, check=True)
             return
         require(not Path("/usr/bin/yay").exists(),
                 "Выйдите из root и запустите переход от своего пользователя через sudo.")
-    subprocess.run([UPDATER], env=env, check=True)
+    subprocess.run([updater], env=env, check=True)
 
 
 def run(base, check):
@@ -462,10 +511,9 @@ def run(base, check):
         apply_arch_mirror_repair(mirror_repair)
     changes = [] if native else configure(base, original, first)
     try:
-        if before in EARLY_ARCH:
-            native_update(early=True)
-        else:
-            native_update()
+        early = before in EARLY_ARCH
+        with migration_updater(base, first, early) as updater:
+            native_update(early=early, updater=updater)
         require(installed(base) == TARGET, "Новая версия пока не установлена.")
         require(ordinary(CENTER) and os.access(CENTER, os.X_OK), "Проверьте установку furros-branding.")
         sources(base)

@@ -59,6 +59,9 @@ def detect():
     complete = marker.is_file() and not marker.is_symlink() and marker.read_text().strip() == "4.3"
     release = OS_RELEASE.read_text()
     step = stage(release, JOURNAL.exists(), complete, retry)
+    if step == "done":
+        channel = runpy.run_path(str(HERE / "channel_46.py"))
+        return "arch" if channel["needs_arch_boot_update"](channel["release"](release)) else step
     if step not in ("legacy", "r4") or (JOURNAL.exists() and not complete):
         return step
     previous = STATE / "4.2" / "legacy-boot"

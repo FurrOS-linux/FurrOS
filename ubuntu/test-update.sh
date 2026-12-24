@@ -24,11 +24,13 @@ cat > "$box/findmnt" <<'STUB'
 case "$*" in
     *" TARGET") echo "${MOUNTS:-/}" ;;
     *"--fstab"*) echo /dev/test1 ;;
-    *) echo "${DEVICE:-/dev/test1}" ;;
+    *) case "$*" in *"-t noautofs"*) ;; *) echo systemd-1 ;; esac
+       echo "${DEVICE:-/dev/test1} ${FSTYPE:-vfat}" ;;
 esac
 STUB
 printf '#!/bin/sh\ntest -n "$DEVICE"\n' > "$box/mountpoint"
 printf '#!/bin/sh\necho "example/resolute 2.0 amd64"\n' > "$box/apt"
+printf '#!/bin/sh\ntest "$2" = /boot/efi/.\n' > "$box/stat"
 chmod +x "$box/"*
 if bash "$tool" --udpate; then exit 1; else [[ $? == 2 ]]; fi
 env -u LANG bash "$tool" --help >/dev/null
@@ -44,6 +46,8 @@ if MOUNTS='/boot/efi' DEVICE=/dev/test2 bash "$tool" 2>stderr; then exit 1; fi
 grep -q 'Hänge vor der Aktualisierung' stderr
 rm fixture-etc/furros/settings.conf
 [[ ! -e $LOG ]]
+MOUNTS=/boot/efi DEVICE=/dev/test1 FAIL=no-failure bash "$tool" >/dev/null
+grep -q 'full-upgrade' "$LOG"
 if FAIL=remote-ls bash "$tool" --check; then exit 1; fi
 [[ $(FAIL=no-failure bash "$tool" --check) == 1 ]]
 printf '#!/bin/sh\nexit 1\n' > "$box/apt"

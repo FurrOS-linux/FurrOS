@@ -43,12 +43,21 @@ pacman() {
     esac
 }
 furros-desktop() { printf '%s\n' "$DESKTOP"; }
+stat() {
+    [[ $2 == */. && ${AUTOFS:-} != failed ]] || return 1
+    touch entered
+}
 findmnt() {
     [[ -n "$FSTAB_FIXTURE" ]] || return 1
     case "$*" in
         *" TARGET") printf '%s\n' "$FSTAB_FIXTURE" ;;
         *"--fstab"*) printf '%s\n' /dev/test1 ;;
-        *) printf '%s\n' "${DEVICE:-/dev/test1}" ;;
+        *)
+            if [[ -n ${AUTOFS:-} ]]; then
+                [[ " $* " == *" -t noautofs "* ]] || echo systemd-1
+                [[ -e entered && $AUTOFS != empty ]] || return 1
+            fi
+            printf '%s %s\n' "${DEVICE:-/dev/test1}" "${FSTYPE:-vfat}" ;;
     esac
 }
 mountpoint() { [[ $MOUNTS == *" $2 "* ]]; }
@@ -190,6 +199,23 @@ class UpdateTests(unittest.TestCase):
         run = self.invoke(FSTAB_FIXTURE="/\n/home")
         self.assertEqual(run.returncode, 0)
         self.assertIn("transaction -Syu", run.stdout)
+
+    def test_automount_only_accepts_one_matching_real_device(self):
+        for state, device, success in [
+            ("active", "/dev/test1", True), ("failed", "/dev/test1", False),
+            ("empty", "/dev/test1", False), ("active", "/dev/test2", False),
+            ("active", "/dev/test1\n/dev/test2", False),
+        ]:
+            with self.subTest(state=state, device=device):
+                run = self.invoke(FSTAB_FIXTURE="/\n/boot/efi", MOUNTS=" /boot/efi ",
+                                  AUTOFS=state, DEVICE=device)
+                self.assertEqual(run.returncode, 0 if success else 1, run.stderr)
+                self.assertEqual("transaction -Syu" in run.stdout, success)
+
+    def test_efi_requires_fat_filesystem_even_on_the_expected_device(self):
+        run = self.invoke(FSTAB_FIXTURE="/\n/boot/efi", MOUNTS=" /boot/efi ", FSTYPE="ext4")
+        self.assertEqual(run.returncode, 1)
+        self.assertNotIn("transaction", run.stdout)
 
     def test_unmounted_boot_partition_stops_before_pacman(self):
         for boot in ("/boot", "/boot/efi", "/efi"):

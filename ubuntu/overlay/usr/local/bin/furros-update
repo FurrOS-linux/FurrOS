@@ -86,9 +86,17 @@ targets=$(findmnt --fstab --noheadings --raw --output TARGET) || {
 for path in /boot /boot/efi /efi; do
     [[ $'\n'$targets$'\n' == *$'\n'"$path"$'\n'* ]] || continue
     expected=$(findmnt -rn --fstab --evaluate --mountpoint "$path" -o SOURCE) || expected=
-    actual=$(findmnt -rn --nofsroot --mountpoint "$path" -o SOURCE) || actual=
-    if ! mountpoint -q "$path" || [[ -z $expected || -z $actual || $expected == *$'\n'* || $actual == *$'\n'* ]] ||
-        [[ $expected != "$actual" && ! $expected -ef $actual ]]; then
+    # Enter the directory to wake systemd automount. Only count real mounts.
+    actual=
+    if stat -- "$path/." >/dev/null 2>&1; then
+        actual=$(findmnt -rn --nofsroot -t noautofs --mountpoint "$path" -o SOURCE,FSTYPE) || actual=
+    fi
+    source=${actual% *}
+    fstype=${actual##* }
+    if ! mountpoint -q "$path" || [[ $expected != /dev/* || $source != /dev/* ||
+            $expected == *$'\n'* || $actual == *$'\n'* || $actual != *" "* ]] ||
+        [[ $expected != "$source" && ! $expected -ef $source ]] ||
+        [[ $path != /boot && $fstype != vfat ]]; then
         say "Перед обновлением подключи к $path раздел из fstab." "Mount the filesystem listed in fstab at $path before updating." \
             "Zamontuj system plików z fstab w $path przed aktualizacją." "Monta en $path el sistema de archivos de fstab antes de actualizar." \
             "Hänge vor der Aktualisierung das in fstab angegebene Dateisystem unter $path ein." >&2

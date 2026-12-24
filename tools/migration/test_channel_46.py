@@ -47,6 +47,34 @@ class ReleaseChannel(unittest.TestCase):
             ch.native_update(early=True)
         call.assert_not_called()
 
+    def test_repair_is_needed_only_on_affected_arch_46_installations(self):
+        fields = {"VERSION_ID": ch.TARGET, "ID_LIKE": "arch"}
+        for installed, comparison, automount, result in [
+            ("-3", "-1", True, True), ("-3", "-1", False, False), ("-11", "0", True, False),
+        ]:
+            with patch.object(ch, "lines", side_effect=[["furros-branding 1.0.r202612190000" + installed],
+                                                        [comparison]]), \
+                    patch.object(ch, "arch_boot_automount", return_value=automount):
+                self.assertEqual(ch.needs_arch_boot_update(fields), result)
+
+    def test_arch_migration_uses_signed_channel_updater_for_boot_automount(self):
+        def index(desc, url, work):
+            (work / "furros-branding-test.pkg.tar.zst").touch()
+            return "1.0.r202612190000-11"
+
+        with patch.object(ch, "arch_boot_automount", return_value=True), \
+                patch.object(ch, "fetch"), patch.object(ch, "verify") as verify, \
+                patch.object(ch, "verify_arch_index", side_effect=index) as archive, \
+                patch.object(ch, "lines", return_value=["0"]), \
+                patch.object(ch.subprocess, "check_output", side_effect=["index", b"#!/bin/bash\n"]):
+            with ch.migration_updater("arch", ch.urls("arch")[0]) as updater:
+                path = Path(updater)
+                self.assertEqual(path.read_bytes(), b"#!/bin/bash\n")
+                self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+                verify.assert_called_once()
+                archive.assert_called_once()
+            self.assertFalse(path.exists())
+
     def test_native_45_updater_gets_a_locale_without_overriding_the_user(self):
         for value in (None, "", "ru_RU.UTF-8", "pl_PL.UTF-8"):
             env = {"LC_ALL": "C.UTF-8"}
@@ -315,14 +343,15 @@ class ReleaseChannel(unittest.TestCase):
                     patch("builtins.input", return_value="4.6"), patch.object(ch, "configure") as switch, \
                     patch.object(ch, "arch_mirror_repair", return_value=(b"geo", b"fallbacks")) as plan, \
                     patch.object(ch, "apply_arch_mirror_repair") as repair, \
-                    patch.object(ch, "native_update", side_effect=lambda: self.assertEqual(
+                    patch.object(ch, "arch_boot_automount", return_value=False), \
+                    patch.object(ch, "native_update", side_effect=lambda **kw: self.assertEqual(
                         repair.call_count, int(base == "arch"))) as updater:
                 uname.return_value.machine = "x86_64"
                 ch.run(base, False)
                 check.assert_called_once_with(base, servers)
                 switch.assert_not_called()
                 self.assertEqual(plan.call_count, int(base == "arch"))
-                updater.assert_called_once_with()
+                updater.assert_called_once_with(early=False, updater=ch.UPDATER)
 
     def test_no_failed_probe_or_check_mutates_sources(self):
         with patch.object(ch.os, "geteuid", create=True, return_value=0), \

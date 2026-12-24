@@ -1,6 +1,6 @@
 {
   "pkgver": "1.0.r202612190000",
-  "pkgrel": 10,
+  "pkgrel": 11,
   "description": "FurrOS Control Center, updates, themes, boot splash, login screen, fonts and settings",
   "dependencies": [
     "bash",
@@ -11,7 +11,8 @@
     "noto-fonts-cjk",
     "python",
     "pyside6",
-    "qt6-webengine"
+    "qt6-webengine",
+    "ttf-dejavu"
   ],
   "paths": []
 }
