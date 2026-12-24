@@ -5,7 +5,6 @@ from pathlib import Path
 import signal
 import socket
 import subprocess
-import sys
 import time
 
 TRAY = "/usr/lib/furros/academy/furros_lapa.py"
