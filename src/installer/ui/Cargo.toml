@@ -7,9 +7,16 @@ default-run = "furros-installer"
 license = "GPL-3.0-or-later"
 
 [dependencies]
+ab_glyph = "0.2"
+yaml-rust = "0.4.5"
 eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "x11"] }
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png","jpeg","webp"] }
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+shlex = "2"
+x11rb = "0.13"
+rustix = { version = "1", features = ["fs","pty","termios"] }
 
 [build-dependencies]
 serde_json = "1"

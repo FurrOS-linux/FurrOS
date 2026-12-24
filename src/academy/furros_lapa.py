@@ -3,19 +3,21 @@
 achievements as they are earned. Started at login (/etc/xdg/autostart/furros-lapa.desktop).
 Update reminders stay with furros-update --notify (furros-update-check.timer), so Lapa doesn't repeat them.
 Without a tray (GNOME without the AppIndicator extension) Lapa still checks and speaks through notify-send."""
+import os
+import socket
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, QSocketNotifier
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import furros_achievements as ach  # noqa: E402
-from furros_academy import SHARE, terminal_cmd, ui_lang  # noqa: E402
+from furros_academy import SHARE, ui_lang  # noqa: E402
 
 T = {
     "ru": {"tip": "Лапа · FurrOS", "about": "О системе", "ach": "Достижения", "school": "Школа Лапы",
@@ -47,6 +49,7 @@ QMenu::item { padding: 8px 18px; border-radius: 8px; }
 QMenu::item:selected { background: #FF8CBE; color: #0E080B; }
 QMenu::separator { height: 2px; background: #3A2430; margin: 5px 8px; }
 """
+CENTER = "/usr/local/bin/furros-control-center"
 CHECK_MS = 5 * 60 * 1000    # achievements and disk every 5 minutes
 DISK_EVERY = 24 * 3600       # the disk nudge at most once a day
 LOW_FREE, LOW_PART = 5 * 1024 ** 3, 0.05   # less than 5 GB free, or less than 5 % of the disk
@@ -54,6 +57,10 @@ LOW_FREE, LOW_PART = 5 * 1024 ** 3, 0.05   # less than 5 GB free, or less than 5
 
 def launch(*cmd):
     if shutil.which(cmd[0]):
+        if shutil.which("systemd-run") and Path(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent"), "systemd/private").is_socket():
+            if subprocess.run(["systemd-run", "--user", "--quiet", "--collect", "--", *cmd],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                return
         subprocess.Popen(list(cmd), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -67,13 +74,16 @@ class Lapa:
             self.tray.setToolTip(self.t["tip"])
             menu = QMenu()
             menu.setStyleSheet(MENU_CSS)
-            for key, cmd in [("about", ["furros-about"]), ("ach", ["furros-about", "--tab", "ach"]),
-                             ("school", ["furros-academy"]), ("walls", ["furros-customization"])]:
+            for key, cmd in [("about", [CENTER, "--section", "system"]), ("ach", [CENTER, "--section", "achievements"]),
+                             ("school", ["furros-academy"]), ("walls", [CENTER, "--section", "appearance"])]:
                 a = QAction(self.t[key], menu)
                 a.triggered.connect(lambda _=False, c=cmd: launch(*c))
                 menu.addAction(a)
+            pack = QAction({"ru":"Стая", "pl":"Stado", "es":"Manada", "de":"Rudel"}.get(lang,"The Pack"), menu)
+            pack.triggered.connect(lambda: launch(CENTER, "--section", "pack"))
+            menu.addAction(pack)
             up = QAction(self.t["update"], menu)
-            up.triggered.connect(lambda: terminal_cmd("furros-update"))
+            up.triggered.connect(lambda: launch(CENTER, "--section", "updates"))
             menu.addAction(up)
             menu.addSeparator()
             hide = QAction(self.t["hide"], menu)
@@ -82,8 +92,8 @@ class Lapa:
             self.menu = menu
             self.tray.setContextMenu(menu)
             self.tray.activated.connect(
-                lambda r: launch("furros-about") if r == QSystemTrayIcon.ActivationReason.Trigger else None)
-            self.tray.messageClicked.connect(lambda: launch("furros-about", "--tab", "ach"))
+                lambda r: launch(CENTER, "--section", "system") if r == QSystemTrayIcon.ActivationReason.Trigger else None)
+            self.tray.messageClicked.connect(lambda: launch(CENTER, "--section", "achievements"))
             self.tray.show()
         self.timer = QTimer()
         self.timer.timeout.connect(self.check)
@@ -118,6 +128,31 @@ def main():
     app.setDesktopFileName("furros-lapa")
     app.setQuitOnLastWindowClosed(False)
     lapa = Lapa(app, ui_lang())  # noqa: F841  (keeps the tray icon alive)
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime:
+        path = str(Path(runtime) / "furros-lapa-ready")
+        channel = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        try:
+            channel.bind(path)
+        except OSError:
+            try:
+                channel.sendto(b"ping", path)
+                return 0
+            except ConnectionRefusedError:
+                Path(path).unlink(missing_ok=True)
+                channel.bind(path)
+        watcher = QSocketNotifier(channel.fileno(), QSocketNotifier.Type.Read)
+        def control(*_):
+            data, peer = channel.recvfrom(16)
+            if data == b"ping" and peer:
+                try:
+                    channel.sendto(b"ready", peer)
+                except OSError:
+                    pass
+            elif data == b"hide":
+                app.quit()
+        watcher.activated.connect(control)
+        app.aboutToQuit.connect(lambda: Path(path).unlink(missing_ok=True))
     return app.exec()
 
 

@@ -323,6 +323,21 @@ def clean_config(original):
     return original[:sections[i].start()] + original[stop:]
 
 
+def persist_arch_fallbacks(config):
+    """Do not restore the old single Geo endpoint after a successful transaction."""
+    sections = list(SECTION.finditer(config))
+    for i, match in reversed(list(enumerate(sections))):
+        if match[1] not in ARCH_REPOS:
+            continue
+        end = sections[i + 1].start() if i + 1 < len(sections) else len(config)
+        body = config[match.end():end]
+        sources = re.findall(r"(?m)^[ \t]*(?:Server|Include|CacheServer)[ \t]*=[^\n#]*", body)
+        if len(sources) == 1 and re.fullmatch(r"\s*Server\s*=\s*" + re.escape(ARCH_MIRRORS[-1]) + r"\s*", sources[0]):
+            records = "\n".join(f"Server = {url}" for url in ARCH_MIRRORS)
+            config = config[:match.end()] + body.replace(sources[0], records, 1) + config[end:]
+    return config
+
+
 def arch_transaction_config(config):
     sections = list(SECTION.finditer(config))
     for index in range(len(sections) - 1, -1, -1):
@@ -1657,6 +1672,7 @@ def migrate(bundle, check, from_legacy=False):
             base = arch_transaction_config(saved_config)
         else:
             base = arch_mirror_config(base, ranked, fallback)
+            saved_config = persist_arch_fallbacks(saved_config)
         progress("Пакеты", 0, "Загружаю и сверяю подписи")
         url, repo, targets = download_repository(urls, stage, gnupg, fingerprint)
         ownership, overwrites, configs = owners(), set(), set()

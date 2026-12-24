@@ -241,6 +241,7 @@ pub fn apply(p: &Value, devices: &Value, report: &mut impl Write) -> Result<()> 
         // image may intentionally use an older signed repository for QA.
         for (path, mode) in [
             ("usr/local/bin/furros-control-center", 0o755),
+            ("usr/share/pixmaps/furros-control-center.png", 0o644),
             (
                 "usr/share/applications/furros-control-center.desktop",
                 0o644,

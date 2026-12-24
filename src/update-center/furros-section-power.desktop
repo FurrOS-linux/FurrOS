@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Performance
+Name[ru]=Производительность
+Name[de]=Leistung
+Name[pl]=Wydajność
+Name[es]=Rendimiento
+GenericName=FurrOS Control Center
+GenericName[ru]=Центр управления FurrOS
+Exec=/usr/local/bin/furros-control-center --section power
+TryExec=/usr/local/bin/furros-control-center
+Icon=furros-control-center
+StartupWMClass=furros-control-center
+Terminal=false
+Categories=Settings;
+Keywords=профиль;питание;батарея;игры;игровой;gamemode;power;battery;

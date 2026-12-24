@@ -350,3 +350,44 @@ fn part_guid(h: Handle) -> Option<String> {
     }
     None
 }
+
+/// Fixed size and bounded memory. Never parse an arbitrary image file in firmware.
+pub fn sprite(volume: Option<Handle>, slot: usize, scale: f32) -> Option<crate::gfx::Image> {
+    let names = ["sprite-main.rgba", "sprite-snapshots.rgba", "sprite-windows.rgba",
+                 "sprite-safe.rgba", "sprite-kernels.rgba", "sprite-linux.rgba"];
+    let mut fs = open_fs(volume?)?;
+    let p = path(&alloc::format!(r"\loader\{}", names.get(slot)?))?;
+    const LEN: usize = 512 * 512 * 4;
+    let len = match fs.metadata(p.as_ref()) {
+        Ok(meta) => meta.file_size(),
+        Err(_) => {
+            let config = read_text(&mut fs, r"\loader\furrboot.conf")?;
+            let key = ["art-main", "art-snapshots", "art-windows", "art-safe", "art-kernels", "art-linux"][slot];
+            let art = config.lines().filter_map(kv).filter(|(k,_)| *k == key).last()?.1;
+            let source: &[u8] = match art {
+                "none" => return Some(crate::gfx::Image { w: 0, h: 0, px: Vec::new() }),
+                "mimi" => include_bytes!("../assets/mimi.qoi"),
+                "lapa" => include_bytes!("../assets/lapa.qoi"),
+                "velvet" => include_bytes!("../assets/velvet.qoi"),
+                "velvet-2" => include_bytes!("../assets/velvet-2.qoi"),
+                "pixie" => include_bytes!("../assets/pixie_lying.qoi"),
+                "danyok" => include_bytes!("../assets/danyok.qoi"),
+                "danyok-sketch" => include_bytes!("../assets/danyok_sketch.qoi"),
+                _ => return None,
+            };
+            let img = crate::qoi::decode(source)?;
+            let factor = (512.0 * scale).clamp(1.0, 768.0) / img.w.max(img.h) as f32;
+            return Some(img.scaled((img.w as f32 * factor) as usize, (img.h as f32 * factor) as usize));
+        }
+    };
+    if len == 6 && fs.read(p.as_ref()).ok()?.as_slice() == b"hidden" {
+        return Some(crate::gfx::Image { w: 0, h: 0, px: Vec::new() });
+    }
+    if len != LEN as u64 { return None; }
+    let bytes = fs.read(p.as_ref()).ok()?;
+    if bytes.len() != LEN || !bytes.chunks_exact(4).any(|p| p[3] != 0) { return None; }
+    let px = bytes.chunks_exact(4).map(|p| u32::from_be_bytes([p[3],p[0],p[1],p[2]])).collect();
+    let img = crate::gfx::Image { w: 512, h: 512, px };
+    let side = ((512.0 * scale) as usize).clamp(1, 768);
+    Some(if side == 512 { img } else { img.scaled(side, side) })
+}

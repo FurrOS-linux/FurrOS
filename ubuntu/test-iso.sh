@@ -37,6 +37,12 @@ for package in furrboot furros-academy furros-branding furros-drivers furros-key
 done
 
 squash="$tmp/casper/filesystem.squashfs"
+unsquashfs -cat "$squash" etc/apt/sources.list > "$tmp/sources.list"
+for list in furros-ubuntu furros-security; do
+    grep -Fq "deb mirror+file:/etc/apt/$list.mirrors " "$tmp/sources.list"
+    unsquashfs -cat "$squash" "etc/apt/$list.mirrors" > "$tmp/$list"
+    [[ $(awk -F/ '/^https:\/\// {print $3}' "$tmp/$list" | sort -u | wc -l) -ge 3 ]]
+done
 unsquashfs -cat "$squash" usr/lib/furros/update-center/center.py |
     cmp - "$src/../src/update-center/center.py"
 unsquashfs -cat "$squash" usr/lib/furros/update-center/release_channel.py |

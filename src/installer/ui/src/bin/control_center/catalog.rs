@@ -3,6 +3,7 @@ use std::sync::OnceLock;
 
 pub(super) struct Item {
     pub name: String,
+    pub id: String,
     pub arch: Vec<String>,
     pub ubuntu: Vec<String>,
 }
@@ -116,6 +117,7 @@ pub(super) fn items() -> &'static (Vec<Item>, Vec<Item>) {
                 apps.insert(
                     package.clone(),
                     Item {
+                        id: String::new(),
                         name: package.clone(),
                         arch: vec![package],
                         ubuntu: vec![],
@@ -132,6 +134,7 @@ pub(super) fn items() -> &'static (Vec<Item>, Vec<Item>) {
             apps.insert(
                 arch.into(),
                 Item {
+                    id: String::new(),
                     name: name.into(),
                     arch: words(arch),
                     ubuntu,
@@ -159,6 +162,25 @@ pub(super) fn items() -> &'static (Vec<Item>, Vec<Item>) {
                 if arch.is_empty() {
                     return None;
                 }
+                if id == "console" {
+                    return None;
+                }
+                let data = &*super::personal::DATA;
+                let profile = data["profiles"]
+                    .as_array()?
+                    .iter()
+                    .find(|p| p["id"] == id)?;
+                arch.retain(|p| p != "sddm-kcm" && p != "cosmic-greeter");
+                if profile["x11"] == true {
+                    arch.extend(packages(&data["x11"]));
+                }
+                if id == "kde" {
+                    arch.extend(words("qt6-multimedia qt6-multimedia-ffmpeg"));
+                } else if data["video"].as_array()?.iter().any(|v| v == id) {
+                    arch.push("mpv".into());
+                }
+                let mut seen = BTreeSet::new();
+                arch.retain(|p| seen.insert(p.clone()));
                 let ubuntu = match id {
                     "xfce" => words("xfce4 xfce4-terminal"),
                     "kde" => words("plasma-desktop plasma-nm konsole dolphin"),
@@ -175,6 +197,7 @@ pub(super) fn items() -> &'static (Vec<Item>, Vec<Item>) {
                         .unwrap_or_default(),
                 };
                 Some(Item {
+                    id: id.to_owned(),
                     name: entry["name"].as_str()?.into(),
                     arch,
                     ubuntu,
@@ -261,7 +284,24 @@ pub(super) fn installed(base: super::Base) -> Inventory {
             .collect()
     };
     let packages = match base {
-        super::Base::Arch => parse(&local_query(&["/usr/bin/pacman", "-Qq"]).unwrap_or_default()),
+        super::Base::Arch => {
+            let mut names: BTreeSet<String> =
+                parse(&local_query(&["/usr/bin/pacman", "-Qq"]).unwrap_or_default());
+            // pacman -Qq lists packages, not group names such as cosmic and xfce4.
+            if !names.is_empty() {
+                let mut groups = BTreeMap::<String, bool>::new();
+                for line in local_query(&["/usr/bin/pacman", "-Sg"])
+                    .unwrap_or_default()
+                    .lines()
+                {
+                    if let Some((group, pkg)) = line.split_once(' ') {
+                        *groups.entry(group.into()).or_insert(true) &= names.contains(pkg.trim());
+                    }
+                }
+                names.extend(groups.into_iter().filter_map(|(g, full)| full.then_some(g)));
+            }
+            names
+        }
         super::Base::Ubuntu => local_query(&[
             "/usr/bin/dpkg-query",
             "-W",

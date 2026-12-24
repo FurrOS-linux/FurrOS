@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Recovery
+Name[ru]=Восстановление
+Name[de]=Wiederherstellung
+Name[pl]=Odzyskiwanie
+Name[es]=Recuperación
+GenericName=FurrOS Control Center
+GenericName[ru]=Центр управления FurrOS
+Exec=/usr/local/bin/furros-control-center --section recovery
+TryExec=/usr/local/bin/furros-control-center
+Icon=furros-control-center
+StartupWMClass=furros-control-center
+Terminal=false
+Categories=Settings;
+Keywords=откат;резервные;копии;снимки;логи;журнал;диагностика;snapper;btrfs;logs;backup;restore;

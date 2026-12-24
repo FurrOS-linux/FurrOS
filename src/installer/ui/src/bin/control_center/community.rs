@@ -1,0 +1,215 @@
+use super::*;
+use std::os::unix::net::UnixDatagram;
+use std::sync::mpsc::{self, Receiver};
+
+const LINKS: [(&str, &str); 5] = [
+    ("furros.xyz", "https://furros.xyz"),
+    ("Discord", "https://discord.gg/ZA3GuBYKwG"),
+    ("Telegram", "https://t.me/FurrOS_Linux"),
+    ("Boosty", "https://boosty.to/furroslinux"),
+    ("GitHub", "https://github.com/FurrOS-linux/FurrOS"),
+];
+
+pub(super) fn route(args: &[String]) -> (usize, usize) {
+    let name = args
+        .first()
+        .and_then(|s| Path::new(s).file_name()?.to_str())
+        .unwrap_or("");
+    let key = args
+        .windows(2)
+        .find(|a| matches!(a[0].as_str(), "--section" | "--tab"))
+        .map(|a| a[1].as_str())
+        .unwrap_or_else(|| name.strip_prefix("furros-").unwrap_or(name))
+        .trim()
+        .to_lowercase();
+    match key.as_str() {
+        "ach" | "achievements" | "достижения" | "награды" => (0, 1),
+        "pack" | "стая" | "staya" | "boosty" => (0, 2),
+        "wallpapers-app" | "customization" | "wallpapers" | "обои" => (6, 0),
+        "live-wallpapers" | "живые обои" => (6, 1),
+        "update-center" => (1, 0),
+        _ => (section(&key).unwrap_or(0), 0),
+    }
+}
+// Only navigation crosses this user-private socket. Never forward a command or path.
+pub(super) fn instance(target: (usize, usize)) -> Option<UnixDatagram> {
+    let dir = env::var_os("XDG_RUNTIME_DIR")?;
+    let path = Path::new(&dir).join(format!(
+        "furros-control-{}.sock",
+        env::var("WAYLAND_DISPLAY")
+            .or_else(|_| env::var("DISPLAY"))
+            .unwrap_or_default()
+            .replace('/', "_")
+    ));
+    let send = || -> io::Result<usize> {
+        let sock = UnixDatagram::unbound()?;
+        sock.set_nonblocking(true)?;
+        sock.send_to(&[target.0 as u8, target.1 as u8], &path)
+    };
+    match UnixDatagram::bind(&path) {
+        Ok(socket) => Some(socket),
+        Err(e) if e.kind() == io::ErrorKind::AddrInUse => match send() {
+            Ok(_) => std::process::exit(0),
+            Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => {
+                use std::os::unix::fs::FileTypeExt;
+                if !fs::symlink_metadata(&path).ok()?.file_type().is_socket() {
+                    return None;
+                }
+                fs::remove_file(&path).ok()?;
+                UnixDatagram::bind(path).ok()
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+type Badges = Vec<(bool, String, String, String)>;
+#[derive(Default)]
+pub(super) struct Panel {
+    pub tab: usize,
+    pub visited: bool,
+    pub tray: Option<std::path::PathBuf>,
+    pub nav: Option<Receiver<(usize, usize)>>,
+    names: Option<Vec<String>>,
+    badges: Option<Badges>,
+    loading: Option<Receiver<Badges>>,
+}
+impl Panel {
+    pub fn listen(&mut self, socket: UnixDatagram, ctx: egui::Context) {
+        let (tx, rx) = mpsc::channel();
+        self.nav = Some(rx);
+        std::thread::spawn(move || {
+            let mut msg = [0u8; 3];
+            while let Ok(n) = socket.recv(&mut msg) {
+                if n != 2 || msg[0] as usize >= PAGES.len() || msg[1] > 2 {
+                    continue;
+                }
+                if tx.send((msg[0] as usize, msg[1] as usize)).is_err() {
+                    break;
+                }
+                ctx.request_repaint();
+            }
+        });
+    }
+    pub fn reset(&mut self) {
+        self.names = None;
+        self.badges = None;
+    }
+    pub fn links(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(tr("Школа Лапы")).clicked() {
+                let _ = Command::new("/usr/local/bin/furros-academy").spawn();
+            }
+            if let Some(path) = &self.tray {
+                if ui.button(tr("Спрятать Лапу до следующего входа")).clicked()
+                    && UnixDatagram::unbound()
+                        .and_then(|sock| sock.send_to(b"hide", path))
+                        .is_ok()
+                {
+                    self.tray = None;
+                }
+            }
+            for (name, url) in LINKS {
+                if ui.link(name).clicked() {
+                    let _ = Command::new("/usr/bin/xdg-open").arg(url).spawn();
+                }
+            }
+        });
+    }
+    pub fn pack(&mut self, ui: &mut egui::Ui, personal: &mut personal::Panel) {
+        let names = self.names.get_or_insert_with(|| {
+            read("/usr/share/furros-staya/names.txt")
+                .lines()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.starts_with('#'))
+                .map(str::to_owned)
+                .collect()
+        });
+        community_art::banner(ui, personal, None, names.is_empty());
+        community_art::supporters(ui, names);
+    }
+    pub fn achievements(&mut self, ui: &mut egui::Ui, personal: &mut personal::Panel) {
+        if self.badges.is_none() && self.loading.is_none() {
+            let (tx, rx) = mpsc::channel();
+            self.loading = Some(rx);
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let json = output(
+                    "/usr/bin/python3",
+                    &[
+                        "-I",
+                        "-B",
+                        "-c",
+                        r#"import sys,json
+sys.path.insert(0,'/usr/lib/furros/academy')
+import furros_achievements as a
+try: a.check()
+except OSError: pass
+got=a.load()
+print(json.dumps([[k in got,k,*a.text(k,sys.argv[1])[1:]] for k,_,_ in a.ACH]))"#,
+                        i18n::locale(),
+                    ],
+                );
+                let _ = tx.send(serde_json::from_str(&json).unwrap_or_default());
+                ctx.request_repaint();
+            });
+        }
+        if let Some(rx) = &self.loading {
+            if let Ok(rows) = rx.try_recv() {
+                self.badges = Some(rows);
+                self.loading = None;
+            }
+        }
+        let Some(rows) = &self.badges else {
+            ui.spinner();
+            return;
+        };
+        let count = rows.iter().filter(|r| r.0).count();
+        if rows.is_empty() {
+            ui.label(tr("Достижения недоступны"));
+        } else {
+            community_art::banner(ui, personal, Some((count, rows.len())), false);
+            community_art::collection(ui, rows);
+        }
+        if ui.button(tr("Обновить сведения")).clicked() {
+            self.reset();
+        }
+    }
+}
+impl Center {
+    pub fn navigate(&mut self, (page, tab): (usize, usize)) {
+        self.page = page;
+        if page == 0 {
+            self.community.tab = tab;
+            self.community.reset();
+        }
+        if page == 6 {
+            self.personal.group = tab.min(1);
+        }
+        self.note.clear();
+    }
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn routes() {
+        for (args, target) in [
+            ("furros-about --tab ach", (0, 1)),
+            ("furros-about --tab pack", (0, 2)),
+            ("furros-customization", (6, 0)),
+            ("furros-wallpapers-app", (6, 0)),
+            ("center --section live-wallpapers", (6, 1)),
+            ("center --section boot", (5, 0)),
+        ] {
+            assert_eq!(
+                super::route(
+                    &args
+                        .split_whitespace()
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>()
+                ),
+                target
+            );
+        }
+    }
+}

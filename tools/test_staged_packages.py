@@ -19,12 +19,28 @@ class StagedPackagesTest(unittest.TestCase):
         self.definitions = staged.manifests()
         self.air = self.root / "airootfs"
         self.rows = [path for pkg in self.definitions.values() for path in pkg.paths if not path.endswith("*")]
-        self.rows += ["usr/local/bin/furros-update", "usr/share/wallpapers/FurrOS_neon"]
+        self.rows += ["usr/local/bin/furros-control-center", "usr/local/bin/furros-update", "usr/share/wallpapers/FurrOS_neon"]
         for row in self.rows:
             path = self.air / row
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(row.encode())
+        (self.air / "usr/local/bin/furros-control-center").write_bytes(b"ELF --center-system")
+        (self.air / "usr/local/bin/furros-update").write_bytes(b"case $1 in\n--center-system) exit 0;;\nesac")
         self.write_rows(self.rows)
+
+    def test_incompatible_center_update_pair_blocks_packaging(self):
+        for component in ("furros-control-center", "furros-update"):
+            name = "usr/local/bin/" + component
+            self.write_rows([row for row in self.rows if row != name])
+            with self.assertRaisesRegex(ValueError, "must include"):
+                staged.split_files(self.air, self.definitions)
+            self.write_rows(self.rows)
+            path = self.air / name
+            original = path.read_bytes()
+            path.write_bytes(b"legacy")
+            with self.assertRaisesRegex(ValueError, "Incompatible"):
+                staged.split_files(self.air, self.definitions)
+            path.write_bytes(original)
 
     def write_rows(self, rows):
         path = self.air / staged.FILE_LIST
@@ -33,7 +49,7 @@ class StagedPackagesTest(unittest.TestCase):
 
     def test_exact_package_ownership(self):
         groups = staged.split_files(self.air, self.definitions)
-        self.assertEqual(groups["furros-branding"], ["usr/local/bin/furros-update"])
+        self.assertEqual(groups["furros-branding"], ["usr/local/bin/furros-control-center", "usr/local/bin/furros-update"])
         self.assertIn("usr/local/bin/furros-welcome", groups["furros-academy"])
         self.assertIn("usr/share/wallpapers/FurrOS_neon", groups["furros-wallpapers"])
         self.assertEqual(groups["furros-keyring"], [])

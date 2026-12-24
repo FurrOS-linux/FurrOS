@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=FurrOS Pack
+Name[ru]=Стая FurrOS
+Name[de]=FurrOS-Rudel
+Name[pl]=Stado FurrOS
+Name[es]=Manada FurrOS
+GenericName=FurrOS Control Center
+GenericName[ru]=Центр управления FurrOS
+Exec=/usr/local/bin/furros-control-center --section pack
+TryExec=/usr/local/bin/furros-control-center
+Icon=furros-control-center
+StartupWMClass=furros-control-center
+Terminal=false
+Categories=Settings;
+Keywords=стая;поддержка;сообщество;boosty;донат;pack;discord;telegram;github;

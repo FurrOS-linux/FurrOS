@@ -361,7 +361,6 @@ file_permissions+=(
   ["/usr/local/bin/furros-customization"]="0:0:755"
   ["/usr/local/bin/furros-pacman-hint"]="0:0:755"
   ["/usr/local/bin/furros-hypr-lua"]="0:0:755"
-  ["/usr/lib/furros/wallpapers/furros_wallpapers.py"]="0:0:755"
   ["/usr/local/bin/furros-liveuser"]="0:0:755"
   ["/usr/lib/furros/live-identities"]="0:0:755"
   ["/usr/local/bin/furros-installer"]="0:0:755"
@@ -375,7 +374,6 @@ file_permissions+=(
   ["/usr/lib/furros/ssh-setup"]="0:0:755"
   ["/usr/local/bin/furros-about"]="0:0:755"
   ["/usr/local/bin/furros-lapa"]="0:0:755"
-  ["/usr/lib/furros/academy/furros_about.py"]="0:0:755"
   ["/usr/lib/furros/academy/furros_lapa.py"]="0:0:755"
   ["/etc/grub.d/11_furros_safe_graphics"]="0:0:755"
   ["/etc/grub.d/45_furros_power"]="0:0:755"
@@ -437,15 +435,18 @@ python3 "$SRC/tools/live_safe_entries.py" "$PROFILE" || { log "FAILED: live safe
 log "List of FurrOS files the installer copies to the new system"
 (
   cd "$AIR"
+  for alias in furros-about furros-customization furros-wallpapers-app; do
+      ln -sfn furros-control-center "usr/local/bin/$alias"
+  done
   for p in usr/lib/furros/academy usr/lib/furros/drivers usr/local/bin/furros-drivers usr/local/bin/furros-update usr/local/bin/furros-report usr/local/bin/furros-report-gui usr/share/applications/furros-report.desktop usr/local/bin/furros-brand usr/local/bin/furros-firstrun usr/local/bin/furros-wallpaper usr/local/bin/furros-set-wallpaper usr/local/bin/furros-wallpapers-app usr/local/bin/furros-customization usr/local/bin/furros-pacman-hint usr/lib/furros/wallpapers usr/local/bin/furros-academy usr/local/bin/furros-welcome usr/local/bin/furros-labwc-fix \
-           usr/local/bin/furros-control-center usr/share/applications/furros-control-center.desktop \
+           usr/local/bin/furros-control-center usr/share/applications/furros-control-center.desktop usr/share/applications/furros-section-*.desktop \
            usr/lib/furros/update-center/center.py usr/lib/furros/update-center/release_channel.py usr/lib/furros/update-center/furros-update-v1 usr/share/applications/furros-update-center.desktop \
            usr/lib/furros/snapshot-before-upgrade etc/pacman.d/hooks/05-furros-snapshot.hook \
            usr/local/bin/furros-ssh-setup usr/lib/furros/ssh-setup usr/share/applications/furros-ssh-setup.desktop usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy \
            usr/local/bin/furros-about usr/local/bin/furros-lapa usr/share/applications/furros-about.desktop etc/xdg/autostart/furros-lapa.desktop usr/share/furros-staya \
            usr/share/furros usr/share/applications/furros-artists.desktop usr/share/backgrounds/furros usr/share/plymouth/themes/furros usr/share/grub/themes/furros \
            usr/share/sddm/themes/furros usr/share/wayland-sessions/xfce-wayland-software.desktop usr/share/color-schemes/FurrOS.colors usr/share/konsole/FurrOS.profile \
-           usr/share/konsole/FurrOS.colorscheme usr/share/fonts/furros usr/share/pixmaps/furros.png \
+           usr/share/konsole/FurrOS.colorscheme usr/share/fonts/furros usr/share/pixmaps/furros.png usr/share/pixmaps/furros-control-center.png \
            usr/share/applications/furros-academy.desktop usr/share/applications/furros-welcome.desktop usr/share/applications/furros-customization.desktop \
            usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/furros-defaults.js \
            etc/xdg/autostart/furros-firstrun.desktop etc/xdg/autostart/furros-polkit-agent.desktop etc/grub.d/11_furros_safe_graphics etc/grub.d/45_furros_power etc/xdg/fastfetch etc/xdg/konsolerc etc/xdg/ksplashrc etc/xdg/kcminputrc \

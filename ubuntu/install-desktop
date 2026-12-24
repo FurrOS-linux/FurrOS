@@ -56,4 +56,4 @@ apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=2 update
 args=(--no-remove --no-install-recommends install "${packages[@]}")
 apt-get --simulate "${args[@]}" >/dev/null
 baseline=$(state)
-apt-get "${args[@]}"
+DEBIAN_FRONTEND=noninteractive apt-get --assume-yes "${args[@]}"

@@ -210,6 +210,30 @@ class ReleaseChannel(unittest.TestCase):
                     ch.configure("arch", [(path, raw)], urls[0])
                 self.assertEqual(path.read_bytes(), b"edited")
 
+    def test_repair_ubuntu_live_sources_and_preserve_custom(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.multiple(ch, APT_SYSTEM=root/"sources.list", UBUNTU_MIRRORS=root/"main.mirrors",
+                                SECURITY_MIRRORS=root/"security.mirrors"):
+                raw = "".join(f"deb https://mirror.selectel.ru/ubuntu resolute{suffix} main restricted universe multiverse\n"
+                              for suffix in ("", "-updates", "-backports", "-security"))
+                ch.APT_SYSTEM.write_text(raw)
+                plan = ch.ubuntu_mirror_repair()
+                self.assertEqual(len(plan), 3)
+                ch.apply_arch_mirror_repair(plan)
+                self.assertEqual(ch.ubuntu_mirror_repair(), [])
+                self.assertEqual(ch.APT_SYSTEM.read_text().count("mirror+file:"), 4)
+                for path in (ch.UBUNTU_MIRRORS, ch.SECURITY_MIRRORS):
+                    self.assertGreaterEqual(len(set(path.read_text().splitlines())), 3)
+                ch.APT_SYSTEM.write_text(raw.replace("mirror.selectel.ru", "custom.example"))
+                self.assertEqual(ch.ubuntu_mirror_repair(), [])
+
+    def test_single_project_mirror_triggers_repair(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ch, "ARCH_LIST", Path(tmp)/"list"):
+            for count, expected in ((1,True),(4,False)):
+                ch.ARCH_LIST.write_bytes(ch.source_bytes("arch", ch.urls("arch")[:count]))
+                self.assertEqual(ch.incomplete_channel("arch"), expected)
+
     def test_arch_mirror_repair_only_expands_the_stock_geo_list(self):
         geo = b"Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n"
         fastly = b"Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch\n"

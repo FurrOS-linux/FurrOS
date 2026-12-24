@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpapers
+Name[ru]=Обои FurrOS
+Name[de]=Tapeten
+Name[pl]=Tapety
+Name[es]=Fondos
+GenericName=FurrOS Control Center
+GenericName[ru]=Центр управления FurrOS
+Exec=/usr/local/bin/furros-control-center --section appearance
+TryExec=/usr/local/bin/furros-control-center
+Icon=furros-control-center
+StartupWMClass=furros-control-center
+Terminal=false
+Categories=Settings;
+Keywords=обои;фон;заставка;картинка;оформление;темы;курсор;цвета;кастомизация;wallpaper;background;customization;themes;furros-customization;furros-wallpapers-app;

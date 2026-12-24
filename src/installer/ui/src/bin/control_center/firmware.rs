@@ -4,7 +4,7 @@ const EFI: &str = "/sys/firmware/efi/efivars";
 const LOADER_GUID: &str = "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f";
 const THEME_VAR: &str = "FurrBootTheme-9868b1f9-c27c-4bbd-926e-76ef5b5ada1a";
 pub(super) const ENTRIES: &[(&str, &str, &str)] = &[
-    ("default-reset", "Конфигурация FurrBoot", ""),
+    ("default-reset", "Загрузчик FurrBoot", ""),
     ("default-furros", "FurrOS", "furros.conf"),
     ("default-windows", "Windows", "auto-windows"),
 ];
@@ -41,7 +41,7 @@ fn decode(bytes: &[u8]) -> Option<String> {
     )
 }
 
-fn loader_var(name: &str) -> String {
+pub(super) fn loader_var(name: &str) -> String {
     use std::io::Read;
     let mut buffer = Vec::new();
     if fs::File::open(Path::new(EFI).join(format!("{name}-{LOADER_GUID}")))
@@ -129,10 +129,35 @@ pub(super) struct Settings {
     pub entries: String,
     pub default: String,
     pub timeout: String,
+    pub configured_seconds: Option<u32>,
     pub theme: String,
     pub efi: bool,
 }
+fn timeout_from_config(text: &str) -> u32 {
+    text.lines()
+        .filter_map(|line| line.trim().split_once(char::is_whitespace))
+        .filter(|(key, _)| *key == "timeout")
+        .map(|(_, v)| v.trim().parse().unwrap_or(10))
+        .last()
+        .unwrap_or(10)
+}
 impl Settings {
+    pub fn timer_label(&self) -> String {
+        match self.configured_seconds {
+            Some(0) => super::tr("По умолчанию (без отсчёта)").into(),
+            Some(n) => {
+                let label = match (n % 100, n % 10) {
+                    (11..=14, _) => "По умолчанию ({} секунд)",
+                    (_, 1) => "По умолчанию ({} секунда)",
+                    (_, 2..=4) => "По умолчанию ({} секунды)",
+                    _ => "По умолчанию ({} секунд)",
+                };
+                super::tr(label).replace("{}", &n.to_string())
+            }
+            None => super::tr("По умолчанию").into(),
+        }
+    }
+
     pub fn load() -> Self {
         if !Path::new(EFI).is_dir() {
             return Self::default();
@@ -143,6 +168,10 @@ impl Settings {
             ..Self::default()
         };
         if loader_var("LoaderInfo").starts_with("FurrBoot ") {
+            data.configured_seconds = super::background::loader_dir()
+                .ok()
+                .and_then(|dir| fs::read_to_string(dir.join("furrboot.conf")).ok())
+                .map(|s| timeout_from_config(&s));
             data.entries = loader_var("LoaderEntries");
             data.default = loader_var("LoaderEntryDefault");
             data.timeout = loader_var("LoaderConfigTimeout");
@@ -173,11 +202,18 @@ impl Settings {
 mod tests {
     use super::*;
     #[test]
+    fn timer_reads_real_configuration() {
+        assert_eq!(timeout_from_config("# timeout 4\ntimeout 18"), 18);
+        assert_eq!(timeout_from_config("timeout 0"), 0);
+        assert_eq!(timeout_from_config(""), 10);
+    }
+    #[test]
     fn select_effective_settings_and_exclude_missing_loaders() {
         let mut data = Settings {
             entries: "furros.conf\0auto-windows".into(),
             default: "auto-windows".into(),
             timeout: "20".into(),
+            configured_seconds: Some(10),
             theme: THEMES[4].1.into(),
             efi: true,
         };

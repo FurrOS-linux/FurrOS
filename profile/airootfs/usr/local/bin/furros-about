@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 /usr/lib/furros/academy/furros_about.py "$@"
+exec /usr/local/bin/furros-control-center "$@"

@@ -19,6 +19,13 @@ BASH = os.environ.get("FURRBOOT_TEST_BASH") or (shutil.which("bash") if os.name 
 
 
 class ReleasePayloadTest(unittest.TestCase):
+    def test_inline_server_cannot_hide_behind_unused_mirrorlist(self):
+        mirrors = "".join(f"Server = https://{n}.example/$repo/os/$arch\n" for n in range(3))
+        conf = "[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\n" + mirrors
+        self.assertEqual(gate.arch_mirror_counts(conf, mirrors), {"core": 3, "extra": 3})
+        with self.assertRaisesRegex(ValueError, "core"):
+            gate.arch_mirror_counts(conf.replace("Include = /etc/pacman.d/mirrorlist", mirrors.splitlines()[0]), mirrors)
+
     def test_archiso_explicitly_sets_modes_for_live_commands(self):
         script = Path(__file__).with_name("build.sh").read_text(encoding="utf-8")
         for path in gate.LIVE_PROGRAMS:

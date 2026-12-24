@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Chibis
+Name[ru]=Чибики
+Name[de]=Chibis
+Name[pl]=Chibi
+Name[es]=Chibis
+GenericName=FurrOS Control Center
+GenericName[ru]=Центр управления FurrOS
+Exec=/usr/local/bin/furros-control-center --section chibis
+TryExec=/usr/local/bin/furros-control-center
+Icon=furros-control-center
+StartupWMClass=furros-control-center
+Terminal=false
+Categories=Settings;
+Keywords=чибик;питомец;питомцы;маскот;chibi;pet;pets;furrfx;

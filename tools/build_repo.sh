@@ -58,6 +58,14 @@ mkpkg() {
     ln -s "$AIR" "$d/input"
     cp -- "$B/plan/$name/paths" "$d/paths"
     generated_metadata "$name" > "$d/PKGBUILD"
+    if [[ $name == furros-academy ]]; then
+        echo 'install=academy.install' >> "$d/PKGBUILD"
+        cat > "$d/academy.install" <<'HOOK'
+post_upgrade() {
+    /usr/bin/python3 -I -B /usr/lib/furros/academy/refresh_tray.py || echo "FurrOS: tray refresh deferred until next login"
+}
+HOOK
+    fi
     cat >> "$d/PKGBUILD" <<'EOF'
 options=(!strip !debug)
 package() {

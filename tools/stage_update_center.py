@@ -12,7 +12,16 @@ def stage(root):
         raise ValueError("Specify a staged ISO root directory.")
 
     assets = Path(__file__).resolve().parents[1] / "src/update-center"
+    paw = assets.parents[1] / "profile/airootfs/usr/share/icons/hicolor/256x256/apps/furros.png"
+    icon = root / "usr/share/pixmaps/furros-control-center.png"
+    if icon.resolve() != icon:
+        raise ValueError("Unsafe staged icon path")
+    icon.parent.mkdir(parents=True, exist_ok=True)
+    icon.write_bytes(paw.read_bytes())
+    icon.chmod(0o644)
+    shortcuts = sorted(assets.glob("furros-section-*.desktop"))
     for source, relative, mode in (
+        *((p.name, "usr/share/applications/" + p.name, 0o644) for p in shortcuts),
         ("furros-control-center.desktop", "usr/share/applications/furros-control-center.desktop", 0o644),
         ("center.py", "usr/lib/furros/update-center/center.py", 0o755),
         ("release_channel.py", "usr/lib/furros/update-center/release_channel.py", 0o755),

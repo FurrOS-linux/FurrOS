@@ -1,12 +1,13 @@
 {
   "pkgver": "1.0.r202612190000",
-  "pkgrel": 5,
+  "pkgrel": 6,
   "description": "Lapa's School: the FurrOS built-in Linux textbook",
   "dependencies": [
     "python",
     "pyside6",
     "qt6-webengine",
     "furros-staya",
+    "furros-branding>=1.0.r202612190000-14",
     "openssh",
     "polkit",
     "ufw"

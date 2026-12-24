@@ -63,8 +63,10 @@ def detect():
         channel = runpy.run_path(str(HERE / "channel_46.py"))
         fields = channel["release"](release)
         if fields.get("VERSION_ID") == TARGET and "arch" in fields.get("ID_LIKE", "").split():
-            if channel["needs_arch_boot_update"](fields) or channel["arch_mirror_repair"]():
+            if channel["needs_arch_boot_update"](fields) or channel["arch_mirror_repair"]() or channel["incomplete_channel"]("arch"):
                 return "arch"
+        if "ubuntu" in fields.get("ID_LIKE", "").split() and (channel["ubuntu_mirror_repair"]() or channel["incomplete_channel"]("ubuntu")):
+            return "ubuntu"
         return step
     if step not in ("legacy", "r4") or (JOURNAL.exists() and not complete):
         return step

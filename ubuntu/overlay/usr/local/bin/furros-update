@@ -170,6 +170,11 @@ sudo apt-get "${apt_flags[@]}" --no-download full-upgrade || {
 
 
 
+# Refresh a pre-Control-Center tray only after a successful package transaction.
+if [[ -f /usr/lib/furros/academy/refresh_tray.py ]]; then
+    /usr/bin/python3 -I -B /usr/lib/furros/academy/refresh_tray.py || echo "FurrOS: tray refresh deferred until next login" >&2
+fi
+
 # Safe key-value lookup for live wallpaper dependencies (no bash sourcing!)
 vid=$(kv WALLPAPER_VIDEO "${XDG_CONFIG_HOME:-${HOME:-/root}/.config}/furros/wallpaper.conf")
 [[ -n $vid ]] || vid=$(kv WALLPAPER_VIDEO /etc/furros/settings.conf)

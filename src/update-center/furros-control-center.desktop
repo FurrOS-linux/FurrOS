@@ -2,11 +2,64 @@
 Type=Application
 Name=FurrOS Control Center
 Name[ru]=Центр управления FurrOS
-Comment=System, applications, desktop sessions and recovery
-Comment[ru]=Система, приложения, рабочие столы и восстановление
+Comment=Desktop sessions, wallpapers, chibis, updates and recovery
+Comment[ru]=Рабочие столы, обои, чибики, обновления и восстановление
 Exec=/usr/local/bin/furros-control-center
 TryExec=/usr/local/bin/furros-control-center
-Icon=preferences-system
+Icon=furros-control-center
+StartupWMClass=furros-control-center
 Terminal=false
-Categories=System;Settings;
+Categories=Settings;
+Keywords=FurrOS;Control Center;settings;настройки;центр управления;о системе;сведения;ядро;версия;железо;процессор;память;about;hardware;
 StartupNotify=true
+Actions=system;updates;drivers;apps;desktops;boot;appearance;power;recovery;chibis;
+
+[Desktop Action system]
+Name=System
+Name[ru]=Система
+Exec=/usr/local/bin/furros-control-center --section system
+
+[Desktop Action updates]
+Name=Updates
+Name[ru]=Обновления
+Exec=/usr/local/bin/furros-control-center --section updates
+
+[Desktop Action drivers]
+Name=Drivers
+Name[ru]=Драйверы
+Exec=/usr/local/bin/furros-control-center --section drivers
+
+[Desktop Action apps]
+Name=Applications
+Name[ru]=Приложения
+Exec=/usr/local/bin/furros-control-center --section apps
+
+[Desktop Action desktops]
+Name=Desktop sessions
+Name[ru]=Рабочие столы
+Exec=/usr/local/bin/furros-control-center --section desktops
+
+[Desktop Action boot]
+Name=FurrBoot
+Name[ru]=FurrBoot
+Exec=/usr/local/bin/furros-control-center --section boot
+
+[Desktop Action appearance]
+Name=Wallpapers
+Name[ru]=Обои и оформление
+Exec=/usr/local/bin/furros-control-center --section appearance
+
+[Desktop Action power]
+Name=Performance
+Name[ru]=Производительность
+Exec=/usr/local/bin/furros-control-center --section power
+
+[Desktop Action recovery]
+Name=Recovery
+Name[ru]=Восстановление
+Exec=/usr/local/bin/furros-control-center --section recovery
+
+[Desktop Action chibis]
+Name=Chibis
+Name[ru]=Чибики
+Exec=/usr/local/bin/furros-control-center --section chibis

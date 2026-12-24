@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Live wallpapers
+Name[ru]=Живые обои
+Name[de]=Live-Hintergründe
+Name[pl]=Żywe tapety
+Name[es]=Fondos animados
+GenericName=FurrOS Control Center
+GenericName[ru]=Центр управления FurrOS
+Exec=/usr/local/bin/furros-control-center --section live-wallpapers
+TryExec=/usr/local/bin/furros-control-center
+Icon=furros-control-center
+StartupWMClass=furros-control-center
+Terminal=false
+Categories=Settings;
+Keywords=анимированные;видео;живые;mpvpaper;video;animated;

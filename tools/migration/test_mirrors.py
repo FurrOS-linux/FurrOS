@@ -104,6 +104,14 @@ class ArchMirrorTests(unittest.TestCase):
         self.assertIn(f"[extra]\nServer = {yandex}\nServer = {fastly}\n"
                       f"SigLevel = PackageRequired\nServer = {geo}\n", config)
 
+    def test_saved_config_keeps_fallbacks_after_migration(self):
+        server = "Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n"
+        custom = "[custom]\n" + server
+        result = migrate.persist_arch_fallbacks("[core]\n" + server + custom)
+        self.assertTrue(result.endswith(custom))
+        self.assertEqual(result.count("Server = "), len(migrate.ARCH_MIRRORS) + 1)
+        self.assertEqual(migrate.persist_arch_fallbacks(result), result)
+
     def test_legacy_config_keeps_all_candidates_when_probes_fail(self):
         with patch.object(mirrors, "probe", return_value=None):
             self.assertEqual(mirrors.rank_mirrors(migrate.ARCH_MIRRORS), [])

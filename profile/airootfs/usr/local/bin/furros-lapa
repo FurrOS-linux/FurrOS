@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 /usr/lib/furros/academy/furros_lapa.py "$@"
+exec python3 /usr/lib/furros/academy/furros_lapa.py --center-tray "$@"

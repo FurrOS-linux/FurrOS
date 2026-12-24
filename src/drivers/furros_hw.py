@@ -292,7 +292,7 @@ def main(argv):
                 print("Для поддерживаемых карт: furros-drivers --nvidia-legacy")
         return 0
     if missing:
-        r = subprocess.run(["pacman", "-Syu", "--needed", *missing])
+        r = subprocess.run(["pacman", "-Syu", "--needed", *(["--noconfirm"] if "--noconfirm" in argv else []), *missing])
         if r.returncode:
             return r.returncode
     if p["broadcom"]:

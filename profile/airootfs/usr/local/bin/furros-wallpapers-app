@@ -1,2 +1,2 @@
 #!/bin/sh
-exec /usr/local/bin/furros-customization "$@"
+exec /usr/local/bin/furros-control-center --section appearance "$@"

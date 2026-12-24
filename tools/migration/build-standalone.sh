@@ -19,8 +19,19 @@ awk -v fingerprint="$fingerprint" '
     END { exit (!verified || bad) }
 ' "$stage/status"
 mkdir -m 0755 "$stage/payload"
+# The signed R4 archive ships a standalone launcher. Read only the two
+# data files from its payload, without running any code from the archive.
+prefix=
+if tar -tzf "$archive" | grep -Fx 'FurrOS-4.3-Migrate.sh' >/dev/null; then
+    tar -xOzf "$archive" FurrOS-4.3-Migrate.sh |
+        sed -n "/^base64 -d .*<<'FURROS_PAYLOAD'$/,/^FURROS_PAYLOAD$/{ /^base64 /d; /^FURROS_PAYLOAD$/d; p; }" |
+        base64 -d > "$stage/legacy.tar.gz"
+    archive="$stage/legacy.tar.gz"
+    prefix=./
+fi
 for item in repository.json furros-repo-signing.gpg; do
-    tar -xOzf "$archive" "$item" >"$stage/payload/$item"
+    tar -xOzf "$archive" "$prefix$item" >"$stage/payload/$item"
+    test -s "$stage/payload/$item"
 done
 chmod 0644 "$stage/payload/repository.json" "$stage/payload/furros-repo-signing.gpg"
 install -m 0644 "$src/migrate.py" "$src/../../tools/furros_data/repo_urls.py" "$src/../../tools/furros_data/mirrors.py" "$stage/payload/"

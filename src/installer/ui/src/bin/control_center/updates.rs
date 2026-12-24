@@ -5,6 +5,33 @@ use std::time::Duration;
 
 pub(super) const UPDATER: &str = "/usr/local/bin/furros-update";
 
+pub(super) const COMPAT: &str = "/usr/lib/furros/update-center/furros-update-v1";
+fn select<'a>(
+    paths: impl IntoIterator<Item = &'a str>,
+    supported: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
+    paths.into_iter().find(|p| supported(p))
+}
+pub(super) fn system_updater() -> Option<&'static str> {
+    use std::os::unix::fs::MetadataExt;
+    select([UPDATER, COMPAT], |p| {
+        std::fs::symlink_metadata(p).is_ok_and(|m| {
+            m.is_file()
+                && m.uid() == 0
+                && m.mode() & 0o022 == 0
+                && m.mode() & 0o111 != 0
+                && m.len() < 1048576
+        }) && super::read(p)
+            .lines()
+            .any(|l| l.trim_start().starts_with("--center-system)"))
+    })
+}
+#[test]
+fn legacy_script_falls_back_to_packaged_updater() {
+    assert_eq!(select([UPDATER, COMPAT], |_| true), Some(UPDATER));
+    assert_eq!(select([UPDATER, COMPAT], |p| p == COMPAT), Some(COMPAT));
+    assert_eq!(select([UPDATER, COMPAT], |_| false), None);
+}
 #[derive(Default)]
 pub(super) enum Check {
     #[default]
@@ -44,7 +71,13 @@ impl Check {
         *self = Self::Pending(rx);
         std::thread::spawn(move || {
             let checked = Command::new("/usr/bin/timeout")
-                .args(["-k", "5", "90", UPDATER, "--check"])
+                .args([
+                    "-k",
+                    "5",
+                    "90",
+                    system_updater().unwrap_or(UPDATER),
+                    "--check",
+                ])
                 .stdin(Stdio::null())
                 .output()
                 .map_err(|e| e.to_string())

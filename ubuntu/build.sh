@@ -369,6 +369,9 @@ in_chroot update-initramfs -c -k all || in_chroot update-initramfs -u -k all
 log "Generating FurrOS files.list and GPG signing key..."
 (
   cd "$AIR"
+  for alias in furros-about furros-customization furros-wallpapers-app; do
+      ln -sfn furros-control-center "usr/local/bin/$alias"
+  done
   for p in usr/share/furros/skel usr/local/bin/furros-customization usr/share/applications/furros-customization.desktop usr/share/furros/TERMS.md usr/lib/furros/academy usr/lib/furros/drivers usr/local/bin/furros-drivers usr/local/bin/furros-update \
            usr/local/bin/furros-report usr/local/bin/furros-report-gui usr/share/applications/furros-report.desktop \
            usr/local/bin/furros-brand usr/local/bin/furros-firstrun usr/local/bin/furros-wallpaper \
@@ -377,14 +380,14 @@ log "Generating FurrOS files.list and GPG signing key..."
            usr/local/bin/furros-labwc-fix usr/local/bin/furros-about usr/local/bin/furros-lapa \
            usr/share/applications/furros-about.desktop etc/xdg/autostart/furros-lapa.desktop \
            etc/xdg/autostart/furros-wallpaper-cosmic.desktop etc/systemd/resolved.conf.d/80-furros-privacy.conf \
-           usr/local/bin/furros-control-center usr/share/applications/furros-control-center.desktop \
+           usr/local/bin/furros-control-center usr/share/applications/furros-control-center.desktop usr/share/applications/furros-section-*.desktop \
            usr/lib/furros/install-apps usr/lib/furros/install-desktop etc/systemd/system/furros-apps.service \
            usr/lib/furros/update-center/center.py usr/lib/furros/update-center/release_channel.py usr/lib/furros/update-center/furros-update-v1 usr/share/applications/furros-update-center.desktop \
            etc/apt/apt.conf.d/90furros-branding usr/share/furros-staya usr/share/furros usr/share/backgrounds/furros \
            usr/share/plymouth/themes/furros usr/share/grub/themes/furros usr/share/sddm/themes/furros \
            usr/share/themes/adw-gtk3-dark usr/share/doc/furros-branding/adw-gtk3 \
            usr/share/color-schemes/FurrOS.colors usr/share/konsole/FurrOS.profile usr/share/konsole/FurrOS.colorscheme \
-           usr/share/fonts/furros usr/share/pixmaps/furros.png usr/share/applications/furros-academy.desktop \
+           usr/share/fonts/furros usr/share/pixmaps/furros.png usr/share/pixmaps/furros-control-center.png usr/share/applications/furros-academy.desktop \
            usr/share/applications/furros-welcome.desktop usr/share/applications/furros-wallpapers.desktop \
            usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/furros-defaults.js \
            etc/xdg/autostart/furros-firstrun.desktop etc/xdg/autostart/furros-polkit-agent.desktop \
@@ -499,6 +502,19 @@ rm -rf "$AIR/tmp"/* "$AIR/var/tmp"/* "$AIR/var/lib/apt/lists"/* "$AIR/var/log"/*
 cleanup_mounts
 
 # 7. Extract Kernel + Casper Initrd & Compress Live SquashFS
+# The build mirror must not become the only runtime source on installed machines.
+python3 -I - "$SRC/tools/migration/channel_46.py" "$AIR" <<'PYTHON'
+import runpy, sys
+from pathlib import Path
+root = Path(sys.argv[2]).resolve()
+for path, data in runpy.run_path(sys.argv[1])["ubuntu_sources"]():
+    target = root / path.relative_to("/")
+    if target.resolve() != target:
+        raise SystemExit(f"Unexpected symlink: {target}")
+    target.write_bytes(data)
+    target.chmod(0o644)
+PYTHON
+
 log "Preparing casper kernel, initrd, and compressing filesystem.squashfs (zstd)..."
 mkdir -p "$ISO_DIR/casper" "$ISO_DIR/.disk" "$ISO_DIR/isolinux" "$ISO_DIR/boot/grub" \
          "$ISO_DIR/EFI/BOOT" "$ISO_DIR/EFI/FurrOS" "$ISO_DIR/loader/entries"

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Achievements
+Name[ru]=Достижения
+Name[de]=Erfolge
+Name[pl]=Osiągnięcia
+Name[es]=Logros
+GenericName=FurrOS Control Center
+GenericName[ru]=Центр управления FurrOS
+Exec=/usr/local/bin/furros-control-center --section achievements
+TryExec=/usr/local/bin/furros-control-center
+Icon=furros-control-center
+StartupWMClass=furros-control-center
+Terminal=false
+Categories=Settings;
+Keywords=ачивки;награды;значки;лапа;badges;

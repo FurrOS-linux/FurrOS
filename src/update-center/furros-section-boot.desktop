@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=FurrBoot
+Name[ru]=Загрузчик FurrBoot
+Name[de]=Bootloader FurrBoot
+Name[pl]=Rozruch FurrBoot
+Name[es]=Arranque FurrBoot
+GenericName=FurrOS Control Center
+GenericName[ru]=Центр управления FurrOS
+Exec=/usr/local/bin/furros-control-center --section boot
+TryExec=/usr/local/bin/furros-control-center
+Icon=furros-control-center
+StartupWMClass=furros-control-center
+Terminal=false
+Categories=Settings;
+Keywords=загрузка;загрузчик;спрайты;персонажи;таймер;фурбут;фуррбут;boot;efi;uefi;windows;limine;grub;sprite;

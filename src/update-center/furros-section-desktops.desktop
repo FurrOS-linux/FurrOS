@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Desktop environments
+Name[ru]=Рабочий стол
+Name[de]=Arbeitsumgebungen
+Name[pl]=Środowiska graficzne
+Name[es]=Entornos de escritorio
+GenericName=FurrOS Control Center
+GenericName[ru]=Центр управления FurrOS
+Exec=/usr/local/bin/furros-control-center --section desktops
+TryExec=/usr/local/bin/furros-control-center
+Icon=furros-control-center
+StartupWMClass=furros-control-center
+Terminal=false
+Categories=Settings;
+Keywords=оболочки;оболочка;окружения;окружение;сеанс;сессия;тайлинг;плиточный;desktop;session;kde;plasma;gnome;cosmic;bspwm;niri;hyprland;i3;sway;xfce;cinnamon;lxqt;

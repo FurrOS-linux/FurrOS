@@ -351,6 +351,62 @@ def inline_arch_fallbacks(raw):
     return b"".join(sections)
 
 
+APT_SYSTEM = Path("/etc/apt/sources.list")
+UBUNTU_MIRRORS = Path("/etc/apt/furros-ubuntu.mirrors")
+SECURITY_MIRRORS = Path("/etc/apt/furros-security.mirrors")
+UBUNTU_HOSTS = ("archive.ubuntu.com", "mirror.selectel.ru", "mirrors.edge.kernel.org")
+
+
+def ubuntu_sources():
+    # Keep security.ubuntu.com first for security updates. All archives are
+    # authenticated by APT's Ubuntu keyring, independently of FurrOS signing.
+    def mirrors(hosts):
+        return "".join(f"https://{host}/ubuntu/\n" for host in hosts).encode()
+    records = []
+    for suite in ("resolute", "resolute-updates", "resolute-backports", "resolute-security"):
+        target = SECURITY_MIRRORS if suite.endswith("-security") else UBUNTU_MIRRORS
+        records.append(f"deb mirror+file:{target} {suite} main restricted universe multiverse\n")
+    return [(UBUNTU_MIRRORS, mirrors(UBUNTU_HOSTS)),
+            (SECURITY_MIRRORS, mirrors(("security.ubuntu.com", "archive.ubuntu.com", "mirror.selectel.ru"))),
+            (APT_SYSTEM, "".join(records).encode())]
+
+
+def ubuntu_mirror_repair():
+    if not ordinary(APT_SYSTEM):
+        return []
+    raw = existing(APT_SYSTEM)
+    if not raw:
+        return []
+    rows = raw.decode().splitlines()
+    suites = ("resolute", "resolute-updates", "resolute-backports", "resolute-security")
+    if len(rows) != len(suites):
+        return []
+    for row, suite in zip(rows, suites):
+        allowed = ("security.ubuntu.com", "mirror.selectel.ru") if suite.endswith("security") else UBUNTU_HOSTS
+        if row not in {f"deb {scheme}://{host}/ubuntu {suite} main restricted universe multiverse"
+                       for host in allowed for scheme in ("http", "https")}:
+            return []
+    changes = []
+    for path, data in ubuntu_sources():
+        before = existing(path)
+        if path != APT_SYSTEM and before not in (None, data):
+            return []
+        if before != data:
+            changes.append((path, before, data))
+    return changes
+
+
+def incomplete_channel(base):
+    path = ARCH_LIST if base == "arch" else APT_MIRRORS
+    if not ordinary(path):
+        return False
+    files = [(path, existing(path))]
+    if base == "ubuntu":
+        files.append((APT_LIST, existing(APT_LIST)))
+    servers = configured_servers(base, files)
+    return bool(servers and set(servers) < set(urls(base)))
+
+
 def arch_mirror_repair():
     changes = []
     for path, transform in ((PACMAN_CONFIG, inline_arch_fallbacks), (ARCH_MIRRORS, stock_geo_fallbacks)):
@@ -369,10 +425,10 @@ def apply_arch_mirror_repair(plan):
         backup = path.with_name(path.name + ".before-46")
         saved = existing(backup)
         require(saved is None or saved == before, f"Сохранённая копия отличается. Проверьте {backup}.")
-        if saved is None:
+        if saved is None and before is not None:
             atomic(backup, None, before)
         atomic(path, before, after)
-        print(f"Добавлены резервные зеркала Arch. Исходная конфигурация сохранена в {backup}.", flush=True)
+        print(f"Обновлены зеркала · {path}", flush=True)
 
 
 def sources(base):
@@ -391,7 +447,7 @@ def sources(base):
     require(source in (None, APT_SOURCE), f"Нестандартный источник {APT_LIST}.")
     if mirrors is not None:
         endpoints = mirrors.decode().splitlines()
-        require(len(endpoints) == len(set(endpoints)) and set(endpoints) == {s + "/" for s in urls(base)},
+        require(endpoints and len(endpoints) == len(set(endpoints)) and set(endpoints) <= {s + "/" for s in urls(base)},
                 f"Нестандартные зеркала {APT_MIRRORS}.")
     return [(APT_MIRRORS, mirrors), (APT_LIST, source)]
 
@@ -524,13 +580,13 @@ def run(base, check):
     early = before in EARLY_ARCH
     boot_fix = base == "arch" and not early and arch_boot_automount()
     first = reachable(base, servers, boot_fix=True) if boot_fix else reachable(base, servers)
-    native = bool(servers and servers[0] == first)
-    mirror_repair = arch_mirror_repair() if base == "arch" else None
+    native = bool(servers and servers[0] == first and not set(servers) < set(urls(base)))
+    mirror_repair = arch_mirror_repair() if base == "arch" else ubuntu_mirror_repair()
     print("Подтверждена подпись 4.6 ·", first, flush=True)
     if native and not mirror_repair:
         print("Канал 4.6 уже подключён. Достаточно команды furros-update.")
     if mirror_repair:
-        print("Для Arch будут добавлены резервные зеркала Fastly и kernel.org.")
+        print("Будут добавлены резервные зеркала для системных пакетов.")
     if check:
         return
     print("Сохраните важные файлы и подключите питание. Обновление выполнит furros-update.")

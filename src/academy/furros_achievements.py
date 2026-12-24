@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """FurrOS achievements: little badges for first steps in Linux. Checked by Lapa in the tray (furros-lapa),
-shown in «About FurrOS» (furros-about). Stored in ~/.local/share/furros/achievements.json as {id: unix time}.
+shown in FurrOS Control Center. Stored in ~/.local/share/furros/achievements.json as {id: unix time}.
 
 Counters that existed before the first check (pacman runs during installation, old shell history) go into a
 baseline, so only what the user does by themselves counts."""

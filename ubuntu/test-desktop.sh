@@ -17,7 +17,7 @@ echo "$*" >> calls
 case $* in
     *" update") test ! -f offline ;;
     --simulate*) test ! -f missing ;;
-    --no-remove*)
+    "--assume-yes --no-remove"*)
         if [[ -f partial ]]; then touch changed; exit 1; fi
         test ! -f cancel ;;
     *) exit 1 ;;
@@ -60,10 +60,10 @@ cmp "$list" "$d/source.list"
 cmp "$pin" "$d/pin"
 rm partial
 bash test niri
-grep -q '^--no-remove --no-install-recommends install niri ' calls
+grep -q '^--assume-yes --no-remove --no-install-recommends install niri ' calls
 fixture cosmic pop-os-release apt.pop-os.org
 bash test cosmic
-grep -q '^--no-remove --no-install-recommends install cosmic-session .*cosmic-term' calls
+grep -q '^--assume-yes --no-remove --no-install-recommends install cosmic-session .*cosmic-term' calls
 cmp "$pin" "$d/pin"
 cmp "$list" "$d/source.list"
 echo "Optional desktop sources OK"

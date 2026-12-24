@@ -10,7 +10,19 @@ static WORDS: LazyLock<Value> = LazyLock::new(|| {
 static LANGUAGE: LazyLock<&'static str> = LazyLock::new(|| {
     let values =
         ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"].map(|k| env::var(k).unwrap_or_default());
-    language(values.iter().map(String::as_str))
+    let saved = super::read("/etc/furros/settings.conf");
+    let fallback = saved
+        .lines()
+        .find_map(|s| s.strip_prefix("UI_LANG="))
+        .unwrap_or("")
+        .trim_matches(['\'', '"']);
+    language(
+        values
+            .iter()
+            .map(String::as_str)
+            .filter(|v| !matches!(*v, "C.UTF-8" | "C.utf8"))
+            .chain([fallback]),
+    )
 });
 fn language<'a>(locales: impl Iterator<Item = &'a str>) -> &'static str {
     for list in locales {
@@ -91,6 +103,13 @@ mod tests {
             include_str!("updates.rs"),
             include_str!("reports.rs"),
             include_str!("firmware.rs"),
+            include_str!("personal.rs"),
+            include_str!("design.rs"),
+            include_str!("transaction.rs"),
+            include_str!("background.rs"),
+            include_str!("pets.rs"),
+            include_str!("picker.rs"),
+            include_str!("pets/wayland.rs"),
         ] {
             for literal in file.split('"').skip(1).step_by(2) {
                 if literal.chars().any(|c| matches!(c, 'А'..='я' | 'ё' | 'Ё')) {

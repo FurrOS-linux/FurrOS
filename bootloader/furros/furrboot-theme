@@ -9,6 +9,48 @@ NAMES=(comic neon pastel night forest mono)
 VAR=/sys/firmware/efi/efivars/FurrBootTheme-9868b1f9-c27c-4bbd-926e-76ef5b5ada1a
 [ -d /sys/firmware/efi/efivars ] || { echo "furrboot-theme: this PC is not booted in UEFI mode (FurrBoot is a UEFI menu)" >&2; exit 1; }
 
+# Fixed-size RGBA sprites only. Resolve the ESP from this boot's partition UUID,
+# not the first FAT volume, and never write on top of an unmounted directory.
+if [[ ${1:-} == --hide-sprite || ${1:-} == --sprite || ${1:-} == --reset-sprite ]]; then
+    [[ $EUID == 0 && $# == 2 ]] || exit 1
+    case "$2" in main|snapshots|windows|safe|kernels|linux) file="sprite-$2.rgba";; *) exit 2;; esac
+    export PATH=/usr/bin:/usr/sbin:/bin LC_ALL=C
+    guid=4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+    loader_var() { tail -c +5 "/sys/firmware/efi/efivars/$1-$guid" | iconv -f UTF-16LE -t UTF-8 | tr -d '\0'; }
+    [[ $(loader_var LoaderInfo) == "FurrBoot "* ]] || { echo "Boot via FurrBoot first." >&2; exit 1; }
+    uuid=$(loader_var LoaderDevicePartUUID)
+    [[ $uuid =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]] || exit 1
+    esp=
+    for path in /boot/efi /efi /boot; do
+        stat -- "$path/." >/dev/null 2>&1 || continue
+        dev=$(findmnt -rn --nofsroot -t vfat -M "$path" -o SOURCE) || continue
+        [[ $dev == /dev/* && $dev != *$'\n'* && $dev -ef /dev/disk/by-partuuid/${uuid,,} ]] || continue
+        [[ -f $path/loader/furrboot.conf && -f $path/EFI/FurrOS/furrboot.efi ]] || continue
+        esp=$path
+        break
+    done
+    [[ -n $esp ]] || { echo "FurrBoot ESP unavailable" >&2; exit 1; }
+    cd "$esp/loader"
+    [[ $dev -ef $(findmnt -rn --nofsroot -t vfat -T . -o SOURCE) ]] || exit 1
+    grep -aFq 'sprite-main.rgba' ../EFI/FurrOS/furrboot.efi || { echo "Update FurrBoot first." >&2; exit 1; }
+    (( $(df -B1 --output=avail . | tail -1) >= 1048576 + 16777216 )) || { echo "Insufficient ESP space" >&2; exit 1; }
+    tmp=$(mktemp .sprite.XXXXXXXX)
+    trap 'rm -f -- "$tmp"' EXIT
+    if [[ $1 == --reset-sprite ]]; then
+        # Override an inherited art-ITEM entry without rewriting the user's config.
+        printf default >"$tmp"
+    elif [[ $1 == --hide-sprite ]]; then
+        printf hidden >"$tmp"
+    else
+        head -c 1048577 >"$tmp"
+        [[ $(stat -c %s "$tmp") == 1048576 ]] || exit 1
+    fi
+    sync -f "$tmp"
+    mv -fT -- "$tmp" "$file"
+    sync -f .
+    exit 0
+fi
+
 current() { if [ -r "$VAR" ]; then tail -c +5 "$VAR" | tr -d '\0'; else echo comic; fi; }
 
 if [ $# -eq 0 ]; then

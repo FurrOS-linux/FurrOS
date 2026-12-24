@@ -1,4 +1,10 @@
 {
+  "Нет прав администратора. Действие отменено.": {
+    "en": "Administrator access was not granted. Action cancelled.",
+    "de": "Keine Administratorrechte. Aktion abgebrochen.",
+    "pl": "Brak uprawnień administratora. Anulowano.",
+    "es": "Sin permisos de administrador. Acción cancelada."
+  },
   "Система": {
     "en": "System",
     "de": "System",
@@ -772,5 +778,659 @@
     "de": "Systeminformationen kopiert.",
     "pl": "Skopiowano informacje o systemie.",
     "es": "Información del sistema copiada."
+  },
+  "Чибики": {
+    "en": "Chibis",
+    "de": "Chibis",
+    "pl": "Chibi",
+    "es": "Chibis"
+  },
+  "Изменился менеджер входа. Проверь настройки перед выходом.": {
+    "en": "The login manager changed. Check settings before signing out.",
+    "de": "Anmeldemanager geändert. Prüfe vor dem Abmelden die Einstellungen.",
+    "pl": "Zmieniono menedżer logowania. Sprawdź ustawienia przed wylogowaniem.",
+    "es": "Cambió el gestor de acceso. Revisa los ajustes antes de salir."
+  },
+  "Выбери сеанс при следующем входе.": {
+    "en": "Choose the session at your next login.",
+    "de": "Wähle die Sitzung bei der nächsten Anmeldung.",
+    "pl": "Wybierz sesję przy następnym logowaniu.",
+    "es": "Elige la sesión al volver a entrar."
+  },
+  "Сохранено своих файлов": {
+    "en": "Existing files preserved",
+    "de": "Eigene Dateien beibehalten",
+    "pl": "Zachowane pliki",
+    "es": "Archivos conservados"
+  },
+  "Нет подходящего проигрывателя. Применён кадр.": {
+    "en": "No compatible player. Still applied.",
+    "de": "Kein passender Player. Standbild gesetzt.",
+    "pl": "Brak odtwarzacza. Użyto klatki.",
+    "es": "Sin reproductor compatible. Se aplicó la imagen."
+  },
+  "Видео недоступно. Применён кадр.": {
+    "en": "Video unavailable. Still applied.",
+    "de": "Video nicht verfügbar. Standbild gesetzt.",
+    "pl": "Film niedostępny. Użyto klatki.",
+    "es": "Vídeo no disponible. Se aplicó la imagen."
+  },
+  "Применяем настройки…": {
+    "en": "Applying settings…",
+    "de": "Einstellungen werden angewendet…",
+    "pl": "Stosowanie ustawień…",
+    "es": "Aplicando ajustes…"
+  },
+  "Обои": {
+    "en": "Wallpapers",
+    "de": "Hintergründe",
+    "pl": "Tapety",
+    "es": "Fondos"
+  },
+  "Живые обои": {
+    "en": "Live wallpapers",
+    "de": "Animierte Hintergründe",
+    "pl": "Animowane tapety",
+    "es": "Fondos animados"
+  },
+  "Своё изображение": {
+    "en": "Choose image",
+    "de": "Eigenes Bild",
+    "pl": "Własny obraz",
+    "es": "Elegir imagen"
+  },
+  "В некоторых видео есть вспышки. При отсутствии видео останется кадр.": {
+    "en": "Some videos contain flashes. A still is used if video is unavailable.",
+    "de": "Manche Videos blitzen. Ohne Video wird ein Standbild verwendet.",
+    "pl": "Niektóre filmy migają. Bez filmu zostanie zdjęcie.",
+    "es": "Algunos vídeos tienen destellos. Si faltan, se usará la imagen."
+  },
+  "Вспышки": {
+    "en": "Flashes",
+    "de": "Blitze",
+    "pl": "Błyski",
+    "es": "Destellos"
+  },
+  "Рабочие столы": {
+    "en": "Desktops",
+    "de": "Desktops",
+    "pl": "Pulpity",
+    "es": "Escritorios"
+  },
+  "Плиточные менеджеры окон": {
+    "en": "Tiling window managers",
+    "de": "Kachelfenstermanager",
+    "pl": "Kafelkowe menedżery okien",
+    "es": "Gestores de ventanas en mosaico"
+  },
+  "Текущий сеанс": {
+    "en": "Current session",
+    "de": "Aktuelle Sitzung",
+    "pl": "Bieżąca sesja",
+    "es": "Sesión actual"
+  },
+  "Пакеты": {
+    "en": "Packages",
+    "de": "Pakete",
+    "pl": "Pakiety",
+    "es": "Paquetes"
+  },
+  "Применить профиль FurrOS": {
+    "en": "Apply FurrOS profile",
+    "de": "FurrOS-Profil anwenden",
+    "pl": "Zastosuj profil FurrOS",
+    "es": "Aplicar perfil de FurrOS"
+  },
+  "Нет совместимых пакетов FurrFX.": {
+    "en": "No compatible FurrFX packs.",
+    "de": "Keine kompatiblen FurrFX-Pakete.",
+    "pl": "Brak zgodnych pakietów FurrFX.",
+    "es": "No hay paquetes compatibles de FurrFX."
+  },
+  "Сначала останови чибика.": {
+    "en": "Stop the current chibi first.",
+    "de": "Stoppe zuerst den Chibi.",
+    "pl": "Najpierw zatrzymaj chibi.",
+    "es": "Primero detén el chibi."
+  },
+  "На рабочем столе": {
+    "en": "On the desktop",
+    "de": "Auf dem Desktop",
+    "pl": "Na pulpicie",
+    "es": "En el escritorio"
+  },
+  "Выключен": {
+    "en": "Off",
+    "de": "Aus",
+    "pl": "Wyłączony",
+    "es": "Desactivado"
+  },
+  "Размер": {
+    "en": "Size",
+    "de": "Größe",
+    "pl": "Rozmiar",
+    "es": "Tamaño"
+  },
+  "Скорость": {
+    "en": "Speed",
+    "de": "Tempo",
+    "pl": "Prędkość",
+    "es": "Velocidad"
+  },
+  "Остановить": {
+    "en": "Stop",
+    "de": "Stoppen",
+    "pl": "Zatrzymaj",
+    "es": "Detener"
+  },
+  "Показать на рабочем столе": {
+    "en": "Show on desktop",
+    "de": "Auf Desktop zeigen",
+    "pl": "Pokaż na pulpicie",
+    "es": "Mostrar en el escritorio"
+  },
+  "Выбери папку chibis из FurrFX. Поддерживаются PNG и сетка sheet.png.": {
+    "en": "Choose the FurrFX chibis folder. Supports PNG frames and sheet.png grids.",
+    "de": "Wähle den Ordner chibis aus FurrFX. PNG und sheet.png werden unterstützt.",
+    "pl": "Wybierz folder chibis z FurrFX. Obsługuje PNG i siatki sheet.png.",
+    "es": "Elige la carpeta chibis de FurrFX. Admite PNG y hojas sheet.png."
+  },
+  "Выбрать папку": {
+    "en": "Choose folder",
+    "de": "Ordner wählen",
+    "pl": "Wybierz folder",
+    "es": "Elegir carpeta"
+  },
+  "Обновить список": {
+    "en": "Refresh list",
+    "de": "Liste aktualisieren",
+    "pl": "Odśwież listę",
+    "es": "Actualizar lista"
+  },
+  "Для чибиков нужен Wayland с layer-shell или X11.": {
+    "en": "Chibis need Wayland with layer-shell or X11.",
+    "de": "Chibis benötigen Wayland mit layer-shell oder X11.",
+    "pl": "Chibi wymagają Wayland z layer-shell lub X11.",
+    "es": "Los chibis necesitan Wayland con layer-shell o X11."
+  },
+  "Все": {
+    "en": "All",
+    "de": "Alle",
+    "pl": "Wszystkie",
+    "es": "Todos"
+  },
+  "Как сменить сеанс": {
+    "en": "How to switch sessions",
+    "de": "Sitzung wechseln",
+    "pl": "Jak zmienić sesję",
+    "es": "Cómo cambiar de sesión"
+  },
+  "Домой": {
+    "en": "Home",
+    "de": "Persönlicher Ordner",
+    "pl": "Katalog domowy",
+    "es": "Inicio"
+  },
+  "Отмена": {
+    "en": "Cancel",
+    "de": "Abbrechen",
+    "pl": "Anuluj",
+    "es": "Cancelar"
+  },
+  "Выбрать": {
+    "en": "Select",
+    "de": "Auswählen",
+    "pl": "Wybierz",
+    "es": "Elegir"
+  },
+  "Назад": {
+    "en": "Back",
+    "de": "Zurück",
+    "pl": "Wstecz",
+    "es": "Atrás"
+  },
+  "Загрузить наборы FurrFX · 3,9 МБ": {
+    "en": "Download FurrFX packs · 3.9 MB",
+    "de": "FurrFX-Pakete laden · 3,9 MB",
+    "pl": "Pobierz pakiety FurrFX · 3,9 MB",
+    "es": "Descargar paquetes FurrFX · 3,9 MB"
+  },
+  "Перетаскивай чибика мышкой. Клик — разговор или прыжок, правая кнопка — закрыть.": {
+    "en": "Drag to move. Click to talk or jump, right-click to dismiss.",
+    "de": "Ziehen zum Bewegen. Klick zum Reden oder Springen, Rechtsklick zum Schließen.",
+    "pl": "Przeciągnij, aby przenieść. Kliknij, aby porozmawiać lub skoczyć. Prawy przycisk zamyka.",
+    "es": "Arrastra para mover. Clic para hablar o saltar y clic derecho para cerrar."
+  },
+  "Привет! Я Лапа": {
+    "en": "Hi, I’m Lapa!",
+    "de": "Hallo, ich bin Lapa!",
+    "pl": "Cześć, jestem Łapa!",
+    "es": "¡Hola! Soy Lapa"
+  },
+  "Здесь можно настроить рабочий стол, выбрать обои и проверить обновления.": {
+    "en": "Customize your desktop, choose a wallpaper and check for updates.",
+    "de": "Passe deinen Desktop an, wähle ein Hintergrundbild und suche nach Updates.",
+    "pl": "Dostosuj pulpit, wybierz tapetę i sprawdź aktualizacje.",
+    "es": "Personaliza el escritorio, elige un fondo y busca actualizaciones."
+  },
+  "Выбрать обои": {
+    "en": "Choose wallpaper",
+    "de": "Hintergrund wählen",
+    "pl": "Wybierz tapetę",
+    "es": "Elegir fondo"
+  },
+  "Быстрый доступ": {
+    "en": "Quick access",
+    "de": "Schnellzugriff",
+    "pl": "Szybki dostęp",
+    "es": "Acceso rápido"
+  },
+  "О системе": {
+    "en": "About this system",
+    "de": "Über dieses System",
+    "pl": "O systemie",
+    "es": "Acerca del sistema"
+  },
+  "Выбери рабочий стол": {
+    "en": "Choose a desktop",
+    "de": "Desktop wählen",
+    "pl": "Wybierz pulpit",
+    "es": "Elige un escritorio"
+  },
+  "Обои и оформление": {
+    "en": "Wallpapers and appearance",
+    "de": "Hintergründe und Design",
+    "pl": "Tapety i wygląd",
+    "es": "Fondos y apariencia"
+  },
+  "Темы": {
+    "en": "Themes",
+    "de": "Designs",
+    "pl": "Motywy",
+    "es": "Temas"
+  },
+  "Лапа": {
+    "en": "Lapa",
+    "de": "Lapa",
+    "pl": "Łapa",
+    "es": "Lapa"
+  },
+  "Мими": {
+    "en": "Mimi",
+    "de": "Mimi",
+    "pl": "Mimi",
+    "es": "Mimi"
+  },
+  "Данёк": {
+    "en": "Danyok",
+    "de": "Danyok",
+    "pl": "Danyok",
+    "es": "Danyok"
+  },
+  "Пикси": {
+    "en": "Pixie",
+    "de": "Pixie",
+    "pl": "Pixie",
+    "es": "Pixie"
+  },
+  "Выбрано": {
+    "en": "Selected",
+    "de": "Ausgewählt",
+    "pl": "Wybrano",
+    "es": "Elegido"
+  },
+  "Подробнее": {
+    "en": "Details",
+    "de": "Details",
+    "pl": "Szczegóły",
+    "es": "Detalles"
+  },
+  "Свернуть": {
+    "en": "Collapse",
+    "de": "Einklappen",
+    "pl": "Zwiń",
+    "es": "Contraer"
+  },
+  "Оборудование": {
+    "en": "Hardware",
+    "de": "Hardware",
+    "pl": "Sprzęt",
+    "es": "Hardware"
+  },
+  "Диагностика": {
+    "en": "Diagnostics",
+    "de": "Diagnose",
+    "pl": "Diagnostyka",
+    "es": "Diagnóstico"
+  },
+  "Настройки чибика": {
+    "en": "Chibi settings",
+    "de": "Chibi-Einstellungen",
+    "pl": "Ustawienia chibi",
+    "es": "Ajustes del chibi"
+  },
+  "Применить изменения": {
+    "en": "Apply changes",
+    "de": "Änderungen übernehmen",
+    "pl": "Zastosuj zmiany",
+    "es": "Aplicar cambios"
+  },
+  "Ошибка установки": {
+    "en": "Installation failed",
+    "de": "Installation fehlgeschlagen",
+    "pl": "Błąd instalacji",
+    "es": "Error de instalación"
+  },
+  "Проверка сеанса": {
+    "en": "Checking session",
+    "de": "Sitzung prüfen",
+    "pl": "Sprawdzanie sesji",
+    "es": "Comprobando sesión"
+  },
+  "Установка": {
+    "en": "Installing",
+    "de": "Installation",
+    "pl": "Instalowanie",
+    "es": "Instalando"
+  },
+  "Остаться в сеансе": {
+    "en": "Stay signed in",
+    "de": "Angemeldet bleiben",
+    "pl": "Pozostań w sesji",
+    "es": "Mantener la sesión"
+  },
+  "Ожидание авторизации…": {
+    "en": "Waiting for authorization…",
+    "de": "Warte auf Autorisierung…",
+    "pl": "Oczekiwanie na autoryzację…",
+    "es": "Esperando autorización…"
+  },
+  "Журнал установки": {
+    "en": "Installation log",
+    "de": "Installationsprotokoll",
+    "pl": "Dziennik instalacji",
+    "es": "Registro de instalación"
+  },
+  "На экране входа выбери «{}» в меню сеансов.": {
+    "en": "At sign-in, choose “{}” from the session menu.",
+    "de": "Wähle beim Anmelden „{}“ im Sitzungsmenü.",
+    "pl": "Podczas logowania wybierz „{}” z menu sesji.",
+    "es": "Al iniciar sesión, elige «{}» en el menú de sesiones."
+  },
+  "Обновить сейчас": {
+    "en": "Update now",
+    "de": "Jetzt aktualisieren",
+    "pl": "Zaktualizuj teraz",
+    "es": "Actualizar ahora"
+  },
+  "Ошибка обновления": {
+    "en": "Update failed",
+    "de": "Aktualisierung fehlgeschlagen",
+    "pl": "Błąd aktualizacji",
+    "es": "Error de actualización"
+  },
+  "Журнал обновления": {
+    "en": "Update log",
+    "de": "Aktualisierungsprotokoll",
+    "pl": "Dziennik aktualizacji",
+    "es": "Registro de actualización"
+  },
+  "Сначала обнови furros-update для работы в центре.": {
+    "en": "Update furros-update to use it in the center.",
+    "de": "Aktualisiere zuerst furros-update.",
+    "pl": "Najpierw zaktualizuj furros-update.",
+    "es": "Actualiza primero furros-update."
+  },
+  "Проверь список пакетов или запусти обновление сразу.": {
+    "en": "Check packages or start updating now.",
+    "de": "Pakete prüfen oder direkt aktualisieren.",
+    "pl": "Sprawdź pakiety lub od razu zaktualizuj.",
+    "es": "Comprueba los paquetes o actualiza ahora."
+  },
+  "Ошибка": {
+    "en": "Error",
+    "de": "Fehler",
+    "pl": "Błąd",
+    "es": "Error"
+  },
+  "Выполняется": {
+    "en": "Running",
+    "de": "Läuft",
+    "pl": "W toku",
+    "es": "En curso"
+  },
+  "Запуск…": {
+    "en": "Starting…",
+    "de": "Starten…",
+    "pl": "Uruchamianie…",
+    "es": "Iniciando…"
+  },
+  "Журнал": {
+    "en": "Log",
+    "de": "Protokoll",
+    "pl": "Dziennik",
+    "es": "Registro"
+  },
+  "Прогресс текущего этапа": {
+    "en": "Current step",
+    "de": "Aktueller Schritt",
+    "pl": "Bieżący etap",
+    "es": "Paso actual"
+  },
+  "Персонаж для пункта меню": {
+    "en": "Menu character",
+    "de": "Menüfigur",
+    "pl": "Postać menu",
+    "es": "Personaje del menú"
+  },
+  "Возвращён стандартный персонаж.": {
+    "en": "Default character restored.",
+    "de": "Standardfigur wiederhergestellt.",
+    "pl": "Przywrócono postać.",
+    "es": "Personaje restaurado."
+  },
+  "Персонаж появится при следующей загрузке.": {
+    "en": "Character saved for next boot.",
+    "de": "Figur für den nächsten Start gespeichert.",
+    "pl": "Zapisano postać na następny rozruch.",
+    "es": "Personaje guardado para el próximo arranque."
+  },
+  "Применить спрайт": {
+    "en": "Apply sprite",
+    "de": "Sprite anwenden",
+    "pl": "Zastosuj sprite",
+    "es": "Aplicar sprite"
+  },
+  "Вернуть оригинал": {
+    "en": "Restore original",
+    "de": "Original wiederherstellen",
+    "pl": "Przywróć oryginał",
+    "es": "Restaurar original"
+  },
+  "Для замены персонажа нужен обновлённый FurrBoot в режиме UEFI.": {
+    "en": "Updating characters requires updated FurrBoot in UEFI mode.",
+    "de": "Aktueller FurrBoot im UEFI-Modus erforderlich.",
+    "pl": "Wymagany aktualny FurrBoot w trybie UEFI.",
+    "es": "Se necesita FurrBoot actualizado en modo UEFI."
+  },
+  "Снимки системы": {
+    "en": "System snapshots",
+    "de": "Systemschnappschüsse",
+    "pl": "Migawki systemu",
+    "es": "Instantáneas del sistema"
+  },
+  "Безопасный режим": {
+    "en": "Safe mode",
+    "de": "Abgesicherter Modus",
+    "pl": "Tryb awaryjny",
+    "es": "Modo seguro"
+  },
+  "Другие ядра": {
+    "en": "Other kernels",
+    "de": "Andere Kernel",
+    "pl": "Inne jądra",
+    "es": "Otros núcleos"
+  },
+  "Другие системы Linux": {
+    "en": "Other Linux systems",
+    "de": "Andere Linux-Systeme",
+    "pl": "Inne systemy Linux",
+    "es": "Otros sistemas Linux"
+  },
+  "По умолчанию": {
+    "en": "Default",
+    "de": "Standard",
+    "pl": "Domyślnie",
+    "es": "Predeterminado"
+  },
+  "Применено": {
+    "en": "Applied",
+    "de": "Angewendet",
+    "pl": "Zastosowano",
+    "es": "Aplicado"
+  },
+  "Предпросмотр": {
+    "en": "Preview",
+    "de": "Vorschau",
+    "pl": "Podgląd",
+    "es": "Vista previa"
+  },
+  "Загрузчик FurrBoot": {
+    "en": "FurrBoot bootloader",
+    "de": "FurrBoot-Bootloader",
+    "pl": "Program rozruchowy FurrBoot",
+    "es": "Gestor de arranque FurrBoot"
+  },
+  "Без персонажа": {
+    "en": "No character",
+    "de": "Ohne Figur",
+    "pl": "Bez postaci",
+    "es": "Sin personaje"
+  },
+  "По умолчанию (без отсчёта)": {
+    "en": "Default (no countdown)",
+    "de": "Standard (ohne Countdown)",
+    "pl": "Domyślnie (bez odliczania)",
+    "es": "Predeterminado (sin cuenta atrás)"
+  },
+  "Через это время запустится система по умолчанию. Движение мыши или нажатие клавиши остановит отсчёт.": {
+    "en": "The default system starts after this delay. Move the mouse or press a key to stop the countdown.",
+    "de": "Danach startet das Standardsystem. Mausbewegung oder Tastendruck stoppt den Countdown.",
+    "pl": "Po tym czasie uruchomi się system domyślny. Ruch myszą lub klawisz zatrzyma odliczanie.",
+    "es": "Al finalizar se inicia el sistema predeterminado. Mueve el ratón o pulsa una tecla para detener la cuenta atrás."
+  },
+  "Не применено": {
+    "en": "Not applied",
+    "de": "Nicht angewendet",
+    "pl": "Nie zastosowano",
+    "es": "Sin aplicar"
+  },
+  "Сохранено": {
+    "en": "Saved",
+    "de": "Gespeichert",
+    "pl": "Zapisano",
+    "es": "Guardado"
+  },
+  "По умолчанию ({} секунд)": {
+    "en": "Default ({} s)",
+    "de": "Standard ({} s)",
+    "pl": "Domyślnie ({} s)",
+    "es": "Predeterminado ({} s)"
+  },
+  "По умолчанию ({} секунда)": {
+    "en": "Default ({} s)",
+    "de": "Standard ({} s)",
+    "pl": "Domyślnie ({} s)",
+    "es": "Predeterminado ({} s)"
+  },
+  "По умолчанию ({} секунды)": {
+    "en": "Default ({} s)",
+    "de": "Standard ({} s)",
+    "pl": "Domyślnie ({} s)",
+    "es": "Predeterminado ({} s)"
+  },
+  "Стая": {
+    "en": "The Pack",
+    "de": "Das Rudel",
+    "pl": "Stado",
+    "es": "La Manada"
+  },
+  "Достижения": {
+    "en": "Achievements",
+    "de": "Erfolge",
+    "pl": "Osiągnięcia",
+    "es": "Logros"
+  },
+  "Версия": {
+    "en": "Version",
+    "de": "Version",
+    "pl": "Wersja",
+    "es": "Versión"
+  },
+  "Видеокарта": {
+    "en": "Graphics",
+    "de": "Grafik",
+    "pl": "Grafika",
+    "es": "Gráficos"
+  },
+  "Загрузчик": {
+    "en": "Boot loader",
+    "de": "Bootloader",
+    "pl": "Program rozruchowy",
+    "es": "Arranque"
+  },
+  "Стая FurrOS": {
+    "en": "The FurrOS Pack",
+    "de": "Das FurrOS-Rudel",
+    "pl": "Stado FurrOS",
+    "es": "La Manada de FurrOS"
+  },
+  "Здесь появятся имена тех, кто поддержит FurrOS на уровне «Стая».": {
+    "en": "Here will be the names of those who support FurrOS at the «Pack» level.",
+    "de": "Hier erscheinen die Namen derer, die FurrOS mit der Stufe «Rudel» unterstützen.",
+    "pl": "Tu pojawią się imiona osób, które wesprą FurrOS na poziomie «Stado».",
+    "es": "Aquí aparecerán los nombres de quienes apoyen FurrOS con el nivel «Manada»."
+  },
+  "Стать частью Стаи": {
+    "en": "Join the Pack",
+    "de": "Dem Rudel beitreten",
+    "pl": "Dołącz do Stada",
+    "es": "Únete a la Manada"
+  },
+  "Школа Лапы": {
+    "en": "Lapa’s School",
+    "de": "Lapas Schule",
+    "pl": "Szkoła Łapy",
+    "es": "Escuela de Lapa"
+  },
+  "Достижения недоступны": {
+    "en": "Achievements unavailable",
+    "de": "Erfolge nicht verfügbar",
+    "pl": "Osiągnięcia niedostępne",
+    "es": "Logros no disponibles"
+  },
+  "Спасибо за поддержку FurrOS на Boosty!": {
+    "en": "Thank you for supporting FurrOS on Boosty!",
+    "de": "Danke für die Unterstützung von FurrOS auf Boosty!",
+    "pl": "Dziękujemy za wsparcie FurrOS na Boosty!",
+    "es": "¡Gracias por apoyar a FurrOS en Boosty!"
+  },
+  "Спрятать Лапу до следующего входа": {
+    "en": "Hide Lapa until next login",
+    "pl": "Schowaj Łapę do następnego logowania",
+    "es": "Ocultar a Lapa hasta el próximo inicio",
+    "de": "Lapa bis zur nächsten Anmeldung ausblenden"
+  },
+  "Получено": {
+    "en": "Unlocked",
+    "de": "Freigeschaltet",
+    "pl": "Zdobyte",
+    "es": "Obtenidos"
+  },
+  "Участники Стаи": {
+    "en": "Pack members",
+    "de": "Rudelmitglieder",
+    "pl": "Członkowie stada",
+    "es": "Miembros de la manada"
   }
 }

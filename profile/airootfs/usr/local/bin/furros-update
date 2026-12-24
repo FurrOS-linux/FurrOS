@@ -295,6 +295,11 @@ if (( system_status != 0 )); then
     post_failure "$system_status" "System update failed. Read the pacman output before retrying."
 fi
 
+# Refresh a pre-Control-Center tray only after a successful package transaction.
+if (( system_status == 0 )) && [[ -f /usr/lib/furros/academy/refresh_tray.py ]]; then
+    /usr/bin/python3 -I -B /usr/lib/furros/academy/refresh_tray.py || echo "FurrOS: tray refresh deferred until next login" >&2
+fi
+
 # The desktop process updates AUR packages and user Flatpaks without root.
 if (( center )); then
     (( system_status == 0 )) || exit "$system_status"

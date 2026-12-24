@@ -58,6 +58,13 @@ mkdeb() { # name arch depends desc -- paths...
     rm -f "$d/usr/share/backgrounds/furros/current.png" "$d/usr/share/furros/ubuntu-live"
     rm -rf "$d/usr/share/furros/pkgs" "$d/usr/share/furros/apt-repo" "$d/usr/share/furros/files.list"
 
+    if [[ $name == furros-branding ]]; then
+        grep -aFq -- '--center-system' "$d/usr/local/bin/furros-control-center" &&
+            grep -Fq -- '--center-system)' "$d/usr/local/bin/furros-update" || {
+                echo "Incompatible Control Center and furros-update in furros-branding" >&2
+                exit 1
+            }
+    fi
     {
         echo "Package: $name"
         echo "Version: $VER"
@@ -70,6 +77,15 @@ mkdeb() { # name arch depends desc -- paths...
         echo "Description: $desc"
     } > "$d/DEBIAN/control"
 
+    if [[ $name == furros-academy ]]; then
+        cat > "$d/DEBIAN/postinst" <<'HOOK'
+#!/bin/sh
+if [ "$1" = configure ] && [ -n "$2" ]; then
+    /usr/bin/python3 -I -B /usr/lib/furros/academy/refresh_tray.py || echo "FurrOS: tray refresh deferred until next login"
+fi
+HOOK
+        chmod 755 "$d/DEBIAN/postinst"
+    fi
     dpkg-deb --root-owner-group -Zxz --build "$d" "$OUT/${name}_${VER}_${arch}.deb" >/dev/null
 }
 
@@ -90,9 +106,9 @@ dpkg-deb --root-owner-group -Zxz --build "$B/pkg-furros-keyring" "$OUT/furros-ke
 # 2. FurrOS application & branding packages
 mkdeb furros-drivers all "python3, pciutils" "FurrOS: detect and install graphics drivers (furros-drivers)" -- "${DRIVERS[@]}"
 mkdeb furros-staya all "" "The FurrOS Pack: names of the supporters shown in About FurrOS" -- "${STAYA[@]}"
-mkdeb furros-academy all "python3, python3-pyside6.qtwidgets, python3-pyside6.qtqml, python3-pyside6.qtwebchannel, python3-pyside6.qtwebenginewidgets, furros-staya" "Lapa's School: the FurrOS built-in Linux textbook" -- "${ACADEMY[@]}"
-mkdeb furros-branding amd64 "bash, ca-certificates, curl, fonts-noto-cjk, gpgv, python3, python3-pyside6.qtwidgets, libx11-6, libxkbcommon-x11-0, libgl1" "FurrOS Control Center, themes, boot splash, login screen, fonts and settings" -- "${BRANDING[@]}"
-mkdeb furros-wallpapers all "python3, pkexec, furros-branding" "FurrOS wallpapers and the FurrOS Wallpapers picker" -- "${WALLS[@]}"
+mkdeb furros-academy all "python3, python3-pyside6.qtwidgets, python3-pyside6.qtqml, python3-pyside6.qtwebchannel, python3-pyside6.qtwebenginewidgets, furros-staya, furros-branding (= $VER)" "Lapa's School: the FurrOS built-in Linux textbook" -- "${ACADEMY[@]}"
+mkdeb furros-branding amd64 "pkexec, bash, ca-certificates, curl, fonts-noto-cjk, gpgv, python3, python3-pyside6.qtwidgets, libx11-6, libxkbcommon-x11-0, libgl1" "FurrOS Control Center, themes, boot splash, login screen, fonts and settings" -- "${BRANDING[@]}"
+mkdeb furros-wallpapers all "python3, pkexec, furros-branding (= $VER)" "FurrOS wallpaper assets and Control Center shortcuts" -- "${WALLS[@]}"
 
 # 3. furrboot (.deb package with furrboot.efi, efifs Btrfs+ext4 UEFI drivers, furrboot-install/update/theme, kernel hooks)
 if [[ -f "$AIR/usr/lib/furrboot/furrboot.efi" ]]; then

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Drivers
+Name[ru]=Драйверы
+Name[de]=Treiber
+Name[pl]=Sterowniki
+Name[es]=Controladores
+GenericName=FurrOS Control Center
+GenericName[ru]=Центр управления FurrOS
+Exec=/usr/local/bin/furros-control-center --section drivers
+TryExec=/usr/local/bin/furros-control-center
+Icon=furros-control-center
+StartupWMClass=furros-control-center
+Terminal=false
+Categories=Settings;
+Keywords=драйвер;видеокарта;графика;nvidia;amd;intel;firmware;gpu;graphics;

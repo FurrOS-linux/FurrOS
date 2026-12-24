@@ -86,7 +86,7 @@ class UpdateTests(unittest.TestCase):
             SIGLEVEL=SIGNATURES, RESULT="0", PACKAGES="", UID_FIXTURE="1000",
             INSTALLED="", DESKTOP="", FSTAB_FIXTURE="/", MOUNTS="", PACMAN_ERROR="",
             PACMAN_RESULT="0", AUR_RESULT="0", FLATPAK_RESULT="0",
-            PACDIFF_RESULT="0", PACNEW="", XDG_SESSION_TYPE="",
+            PACDIFF_RESULT="0", PACNEW="", XDG_SESSION_TYPE="", FURROS_KEEP_UPDATE_CHANNEL="1",
         )
         settings.update({key: str(value) for key, value in env.items()})
         with tempfile.TemporaryDirectory() as location:

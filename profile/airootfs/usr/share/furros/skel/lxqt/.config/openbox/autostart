@@ -1,0 +1,6 @@
+#!/bin/sh
+# openbox-session runs this script. LXQt manages its own panel and desktop.
+case "${XDG_CURRENT_DESKTOP:-}" in *LXQt*|*LXQT*|*lxqt*) exit 0;; esac
+export PATH="/usr/local/bin:/usr/bin:$PATH"
+command -v lxqt-panel >/dev/null && lxqt-panel &
+command -v pcmanfm-qt >/dev/null && pcmanfm-qt --desktop --profile=lxqt &

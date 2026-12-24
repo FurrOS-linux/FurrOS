@@ -118,6 +118,14 @@ def split_files(root, definitions):
                 raise ValueError(f"{pkg.name} requires {selector} in files.list")
     if not allocated[BRANDING]:
         raise ValueError("The staged input has no furros-branding payload")
+    for component in ("furros-control-center", "furros-update"):
+        name = f"usr/local/bin/{component}"
+        if name not in allocated[BRANDING]:
+            raise ValueError(f"{BRANDING} must include {name}")
+        source = root / name
+        marker = b"--center-system)" if component == "furros-update" else b"--center-system"
+        if source.is_symlink() or not source.is_file() or marker not in source.read_bytes():
+            raise ValueError(f"Incompatible {component}: expected --center-system support")
     return allocated
 
 

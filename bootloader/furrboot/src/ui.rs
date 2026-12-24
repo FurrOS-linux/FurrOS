@@ -68,6 +68,7 @@ pub struct App {
     pub lang: Lang,
     pub art: Art,
     bg: Vec<u32>,
+    sprites: [Option<Image>; 6],
     pub cfg: Config,
     screen: Screen,
     items: Vec<Item>,
@@ -129,6 +130,7 @@ fn back(t: f32) -> f32 {
 impl App {
     pub fn new(cv: Canvas, fonts: Fonts, th: Theme, lang: Lang, art: Art, cfg: Config, firmware_ui: bool, clock: Clock) -> Self {
         let bg = draw::background(cv.w, cv.h, cv.s, &th);
+        let sprites = core::array::from_fn(|i| crate::config::sprite(cfg.volume, i, cv.s));
         let mut items = Vec::new();
         if cfg.main_entry().is_some() { items.push(Item::Main); }
         if !cfg.of(Kind::Snapshot).is_empty() { items.push(Item::Snapshots); }
@@ -160,7 +162,7 @@ impl App {
         let toast = if cfg.unreadable > 0 { Some((st.unreadable.into(), 1.0e9, true)) } else { toast };
         let festive = match cfg.season { 2 => true, 1 => false, _ => (clock.mo == 12 && clock.d >= 15) || (clock.mo == 1 && clock.d <= 15) };
         Self {
-            cv, fonts, th, st: crate::i18n::get(lang), lang, art, bg, cfg, screen: Screen::Main, items, btns,
+            cv, fonts, th, st: crate::i18n::get(lang), lang, art, bg, sprites, cfg, screen: Screen::Main, items, btns,
             row, sel: sel0, prev_sel: sel0, auto, sel_t: -10000.0, btn_sel: 0, list_sel: 0, list_top: 0, modal: Modal::None,
             countdown_ms, last_second: -1, tick_t: -10000.0, intro_t: 0.0, screen_t: -10000.0, launching: None,
             toast, mouse: None, mouse_down: false, clock, diag: Vec::new(), render_ms: 0.0, present_ms: 0.0, sent_share: 1.0, out_info: String::new(),
@@ -679,10 +681,10 @@ impl App {
             self.cv.set_clip(0.0, 0.0, 1920.0, floor);
             if k < 1.0 && prev != item {
                 let (_, _, _, pw) = self.splash_content(prev);
-                self.draw_art(pw, floor + 120.0 * k, 1.0 - k, 0.0);
+                self.draw_art(prev, pw, floor + 120.0 * k, 1.0 - k, 0.0);
             }
             let slide = (1.0 - back(k)) * 140.0;
-            self.draw_art(which, floor + drop_in - breath.max(0.0) * 0.0, k.max(0.25), slide);
+            self.draw_art(item, which, floor + drop_in - breath.max(0.0) * 0.0, k.max(0.25), slide);
             self.cv.reset_clip();
             let _ = breath;
 
@@ -720,7 +722,9 @@ impl App {
             let bubble_k = if t_in < 700.0 { back((t_in - 450.0) / 300.0).max(0.0) } else { bubble_k };
             let (bx, by) = (SPLASH.left_at(SPLASH.y + 440.0) + 60.0, SPLASH.y + 372.0);
             let (spx, spy) = match which { b'l' => (SPLASH.x + 660.0, SPLASH.y + 330.0), _ => (SPLASH.x + 690.0, SPLASH.y + 250.0) };
-            comic::speech(&mut self.cv, &mut self.fonts, &th, bx, by, if which == b'l' { 500.0 } else { 560.0 }, say, spx, spy, if focus { bubble_k } else { 0.0 });
+            if !self.sprites[item as usize].as_ref().is_some_and(|img| img.w == 0) {
+                comic::speech(&mut self.cv, &mut self.fonts, &th, bx, by, if which == b'l' { 500.0 } else { 560.0 }, say, spx, spy, if focus { bubble_k } else { 0.0 });
+            }
 
             // countdown burst on the top-right corner of the splash (breaks the frame too)
             if let Some(ms) = self.countdown_ms {
@@ -817,8 +821,8 @@ impl App {
     }
 
     /// Draw the splash character standing on `floor` (its bottom edge), slid right by `dx`.
-    fn draw_art(&mut self, which: u8, floor: f32, opacity: f32, dx: f32) {
-        let img = self.art_for(which);
+    fn draw_art(&mut self, item: Item, which: u8, floor: f32, opacity: f32, dx: f32) {
+        let img = self.sprites[item as usize].as_ref().unwrap_or_else(|| self.art_for(which));
         let (w, h) = (img.w as f32 / self.cv.s, img.h as f32 / self.cv.s);
         let cx = SPLASH.x + 820.0;
         let x = cx - w / 2.0 + dx;
@@ -979,7 +983,8 @@ impl App {
             self.fonts.draw(&mut self.cv, Face::N900, 25.0, bx + bw / 2.0, by + 32.0, Align::Center, th.ink, label);
             // the character sits on the top edge of the panel
             let which = if snaps { b'l' } else { b's' };
-            let img: *const Image = self.art_for(which);
+            let item = if snaps { Item::Snapshots } else if win { Item::Windows } else if foreign { Item::OtherLinux } else { Item::Kernels };
+            let img: *const Image = self.sprites[item as usize].as_ref().unwrap_or_else(|| self.art_for(which));
             let img = unsafe { &*img };
             let (w, h) = (img.w as f32 / self.cv.s, img.h as f32 / self.cv.s);
             let (ax, ay) = if snaps { (dp.x + dp.w - w + 40.0, dp.y - h + 46.0) } else { (dp.left_at(dp.y) + dp.w - w - 30.0, dp.y - 290.0) };

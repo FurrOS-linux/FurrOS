@@ -28,6 +28,8 @@ REPO = f"{SHARE}/repo"
 BACKEND = "usr/lib/furros/installer/furros-installer-backend"
 CENTER_EXE = "usr/local/bin/furros-control-center"
 CENTER_SOURCES = {
+    **{f"usr/share/applications/{p.name}": f"src/update-center/{p.name}"
+       for p in (Path(__file__).resolve().parents[1] / "src/update-center").glob("furros-section-*.desktop")},
     "usr/share/applications/furros-control-center.desktop": "src/update-center/furros-control-center.desktop",
     "usr/share/applications/furros-update-center.desktop": "src/update-center/furros-update-center.desktop",
     "usr/lib/furros/update-center/center.py": "src/update-center/center.py",
@@ -198,6 +200,36 @@ def check_published(repo, mirrors):
                 raise ValueError(f"Published {url} differs from the signed index inside the ISO")
 
 
+def arch_mirror_counts(conf, mirrorlist):
+    """Check effective sources, including legacy inline Server overrides."""
+    sections = {}
+    section = None
+    for raw in conf.splitlines():
+        line = raw.partition("#")[0].strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+            sections.setdefault(section, [])
+        elif section and line:
+            if re.fullmatch(r"Include\s*=\s*/etc/pacman.d/mirrorlist", line):
+                sections[section].extend(mirrorlist.splitlines())
+            else:
+                sections[section].append(line)
+    counts = {}
+    for repo in ("core", "extra", "multilib"):
+        if repo == "multilib" and repo not in sections:
+            continue
+        hosts = set()
+        for row in sections.get(repo, []):
+            key, _, value = row.partition("#")[0].partition("=")
+            url = urlsplit(value.strip())
+            if key.strip() == "Server" and url.scheme == "https" and url.hostname and "$repo" in url.path:
+                hosts.add(url.hostname)
+        if len(hosts) < 3:
+            raise ValueError(f"Too few distinct HTTPS mirrors for [{repo}]: {len(hosts)}")
+        counts[repo] = len(hosts)
+    return counts
+
+
 def verify_checkout(live, checkout):
     if CENTER_EXE in live:
         for name, source in CENTER_SOURCES.items():
@@ -264,6 +296,12 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
         "live_sha256": {name: hashlib.sha256(data).hexdigest() for name, data in live.items()},
     }
 
+    if against_checkout and managed_center(version):
+        report["arch_mirror_hosts"] = arch_mirror_counts(
+            read_nonempty(root / "etc/pacman.conf").decode(),
+            read_nonempty(root / "etc/pacman.d/mirrorlist").decode())
+        if b"noautofs" not in live["usr/local/bin/furros-update"]:
+            raise ValueError("The Live updater lacks boot automount handling")
     repo = root / REPO
     has_repo = bool(list(repo.glob("*.pkg.tar.zst"))) or (repo / "furros.fingerprint").is_file()
     if not has_repo:
@@ -329,6 +367,8 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
                 raise ValueError(f"Project package URL {mirror} does not match repository version {declared_version}")
     else:
         mirrors = []
+    if against_checkout and managed_center(version) and mirrors and len({urlsplit(m).hostname for m in mirrors}) < 3:
+        raise ValueError("Expected three independent FurrOS mirror hosts")
     report["update_mirrors"] = mirrors
     if published:
         if expected_repository != image_version:
@@ -364,7 +404,7 @@ def extract_iso(iso, temporary):
     value, name = read_nonempty(checksum).decode("ascii").split()
     if name.lstrip("*") != sfs.name or digest(sfs, "sha512") != value.lower():
         raise ValueError("The ISO's SquashFS does not match its SHA-512 record")
-    paths = ["etc/os-release", "etc/pacman.d/mirrorlist", VERSION, REPOSITORY_VERSION,
+    paths = ["etc/os-release", "etc/pacman.conf", "etc/pacman.d/mirrorlist", VERSION, REPOSITORY_VERSION,
              *BRANDING_FILES, *LOCALES, GERMAN, *CENTER_FILES, RELEASE_CHANNEL]
     paths.extend(name for name in LIVE_PROGRAMS if name not in paths)
     paths.append(f"{SHARE}/revoked-signers")

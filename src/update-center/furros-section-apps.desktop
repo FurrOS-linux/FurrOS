@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Applications
+Name[ru]=Приложения
+Name[de]=Anwendungen
+Name[pl]=Aplikacje
+Name[es]=Aplicaciones
+GenericName=FurrOS Control Center
+GenericName[ru]=Центр управления FurrOS
+Exec=/usr/local/bin/furros-control-center --section apps
+TryExec=/usr/local/bin/furros-control-center
+Icon=furros-control-center
+StartupWMClass=furros-control-center
+Terminal=false
+Categories=Settings;
+Keywords=программы;установка;магазин;софт;software;install;apps;

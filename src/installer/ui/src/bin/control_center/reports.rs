@@ -204,6 +204,10 @@ mod tests {
                 io::ErrorKind::InvalidInput
             );
         }
-        assert!(capture("drivers", Base::Arch).is_err());
+        assert_eq!(
+            super::super::action("drivers", Base::Arch),
+            Some(vec!["/usr/local/bin/furros-drivers"])
+        );
+        assert!(capture("driver-install", Base::Arch).is_err());
     }
 }
