@@ -366,6 +366,7 @@ file_permissions+=(
   ["/usr/local/bin/furros-installer"]="0:0:755"
   ["/usr/local/bin/furros-control-center"]="0:0:755"
   ["/usr/lib/furros/update-center/center.py"]="0:0:755"
+  ["/usr/lib/furros/update-center/release_channel.py"]="0:0:755"
   ["/usr/local/bin/furros-labwc-fix"]="0:0:755"
   ["/usr/local/bin/furros-academy"]="0:0:755"
   ["/usr/local/bin/furros-welcome"]="0:0:755"
