@@ -115,24 +115,6 @@ def early_native(fields):
         return False
 
 
-def validate_arch(raw, servers, policy):
-    require(POLICY.issubset(policy), "Нужны обязательные доверенные подписи пакетов и базы FurrOS.")
-    # R4 upgrades performed with the previous launcher can retain the exact
-    # stock 4.3/4.3.2 mirrorlist. Allow only the original order and contents.
-    for shipped in stock_early_lists():
-        if servers == shipped and raw == source_bytes("arch", shipped):
-            return
-    allowed = {f"https://{host}/repo/x86_64" for host in HOSTS}
-    for v in ARCH_SOURCES:
-        allowed.update(urls("arch", v))
-    actual = [line.strip() for line in raw.decode().splitlines()
-              if line.strip() and not line.lstrip().startswith("#")]
-    require(servers and set(servers) <= allowed and actual == ["Server = " + s for s in servers],
-            "Нестандартные источники FurrOS. Список зеркал оставлен без изменений.")
-    require(not set(servers).intersection(urls("arch")) or set(servers) <= set(urls("arch")),
-            "В одном списке смешаны разные версии FurrOS. Проверьте конфигурацию pacman.")
-
-
 def installed(base):
     fields = release(OS_RELEASE.read_text())
     require(fields.get("ID") == "furros" and base in fields.get("ID_LIKE", "").split(),
@@ -316,7 +298,7 @@ def sources(base):
         original = existing(ARCH_LIST)
         require(original, "Нет штатного списка зеркал FurrOS.")
         policy = lines(*PACCONF, "SigLevel") or lines("/usr/bin/pacman-conf", "SigLevel")
-        validate_arch(original, lines(*PACCONF, "Server"), policy)
+        require(POLICY.issubset(policy), "Нужны обязательные доверенные подписи пакетов и базы FurrOS.")
         subprocess.run(["/usr/bin/pacman", "-Dk"], check=True)
         return [(ARCH_LIST, original)]
     require(ordinary(APT_LOCAL) and APT_LOCAL.read_text().strip() == APT_ORIGINAL,

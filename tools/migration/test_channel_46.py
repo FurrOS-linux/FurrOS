@@ -30,11 +30,6 @@ class ReleaseChannel(unittest.TestCase):
                 self.assertFalse(ch.early_native({**fields, "ID": "arch"}))
             ch.ARCH_TRUST.write_text("0" * 40 + ":4:\n")
             self.assertFalse(ch.early_native(fields))
-            for servers in ch.stock_early_lists():
-                raw = ch.source_bytes("arch", servers)
-                ch.validate_arch(raw, servers, ch.POLICY)
-                with self.assertRaises(RuntimeError):
-                    ch.validate_arch(raw + b"# custom", servers, ch.POLICY)
 
     def test_legacy_update_can_run_yay_only_as_the_invoking_user(self):
         with patch.dict(ch.os.environ, SUDO_UID="1000"), patch.object(ch.subprocess, "run") as call:
@@ -119,30 +114,16 @@ class ReleaseChannel(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "новее"):
                 ch.verify_repository("arch", "https://furros.xyz", Path(tmp))
 
-    def test_arch_official_mirrors_only(self):
-        import migrate_r4
-        for raw in migrate_r4.PINNED_LISTS:
-            servers = ch.configured_servers("arch", [(ch.ARCH_LIST, raw)])
-            ch.validate_arch(raw, servers, ch.POLICY)
-            for other in (raw + b"# custom", raw.replace(b"furros.ru", b"example.org")):
-                with self.assertRaises(RuntimeError):
-                    ch.validate_arch(other, servers, ch.POLICY)
+    def test_arch_accepts_custom_old_mirrorlist_with_required_signatures(self):
+        raw = b"Server = https://example.net/repo\n"
+        with patch.object(ch, "existing", return_value=raw), \
+                patch.object(ch, "lines", return_value=list(ch.POLICY)), \
+                patch.object(ch.subprocess, "run"):
+            self.assertEqual(ch.sources("arch"), [(ch.ARCH_LIST, raw)])
+        with patch.object(ch, "existing", return_value=raw), \
+                patch.object(ch, "lines", return_value=list(ch.POLICY - {"DatabaseRequired"})):
             with self.assertRaises(RuntimeError):
-                ch.validate_arch(raw, servers[::-1], ch.POLICY)
-            with self.assertRaises(RuntimeError):
-                ch.validate_arch(raw, servers, ch.POLICY - {"PackageRequired"})
-        for version in ch.ARCH_SOURCES:
-            servers = ch.urls("arch", version)
-            raw = ch.source_bytes("arch", servers)
-            ch.validate_arch(raw, servers, ch.POLICY)
-            with self.assertRaises(RuntimeError):
-                ch.validate_arch(raw, servers, ch.POLICY - {"DatabaseRequired"})
-            with self.assertRaises(RuntimeError):
-                ch.validate_arch(raw, servers[:-1], ch.POLICY)
-        for servers in ([], ["https://example.net/repo"],
-                        ["https://furros.ru/repo/x86_64", ch.urls("arch")[0]]):
-            with self.assertRaises(RuntimeError):
-                ch.validate_arch(ch.source_bytes("arch", servers), servers, ch.POLICY)
+                ch.sources("arch")
 
     def test_pin_switch_backup_restore_and_concurrent_edit(self):
         with tempfile.TemporaryDirectory() as tmp:
