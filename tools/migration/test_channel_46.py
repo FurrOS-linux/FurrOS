@@ -40,7 +40,8 @@ class ReleaseChannel(unittest.TestCase):
     def test_legacy_update_can_run_yay_only_as_the_invoking_user(self):
         with patch.dict(ch.os.environ, SUDO_UID="1000"), patch.object(ch.subprocess, "run") as call:
             ch.native_update(early=True)
-            self.assertEqual(call.call_args.args[0], ["/usr/bin/sudo", "-H", "-u", "#1000", "--", ch.UPDATER])
+            self.assertEqual(call.call_args.args[0], ["/usr/bin/sudo", "-H", "-u", "#1000", "--",
+                                                     "/usr/bin/env", "FURROS_KEEP_UPDATE_CHANNEL=1", ch.UPDATER])
         with patch.dict(ch.os.environ, SUDO_UID="0"), patch.object(ch.Path, "exists", return_value=True), \
                 patch.object(ch.subprocess, "run") as call, self.assertRaisesRegex(RuntimeError, "root"):
             ch.native_update(early=True)
@@ -53,7 +54,9 @@ class ReleaseChannel(unittest.TestCase):
                 env["LANG"] = value
             with patch.dict(ch.os.environ, env, clear=True), patch.object(ch.subprocess, "run") as call:
                 ch.native_update()
-                call.assert_called_once_with([ch.UPDATER], env=dict(env, LANG=value or "C.UTF-8"), check=True)
+                call.assert_called_once_with([ch.UPDATER],
+                                             env=dict(env, LANG=value or "C.UTF-8", FURROS_KEEP_UPDATE_CHANNEL="1"),
+                                             check=True)
                 self.assertEqual(ch.os.environ.get("LANG"), value)
 
     @unittest.skipUnless(Path("/usr/bin/dpkg").is_file(), "needs Debian version comparison")

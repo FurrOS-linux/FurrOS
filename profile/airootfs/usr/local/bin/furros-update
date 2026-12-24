@@ -4,6 +4,7 @@ set -euo pipefail
 export TEXTDOMAIN=furros-update
 export TEXTDOMAINDIR=/usr/share/locale
 arch_mirrorlist=/etc/pacman.d/mirrorlist
+release_channel=/usr/lib/furros/update-center/release_channel.py
 
 error() {
     gettext "$1" >&2
@@ -106,6 +107,17 @@ case ${1:-} in
         read_configuration
         require_current_key
         require_repo_signatures
+        if has_furros_repo && [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]]; then
+            if count=$(/usr/bin/python3 -I "$release_channel" arch check); then
+                if [[ ${1:-} == --check ]]; then
+                    printf '%s\n' "$count"
+                elif (( count > 0 )); then
+                    notify-send -a FurrOS -i furros "$(gettext "System updates are available.")" \
+                        "$(gettext "Open a terminal and run furros-update.")"
+                fi
+                exit 0
+            fi
+        fi
         status=0
         updates=$(checkupdates) || status=$?
         # checkupdates reports exit status 2 when no package needs updating.
@@ -190,6 +202,12 @@ if stock_geo_only; then
         sudo /usr/local/bin/furros-update --repair-arch-mirrors ||
             post_failure "$?" "Could not add Arch mirror fallbacks."
     fi
+fi
+
+if has_furros_repo && [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]]; then
+    channel_cmd=(/usr/bin/python3 -I "$release_channel" arch apply)
+    if (( uid != 0 )); then channel_cmd=(sudo "${channel_cmd[@]}"); fi
+    "${channel_cmd[@]}" || post_failure "$?" "Could not refresh the FurrOS release channel."
 fi
 
 printf "%s\n" "$(gettext "Updating system packages…")"

@@ -4,6 +4,7 @@
 #   furros-update --check   print how many updates are waiting (used by the login reminder)
 #   furros-update --notify  desktop notification if updates are waiting
 set -uo pipefail
+release_channel=/usr/lib/furros/update-center/release_channel.py
 c() { printf '\e[38;2;127;240;240m🐾 %s\e[0m\n' "$*"; }
 kv() { sed -n "s/^$1=//p" "$2" 2>/dev/null | tail -n1 | sed -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'; }
 
@@ -13,13 +14,19 @@ L=${L:0:2}
 say() { case $L in ru) echo "$1" ;; pl) echo "${3:-$2}" ;; es) echo "${4:-$2}" ;; de) echo "${5:-$2}" ;; *) echo "$2" ;; esac; }
 
 count() {
-    local n=0 listed fn
+    local n=0 listed fn pending
     listed=$(LC_ALL=C apt list --upgradable 2>/dev/null) || {
         say "Не удалось прочитать список обновлений APT." "Could not read the APT update list." \
             "Nie można odczytać listy aktualizacji APT." "No se pudo leer la lista de actualizaciones de APT." "Die APT-Aktualisierungsliste konnte nicht gelesen werden." >&2
         return 1
     }
     n=$(awk '/^[^[:space:]]+\// {n++} END {print n+0}' <<< "$listed")
+    if [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]] &&
+        ! grep -q '^furros-branding/' <<< "$listed"; then
+        if pending=$(/usr/bin/python3 -I "$release_channel" ubuntu check); then
+            n=$((n + pending))
+        fi
+    fi
     if command -v flatpak >/dev/null 2>&1; then
         listed=$(flatpak remote-ls --updates --columns=application 2>/dev/null) || {
             say "Не удалось проверить обновления Flatpak." "Could not check Flatpak updates." \
@@ -105,6 +112,11 @@ fi
 c "$(say "Системные пакеты (APT)" "System packages (APT)" "Pakiety systemowe (APT)" "Paquetes del sistema (APT)" \
         "Systempakete (APT)")"
 sudo dpkg --configure -a || exit 1
+if [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]]; then
+    sudo /usr/bin/python3 -I "$release_channel" ubuntu apply || \
+        say "Не удалось обновить канал FurrOS. Использую текущие источники APT." \
+            "Could not refresh the FurrOS release channel. Using the current APT sources." >&2
+fi
 
 for try in 1 2 3; do
     sudo apt-get -o APT::Update::Error-Mode=any update && break

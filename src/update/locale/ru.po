@@ -24,6 +24,9 @@ msgstr "Системное обновление завершилось с оши
 msgid "Could not add Arch mirror fallbacks."
 msgstr "Не удалось добавить резервные зеркала Arch."
 
+msgid "Could not refresh the FurrOS release channel."
+msgstr "Не удалось обновить канал релизов FurrOS."
+
 msgid "Updating AUR packages…"
 msgstr "Обновляю пакеты AUR…"
 

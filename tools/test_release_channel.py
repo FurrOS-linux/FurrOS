@@ -1,0 +1,121 @@
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/update-center"))
+import release_channel as channel
+
+
+class ReleaseChannelTests(unittest.TestCase):
+    def test_api_includes_prereleases_but_omits_drafts_and_missing_indexes(self):
+        complete = [{"name": name, "state": "uploaded"} for name in ("furros.db", "furros.db.sig")]
+        rows = [
+            {"tag_name": "v1.0-beta.4.7-rc2", "prerelease": True, "assets": complete},
+            {"tag_name": "v1.0-beta.4.6", "prerelease": False, "assets": complete},
+            {"tag_name": "v1.0-beta.4.8", "draft": True, "assets": complete},
+            {"tag_name": "v1.0-beta.4.9", "assets": complete[:1]},
+            {"tag_name": "v1.0-beta.5.0", "assets": [*complete[:1], {"name": "furros.db.sig", "state": "new"}]},
+        ]
+        with patch.object(channel, "fetch", return_value=json.dumps(rows).encode()):
+            releases = channel.published_repositories("arch")
+        self.assertEqual(list(releases), [channel.GITHUB + row["tag_name"] for row in rows[:2]])
+
+    def test_selection_replaces_a_deleted_release_with_best_usable_signed_source(self):
+        deleted = channel.GITHUB + "v1.0-beta.4.8"
+        preview = channel.GITHUB + "v1.0-beta.4.7-rc1"
+        stable = channel.GITHUB + "v1.0-beta.4.6"
+        corrupt = channel.GITHUB + "v1.0-beta.4.9"
+        mirror = "https://furros.ru/repo/1.0-beta.4.7/x86_64"
+        versions = {stable: ("6", "stable"), preview: ("9", "preview"), mirror: ("9", "preview")}
+
+        def verify(base, url, assets, order, codename):
+            self.assertNotEqual(url, deleted)
+            if url in versions:
+                version, digest = versions[url]
+                return channel.Repository(url, version, digest, order)
+
+        with (
+            patch.object(channel, "published_repositories", return_value={stable: set(), preview: set(), corrupt: set()}),
+            patch.object(channel, "probe", side_effect=verify),
+            patch.object(channel, "compare_version", side_effect=lambda base, a, b: int(a) - int(b)),
+        ):
+            urls, version = channel.newest("arch", [deleted, mirror])
+        self.assertEqual(urls, [mirror, preview])
+        self.assertEqual(version, "9")
+
+    def test_same_package_version_prefers_newer_release_then_final_release(self):
+        rc = channel.GITHUB + "v1.0-beta.4.7-rc2"
+        final = channel.GITHUB + "v1.0-beta.4.7"
+        older = channel.GITHUB + "v1.0-beta.4.6"
+        def verify(base, url, assets, order, codename):
+            if url in {rc, final, older}:
+                return channel.Repository(url, "9", url, order)
+
+        with (
+            patch.object(channel, "published_repositories", return_value={rc: set(), final: set()}),
+            patch.object(channel, "probe", side_effect=verify),
+        ):
+            self.assertEqual(channel.newest("arch", [older]), ([final], "9"))
+
+    def test_offline_registry_retains_verifiable_current_source(self):
+        url = channel.GITHUB + "v1.0-beta.4.6-rc2"
+        def verify(base, endpoint, assets, order, codename):
+            if endpoint == url:
+                return channel.Repository(endpoint, "9", "db", order)
+
+        with (
+            patch.object(channel, "published_repositories", side_effect=OSError()),
+            patch.object(channel, "probe", side_effect=verify),
+        ):
+            self.assertEqual(channel.newest("arch", [url]), ([url], "9"))
+        with patch.object(channel, "published_repositories", return_value={}), patch.object(channel, "probe", return_value=None):
+            self.assertEqual(channel.newest("arch", [url]), ([], None))
+
+    def test_ubuntu_candidate_requires_signed_hash_and_matching_base(self):
+        filename = "furros-branding_1.0.202612240000_amd64.deb"
+        packages = (f"Package: furros-branding\nVersion: 1.0.202612240000\nArchitecture: amd64\n"
+                    f"Filename: ./{filename}\n").encode()
+        digest = hashlib.sha256(packages).hexdigest()
+
+        def signed_output(base, option, plain, source):
+            plain.write_text(f"Origin: FurrOS\nCodename: resolute\nSHA256:\n {digest} {len(packages)} Packages\n")
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(channel, "verify", side_effect=signed_output),
+            patch.object(channel, "fetch", side_effect=[b"InRelease", packages] * 2),
+        ):
+            self.assertEqual(channel.ubuntu_version(Path(tmp), "https://repo", {filename}, "resolute")[0],
+                             "1.0.202612240000")
+            with self.assertRaisesRegex(ValueError, "different base"):
+                channel.ubuntu_version(Path(tmp), "https://repo", {filename}, "noble")
+            with patch.object(channel, "fetch", side_effect=[b"InRelease", packages.replace(b"240000", b"250000")]):
+                with self.assertRaisesRegex(ValueError, "does not match"):
+                    channel.ubuntu_version(Path(tmp), "https://repo", {filename}, "resolute")
+
+    def test_arch_cannot_choose_release_with_missing_branding_or_bad_signature(self):
+        version = "1.0.r202612190000-9"
+        name = f"furros-branding-{version}-x86_64.pkg.tar.zst"
+        desc = (f"%FILENAME%\n{name}\n\n%NAME%\nfurros-branding\n\n%ARCH%\nx86_64\n\n"
+                f"%VERSION%\n{version}\n\n%SHA256SUM%\n{'a' * 64}")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(channel, "fetch", return_value=b"data"), \
+                patch.object(channel, "verify") as verify, patch.object(channel, "command", return_value=desc):
+            self.assertEqual(channel.arch_version(Path(tmp), "https://repo", {name, name + ".sig"})[0], version)
+            with self.assertRaisesRegex(ValueError, "No compatible"):
+                channel.arch_version(Path(tmp), "https://repo", {name})
+            verify.side_effect = subprocess.CalledProcessError(1, "gpgv")
+            self.assertIsNone(channel.probe("arch", "https://repo", {name, name + ".sig"}, 0, ""))
+
+    def test_arch_preserves_a_custom_mirrorlist(self):
+        url = "https://example.net/furros"
+        with tempfile.TemporaryDirectory() as tmp, patch.object(channel, "command") as command:
+            path = Path(tmp) / "furros-mirrorlist"
+            path.write_text(f"Server = {url}\n", encoding="utf-8")
+            command.side_effect = ["\n".join(channel.ARCH_POLICY), url]
+            with patch.object(channel, "ARCH_LIST", path):
+                self.assertEqual(channel.managed_arch(), ([], {}))

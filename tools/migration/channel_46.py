@@ -418,12 +418,14 @@ def native_update(early=False):
     # an updater launched from a minimal root shell has only LC_ALL set.
     env = os.environ.copy()
     env["LANG"] = env.get("LANG") or "C.UTF-8"
+    env["FURROS_KEEP_UPDATE_CHANNEL"] = "1"
     if early:
         # Older updaters can invoke yay without checking UID. Run the stock
         # user command with the original identity, never an AUR build as root.
         uid = env.get("SUDO_UID", "")
         if uid.isdecimal() and int(uid) > 0:
-            subprocess.run(["/usr/bin/sudo", "-H", "-u", f"#{int(uid)}", "--", UPDATER],
+            subprocess.run(["/usr/bin/sudo", "-H", "-u", f"#{int(uid)}", "--",
+                            "/usr/bin/env", "FURROS_KEEP_UPDATE_CHANNEL=1", UPDATER],
                            cwd="/", env=env, check=True)
             return
         require(not Path("/usr/bin/yay").exists(),

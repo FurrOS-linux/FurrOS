@@ -91,7 +91,7 @@ dpkg-deb --root-owner-group -Zxz --build "$B/pkg-furros-keyring" "$OUT/furros-ke
 mkdeb furros-drivers all "python3, pciutils" "FurrOS: detect and install graphics drivers (furros-drivers)" -- "${DRIVERS[@]}"
 mkdeb furros-staya all "" "The FurrOS Pack: names of the supporters shown in About FurrOS" -- "${STAYA[@]}"
 mkdeb furros-academy all "python3, python3-pyside6.qtwidgets, python3-pyside6.qtqml, python3-pyside6.qtwebchannel, python3-pyside6.qtwebenginewidgets, furros-staya" "Lapa's School: the FurrOS built-in Linux textbook" -- "${ACADEMY[@]}"
-mkdeb furros-branding amd64 "bash, fonts-noto-cjk, python3, python3-pyside6.qtwidgets, libx11-6, libxkbcommon-x11-0, libgl1" "FurrOS Control Center, themes, boot splash, login screen, fonts and settings" -- "${BRANDING[@]}"
+mkdeb furros-branding amd64 "bash, ca-certificates, curl, fonts-noto-cjk, gpgv, python3, python3-pyside6.qtwidgets, libx11-6, libxkbcommon-x11-0, libgl1" "FurrOS Control Center, themes, boot splash, login screen, fonts and settings" -- "${BRANDING[@]}"
 mkdeb furros-wallpapers all "python3, pkexec, furros-branding" "FurrOS wallpapers and the FurrOS Wallpapers picker" -- "${WALLS[@]}"
 
 # 3. furrboot (.deb package with furrboot.efi, efifs Btrfs+ext4 UEFI drivers, furrboot-install/update/theme, kernel hooks)

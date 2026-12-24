@@ -378,7 +378,7 @@ log "Generating FurrOS files.list and GPG signing key..."
            etc/xdg/autostart/furros-wallpaper-cosmic.desktop etc/systemd/resolved.conf.d/80-furros-privacy.conf \
            usr/local/bin/furros-control-center usr/share/applications/furros-control-center.desktop \
            usr/lib/furros/install-apps usr/lib/furros/install-desktop etc/systemd/system/furros-apps.service \
-           usr/lib/furros/update-center/center.py usr/share/applications/furros-update-center.desktop \
+           usr/lib/furros/update-center/center.py usr/lib/furros/update-center/release_channel.py usr/share/applications/furros-update-center.desktop \
            etc/apt/apt.conf.d/90furros-branding usr/share/furros-staya usr/share/furros usr/share/backgrounds/furros \
            usr/share/plymouth/themes/furros usr/share/grub/themes/furros usr/share/sddm/themes/furros \
            usr/share/themes/adw-gtk3-dark usr/share/doc/furros-branding/adw-gtk3 \

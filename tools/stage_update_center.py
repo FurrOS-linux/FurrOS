@@ -15,6 +15,7 @@ def stage(root):
     for source, relative, mode in (
         ("furros-control-center.desktop", "usr/share/applications/furros-control-center.desktop", 0o644),
         ("center.py", "usr/lib/furros/update-center/center.py", 0o755),
+        ("release_channel.py", "usr/lib/furros/update-center/release_channel.py", 0o755),
         ("furros-update-center.desktop", "usr/share/applications/furros-update-center.desktop", 0o644),
     ):
         destination = root / relative
