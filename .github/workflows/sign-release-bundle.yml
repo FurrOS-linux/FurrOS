@@ -1,0 +1,79 @@
+name: Sign FurrOS indexes and migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Run containing the unsigned release-signing-request artifact
+        required: true
+        type: string
+      manifest_sha256:
+        description: SHA-256 of rc3-index-and-migration-signing-request.json
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      source_sha: ${{ steps.review.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST_RUN: ${{ inputs.run_id }}
+          REQUEST_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUEST_RUN" =~ ^[0-9]+$ ]]
+          source=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REQUEST_RUN")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .head_repository.full_name == $repo and
+            (.head_branch == "main" or .head_branch == "4.6") and
+            .conclusion == "success" and
+            (.event == "workflow_dispatch" or .event == "push")' <<<"$source"
+          gh run download "$REQUEST_RUN" -R "$GITHUB_REPOSITORY" -n release-signing-request -D "$RUNNER_TEMP/request"
+          python3 tools/sign_release_bundle.py "$RUNNER_TEMP/request" "$REQUEST_SHA256" >> "$GITHUB_STEP_SUMMARY"
+          printf 'source_sha=%s\n' "$(jq -er .head_sha <<<"$source")" >> "$GITHUB_OUTPUT"
+
+  sign:
+    needs: review
+    environment: release-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Sign the reviewed files and verify returned signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST_RUN: ${{ inputs.run_id }}
+          REQUEST_SHA256: ${{ inputs.manifest_sha256 }}
+          SOURCE_SHA: ${{ needs.review.outputs.source_sha }}
+          SIGNER_SSH_KEY: ${{ secrets.PACKAGE_SIGNER_SSH_KEY }}
+          SIGNER_HOST_KEY: ${{ vars.PACKAGE_SIGNER_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/signing-key"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$SIGNER_SSH_KEY" > "$key"
+          unset SIGNER_SSH_KEY
+          printf '%s\n' "$SIGNER_HOST_KEY" > "$RUNNER_TEMP/signing-known-hosts"
+          gh run download "$REQUEST_RUN" -R "$GITHUB_REPOSITORY" -n release-signing-request -D "$RUNNER_TEMP/request"
+          python3 tools/sign_release_bundle.py "$RUNNER_TEMP/request" "$REQUEST_SHA256" \
+            --sign "$SOURCE_SHA" "$key" "$RUNNER_TEMP/signing-known-hosts" "$RUNNER_TEMP/signed"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-release-bundle
+          path: ${{ runner.temp }}/signed/
+          if-no-files-found: error

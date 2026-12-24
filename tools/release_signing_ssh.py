@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Restricted SSH entry point for signing a package from release-signing."""
+"""Restricted SSH entry point for signing approved FurrOS artifacts."""
 
 import json
 from pathlib import Path
@@ -21,9 +21,16 @@ def main(stream):
     request = json.loads(header)
     [(name, role, _)] = list(plan(request))
     size = request["size"]
-    if (role != "repo" or type(size) is not int or not 0 < size <= MAX_PACKAGE_BYTES
-            or not re.fullmatch(r"(?:furros-[a-z]+|furrboot)-[\w.+-]+\.pkg\.tar\.zst", name, re.ASCII)):
-        raise ValueError("Package is outside this signer's scope")
+    package = role == "repo" and re.fullmatch(
+        r"(?:furros-[a-z]+|furrboot)-[\w.+-]+\.pkg\.tar\.zst", name, re.ASCII
+    )
+    index = role == "repo" and name in ("furros.db", "furros.files")
+    migration = role == "iso" and re.fullmatch(
+        r"FurrOS-Migrate-to-4\.6(?:-hotfix[1-9][0-9]*)?\.sh", name
+    )
+    limit = MAX_PACKAGE_BYTES if package else 16 * 1024 * 1024
+    if not (package or index or migration) or type(size) is not int or not 0 < size <= limit:
+        raise ValueError("Artifact is outside this signer's scope")
     with tempfile.TemporaryDirectory(prefix="request-", dir=BASE) as folder:
         work = Path(folder)
         with (work / name).open("xb") as package:
