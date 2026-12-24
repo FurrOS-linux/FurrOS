@@ -67,6 +67,20 @@ require_boot_mounts() {
     for path in /boot /boot/efi /efi; do
         [[ $'\n'$targets$'\n' == *$'\n'"$path"$'\n'* ]] || continue
         expected=$(findmnt -rn --fstab --evaluate --mountpoint "$path" -o SOURCE) || expected=
+        if [[ $expected != /dev/* || $expected == *$'\n'* ]]; then
+            error "Could not resolve a single boot device from fstab."
+            printf '%s\n' "$path" >&2
+            exit 1
+        fi
+        if ! mountpoint -q "$path"; then
+            local mount_cmd=(mount)
+            if (( $(id -u) != 0 )); then mount_cmd=(sudo mount); fi
+            if ! "${mount_cmd[@]}" -- "$path"; then
+                error "Could not mount the boot filesystem from fstab."
+                printf '%s\n' "$path" >&2
+                exit 1
+            fi
+        fi
         # Enter the directory to wake systemd automount. Only count real mounts.
         actual=
         if stat -- "$path/." >/dev/null 2>&1; then

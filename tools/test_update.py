@@ -61,6 +61,11 @@ findmnt() {
     esac
 }
 mountpoint() { [[ $MOUNTS == *" $2 "* ]]; }
+mount() {
+    [[ ${MOUNT_OK:-0} == 1 && $1 == -- ]] || return 1
+    MOUNTS+=" $2 "
+    echo "mounted $2"
+}
 yay() { echo aur; return "$AUR_RESULT"; }
 flatpak() { echo "flatpak $*"; return "$FLATPAK_RESULT"; }
 pacdiff() {
@@ -241,9 +246,15 @@ class UpdateTests(unittest.TestCase):
             with self.subTest(boot=boot):
                 run = self.invoke(FSTAB_FIXTURE=f"/\n{boot}")
                 self.assertEqual(run.returncode, 1)
-                self.assertIn("Mount the boot filesystem", run.stderr)
+                self.assertIn("Could not mount the boot filesystem from fstab", run.stderr)
                 self.assertIn(f"\n{boot}\n", run.stderr)
                 self.assertNotIn("transaction", run.stdout)
+
+    def test_mounts_boot_before_transaction(self):
+        run = self.invoke(FSTAB_FIXTURE="/\n/boot\n/boot/efi", MOUNT_OK=1)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertLess(run.stdout.index("mounted /boot\n"), run.stdout.index("mounted /boot/efi\n"))
+        self.assertLess(run.stdout.index("mounted /boot/efi\n"), run.stdout.index("transaction"))
 
     def test_live_system_rejects_full_update(self):
         run = self.invoke(live=True)

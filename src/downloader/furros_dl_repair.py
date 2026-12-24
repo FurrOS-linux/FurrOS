@@ -1,4 +1,5 @@
 """Restore priority of a known, existing FurrBoot entry. Never write EFI files."""
+import base64
 import ctypes
 import hashlib
 import json
@@ -10,8 +11,11 @@ from pathlib import Path
 
 import furros_dl_boot as boot
 
-# usr/lib/furrboot/furrboot.efi from the signed 0.2.0-10 package.
-KNOWN = {"97ec64b1a12b576b11b34fac36b7fc1c3356aa1f9b84ac02baeafb4864f3514c"}
+# usr/lib/furrboot/furrboot.efi from the signed FurrOS packages.
+KNOWN = {
+    "97ec64b1a12b576b11b34fac36b7fc1c3356aa1f9b84ac02baeafb4864f3514c",  # 0.2.0-10
+    "2509be04a6ceaed7af59b59b3878ac29f5abc68975854a81cb3315a5b36fb1ea",  # 0.2.0-11
+}
 WINDOWS = "{9dea862c-5cdd-4e70-acc1-f32b344d4795}"
 GUID = re.compile(r"\{[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\}")
 LOADER = r"\EFI\FurrOS\furrboot.efi"
@@ -19,26 +23,43 @@ LOADER = r"\EFI\FurrOS\furrboot.efi"
 # Read typed BCD elements so the user's Windows language does not affect discovery.
 QUERY = r"""
 $ErrorActionPreference = 'Stop'
-$store = ([wmiclass]'root\WMI:BcdStore').OpenStore('').Store
-$fw = $store.OpenObject('{a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}').Object
-$ids = @($fw.GetElement(0x24000001).Element.Ids)
+# OpenStore and OpenObject return embedded objects without instance methods.
+function Open-BcdObject($id) {
+    if ($id -notmatch '^\{[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\}$') {
+        throw 'Invalid firmware entry identifier'
+    }
+    $entry = [wmi]('root\WMI:BcdObject.Id="{0}",StoreFilePath=""' -f $id)
+    $entry.Scope.Options.Impersonation = 'Impersonate'
+    $entry.Scope.Options.EnablePrivileges = $true
+    return $entry
+}
+$fw = Open-BcdObject '{a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}'
+$order = $fw.GetElement(0x24000001).Element
+if (!$order) { throw 'Unreadable firmware boot order' }
+$ids = @($order.Ids)
 $found = @(
     foreach ($id in $ids) {
-        $entry = $store.OpenObject($id).Object
-        if (!$entry) { throw 'Unreadable firmware entry' }
-        $path = $entry.GetElement(0x12000002).Element.String
+        $entry = Open-BcdObject $id
+        # Network and removable-device entries can have no application path.
+        $elements = $entry.EnumerateElements()
+        if (!$elements.ReturnValue) { throw 'Unreadable firmware entry elements' }
+        $path = ($elements.Elements | Where-Object Type -eq 0x12000002).String
         if ($path -eq '\EFI\FurrOS\furrboot.efi') {
             $device = $entry.GetElement(0x11000001).Element.Device
             [pscustomobject]@{ id=$id; volume=$device.Path }
         }
     }
 )
-$volume = Get-CimInstance -Namespace root/CIMV2/Security/MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume |
-    Where-Object { $_.DriveLetter -eq $env:SystemDrive }
-$plain = $false
-if ($volume) {
-    $status = Invoke-CimMethod -InputObject $volume -MethodName GetConversionStatus
-    $plain = ($status.ReturnValue -eq 0 -and $status.ConversionStatus -eq 0)
+$plain = $null
+try {
+    $volume = Get-CimInstance -Namespace root/CIMV2/Security/MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume |
+        Where-Object { $_.DriveLetter -eq $env:SystemDrive }
+    if ($volume) {
+        $status = Invoke-CimMethod -InputObject $volume -MethodName GetConversionStatus
+        if ($status.ReturnValue -eq 0) { $plain = ($status.ConversionStatus -eq 0) }
+    }
+} catch {
+    # Keep successful BCD discovery available when the BitLocker provider fails.
 }
 @{ order=$ids; found=$found; plain=$plain } | ConvertTo-Json -Compress -Depth 4
 """
@@ -47,9 +68,14 @@ if ($volume) {
 def snapshot():
     if boot.firmware_mode() != "uefi" or boot.secure_boot_enabled() is not False:
         raise ValueError("firmware")
-    data = subprocess.run(boot.powershell(boot.system_directory(), QUERY), check=True,
-                          capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
-    return json.loads(data.stdout)
+    try:
+        command = boot.powershell(boot.system_directory(), QUERY)
+        command[-2:] = ["-EncodedCommand", base64.b64encode(QUERY.encode("utf-16-le")).decode("ascii")]
+        data = subprocess.run(command, check=True,
+                              capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        return json.loads(data.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError("query") from exc
 
 
 def trusted(volume):
@@ -63,21 +89,29 @@ def plan(state):
     order = tuple(x.lower() for x in state["order"])
     if not all(GUID.fullmatch(x) for x in order) or len(set(order)) != len(order) or WINDOWS not in order:
         raise ValueError("order")
-    if len(state["found"]) != 1:
+    if not state["found"]:
         raise ValueError("missing")
+    if len(state["found"]) != 1:
+        raise ValueError("ambiguous")
     entry = state["found"][0]
     target = entry["id"].lower()
     volume = entry["volume"] or ""
     if target not in order or target == WINDOWS or not re.fullmatch(r"\\Device\\HarddiskVolume[1-9]\d*", volume, re.I):
         raise ValueError("device")
-    if state["plain"] is not True:
-        raise ValueError("encrypted")
-    if not trusted(volume):
+    try:
+        verified = trusted(volume)
+    except FileNotFoundError as exc:
+        raise ValueError("file_missing") from exc
+    except OSError as exc:
+        raise ValueError("file_unreadable") from exc
+    if not verified:
         raise ValueError("unknown")
     if order[0] == target:
         raise ValueError("first")
     if order[0] != WINDOWS:
         raise ValueError("order")
+    if state["plain"] is not True:
+        raise ValueError("encrypted" if state["plain"] is False else "encryption_unknown")
     return order, target, volume
 
 
@@ -117,7 +151,9 @@ def worker(language):
     except (OSError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
         status = "error"
     return {"done": 0, "cancelled": 10, "first": 11, "encrypted": 12, "firmware": 13,
-            "verify": 14, "missing": 15, "unknown": 16, "changed": 17}.get(status, 1)
+            "verify": 14, "missing": 15, "unknown": 16, "changed": 17, "query": 18,
+            "order": 19, "device": 20, "ambiguous": 21, "file_missing": 22,
+            "file_unreadable": 23, "encryption_unknown": 24}.get(status, 1)
 
 
 def launch(language):

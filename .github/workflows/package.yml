@@ -3,6 +3,16 @@ name: Build a FurrOS package
 on:
   workflow_dispatch:
     inputs:
+      sign:
+        description: Request release signing after the package build
+        type: boolean
+        default: false
+      source_run:
+        description: Optional successful 4.6 package workflow run to sign
+        type: string
+      source_commit:
+        description: Full commit SHA of the package from source_run
+        type: string
       package:
         type: choice
         description: Unsigned package for local testing
@@ -22,6 +32,7 @@ permissions:
 
 jobs:
   package:
+    if: github.event_name != 'workflow_dispatch' || inputs.source_run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -103,5 +114,98 @@ jobs:
         with:
           name: unsigned-${{ env.PACKAGE }}-${{ env.EXPECTED }}
           path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+          compression-level: 0
+
+  sign:
+    if: >-
+      always() && !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && inputs.sign &&
+      (needs.package.result == 'success' || (needs.package.result == 'skipped' && inputs.source_run != ''))
+    needs: package
+    environment: release-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Download and verify the source package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          REQUESTED_PACKAGE: ${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          run="$GITHUB_RUN_ID"
+          commit="$GITHUB_SHA"
+          if [[ -n "$SOURCE_RUN" ]]; then
+            [[ "$SOURCE_RUN" =~ ^[0-9]+$ && "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" |
+              jq -e --arg repo "$GITHUB_REPOSITORY" --arg commit "$SOURCE_COMMIT" '
+                .event == "workflow_dispatch" and .head_branch == "4.6" and
+                .head_repository.full_name == $repo and .head_sha == $commit and
+                .path == ".github/workflows/package.yml" and .conclusion == "success"
+              ' >/dev/null
+            run="$SOURCE_RUN"
+            commit="$SOURCE_COMMIT"
+          fi
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" \
+            --pattern "unsigned-$REQUESTED_PACKAGE-*" --dir "$RUNNER_TEMP/package"
+          mapfile -d '' -t packages < <(find "$RUNNER_TEMP/package" -type f -name '*.pkg.tar.zst' -print0)
+          test "${#packages[@]}" -eq 1
+          package="${packages[0]}"
+          basename=$(basename "$package")
+          [[ "$basename" == "$REQUESTED_PACKAGE-"* ]]
+          cd "$(dirname "$package")"
+          test "$(cat ../commit.txt 2>/dev/null || cat commit.txt)" = "$commit"
+          sha256sum --check -- "$basename.sha256"
+          printf 'SIGNING_COMMIT=%s\n' "$commit" >> "$GITHUB_ENV"
+      - name: Request a detached signature
+        env:
+          SIGNER_SSH_KEY: ${{ secrets.PACKAGE_SIGNER_SSH_KEY }}
+          SIGNER_HOST_KEY: ${{ vars.PACKAGE_SIGNER_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/package-signing-key"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$SIGNER_SSH_KEY" > "$key"
+          printf '%s\n' "$SIGNER_HOST_KEY" > "$RUNNER_TEMP/signing-known-hosts"
+          mapfile -d '' -t packages < <(find "$RUNNER_TEMP/package" -type f -name '*.pkg.tar.zst' -print0)
+          test "${#packages[@]}" -eq 1
+          package="${packages[0]}"
+          basename=$(basename "$package")
+          digest=$(sha256sum "$package" | cut -d' ' -f1)
+          size=$(stat -c %s "$package")
+          mkdir "$RUNNER_TEMP/signed"
+          {
+            jq -cn --arg commit "$SIGNING_COMMIT" --arg name "$basename" --arg sha256 "$digest" --argjson size "$size" \
+              '{commit:$commit,size:$size,artifacts:[{name:$name,role:"repo",sha256:$sha256}]}'
+            cat -- "$package"
+          } | ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+                -o "UserKnownHostsFile=$RUNNER_TEMP/signing-known-hosts" -i "$key" furros-package-sign@fpimc.ru \
+                > "$RUNNER_TEMP/signed/$basename.sig"
+          test -s "$RUNNER_TEMP/signed/$basename.sig"
+          cp -- "$package" "$RUNNER_TEMP/signed/"
+      - name: Verify the signature against the FurrOS package key
+        run: |
+          set -euo pipefail
+          export GNUPGHOME="$RUNNER_TEMP/package-verification"
+          install -d -m 0700 "$GNUPGHOME"
+          gpg --batch --import tools/furros-package-signing-public.asc
+          signatures=("$RUNNER_TEMP/signed/"*.sig)
+          test "${#signatures[@]}" -eq 1
+          signature=${signatures[0]}
+          gpg --batch --status-fd 1 --verify "$signature" "${signature%.sig}" |
+            awk '$1=="[GNUPG:]" && $2=="VALIDSIG" && $3=="5F0751FABFB70AB57362FFB4B72F620D0762C85A" {valid=1} END {exit !valid}'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-package
+          path: ${{ runner.temp }}/signed/
           if-no-files-found: error
           compression-level: 0
