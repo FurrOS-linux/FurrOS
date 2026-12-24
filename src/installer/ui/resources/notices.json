@@ -376,5 +376,29 @@
         "pl": "Wybierz partycję NTFS i rozmiar dla FurrOS. Dla Windows pozostanie co najmniej 10 GiB zapasu.",
         "es": "Elige la partición NTFS y el tamaño para FurrOS. Windows conservará un margen de al menos 10 GiB.",
         "de": "Wähle die NTFS-Partition und die Größe für FurrOS. Für Windows bleiben mindestens 10 GiB als Reserve."
+    },
+    "Границы NTFS не позволяют безопасно выделить выбранный объём. Освободи место через «Управление дисками» в Windows.": {
+        "en": "The NTFS boundaries cannot safely free the selected size. Free space in Windows Disk Management.",
+        "pl": "Granice NTFS nie pozwalają bezpiecznie zwolnić wybranego miejsca. Zwolnij miejsce w narzędziu Zarządzanie dyskami w Windows.",
+        "es": "Los límites de NTFS impiden liberar con seguridad el tamaño elegido. Libera espacio en Administración de discos de Windows.",
+        "de": "Wegen der NTFS-Grenzen lässt sich die gewählte Größe nicht sicher freigeben. Gib Speicherplatz in der Windows-Datenträgerverwaltung frei."
+    },
+    "Раздел EFI смонтирован. Отмонтируй его и обнови список дисков.": {
+        "en": "The EFI partition is mounted. Unmount it and refresh the disk list.",
+        "pl": "Partycja EFI jest zamontowana. Odmontuj ją i odśwież listę dysków.",
+        "es": "La partición EFI está montada. Desmóntala y actualiza la lista de discos.",
+        "de": "Die EFI-Partition ist eingehängt. Hänge sie aus und aktualisiere die Laufwerksliste."
+    },
+    "Проверяю состояние дисков после ошибки.": {
+        "en": "Checking disk state after the error.",
+        "pl": "Sprawdzam stan dysków po błędzie.",
+        "es": "Comprobando el estado de los discos tras el error.",
+        "de": "Laufwerksstatus nach dem Fehler wird geprüft."
+    },
+    "Проверить состояние установки": {
+        "en": "Check installation status",
+        "pl": "Sprawdź stan instalacji",
+        "es": "Comprobar el estado de la instalación",
+        "de": "Installationsstatus prüfen"
     }
 }

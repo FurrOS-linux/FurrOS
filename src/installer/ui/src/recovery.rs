@@ -73,7 +73,12 @@ pub fn load(version: &str, available: bool, protected: bool) -> Option<Form> {
 }
 impl Wizard {
     pub fn retry(&mut self, ctx: &egui::Context) {
-        if self.job.is_some() || self.page != 11 || self.error.is_empty() {
+        if self.job.is_some()
+            || self.scan.is_some()
+            || self.page != 11
+            || self.error.is_empty()
+            || !matches!(self.inventory.recovery.as_str(), "" | "verified" | "audited")
+        {
             return;
         }
         self.f.clear_disk();
@@ -121,11 +126,18 @@ mod tests {
     fn retry_forces_rescan_and_new_consent() {
         let ctx = egui::Context::default();
         let mut w = Wizard::new(&ctx, true, "ru");
+        w.scan = None;
         w.page = 11;
         w.error = "failed".into();
         w.f.confirmed = true;
         w.f.typed = "/dev/vda".into();
         w.f.disk = w.f.typed.clone();
+        for phase in ["interrupted", "downloading", "windows-resize"] {
+            w.inventory.recovery = phase.into();
+            w.retry(&ctx);
+            assert_eq!(w.page, 11);
+        }
+        w.inventory.recovery.clear();
         w.retry(&ctx);
         assert_eq!(w.page, 2);
         assert!(w.scan.is_some() && w.f.disk.is_empty() && w.f.typed.is_empty() && !w.f.confirmed);

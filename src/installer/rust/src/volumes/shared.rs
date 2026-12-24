@@ -4,7 +4,6 @@ use crate::{alongside, disk, preflight::CATALOG};
 use std::collections::BTreeSet;
 
 const EFI: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
-const MSR: &str = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
 
 fn parent(row: &Value) -> Result<String> {
     if row["type"] != "part" || !(row["ro"] == false || row["ro"] == 0) {
@@ -120,9 +119,10 @@ pub(super) fn inspect_esp(path: &str, row: &Value, windows: bool) -> Result<()> 
 fn validate_linux(row: &Value, boot: bool, encrypted: bool) -> Result<()> {
     let kind = row["parttype"].as_str().unwrap_or("").to_ascii_lowercase();
     let fs = row["fstype"].as_str().unwrap_or("").to_ascii_lowercase();
-    if matches!(kind.as_str(), EFI | MSR)
-        || row["size"].as_u64().unwrap_or(0) < if boot { 1 << 30 } else { disk::MIN }
-    {
+    if inventory::windows_reserved(row) || matches!(fs.as_str(), "ntfs" | "ntfs3" | "bitlocker") {
+        return Err("Windows partition cannot be formatted in manual mode");
+    }
+    if row["size"].as_u64().unwrap_or(0) < if boot { 1 << 30 } else { disk::MIN } {
         return Err("invalid or undersized Linux partition");
     }
     if encrypted
@@ -415,13 +415,18 @@ fn uses_only_confirmed_ntfs_space() {
 }
 #[test]
 fn manual_protects_reserved_and_windows() {
-    let mut row = json!({"parttype":EFI,"size":disk::MIN});
+    let mut row = json!({"type":"part","parttype":EFI,"size":disk::MIN});
     assert!(validate_linux(&row, false, false).is_err());
-    row["parttype"] = json!(MSR.to_uppercase());
+    row["parttype"] = json!("E3C9E316-0B5C-4DB8-817D-F92DF00215AE");
+    assert!(validate_linux(&row, false, false).is_err());
+    row["parttype"] = json!("de94bba4-06d1-4d40-a16a-bfd50179d6ac");
     assert!(validate_linux(&row, false, false).is_err());
     row["parttype"] = json!("0fc63daf-8483-4772-8e79-3d69d8477de4");
-    row["fstype"] = json!("ntfs");
-    assert!(validate_linux(&row, false, true).is_err());
+    for fs in ["ntfs", "ntfs3", "BitLocker"] {
+        row["fstype"] = json!(fs);
+        assert!(validate_linux(&row, false, false).is_err());
+        assert!(validate_linux(&row, false, true).is_err());
+    }
     row["fstype"] = json!("btrfs");
     assert!(validate_linux(&row, false, true).is_ok());
     assert!(validate_linux(&row, true, true).is_err());

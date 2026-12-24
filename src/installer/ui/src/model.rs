@@ -148,11 +148,11 @@ impl Form {
         }
         let mut candidates = rows(&disk["parts"])
             .iter()
-            .filter(|part| self.eligible(part, "esp"));
+            .filter(|part| Self::is_esp(part));
         let Some(first) = candidates.next() else {
             return;
         };
-        if candidates.next().is_none() && first["mountpoint"].is_null() {
+        if candidates.next().is_none() && self.eligible(first, "esp") {
             self.esp = s(&first["path"]).to_owned();
         }
     }
@@ -186,6 +186,9 @@ impl Form {
         {
             return Some("Установщик не сжимает разделы BitLocker. Освободи не менее 20 ГиБ через «Управление дисками» в Windows.");
         }
+        if parts.iter().any(|part| part["ntfs_alignment_unavailable"] == true) {
+            return Some("Границы NTFS не позволяют безопасно выделить выбранный объём. Освободи место через «Управление дисками» в Windows.");
+        }
         if parts.iter().any(|part| {
             part["fstype"] == "ntfs"
                 && part["size"].as_u64().unwrap_or(0) >= 30 * GIB
@@ -202,14 +205,21 @@ impl Form {
             &self.disk
         }
     }
+    pub fn is_esp(part: &Value) -> bool {
+        s(&part["parttype"]).eq_ignore_ascii_case(ESP)
+            && s(&part["fstype"]).eq_ignore_ascii_case("vfat")
+    }
     pub fn eligible(&self, part: &Value, role: &str) -> bool {
         let ty = s(&part["parttype"]).to_lowercase();
         let fs = s(&part["fstype"]).to_lowercase();
         let size = part["size"].as_u64().unwrap_or(0);
         if role == "esp" {
-            return ty == ESP && fs == "vfat";
+            return Self::is_esp(part) && part["mountpoint"].is_null();
         }
-        if ty == ESP || ty == MSR || size < if role == "boot" { GIB } else { 20 * GIB } {
+        if matches!(ty.as_str(), ESP | MSR | "de94bba4-06d1-4d40-a16a-bfd50179d6ac" | "0x27")
+            || matches!(fs.as_str(), "ntfs" | "ntfs3" | "bitlocker")
+            || size < if role == "boot" { GIB } else { 20 * GIB }
+        {
             return false;
         }
         if !self.encrypt {
@@ -668,6 +678,24 @@ mod tests {
         assert!(f.plan(&demo(), true).is_none());
     }
     #[test]
+    fn manual_targets_exclude_windows_and_mounted_efi() {
+        let f = ready();
+        let d = demo().remove(0);
+        let mut esp = d["parts"][0].clone();
+        let mut root = d["parts"][2].clone();
+        assert!(f.eligible(&esp, "esp"));
+        esp["mountpoint"] = json!("/mnt/efi");
+        assert!(!f.eligible(&esp, "esp"));
+        assert!(f.eligible(&root, "root"));
+        for fs in ["ntfs", "ntfs3", "BitLocker"] {
+            root["fstype"] = json!(fs);
+            assert!(!f.eligible(&root, "root"));
+        }
+        root["fstype"] = Value::Null;
+        root["parttype"] = json!("de94bba4-06d1-4d40-a16a-bfd50179d6ac");
+        assert!(!f.eligible(&root, "root"));
+    }
+    #[test]
     fn suggests_only_an_unambiguous_shared_esp_and_never_chooses_ntfs() {
         let mut f = ready();
         f.mode = "alongside".into();
@@ -689,6 +717,9 @@ mod tests {
         assert_eq!(f.space_hint(&d), None);
         d["parts"][1]["room"] = Value::Null;
         assert!(f.space_hint(&d).unwrap().contains("NTFS"));
+        d["parts"][1]["ntfs_alignment_unavailable"] = json!(true);
+        assert!(f.space_hint(&d).unwrap().contains("Границы NTFS"));
+        d["parts"][1]["ntfs_alignment_unavailable"] = Value::Null;
         d["parts"][1]["fstype"] = json!("BitLocker");
         assert!(f.space_hint(&d).unwrap().contains("BitLocker"));
         d["free"] = json!(30 * GIB);

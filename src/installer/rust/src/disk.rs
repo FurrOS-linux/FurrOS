@@ -31,6 +31,20 @@ pub fn largest_gap(input: &Value) -> Result<Value> {
     Ok(json!({"range":best,"bytes":bytes}))
 }
 
+// Byte offsets from either lsblk or GPT must pass the same alignment check.
+pub(super) fn check_shrink_gap(start: u64, old: u64, new: u64, requested: u64) -> Result<()> {
+    let end = start.checked_add(old).ok_or("partition end overflow")?;
+    let first = start.checked_add(new).ok_or("partition end overflow")?;
+    if first >= end
+        || largest_gap(&json!({"unit":1,"gaps":[[first,end-1]]}))?["bytes"]
+            .as_u64()
+            .unwrap_or(0) < requested
+    {
+        return Err("less than the selected space after alignment");
+    }
+    Ok(())
+}
+
 pub fn shrink(input: &Value) -> Result<Value> {
     let size = input["size"].as_u64().ok_or("invalid partition size")?;
     let min = input["min"]
@@ -70,6 +84,17 @@ mod tests {
         assert_eq!(r["bytes"], MIB);
         assert!(largest_gap(&json!({"unit":512,"gaps":[[0,u64::MAX]]})).is_err());
         assert!(largest_gap(&json!({"unit":0,"gaps":[]})).is_err());
+    }
+    #[test]
+    fn shrink_gap_checks_absolute_alignment_on_512_and_4k() {
+        let old = 80u64 << 30;
+        let new = 56u64 << 30;
+        let selected = 24u64 << 30;
+        assert!(check_shrink_gap(MIB, old, new, selected).is_ok());
+        for sector in [512, 4096] {
+            assert!(check_shrink_gap(MIB + sector, old, new, selected).is_err());
+            assert!(check_shrink_gap(MIB, old + sector, new, selected).is_ok());
+        }
     }
     #[test]
     fn exact_reserve() {

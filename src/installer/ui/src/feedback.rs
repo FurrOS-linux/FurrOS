@@ -75,6 +75,7 @@ pub(super) fn advice(lang: &str, err: &str) -> Option<&'static str> {
         "Ubuntu configuration failed"=>"Не удалось настроить Ubuntu. Сохрани журнал и проверь сообщения о пакетах и диске.",
         "Ubuntu boot configuration failed"=>"Не удалось настроить загрузку Ubuntu. Сохрани журнал и проверь EFI-раздел перед перезагрузкой.",
         "target changed or is read-only"|"target changed before partitioning"|"device gone"|"disk changed before NTFS resize"=>"Диск изменился или больше недоступен. Обнови список и заново выбери разделы.",
+        "less than the selected space after alignment"=>"Границы NTFS не позволяют безопасно выделить выбранный объём. Освободи место через «Управление дисками» в Windows.",
         "NTFS shrunk but GPT update failed; inspect disk before retrying"|"GPT or Live source changed after shrinking NTFS; stop and inspect disk"|"unexpected GPT after shrinking NTFS; stop and inspect disk"=>"Проверь разметку и NTFS перед повтором. Не форматируй и не удаляй разделы.",
         "insufficient space for shrink"|"insufficient free space for selected size"|"not enough space for packages on target"=>"Для выбранных программ не хватает места. Выбери раздел побольше или убери часть программ.",
         _=>return None,

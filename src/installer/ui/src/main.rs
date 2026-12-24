@@ -288,7 +288,7 @@ impl Wizard {
             _ => true,
         }
     }
-    fn poll(&mut self) {
+    fn poll(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.recheck {
             match rx.try_recv() {
                 Err(std::sync::mpsc::TryRecvError::Empty) => (),
@@ -341,6 +341,9 @@ impl Wizard {
                     self.page = 11;
                     self.show_log = !self.error.is_empty();
                     self.question = None;
+                    if !self.dry && self.show_log {
+                        self.scan = Some(process::scan(ctx.clone(), false));
+                    }
                 }
                 Event::Line(line) => {
                     if let Some(stage) = line.strip_prefix("@@S ") {
@@ -454,7 +457,7 @@ impl eframe::App for Wizard {
                 self.applied_zoom = zoom;
             }
         }
-        self.poll();
+        self.poll(ctx);
         if let Some(cap) = &mut self.capture {
             cap.frames += 1;
             if cap.frames == 4 {
@@ -679,7 +682,7 @@ mod tests {
         wizard.recheck = Some(rx);
         assert!(!wizard.valid());
         tx.send(false).unwrap();
-        wizard.poll();
+        wizard.poll(&ctx);
         assert!(!wizard.valid());
         wizard.f.edition(true);
         assert!(wizard.valid());
@@ -709,7 +712,7 @@ mod tests {
         ] {
             tx.send(Event::Line(line.into())).unwrap();
         }
-        wizard.poll();
+        wizard.poll(&ctx);
         assert_eq!(wizard.stages.last().unwrap(), "system");
         assert_eq!(wizard.progress, 0.66);
         assert_eq!(wizard.status, "Ubuntu");
@@ -721,7 +724,7 @@ mod tests {
         let mut wizard = Wizard::new(&ctx, true, "ru");
         wizard.scan = Some(std::sync::mpsc::channel().1);
         wizard.page = 2;
-        wizard.poll();
+        wizard.poll(&ctx);
         assert!(wizard.scan.is_none());
         assert!(!wizard.inventory.error.is_empty());
         assert!(!wizard.valid());
@@ -730,7 +733,7 @@ mod tests {
             reply: std::sync::mpsc::channel().0,
         });
         wizard.page = 10;
-        wizard.poll();
+        wizard.poll(&ctx);
         assert_eq!(wizard.page, 11);
         assert!(wizard.job.is_none() && !wizard.error.is_empty());
         assert!(wizard.show_log);

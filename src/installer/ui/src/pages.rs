@@ -1219,7 +1219,12 @@ impl Wizard {
             ui.colored_label(WARN, tr(l, reason));
         }
         if f.mode != "whole" && !parts.iter().any(|p| f.eligible(p, "esp")) {
-            ui.colored_label(BAD, tr(l, "На этом диске нет подходящего раздела EFI. Выбери другой диск или режим установки."));
+            let reason = if parts.iter().any(Form::is_esp) {
+                "Раздел EFI смонтирован. Отмонтируй его и обнови список дисков."
+            } else {
+                "На этом диске нет подходящего раздела EFI. Выбери другой диск или режим установки."
+            };
+            ui.colored_label(BAD, tr(l, reason));
         } else if f.mode == "alongside" {
             ui.colored_label(
                 DIM,
@@ -1930,14 +1935,16 @@ impl Wizard {
                 ui.colored_label(BAD, &self.error);
             }
             if self.job.is_none() && self.page == 11 {
-                if self.stages.iter().any(|id| id == "disk") {
-                    ui.colored_label(WARN,tr(l,"Установка прервалась. Проверь существующие разделы перед повтором. Пароли и выбор диска не сохранялись."));
-                }
-                if ui
-                    .button(tr(l, "Повторить с новой проверкой дисков"))
-                    .ripple(ui)
-                    .clicked()
-                {
+                if self.scan.is_some() {
+                    ui.label(tr(l, "Проверяю состояние дисков после ошибки."));
+                } else if matches!(self.inventory.recovery.as_str(), "audited" | "verified") {
+                    if ui.button(tr(l, "Проверить состояние установки")).ripple(ui).clicked() {
+                        self.retry(ui.ctx());
+                        return;
+                    }
+                } else if !self.inventory.recovery.is_empty() {
+                    ui.colored_label(WARN, tr(l, "Установка прервалась на этапе работы с диском. Проверь разметку и файловые системы перед повторной установкой."));
+                } else if ui.button(tr(l, "Повторить с новой проверкой дисков")).ripple(ui).clicked() {
                     self.retry(ui.ctx());
                     return;
                 }

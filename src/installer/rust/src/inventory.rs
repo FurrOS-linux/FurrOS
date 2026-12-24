@@ -234,6 +234,21 @@ pub fn scan(request: &Value) -> Result<Value> {
                 && free < disk::MIN
                 && size >= 30 << 30
             {
+                // lsblk START is in 512-byte sectors even on a 4Kn disk.
+                // All slider values differ by whole GiB, so they lose the
+                // same amount to MiB alignment at either end of the gap.
+                let can_align = part["start"]
+                    .as_u64()
+                    .and_then(|start| start.checked_mul(512))
+                    .is_some_and(|start| {
+                        let new = (size - disk::MIN) / (1 << 20) * (1 << 20);
+                        disk::check_shrink_gap(start, size, new, disk::MIN).is_ok()
+                    });
+                if !can_align {
+                    item["ntfs_alignment_unavailable"] = json!(true);
+                    parts.push(item);
+                    continue;
+                }
                 if !analyze(request, path) {
                     item["ntfs_pending"] = json!(true);
                     parts.push(item);

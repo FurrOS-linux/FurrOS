@@ -30,14 +30,8 @@ fn geometry(before: &Value, path: &str, give: &Value, min: u64) -> Result<(Value
     let new = disk::shrink(&json!({"size":old,"min":min,"bytes":give}))?["new"]
         .as_u64()
         .ok_or("invalid resize amount")?;
-    let last = start
-        .checked_add(old / ss)
-        .ok_or("partition end overflow")?
-        - 1;
-    let gap = disk::largest_gap(&json!({"unit":ss,"gaps":[[start+new/ss,last]]}))?;
-    if gap["bytes"].as_u64().unwrap_or(0) < amount {
-        return Err("less than the selected space after alignment");
-    }
+    let start_bytes = start.checked_mul(ss).ok_or("partition start overflow")?;
+    disk::check_shrink_gap(start_bytes, old, new, amount)?;
     row["size"] = json!(new / ss);
     Ok((expected, old, new))
 }
