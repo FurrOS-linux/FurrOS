@@ -652,9 +652,22 @@ cp "$ISO_DIR/boot/grub/grub.cfg" "$ISO_DIR/boot/grub/loopback.cfg"
 
 # Build El Torito / GPT FAT32 EFI System Partition image (efi.img) containing BOOTX64.EFI, loader/, AND casper/{vmlinuz,initrd}
 # (Linux EFI stub reads initrd= from the same FAT partition that FurrBoot loaded vmlinuz from)
-K_KB=$(du -k "$ISO_DIR/casper/vmlinuz" | cut -f1)
-I_KB=$(du -k "$ISO_DIR/casper/initrd" | cut -f1)
-EFI_MB=$(( (K_KB + I_KB) / 1024 + 10 ))
+EFI_PAYLOAD=(
+    "$ISO_DIR/EFI/BOOT/BOOTX64.EFI"
+    "$ISO_DIR/loader/furrboot.conf"
+    "$ISO_DIR/loader/loader.conf"
+    "$ISO_DIR/loader/entries/"*.conf
+    "$ISO_DIR/casper/vmlinuz"
+    "$ISO_DIR/casper/initrd"
+)
+for optional in EFI/FurrOS/furrboot.efi EFI/BOOT/GRUBX64.EFI; do
+    if [[ -f "$ISO_DIR/$optional" ]]; then
+        EFI_PAYLOAD+=("$ISO_DIR/$optional")
+    fi
+done
+EFI_BYTES=$(stat --format=%s -- "${EFI_PAYLOAD[@]}" | awk '{total += $1} END {printf "%.0f", total}')
+# Reserve FAT tables, directory entries and cluster alignment overhead.
+EFI_MB=$(( (EFI_BYTES + EFI_BYTES / 20 + 1048575) / 1048576 + 8 ))
 (( EFI_MB < 48 )) && EFI_MB=48
 EFI_IMG="$ISO_DIR/boot/grub/efi.img"
 dd if=/dev/zero of="$EFI_IMG" bs=1M count="$EFI_MB" status=none
