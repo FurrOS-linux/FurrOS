@@ -266,6 +266,7 @@ def verify_repository(base, url, work):
         current, = lines("/usr/bin/dpkg-query", "-W", "-f=${Version}", "furros-branding")
         compatible = apt_at_least(version, current)
     require(compatible, f"Установленная версия furros-branding {current} новее {version}. Откат не выполняется.")
+    return version
 
 
 def configured_servers(base, original):
@@ -279,7 +280,7 @@ def configured_servers(base, original):
     return [s.rstrip("/") for s in (data.get(APT_MIRRORS) or b"").decode().splitlines()]
 
 
-def reachable(base, servers=()):
+def reachable(base, servers=(), *, boot_fix=False):
     # An unversioned stock Arch mirror can move to 4.6 with no client changes.
     # Never point the system at an unversioned fallback that we have not checked.
     candidates = urls(base)
@@ -293,7 +294,10 @@ def reachable(base, servers=()):
     for url in candidates:
         try:
             with tempfile.TemporaryDirectory(prefix="furros-46-", dir="/var/tmp") as tmp:
-                verify_repository(base, url, Path(tmp))
+                version = verify_repository(base, url, Path(tmp))
+                if boot_fix:
+                    require(lines("/usr/bin/vercmp", version, BOOT_BRANDING) in (["0"], ["1"]),
+                            "Пакет с исправлением загрузочного автомонтирования ещё не опубликован на этом зеркале.")
             return url
         except (RuntimeError, OSError, subprocess.SubprocessError, UnicodeError) as error:
             print(f"{url} · {error}", file=sys.stderr)
@@ -491,7 +495,9 @@ def run(base, check):
     before = installed(base)
     original = sources(base)
     servers = configured_servers(base, original)
-    first = reachable(base, servers)
+    early = before in EARLY_ARCH
+    boot_fix = base == "arch" and not early and arch_boot_automount()
+    first = reachable(base, servers, boot_fix=True) if boot_fix else reachable(base, servers)
     native = bool(servers and servers[0] == first)
     mirror_repair = arch_mirror_repair() if base == "arch" else None
     print("Подтверждена подпись 4.6 ·", first, flush=True)
@@ -511,7 +517,6 @@ def run(base, check):
         apply_arch_mirror_repair(mirror_repair)
     changes = [] if native else configure(base, original, first)
     try:
-        early = before in EARLY_ARCH
         with migration_updater(base, first, early) as updater:
             native_update(early=early, updater=updater)
         require(installed(base) == TARGET, "Новая версия пока не установлена.")

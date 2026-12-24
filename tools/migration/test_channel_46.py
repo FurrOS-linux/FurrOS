@@ -316,6 +316,13 @@ class ReleaseChannel(unittest.TestCase):
             verify.side_effect = None
             self.assertEqual(ch.reachable("arch", ["https://unexpected.invalid"]), ch.urls("arch")[0])
 
+    def test_automount_repair_skips_mirror_without_fixed_package(self):
+        mirrors = ch.urls("arch")
+        with patch.object(ch.tempfile, "TemporaryDirectory", side_effect=lambda **kw: DummyDir()), \
+                patch.object(ch, "verify_repository", side_effect=["old", ch.BOOT_BRANDING]), \
+                patch.object(ch, "lines", side_effect=[["-1"], ["0"]]):
+            self.assertEqual(ch.reachable("arch", mirrors, boot_fix=True), mirrors[1])
+
     def test_pinned_rollout_preserves_working_native_channel(self):
         arch = ch.urls("arch", "1.0-beta.4.5")
         self.assertTrue(arch[-1].endswith("/v1.0-beta.4.5"))
@@ -361,6 +368,7 @@ class ReleaseChannel(unittest.TestCase):
                 patch.object(ch, "installed", return_value="1.0-beta.4.5"), \
                 patch.object(ch, "sources", return_value=[]), \
                 patch.object(ch, "reachable") as probe, patch.object(ch, "configure") as switch, \
+                patch.object(ch, "arch_boot_automount", return_value=False), \
                 patch.object(ch, "arch_mirror_repair", return_value=(b"geo", b"fallbacks")), \
                 patch.object(ch, "apply_arch_mirror_repair") as repair:
             uname.return_value.machine = "x86_64"
