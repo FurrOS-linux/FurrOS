@@ -3,6 +3,10 @@ name: Build a FurrOS package
 on:
   workflow_dispatch:
     inputs:
+      sign:
+        description: Request release signing after the package build
+        type: boolean
+        default: false
       package:
         type: choice
         description: Unsigned package for local testing
@@ -103,5 +107,52 @@ jobs:
         with:
           name: unsigned-${{ env.PACKAGE }}-${{ env.EXPECTED }}
           path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+          compression-level: 0
+
+  sign:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign
+    needs: package
+    environment: release-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - name: Download the package from this workflow run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'unsigned-*' --dir "$RUNNER_TEMP/package"
+      - name: Request a detached signature
+        env:
+          SIGNER_SSH_KEY: ${{ secrets.PACKAGE_SIGNER_SSH_KEY }}
+          SIGNER_HOST_KEY: ${{ vars.PACKAGE_SIGNER_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/package-signing-key"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$SIGNER_SSH_KEY" > "$key"
+          printf '%s\n' "$SIGNER_HOST_KEY" > "$RUNNER_TEMP/signing-known-hosts"
+          mapfile -d '' -t packages < <(find "$RUNNER_TEMP/package" -type f -name '*.pkg.tar.zst' -print0)
+          test "${#packages[@]}" -eq 1
+          package="${packages[0]}"
+          basename=$(basename "$package")
+          digest=$(sha256sum "$package" | cut -d' ' -f1)
+          size=$(stat -c %s "$package")
+          mkdir "$RUNNER_TEMP/signed"
+          {
+            jq -cn --arg commit "$GITHUB_SHA" --arg name "$basename" --arg sha256 "$digest" --argjson size "$size" \
+              '{commit:$commit,size:$size,artifacts:[{name:$name,role:"repo",sha256:$sha256}]}'
+            cat -- "$package"
+          } | ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+                -o "UserKnownHostsFile=$RUNNER_TEMP/signing-known-hosts" -i "$key" furros-package-sign@fpimc.ru \
+                > "$RUNNER_TEMP/signed/$basename.sig"
+          test -s "$RUNNER_TEMP/signed/$basename.sig"
+          cp -- "$package" "$RUNNER_TEMP/signed/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-package
+          path: ${{ runner.temp }}/signed/
           if-no-files-found: error
           compression-level: 0
