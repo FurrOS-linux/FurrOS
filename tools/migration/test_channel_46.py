@@ -179,6 +179,26 @@ class ReleaseChannel(unittest.TestCase):
                     ch.configure("arch", [(path, raw)], urls[0])
                 self.assertEqual(path.read_bytes(), b"edited")
 
+    def test_arch_mirror_repair_only_expands_the_stock_geo_list(self):
+        geo = b"Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n"
+        fastly = b"Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch\n"
+        edge = b"Server = https://mirrors.edge.kernel.org/archlinux/$repo/os/$arch\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mirrorlist"
+            original = b"# Arch Linux\n" + geo
+            with patch.object(ch, "ARCH_MIRRORS", path):
+                for custom in (fastly, geo + fastly, b"Include = /etc/custom\n" + geo):
+                    path.write_bytes(custom)
+                    self.assertIsNone(ch.arch_mirror_repair())
+                path.write_bytes(original)
+                plan = ch.arch_mirror_repair()
+                self.assertEqual(path.read_bytes(), original)
+                self.assertFalse(path.with_suffix(".before-46").exists())
+                ch.apply_arch_mirror_repair(plan)
+                self.assertEqual(path.read_bytes(), fastly + original + edge)
+                self.assertEqual(path.with_suffix(".before-46").read_bytes(), original)
+                self.assertIsNone(ch.arch_mirror_repair())
+
     def test_retry_expires_only_project_indexes_and_preserves_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -290,11 +310,15 @@ class ReleaseChannel(unittest.TestCase):
                     patch.object(ch, "reachable", return_value=servers[0]) as check, \
                     patch.object(ch, "package_state", return_value=["furros-branding"]), \
                     patch("builtins.input", return_value="4.6"), patch.object(ch, "configure") as switch, \
-                    patch.object(ch, "native_update") as updater:
+                    patch.object(ch, "arch_mirror_repair", return_value=(b"geo", b"fallbacks")) as plan, \
+                    patch.object(ch, "apply_arch_mirror_repair") as repair, \
+                    patch.object(ch, "native_update", side_effect=lambda: self.assertEqual(
+                        repair.call_count, int(base == "arch"))) as updater:
                 uname.return_value.machine = "x86_64"
                 ch.run(base, False)
                 check.assert_called_once_with(base, servers)
                 switch.assert_not_called()
+                self.assertEqual(plan.call_count, int(base == "arch"))
                 updater.assert_called_once_with()
 
     def test_no_failed_probe_or_check_mutates_sources(self):
@@ -304,7 +328,9 @@ class ReleaseChannel(unittest.TestCase):
                 patch.object(ch, "ordinary", return_value=True), \
                 patch.object(ch, "installed", return_value="1.0-beta.4.5"), \
                 patch.object(ch, "sources", return_value=[]), \
-                patch.object(ch, "reachable") as probe, patch.object(ch, "configure") as switch:
+                patch.object(ch, "reachable") as probe, patch.object(ch, "configure") as switch, \
+                patch.object(ch, "arch_mirror_repair", return_value=(b"geo", b"fallbacks")), \
+                patch.object(ch, "apply_arch_mirror_repair") as repair:
             uname.return_value.machine = "x86_64"
             probe.return_value = ch.urls("arch")[0]
             ch.run("arch", True)
@@ -312,6 +338,7 @@ class ReleaseChannel(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 ch.run("arch", False)
             switch.assert_not_called()
+            repair.assert_not_called()
 
 
 class DummyDir:

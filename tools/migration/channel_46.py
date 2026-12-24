@@ -26,6 +26,8 @@ OS_RELEASE = Path("/etc/os-release")
 ARCH_KEY = Path("/usr/share/pacman/keyrings/furros.gpg")
 ARCH_TRUST = ARCH_KEY.with_name("furros-trusted")
 ARCH_LIST = Path("/etc/pacman.d/furros-mirrorlist")
+ARCH_MIRRORS = Path("/etc/pacman.d/mirrorlist")
+ARCH_GEO = b"https://geo.mirror.pkgbuild.com/$repo/os/$arch"
 SYNC = Path("/var/lib/pacman/sync")
 APT_KEY = Path("/usr/share/keyrings/furros-archive-keyring.gpg")
 APT_LIST = Path("/etc/apt/sources.list.d/furros-46.list")
@@ -312,6 +314,33 @@ def atomic(path, before, after):
         os.replace(staged, path)
 
 
+def arch_mirror_repair():
+    if not ordinary(ARCH_MIRRORS):
+        return None
+    before = existing(ARCH_MIRRORS)
+    if before is None:
+        return None
+    active = [line.partition(b"#")[0].strip() for line in before.splitlines()]
+    active = [line for line in active if line]
+    if len(active) != 1 or not re.fullmatch(rb"Server\s*=\s*" + re.escape(ARCH_GEO), active[0]):
+        return None
+    separator = b"" if before.endswith(b"\n") else b"\n"
+    after = (b"Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch\n" + before + separator
+             + b"Server = https://mirrors.edge.kernel.org/archlinux/$repo/os/$arch\n")
+    return before, after
+
+
+def apply_arch_mirror_repair(plan):
+    before, after = plan
+    backup = ARCH_MIRRORS.with_name(ARCH_MIRRORS.name + ".before-46")
+    saved = existing(backup)
+    require(saved is None or saved == before, f"Сохранённая копия отличается. Проверьте {backup}.")
+    if saved is None:
+        atomic(backup, None, before)
+    atomic(ARCH_MIRRORS, before, after)
+    print(f"Добавлены резервные зеркала Arch. Исходный список сохранён в {backup}.", flush=True)
+
+
 def sources(base):
     if base == "arch":
         require(not (SYNC.parent / "db.lck").exists(), "Дождитесь завершения pacman.")
@@ -413,9 +442,12 @@ def run(base, check):
     servers = configured_servers(base, original)
     first = reachable(base, servers)
     native = bool(servers and servers[0] == first)
+    mirror_repair = arch_mirror_repair() if base == "arch" else None
     print("Подтверждена подпись 4.6 ·", first, flush=True)
-    if native:
+    if native and not mirror_repair:
         print("Канал 4.6 уже подключён. Достаточно команды furros-update.")
+    if mirror_repair:
+        print("Для Arch будут добавлены резервные зеркала Fastly и kernel.org.")
     if check:
         return
     print("Сохраните важные файлы и подключите питание. Обновление выполнит furros-update.")
@@ -424,6 +456,8 @@ def run(base, check):
     require(original == sources(base) and installed(base) == before, "Настройки или версия изменились.")
     baseline = package_state(base)
     require(baseline, "Не удалось получить установленные версии пакетов.")
+    if mirror_repair:
+        apply_arch_mirror_repair(mirror_repair)
     changes = [] if native else configure(base, original, first)
     try:
         if before in EARLY_ARCH:
