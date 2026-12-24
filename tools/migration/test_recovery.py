@@ -106,6 +106,30 @@ class RecoveryTests(unittest.TestCase):
                 migrate.legacy_resume()
             stock.assert_not_called()
 
+    def test_bios_resume_requires_a_new_boot_and_the_stock_kernel(self):
+        self.marker.write_text(BOOT_ID + "\n", encoding="utf-8")
+        real_read = Path.read_text
+        current_boot = BOOT_ID
+
+        def read(path, *args, **kwargs):
+            return current_boot if path.name == "boot_id" else real_read(path, *args, **kwargs)
+
+        private = type("Private", (), {"st_uid": 0, "st_mode": 0o40700})()
+        with patch.object(Path, "stat", return_value=private), \
+                patch.object(Path, "is_symlink", return_value=False), patch.object(Path, "read_text", read), \
+                patch.object(migrate, "legacy_esp") as efi, patch.object(migrate, "verify_stock_boot") as stock:
+            with self.assertRaisesRegex(migrate.MigrationError, "from GRUB"):
+                migrate.legacy_resume(bios_kind="grub")
+            stock.assert_not_called()
+            current_boot = "f81092e0-9ddb-4efb-9257-ba87b907d468"
+            stock.side_effect = migrate.MigrationError("old kernel")
+            with self.assertRaisesRegex(migrate.MigrationError, "old kernel"):
+                migrate.legacy_resume(bios_kind="grub")
+            stock.side_effect = None
+            self.assertEqual(migrate.legacy_resume(bios_kind="grub"), (self.marker, current_boot, True))
+            self.assertEqual(stock.call_args_list, [call("grub"), call("grub")])
+            efi.assert_not_called()
+
     def test_invalid_journal_is_a_hard_stop(self):
         (self.state / "release-transaction.json").write_text('{"format": 99}', encoding="utf-8")
         with self.assertRaisesRegex(migrate.MigrationError, "Invalid migration journal"):
@@ -134,7 +158,7 @@ class RecoveryTests(unittest.TestCase):
         esp = self.state / "esp"
         with patch.object(migrate, "validate_state"), \
                 patch.object(migrate, "machine", return_value=(installed, True)), \
-                patch.object(migrate, "legacy_esp", return_value=esp), \
+                patch.object(migrate, "legacy_boot_partition", return_value=(esp, None)), \
                 patch.object(migrate, "legacy_resume", return_value=(self.marker, BOOT_ID, "arch-installing")), \
                 patch.object(migrate, "stock_kernel", return_value="7.4.0-arch1-1"), \
                 patch.object(migrate, "verify_boot_scope"), \
@@ -155,7 +179,7 @@ class RecoveryTests(unittest.TestCase):
         esp = self.state / "esp"
         with patch.object(migrate, "validate_state"), \
                 patch.object(migrate, "machine", return_value=(installed, True)), \
-                patch.object(migrate, "legacy_esp", return_value=esp), \
+                patch.object(migrate, "legacy_boot_partition", return_value=(esp, None)), \
                 patch.object(migrate, "legacy_resume", return_value=(self.marker, BOOT_ID, "arch-installed")), \
                 patch.object(migrate, "verify_boot_scope"), patch.object(migrate, "stock_kernel") as stock, \
                 patch.object(migrate, "release_bundle") as fetch, patch.object(migrate, "apply_packages") as apply, \

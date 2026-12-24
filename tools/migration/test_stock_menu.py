@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 import unittest
@@ -36,6 +37,60 @@ class StockMenuTests(unittest.TestCase):
         (self.entries / name).write_text(
             f"title {title}\nlinux {kernel}\ninitrd {initrd}\nfurrboot-kind {kind}\n", encoding="utf-8"
         )
+
+    def test_bios_grub_can_prepare_a_stock_kernel_with_cachyos_installed(self):
+        config = self.esp / "grub/grub.cfg"
+        module = config.parent / "i386-pc/normal.mod"
+        module.parent.mkdir(parents=True)
+        module.touch()
+        config.write_text("# original menu\n", encoding="utf-8")
+        installed = {"grub": "2.14-1", "linux-cachyos": "7.3.8-1"}
+        self.assertEqual(migrate.migration_profile(installed, [], False), "legacy")
+        generated = "menuentry 'Arch Linux' {\n linux /boot/vmlinuz-linux root=UUID=test\n"
+        generated += " initrd /boot/amd-ucode.img /boot/initramfs-linux.img\n}\n"
+
+        def commands(*args, **kwargs):
+            if args[0] == "grub-mkconfig":
+                Path(args[2]).write_text(menu, encoding="utf-8")
+            elif args[:2] == ("pacman", "-Qql"):
+                return FILES
+
+        with patch.object(migrate, "EFI", self.esp / "no-efi"), \
+                patch.object(migrate.shutil, "which", return_value="/usr/bin/grub-mkconfig"), \
+                patch.object(migrate, "run", side_effect=commands), \
+                patch.object(migrate, "sync_directory"):
+            self.assertEqual(migrate.legacy_boot_partition(installed), (None, "grub"))
+            menu = generated.replace("vmlinuz-linux", "vmlinuz-linux-cachyos")
+            with self.assertRaisesRegex(migrate.MigrationError, "no entry"):
+                migrate.update_bios_grub()
+            self.assertEqual(config.read_text(encoding="utf-8"), "# original menu\n")
+            menu = generated
+            self.assertEqual(migrate.update_bios_grub(), "grub")
+            self.assertEqual(config.read_text(encoding="utf-8"), generated)
+
+    def test_bios_limine_checks_the_menu_used_for_the_next_boot(self):
+        menu = self.esp / "limine/limine.conf"
+        menu.parent.mkdir()
+        (menu.parent / "limine-bios.sys").touch()
+        menu.write_text("/FurrOS\n    path: boot():/vmlinuz-linux-cachyos\n", encoding="utf-8")
+        self.entry("kernel-linux.conf", "kernel", "/vmlinuz-linux", "/initramfs-linux.img")
+        mount = {"target": str(self.esp), "fstype": "vfat", "options": "rw"}
+        with patch.object(migrate, "EFI", self.esp / "no-efi"), \
+                patch.object(migrate.shutil, "which", return_value="/usr/bin/furrboot-update"), \
+                patch.object(migrate, "mounted_filesystem", return_value=mount), \
+                patch.object(migrate, "run", return_value=FILES), \
+                patch.object(migrate, "legacy_esp") as efi:
+            self.assertEqual(migrate.legacy_boot_partition({"limine": "12-1"}), (self.esp, "limine"))
+            with self.assertRaisesRegex(migrate.MigrationError, "Generated Limine"):
+                migrate.update_furrboot(self.esp, bios_kind="limine")
+            with menu.open("a", encoding="utf-8") as file:
+                file.write("/Other kernels\n//Standard kernel (linux)\n"
+                           "    path: boot():/vmlinuz-linux\n    module_path: boot():/initramfs-linux.img\n")
+            self.assertEqual(migrate.update_furrboot(self.esp, bios_kind="limine"), "limine")
+            with patch.object(migrate.os, "uname", return_value=SimpleNamespace(release=ORPHAN), create=True):
+                with self.assertRaisesRegex(migrate.MigrationError, "from Limine"):
+                    migrate.verify_stock_boot("limine")
+            efi.assert_not_called()
 
     def test_two_furros_labels_and_zen(self):
         self.entry("furros+3.conf", "main", "/@/boot/vmlinuz-linux", "/@/boot/initramfs-linux.img")
@@ -205,6 +260,7 @@ class StockMenuTests(unittest.TestCase):
         with self.assertRaisesRegex(migrate.MigrationError, "no matching normal stock"):
             migrate.stock_entry(self.esp, installed_kernel=STOCK)
         (folder / "vmlinuz").write_bytes(STOCK.encode())
+        os.utime(folder / "vmlinuz", (1, 1))
         self.assertEqual(migrate.stock_entry(self.esp, installed_kernel=STOCK), "kernel")
         (folder / "initramfs.img").unlink()
         with self.assertRaises(migrate.MigrationError):

@@ -695,6 +695,11 @@ def stock_entry(esp, *, main_only=False, installed_kernel=None):
 
 
 def reboot_hint(kind):
+    if kind in {"grub", "limine"}:
+        menu = "GRUB" if kind == "grub" else "Limine"
+        if GUIDED:
+            return f"Перезагрузитесь, выберите штатное ядро Arch (linux) в меню {menu} и повторите запуск мигратора."
+        return f"Reboot into the stock Arch kernel (linux) from {menu}, then rerun the same migration command."
     if GUIDED:
         item = ("на главном экране FurrBoot выберите «FurrOS» с подписью «Стандартное ядро»"
                 if kind == "main" else "в списке ядер FurrBoot выберите «Стандартное ядро» (linux)")
@@ -704,12 +709,12 @@ def reboot_hint(kind):
     return f"Reboot, select {item} and rerun the same migration command. Do not select CachyOS (linux-cachyos, formerly linux-furros) or Zen."
 
 
-def verify_stock_boot():
+def verify_stock_boot(bios_kind=None):
     kernel = os.uname().release
     expected = stock_kernel()
     if kernel != expected:
         LOG.warning("Wrong running kernel %s after phase 1, expected %s", kernel, expected)
-        hint = reboot_hint(stock_entry(legacy_esp(), installed_kernel=expected))
+        hint = reboot_hint(bios_kind or stock_entry(legacy_esp(), installed_kernel=expected))
         prefix = (f"Сейчас загружено ядро {kernel}, требуется {expected}."
                   if GUIDED else f"Running kernel {kernel}, expected {expected}.")
         raise MigrationError(f"{prefix} {hint}")
@@ -858,6 +863,53 @@ def grub_esp():
     return Path(esp)
 
 
+def legacy_boot_partition(installed):
+    if EFI.is_dir():
+        return legacy_esp(), None
+    limine = []
+    for path in (Path("/efi"), BOOT_FILES / "efi", BOOT_FILES):
+        if not (path / "limine/limine-bios.sys").is_file():
+            continue
+        mount = mounted_filesystem(str(path))
+        if (mount.get("target") != str(path) or mount.get("fstype") != "vfat"
+                or "rw" not in (mount.get("options") or "").split(",")
+                or not (path / "limine/limine.conf").is_file()):
+            raise MigrationError(f"Mount the existing writable Limine boot partition at {path}.")
+        limine.append(path)
+    grub = BOOT_FILES / "grub"
+    has_grub = ("grub" in installed and (grub / "i386-pc/normal.mod").is_file()
+                and (grub / "grub.cfg").is_file())
+    if has_grub and not limine:
+        run("grub-script-check", str(grub / "grub.cfg"))
+        if not shutil.which("grub-mkconfig"):
+            raise MigrationError("GRUB on BIOS requires grub-mkconfig.")
+        return None, "grub"
+    if len(limine) == 1 and not has_grub and shutil.which("furrboot-update"):
+        return limine[0], "limine"
+    raise MigrationError("BIOS migration requires one existing, identifiable GRUB or Limine installation.")
+
+
+def update_bios_grub():
+    image = BOOT_FILES / "vmlinuz-linux"
+    ramdisk = BOOT_FILES / "initramfs-linux.img"
+    expected = MODULES / stock_kernel() / "vmlinuz"
+    if (image.is_symlink() or ramdisk.is_symlink() or not image.is_file() or not ramdisk.is_file()
+            or not ramdisk.stat().st_size or not filecmp.cmp(image, expected, shallow=False)):
+        raise MigrationError("Stale or missing stock GRUB kernel or initramfs. Keep the existing boot entry.")
+    config = BOOT_FILES / "grub/grub.cfg"
+    with tempfile.TemporaryDirectory() as directory:
+        staged = Path(directory) / "grub.cfg"
+        run("grub-mkconfig", "-o", str(staged), capture=False)
+        run("grub-script-check", str(staged))
+        text = staged.read_text(encoding="utf-8")
+        for entry in re.split(r"(?m)^[ \t]*menuentry\b", text)[1:]:
+            if (re.search(r"(?m)^[ \t]*linux[ \t]+\S*/vmlinuz-linux(?:[ \t]|$)", entry)
+                    and re.search(r"(?m)^[ \t]*initrd[ \t]+[^\n]*?/initramfs-linux\.img(?:[ \t]|$)", entry)):
+                atomic_text(config, text)
+                return "grub"
+    raise MigrationError("Generated GRUB menu has no entry for the stock Arch kernel and initramfs.")
+
+
 def mounted_filesystem(target):
     mounts = json.loads(run("findmnt", "--json", "--list", "--target", target, "--output",
                             "TARGET,SOURCE,FSTYPE,UUID,PARTUUID,OPTIONS"))["filesystems"]
@@ -915,9 +967,13 @@ def verify_boot_scope(esp, *, save=False):
               "root": filesystem_identity(mounted_filesystem("/"))}
     if esp is not None:
         mounted = run("findmnt", "-rn", "--mountpoint", str(esp), "--output", "PARTUUID").strip()
-        if not re.fullmatch(r"[a-fA-F0-9-]{36}", mounted):
-            raise MigrationError("The mounted EFI system partition has no valid GPT PARTUUID.")
+        gpt = re.fullmatch(r"[a-fA-F0-9-]{36}", mounted)
+        bios = not EFI.is_dir()
+        if not (gpt or bios and re.fullmatch(r"[a-fA-F0-9]{8}-[a-fA-F0-9]{2}", mounted)):
+            raise MigrationError("The mounted boot partition has no valid PARTUUID.")
         scopes["esp"] = [str(esp), mounted.lower()]
+        if bios:
+            scopes["bootloader"] = "limine"
     path = STATE / "boot-scope.json"
     previous = read_boot_scope(path)
     if previous is not None:
@@ -942,7 +998,7 @@ def backup_boot(esp):
     atomic_text(backup / "mounts.txt", run(
         "findmnt", "-rn", "--output", "TARGET,SOURCE,FSTYPE,UUID,PARTUUID"
     ))
-    if esp is not None:
+    if esp is not None and EFI.is_dir():
         atomic_text(backup / "efibootmgr.txt", firmware_boot_records())
     locations = {"boot": Path("/boot")}
     if esp is not None and esp != Path("/boot"):
@@ -973,7 +1029,7 @@ def verify_boot_backup(esp):
             raise MigrationError(f"The {name} recovery archive checksum does not match.")
 
 
-def legacy_resume(release_journal=None):
+def legacy_resume(release_journal=None, bios_kind=None):
     if STATE.is_symlink() or STATE.exists() and (STATE.stat().st_uid != 0 or STATE.stat().st_mode & 0o077):
         raise MigrationError(f"Expected a private root-owned backup directory: {STATE}.")
     marker = STATE / "legacy-boot"
@@ -995,16 +1051,16 @@ def legacy_resume(release_journal=None):
     except ValueError as error:
         raise MigrationError("Invalid legacy migration state. Keep the backup and consult the migration log.") from error
     if phase == boot_id:
-        raise MigrationError(reboot_hint(stock_entry(legacy_esp(), installed_kernel=stock_kernel())))
+        raise MigrationError(reboot_hint(bios_kind or stock_entry(legacy_esp(), installed_kernel=stock_kernel())))
     if not (release_journal is not None and release_journal.get("legacy") is True
             and release_journal.get("boot_id") == boot_id and release_journal.get("kernel") == os.uname().release):
-        verify_stock_boot()
+        verify_stock_boot(bios_kind)
     else:
         LOG.info("Retrying the release transaction in the verified stock-kernel boot session")
     return marker, boot_id, True
 
 
-def update_furrboot(esp, make_default=False):
+def update_furrboot(esp, make_default=False, bios_kind=None):
     previous = None
     if make_default:
         previous = FURROS_SETTINGS.read_text(encoding="utf-8") if FURROS_SETTINGS.exists() else None
@@ -1012,7 +1068,18 @@ def update_furrboot(esp, make_default=False):
         atomic_text(FURROS_SETTINGS, "\n".join([*settings, "KERNEL=linux", ""]))
     try:
         run("furrboot-update", "--boot", str(esp), capture=False)
-        return stock_entry(esp, main_only=make_default, installed_kernel=stock_kernel())
+        kind = stock_entry(esp, main_only=make_default, installed_kernel=stock_kernel())
+        if bios_kind == "limine":
+            menu = (esp / "limine/limine.conf").read_text(encoding="utf-8")
+            kernel = "/vmlinuz-linux" if esp == BOOT_FILES else "/furrboot/kernels/linux/vmlinuz"
+            initrd = "/initramfs-linux.img" if esp == BOOT_FILES else "/furrboot/kernels/linux/initramfs.img"
+            entries = [[line.strip() for line in entry.splitlines()]
+                       for entry in re.split(r"(?m)^/+", menu)[1:]]
+            if not any({f"path: boot():{kernel}", f"module_path: boot():{initrd}"} <= set(lines)
+                       for lines in entries if lines and (not make_default or lines[0] == "FurrOS")):
+                raise MigrationError("Generated Limine menu has no entry for the stock Arch kernel and initramfs.")
+            return "limine"
+        return kind
     except (MigrationError, OSError):
         if make_default:
             if previous is None:
@@ -1420,24 +1487,29 @@ def next_kernel_boot(esp):
         offer_boot_once(BootSelection(number, records), True)
 
 
-def finish_arch_phase(esp, marker, boot_id, installed, config):
+def finish_arch_phase(esp, marker, boot_id, installed, config, bios_kind=None):
     verify_boot_scope(esp, save=True)
     verify_boot_backup(esp)
     verify_nvidia_kernel(installed, rebuild=True)
     run("mkinitcpio", "-p", "linux", capture=False)
-    kind = update_furrboot(esp)
+    if bios_kind == "grub":
+        kind = update_bios_grub()
+    elif bios_kind == "limine":
+        kind = update_furrboot(esp, bios_kind=bios_kind)
+    else:
+        kind = update_furrboot(esp)
     atomic_text(CONF, config)
     atomic_text(marker, boot_id + "\n")
     progress("Загрузка", 100, "Штатное ядро добавлено в меню")
     print("🐾 Этап 1 завершён." if GUIDED else "Phase 1 complete.", reboot_hint(kind))
-    if GUIDED:
+    if GUIDED and bios_kind is None:
         try:
             next_kernel_boot(esp)
         except (MigrationError, OSError, EOFError) as error:
             print(f"Выберите FurrBoot вручную. {error}")
 
 
-def finish_release(esp, from_legacy, installed, journal):
+def finish_release(esp, from_legacy, installed, journal, bios_kind=None):
     config = journal.get("config")
     configs = journal.get("preferences")
     urls = journal.get("mirrors")
@@ -1462,8 +1534,10 @@ def finish_release(esp, from_legacy, installed, journal):
             raise MigrationError("The installed FurrOS release identity was not restored.")
     verify_nvidia_kernel(installed, rebuild=True)
     run("mkinitcpio", "-p", "linux", capture=False)
-    if from_legacy:
-        update_furrboot(esp, make_default=True)
+    if bios_kind == "grub":
+        update_bios_grub()
+    elif from_legacy:
+        update_furrboot(esp, make_default=True, bios_kind=bios_kind)
     else:
         for path in ("/boot/vmlinuz-linux", "/boot/initramfs-linux.img", "/boot/grub/grub.cfg"):
             artifact = Path(path)
@@ -1507,7 +1581,8 @@ def migrate(bundle, check, from_legacy=False):
     if CONF.is_symlink() or MIRRORLIST.is_symlink():
         raise MigrationError("Pacman config and the FurrOS mirrorlist must not be symbolic links.")
     check_secure_boot()
-    esp = legacy_esp() if from_legacy else grub_esp()
+    esp, bios_kind = legacy_boot_partition(installed) if from_legacy else (grub_esp(), None)
+    boot_args = {"bios_kind": bios_kind} if bios_kind is not None else {}
     verify_boot_scope(esp)
     if release_journal is not None and release_journal.get("legacy") is not from_legacy:
         raise MigrationError("Pending package transaction is for a different boot profile.")
@@ -1516,10 +1591,10 @@ def migrate(bundle, check, from_legacy=False):
             print("Verified package transaction completed. Configuration and boot checks still need the apply run.")
             return
         mark_applied(release_journal, installed)
-        finish_release(esp, from_legacy, installed, release_journal)
+        finish_release(esp, from_legacy, installed, release_journal, **boot_args)
         return
     if from_legacy:
-        marker, boot_id, resume = legacy_resume(release_journal)
+        marker, boot_id, resume = legacy_resume(release_journal, **boot_args)
         if resume == "complete":
             print("FurrOS 4.3 migration already completed.")
             return
@@ -1541,7 +1616,7 @@ def migrate(bundle, check, from_legacy=False):
                 if not isinstance(config, str):
                     raise MigrationError("Invalid saved Pacman configuration in the Arch migration journal.")
                 atomic_text(marker, "arch-installed\n")
-                finish_arch_phase(esp, marker, boot_id, installed, config)
+                finish_arch_phase(esp, marker, boot_id, installed, config, **boot_args)
             return
     original = CONF.read_text(encoding="utf-8")
     saved_config = (legacy_arch_config(original, STATE / "pacman.conf.before" if resume else None)
@@ -1688,7 +1763,7 @@ def migrate(bundle, check, from_legacy=False):
         progress("Копия", 100, "Файлы загрузки сохранены")
         copy_once(CONF, "pacman.conf.before")
         copy_once(MIRRORLIST, "furros-mirrorlist.before")
-        if from_legacy:
+        if from_legacy and esp is not None:
             copy_once(FURROS_SETTINGS, "settings.conf.before")
             for entry in (esp / "loader/entries").glob("*.conf"):
                 copy_once(entry, Path("furrboot/entries") / entry.name)
@@ -1703,7 +1778,7 @@ def migrate(bundle, check, from_legacy=False):
             progress("Установка", 100, "Пакеты Arch установлены")
             progress("Загрузка", 0, "Готовлю штатное ядро и FurrBoot")
             atomic_text(marker, "arch-installed\n")
-            finish_arch_phase(esp, marker, boot_id, refreshed, saved_config)
+            finish_arch_phase(esp, marker, boot_id, refreshed, saved_config, **boot_args)
             return
         for path in configs:
             copy_once(Path("/") / path, path)
@@ -1726,7 +1801,7 @@ def migrate(bundle, check, from_legacy=False):
         refreshed = installed_versions()
         mark_applied(journal, refreshed)
         progress("Установка", 100, "Пакеты FurrOS установлены")
-        finish_release(esp, from_legacy, refreshed, journal)
+        finish_release(esp, from_legacy, refreshed, journal, **boot_args)
 
 
 def create_log():
@@ -1767,20 +1842,21 @@ def inspect_migration(force_legacy):
     installed, from_legacy = machine(force_legacy, recovering=bool(release or read_transaction("arch")),
                                     allow_target=release is not None)
     check_secure_boot()
+    esp, bios_kind = legacy_boot_partition(installed) if from_legacy else (grub_esp(), None)
     if transaction_applied(release, installed):
-        verify_boot_scope(legacy_esp() if from_legacy else grub_esp())
+        verify_boot_scope(esp)
         print("Current phase: finish the verified package transaction")
         return
     if from_legacy:
-        _, _, resume = legacy_resume(release)
+        _, _, resume = legacy_resume(release, bios_kind)
         if resume != "complete":
-            verify_boot_scope(legacy_esp())
-        phases = {"complete": "complete", "arch-installed": "regenerate the FurrBoot menu",
+            verify_boot_scope(esp)
+        phases = {"complete": "complete", "arch-installed": "regenerate the boot menu",
                   "arch-installing": "verify the interrupted Arch transaction", True: "finish FurrOS upgrade",
                   False: "prepare Arch base and stock kernel"}
         print("Current phase:", phases[resume])
     else:
-        verify_boot_scope(grub_esp())
+        verify_boot_scope(esp)
         print("Current profile: Arch and GRUB")
     print("Basic compatibility check passed. Run --check with a verified release bundle next.")
 
