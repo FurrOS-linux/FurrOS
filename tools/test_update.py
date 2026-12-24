@@ -78,6 +78,7 @@ class UpdateTests(unittest.TestCase):
             "/usr/share/furros/revoked-signers": "revoked",
             "/run/archiso": "archiso",
             "/etc/pacman.d/mirrorlist": "arch-mirrorlist",
+            "/etc/pacman.conf": "fixture-pacman.conf",
         }.items():
             script = script.replace(absolute, fixture)
         settings = dict(
@@ -103,6 +104,24 @@ class UpdateTests(unittest.TestCase):
                 text=True, encoding="utf-8", capture_output=True, timeout=10,
                 input=STUBS + script, cwd=location, env={**os.environ, **settings},
             )
+
+    def test_direct_geo_sources_are_repaired_only_in_stock_arch_sections(self):
+        geo = "Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n"
+        custom = "Server = https://example.org/$repo/os/$arch\n"
+        raw = "[core]\n"+geo+"[extra]\n"+geo+custom+"[furros]\n"+geo
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = Path(tmp)/"pacman.conf"
+            conf.write_text(raw)
+            functions = UPDATE.read_text().split("case ${1:-} in")[0]
+            script = functions + '\narch_config="$1"\narch_config_with_fallbacks print'
+            for _ in range(2):
+                out = subprocess.check_output(["bash", "-c", script, "bash", str(conf)], text=True)
+                self.assertEqual(out.count("fastly.mirror"), 1)
+                self.assertEqual(out.count("mirrors.edge"), 1)
+                self.assertTrue(out.endswith("[extra]\n"+geo+custom+"[furros]\n"+geo))
+                self.assertEqual(conf.read_text(),raw)
+                raw = out
+                conf.write_text(raw)
 
     def test_numeric_output(self):
         for result, packages, count in [(2, "", "0"), (0, "a 1 -> 2\nb 2 -> 3\n", "2")]:

@@ -44,7 +44,15 @@ if (( $# > 1 )); then
     exit 2
 fi
 
+center=0
+apt_flags=()
 case ${1:-} in
+--center-system)
+    [[ $EUID == 0 ]] || exit 2
+    center=1
+    export DEBIAN_FRONTEND=noninteractive
+    apt_flags=(-o APT::Status-Fd=1 --assume-yes --no-remove -o Dpkg::Options::=--force-confold)
+    ;;
 --check)
     count || exit 1
     exit 0 ;;
@@ -141,7 +149,7 @@ done
 
 # Download packages first with retries so flaky connections never leave a half-upgraded system
 for try in 1 2 3; do
-    sudo apt-get full-upgrade -y --download-only && break
+    sudo apt-get "${apt_flags[@]}" full-upgrade -y --download-only && break
     (( try == 3 )) && exit 1
     say "Не все пакеты скачались — докачиваю, попытка $((try + 1)) из 3." \
         "Some packages didn't download, retrying ($((try + 1)) of 3)." \
@@ -151,7 +159,7 @@ for try in 1 2 3; do
     sleep 3
 done
 
-sudo apt-get --no-download full-upgrade || {
+sudo apt-get "${apt_flags[@]}" --no-download full-upgrade || {
     say "APT завершился с ошибкой — дальше не иду." \
         "APT failed, stopping here." \
         "APT zakończył się błędem — dalej nie idę." \
@@ -177,11 +185,11 @@ if [[ -n $vid ]]; then
         dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || missing+=("$p")
     done
     if (( ${#missing[@]} )); then
-        sudo apt-get --no-remove install "${missing[@]}" || exit 1
+        sudo apt-get "${apt_flags[@]}" --no-remove install "${missing[@]}" || exit 1
     fi
 fi
 
-if command -v flatpak >/dev/null 2>&1; then
+if (( !center )) && command -v flatpak >/dev/null 2>&1; then
     c "Flatpak"
     flatpak update || exit 1
 fi

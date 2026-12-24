@@ -96,8 +96,69 @@ stock_geo_only() {
         ' "$arch_mirrorlist"
 }
 
+# Some migrated systems have one literal Geo server in pacman.conf, bypassing
+# mirrorlist entirely. Never rewrite a custom source or third-party section.
+arch_config=/etc/pacman.conf
+inline_geo() {
+    [[ -f $arch_config && ! -L $arch_config ]] &&
+        grep -Fq 'https://geo.mirror.pkgbuild.com/$repo/os/$arch' "$arch_config"
+}
+arch_config_with_fallbacks() {
+    /usr/bin/python3 -I - "$arch_config" "$1" <<'PY'
+import os, re, sys, tempfile
+from pathlib import Path
+path = Path(sys.argv[1])
+raw = path.read_bytes()
+sections = re.split(rb"(?m)(^[ \t]*\[[^\]\r\n]+\][ \t]*(?:#[^\r\n]*)?\r?\n)", raw)
+names = [s.partition(b"#")[0].strip() for s in sections[1::2]]
+for i, name in enumerate(names):
+    if name not in (b"[core]", b"[extra]", b"[multilib]") or names.count(name) != 1:
+        continue
+    lines = sections[2*i+2].splitlines(keepends=True)
+    sources = [(j, line.partition(b"#")[0].strip()) for j, line in enumerate(lines)
+               if re.match(rb"\s*(?:Include|Server|CacheServer)\s*=", line)]
+    if len(sources) != 1 or not re.fullmatch(rb"Server\s*=\s*https://geo\.mirror\.pkgbuild\.com/\$repo/os/\$arch", sources[0][1]):
+        continue
+    j = sources[0][0]
+    lines[j] = (b"Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch\n"
+                + lines[j].rstrip(b"\r\n") + b"\nServer = https://mirrors.edge.kernel.org/archlinux/$repo/os/$arch\n")
+    sections[2*i+2] = b"".join(lines)
+new = b"".join(sections)
+if sys.argv[2] == "print":
+    sys.stdout.buffer.write(new)
+elif new != raw:
+    if os.getuid() != 0 or path.is_symlink() or not path.is_file():
+        sys.exit(1)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        staged = Path(tmp)/"pacman.conf"
+        staged.write_bytes(new)
+        staged.chmod(path.stat().st_mode & 0o777)
+        if path.is_symlink() or path.read_bytes() != raw:
+            sys.exit("pacman.conf changed during mirror repair")
+        os.replace(staged, path)
+PY
+}
+needs_inline_repair() {
+    inline_geo && ! arch_config_with_fallbacks print | cmp -s - "$arch_config"
+}
+check_legacy_mirrors() (
+    set -e
+    work=$(mktemp -d) || exit 1
+    trap 'rm -rf -- "$work"' EXIT
+    arch_config_with_fallbacks print > "$work/pacman.conf" || exit 1
+    if stock_geo_only; then
+        sed -i 's|^\s*Include\s*=\s*/etc/pacman.d/mirrorlist\s*$|Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch\n&\nServer = https://mirrors.edge.kernel.org/archlinux/$repo/os/$arch|' "$work/pacman.conf" || exit 1
+    fi
+    db=$(pacman-conf DBPath) || exit 1
+    mkdir "$work/db" && ln -s "${db:-/var/lib/pacman}/local" "$work/db/local" || exit 1
+    args=(--config "$work/pacman.conf" --dbpath "$work/db")
+    fakeroot -- pacman -Sy --disable-sandbox-filesystem --logfile /dev/null "${args[@]}" >/dev/null || exit 1
+    CHECKUPDATES_DB="$work/db" checkupdates --nosync
+)
+
 repair_arch_mirrors() (
     [[ $(id -u) == 0 ]] || return 1
+    if inline_geo; then arch_config_with_fallbacks apply || return 1; fi
     stock_geo_only || return 0
     stage=$(mktemp "${arch_mirrorlist}.furros.XXXXXXXX") || return
     trap 'rm -f -- "$stage"' EXIT
@@ -110,7 +171,11 @@ repair_arch_mirrors() (
     mv -fT -- "$stage" "$arch_mirrorlist"
 )
 
+center=0
 case ${1:-} in
+    --center-system)
+        [[ $EUID == 0 && $# == 1 ]] || exit 2
+        center=1 ;;
     --check|--notify)
         read_configuration
         require_current_key
@@ -127,7 +192,11 @@ case ${1:-} in
             fi
         fi
         status=0
-        updates=$(checkupdates) || status=$?
+        if needs_inline_repair || stock_geo_only; then
+            updates=$(check_legacy_mirrors) || status=$?
+        else
+            updates=$(checkupdates) || status=$?
+        fi
         # checkupdates reports exit status 2 when no package needs updating.
         if (( status != 0 && status != 2 )); then
             error "Could not check pacman updates."
@@ -194,6 +263,7 @@ uid=$(id -u)
 pacman_cmd=(pacman)
 if (( uid != 0 )); then pacman_cmd=(sudo pacman); fi
 
+if (( center )); then pacman_cmd+=(--noconfirm); fi
 post_status=0
 post_failure() {
     local status=$1
@@ -203,7 +273,7 @@ post_failure() {
     if (( post_status == 0 )); then post_status=$status; fi
 }
 
-if stock_geo_only; then
+if stock_geo_only || needs_inline_repair; then
     if (( uid == 0 )); then
         repair_arch_mirrors || post_failure "$?" "Could not add Arch mirror fallbacks."
     else
@@ -225,6 +295,11 @@ if (( system_status != 0 )); then
     post_failure "$system_status" "System update failed. Read the pacman output before retrying."
 fi
 
+# The desktop process updates AUR packages and user Flatpaks without root.
+if (( center )); then
+    (( system_status == 0 )) || exit "$system_status"
+    exit "$post_status"
+fi
 if (( system_status == 0 )) && command -v yay >/dev/null; then
     if (( uid == 0 )); then
         printf '%s\n' "$(gettext "AUR updates require an ordinary user. Run yay -Sua as that user.")"
