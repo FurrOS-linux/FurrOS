@@ -7,6 +7,12 @@ on:
         description: Request release signing after the package build
         type: boolean
         default: false
+      source_run:
+        description: Optional successful 4.6 package workflow run to sign
+        type: string
+      source_commit:
+        description: Full commit SHA of the package from source_run
+        type: string
       package:
         type: choice
         description: Unsigned package for local testing
@@ -26,6 +32,7 @@ permissions:
 
 jobs:
   package:
+    if: github.event_name != 'workflow_dispatch' || inputs.source_run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -111,7 +118,10 @@ jobs:
           compression-level: 0
 
   sign:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign
+    if: >-
+      always() && !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && inputs.sign &&
+      (needs.package.result == 'success' || (needs.package.result == 'skipped' && inputs.source_run != ''))
     needs: package
     environment: release-signing
     runs-on: ubuntu-24.04
@@ -123,10 +133,38 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Download the package from this workflow run
+      - name: Download and verify the source package
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'unsigned-*' --dir "$RUNNER_TEMP/package"
+          SOURCE_RUN: ${{ inputs.source_run }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          REQUESTED_PACKAGE: ${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          run="$GITHUB_RUN_ID"
+          commit="$GITHUB_SHA"
+          if [[ -n "$SOURCE_RUN" ]]; then
+            [[ "$SOURCE_RUN" =~ ^[0-9]+$ && "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" |
+              jq -e --arg repo "$GITHUB_REPOSITORY" --arg commit "$SOURCE_COMMIT" '
+                .event == "workflow_dispatch" and .head_branch == "4.6" and
+                .head_repository.full_name == $repo and .head_sha == $commit and
+                .path == ".github/workflows/package.yml" and .conclusion == "success"
+              ' >/dev/null
+            run="$SOURCE_RUN"
+            commit="$SOURCE_COMMIT"
+          fi
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" \
+            --pattern "unsigned-$REQUESTED_PACKAGE-*" --dir "$RUNNER_TEMP/package"
+          mapfile -d '' -t packages < <(find "$RUNNER_TEMP/package" -type f -name '*.pkg.tar.zst' -print0)
+          test "${#packages[@]}" -eq 1
+          package="${packages[0]}"
+          basename=$(basename "$package")
+          [[ "$basename" == "$REQUESTED_PACKAGE-"* ]]
+          cd "$(dirname "$package")"
+          test "$(cat ../commit.txt 2>/dev/null || cat commit.txt)" = "$commit"
+          sha256sum --check -- "$basename.sha256"
+          printf 'SIGNING_COMMIT=%s\n' "$commit" >> "$GITHUB_ENV"
       - name: Request a detached signature
         env:
           SIGNER_SSH_KEY: ${{ secrets.PACKAGE_SIGNER_SSH_KEY }}
@@ -146,7 +184,7 @@ jobs:
           size=$(stat -c %s "$package")
           mkdir "$RUNNER_TEMP/signed"
           {
-            jq -cn --arg commit "$GITHUB_SHA" --arg name "$basename" --arg sha256 "$digest" --argjson size "$size" \
+            jq -cn --arg commit "$SIGNING_COMMIT" --arg name "$basename" --arg sha256 "$digest" --argjson size "$size" \
               '{commit:$commit,size:$size,artifacts:[{name:$name,role:"repo",sha256:$sha256}]}'
             cat -- "$package"
           } | ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
