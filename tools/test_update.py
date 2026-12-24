@@ -23,12 +23,19 @@ pacman-conf() {
 }
 checkupdates() { printf '%s' "$PACKAGES"; return "$RESULT"; }
 notify-send() { echo notified; }
-sudo() { "$@"; }
+sudo() {
+    if [[ $* == '/usr/local/bin/furros-update --repair-arch-mirrors' ]]; then
+        UID_FIXTURE=0 repair_arch_mirrors
+    else
+        "$@"
+    fi
+}
 id() { echo "$UID_FIXTURE"; }
 pacman() {
     case "$1" in
         -Syu)
             echo "transaction $*"
+            if [[ -f arch-mirrorlist ]]; then cat arch-mirrorlist; fi
             if [[ -n "$PACMAN_ERROR" ]]; then printf '%s\n' "$PACMAN_ERROR" >&2; fi
             return "$PACMAN_RESULT" ;;
         -Qq) [[ $INSTALLED == *" $2 "* ]] ;;
@@ -55,12 +62,13 @@ pacdiff() {
 
 
 class UpdateTests(unittest.TestCase):
-    def invoke(self, option=None, *, trusted=None, revoked=REVOKED, live=False, **env):
+    def invoke(self, option=None, *, trusted=None, revoked=REVOKED, live=False, mirrorlist=None, **env):
         script = UPDATE.read_text(encoding="utf-8")
         for absolute, fixture in {
             "/usr/share/pacman/keyrings/furros-trusted": "trusted",
             "/usr/share/furros/revoked-signers": "revoked",
             "/run/archiso": "archiso",
+            "/etc/pacman.d/mirrorlist": "arch-mirrorlist",
         }.items():
             script = script.replace(absolute, fixture)
         settings = dict(
@@ -79,6 +87,8 @@ class UpdateTests(unittest.TestCase):
                 (fixture / "trusted").write_bytes(trusted.encode())
             if revoked is not None:
                 (fixture / "revoked").write_bytes((revoked + "\n").encode())
+            if mirrorlist is not None:
+                (fixture / "arch-mirrorlist").write_text(mirrorlist, encoding="utf-8", newline="\n")
             return subprocess.run(
                 ["bash", "--noprofile", "--norc", "-s", "--", *([] if option is None else [option])],
                 text=True, encoding="utf-8", capture_output=True, timeout=10,
@@ -130,17 +140,42 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(self.invoke("--notify", RESULT=2).stdout, "")
         self.assertEqual(self.invoke("--notify", PACKAGES="a 1 -> 2").stdout, "notified\n")
 
-    def test_transaction_failure_stops_other_sources(self):
+    def test_transaction_failure_continues_independent_steps_and_preserves_exit_code(self):
         for error in ("database is locked", "not enough free disk space", "invalid signature", "mirror timed out"):
             with self.subTest(error=error):
-                run = self.invoke(PACMAN_RESULT=37, PACMAN_ERROR=error)
+                run = self.invoke(PACMAN_RESULT=37, PACMAN_ERROR=error, FLATPAK_RESULT=4, PACNEW="/etc/test.pacnew")
                 self.assertEqual(run.returncode, 37)
                 self.assertIn("transaction", run.stdout)
                 self.assertIn(error, run.stderr)
                 self.assertIn("System update failed", run.stderr)
                 self.assertNotIn("aur\n", run.stdout)
-                self.assertNotIn("flatpak update\n", run.stdout)
+                self.assertIn("flatpak update\n", run.stdout)
+                self.assertIn("/etc/test.pacnew", run.stdout)
                 self.assertNotIn("finished", run.stdout)
+
+    def test_system_interrupt_stops_independent_steps(self):
+        run = self.invoke(PACMAN_RESULT=130, PACNEW="/etc/test.pacnew")
+        self.assertEqual(run.returncode, 130)
+        self.assertNotIn("flatpak update", run.stdout)
+        self.assertNotIn("/etc/test.pacnew", run.stdout)
+
+    def test_legacy_arch_mirror_gets_two_fallbacks_before_pacman(self):
+        geo = "Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n"
+        fastly = "Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch\n"
+        edge = "Server = https://mirrors.edge.kernel.org/archlinux/$repo/os/$arch\n"
+        for uid in (0, 1000):
+            with self.subTest(uid=uid):
+                run = self.invoke(UID_FIXTURE=uid, mirrorlist="# Arch Linux\n" + geo)
+                self.assertEqual(run.returncode, 0)
+                entries = [line for line in run.stdout.splitlines(keepends=True) if line.startswith("Server")]
+                self.assertEqual(entries, [fastly, geo, edge])
+        custom = "Server = https://archive.archlinux.org/repos/2026/12/01/$repo/os/$arch\n"
+        for original in (custom, geo + custom, fastly + geo + edge):
+            with self.subTest(original=original):
+                run = self.invoke(UID_FIXTURE=0, mirrorlist=original)
+                self.assertEqual(run.returncode, 0)
+                entries = [line for line in run.stdout.splitlines(keepends=True) if line.startswith("Server")]
+                self.assertEqual(entries, original.splitlines(keepends=True))
 
     def test_branding_without_furros_repository_reports_limited_update(self):
         run = self.invoke(INSTALLED=" furros-branding ")

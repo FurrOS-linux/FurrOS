@@ -21,6 +21,9 @@ msgstr "Устанавливаю недостающие компоненты ж�
 msgid "System update failed. Read the pacman output before retrying."
 msgstr "Системное обновление завершилось с ошибкой. Проверьте вывод pacman перед повторной попыткой."
 
+msgid "Could not add Arch mirror fallbacks."
+msgstr "Не удалось добавить резервные зеркала Arch."
+
 msgid "Updating AUR packages…"
 msgstr "Обновляю пакеты AUR…"
 

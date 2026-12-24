@@ -3,6 +3,7 @@
 set -euo pipefail
 export TEXTDOMAIN=furros-update
 export TEXTDOMAINDIR=/usr/share/locale
+arch_mirrorlist=/etc/pacman.d/mirrorlist
 
 error() {
     gettext "$1" >&2
@@ -75,6 +76,31 @@ require_boot_mounts() {
     done
 }
 
+stock_geo_only() {
+    [[ -f $arch_mirrorlist && ! -L $arch_mirrorlist ]] &&
+        awk '
+            { sub(/#.*/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, "") }
+            /^$/ { next }
+            /^Server[[:space:]]*=[[:space:]]*https:\/\/geo\.mirror\.pkgbuild\.com\/\$repo\/os\/\$arch$/ { geo++; next }
+            { other++ }
+            END { exit !(geo == 1 && !other) }
+        ' "$arch_mirrorlist"
+}
+
+repair_arch_mirrors() (
+    [[ $(id -u) == 0 ]] || return 1
+    stock_geo_only || return 0
+    stage=$(mktemp "${arch_mirrorlist}.furros.XXXXXXXX") || return
+    trap 'rm -f -- "$stage"' EXIT
+    {
+        printf '%s\n' 'Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch'
+        cat -- "$arch_mirrorlist"
+        printf '\n%s\n' 'Server = https://mirrors.edge.kernel.org/archlinux/$repo/os/$arch'
+    } > "$stage" && chmod --reference="$arch_mirrorlist" "$stage" || return
+    stock_geo_only || return 0
+    mv -fT -- "$stage" "$arch_mirrorlist"
+)
+
 case ${1:-} in
     --check|--notify)
         read_configuration
@@ -99,6 +125,7 @@ case ${1:-} in
         gettext -- "--check counts pacman updates only. A full update also runs yay and Flatpak when installed."
         printf "\n"
         exit 0 ;;
+    --repair-arch-mirrors) repair_arch_mirrors; exit ;;
     "") ;;
     *) printf "%s\n" "furros-update [--check | --notify | --help]" >&2; exit 2 ;;
 esac
@@ -147,13 +174,6 @@ uid=$(id -u)
 pacman_cmd=(pacman)
 if (( uid != 0 )); then pacman_cmd=(sudo pacman); fi
 
-printf "%s\n" "$(gettext "Updating system packages…")"
-"${pacman_cmd[@]}" -Syu "${repair[@]}" || {
-    status=$?
-    error "System update failed. Read the pacman output before retrying."
-    exit "$status"
-}
-
 post_status=0
 post_failure() {
     local status=$1
@@ -163,7 +183,23 @@ post_failure() {
     if (( post_status == 0 )); then post_status=$status; fi
 }
 
-if command -v yay >/dev/null; then
+if stock_geo_only; then
+    if (( uid == 0 )); then
+        repair_arch_mirrors || post_failure "$?" "Could not add Arch mirror fallbacks."
+    else
+        sudo /usr/local/bin/furros-update --repair-arch-mirrors ||
+            post_failure "$?" "Could not add Arch mirror fallbacks."
+    fi
+fi
+
+printf "%s\n" "$(gettext "Updating system packages…")"
+system_status=0
+"${pacman_cmd[@]}" -Syu "${repair[@]}" || system_status=$?
+if (( system_status != 0 )); then
+    post_failure "$system_status" "System update failed. Read the pacman output before retrying."
+fi
+
+if (( system_status == 0 )) && command -v yay >/dev/null; then
     if (( uid == 0 )); then
         printf '%s\n' "$(gettext "AUR updates require an ordinary user. Run yay -Sua as that user.")"
     else
@@ -186,7 +222,9 @@ if command -v pacdiff >/dev/null; then
         post_failure "$?" "Could not check for new configuration files."
     fi
 fi
-if (( post_status != 0 )); then
+if (( system_status != 0 )); then
+    exit "$system_status"
+elif (( post_status != 0 )); then
     error "System packages were updated. One or more later steps failed."
     exit "$post_status"
 fi
