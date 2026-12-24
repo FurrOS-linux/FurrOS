@@ -118,7 +118,11 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read
+      contents: read
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - name: Download the package from this workflow run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -150,6 +154,17 @@ jobs:
                 > "$RUNNER_TEMP/signed/$basename.sig"
           test -s "$RUNNER_TEMP/signed/$basename.sig"
           cp -- "$package" "$RUNNER_TEMP/signed/"
+      - name: Verify the signature against the FurrOS package key
+        run: |
+          set -euo pipefail
+          export GNUPGHOME="$RUNNER_TEMP/package-verification"
+          install -d -m 0700 "$GNUPGHOME"
+          gpg --batch --import tools/furros-package-signing-public.asc
+          signatures=("$RUNNER_TEMP/signed/"*.sig)
+          test "${#signatures[@]}" -eq 1
+          signature=${signatures[0]}
+          gpg --batch --status-fd 1 --verify "$signature" "${signature%.sig}" |
+            awk '$1=="[GNUPG:]" && $2=="VALIDSIG" && $3=="5F0751FABFB70AB57362FFB4B72F620D0762C85A" {valid=1} END {exit !valid}'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: signed-package
