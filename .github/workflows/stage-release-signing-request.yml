@@ -12,12 +12,14 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   stage:
     if: github.ref == 'refs/heads/main'
+    permissions:
+      # GitHub requires contents: write to read draft releases and their assets.
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
