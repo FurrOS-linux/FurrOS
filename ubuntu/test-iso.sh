@@ -39,6 +39,10 @@ done
 squash="$tmp/casper/filesystem.squashfs"
 unsquashfs -cat "$squash" usr/lib/furros/update-center/center.py |
     cmp - "$src/../src/update-center/center.py"
+unsquashfs -cat "$squash" usr/lib/furros/update-center/release_channel.py |
+    cmp - "$src/../src/update-center/release_channel.py"
+unsquashfs -cat "$squash" usr/local/bin/furros-update |
+    cmp - "$src/overlay/usr/local/bin/furros-update"
 unsquashfs -cat "$squash" usr/share/applications/furros-update-center.desktop |
     cmp - "$src/../src/update-center/furros-update-center.desktop"
 unsquashfs -cat "$squash" usr/share/applications/furros-control-center.desktop |

@@ -408,7 +408,27 @@ export FURROS_GPG_HOME=${FURROS_GPG_HOME:-$WORK/gnupg}
 export GNUPGHOME=$FURROS_GPG_HOME
 mkdir -p "$GNUPGHOME"
 chmod 700 "$GNUPGHOME"
-if [[ -n ${FURROS_EXTERNAL_SIGNER:-} ]]; then
+if [[ -n ${FURROS_PREBUILT_APT_REPO:-} ]]; then
+    [[ -z ${FURROS_EXTERNAL_SIGNER:-}${FURROS_SIGN_KEY:-}${FURROS_ISO_KEY:-} ]]
+    REPO_OUT=$(realpath -e -- "$FURROS_PREBUILT_APT_REPO")
+    python3 -I - "$SRC/tools" "$REPO_OUT" <<'PY'
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from update_feeds import check_names, verify_ubuntu
+
+repo = Path(sys.argv[2])
+check_names("ubuntu", [path.name for path in repo.iterdir()])
+verify_ubuntu(repo)
+PY
+    FURROS_SIGN_KEY=5F0751FABFB70AB57362FFB4B72F620D0762C85A
+    # This signs the CI image for smoke testing. The official package key stays
+    # outside the runner, and all installed packages are authenticated above.
+    gpg --batch --pinentry-mode loopback --passphrase '' \
+        --quick-gen-key "FurrOS ISO Build Verification <community-build@furros.invalid>" ed25519 sign 2y
+    FURROS_ISO_KEY=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
+elif [[ -n ${FURROS_EXTERNAL_SIGNER:-} ]]; then
     # Public certificates only. The signer may bridge to an isolated signing host.
     [[ $FURROS_EXTERNAL_SIGNER = /* && -x $FURROS_EXTERNAL_SIGNER ]]
     [[ ${FURROS_SIGN_KEY:-} =~ ^[A-F0-9]{40}$ && ${FURROS_ISO_KEY:-} =~ ^[A-F0-9]{40}$ ]]
@@ -430,8 +450,10 @@ fi
 export FURROS_SIGN_KEY
 log "Signing key fingerprint: $FURROS_SIGN_KEY"
 
-REPO_OUT=$WORK/apt-repo
-bash "$SRC/ubuntu/build_repo.sh" "$AIR" "$REPO_OUT"
+if [[ -z ${FURROS_PREBUILT_APT_REPO:-} ]]; then
+    REPO_OUT=$WORK/apt-repo
+    bash "$SRC/ubuntu/build_repo.sh" "$AIR" "$REPO_OUT"
+fi
 mkdir -p "$AIR/var/lib/furros/apt-repo" "$AIR/usr/share/keyrings"
 rm -rf "$AIR/usr/share/furros/apt-repo" "$AIR/var/lib/furros/apt-repo"/*
 cp -a "$REPO_OUT"/* "$AIR/var/lib/furros/apt-repo/"
@@ -454,12 +476,15 @@ done
 in_chroot sh -ec 'dpkg -i /var/lib/furros/apt-repo/*.deb'
 rm -f -- "$cache_hook"
 for component in usr/local/bin/furros-control-center usr/lib/furros/update-center/center.py \
+                 usr/local/bin/furros-update usr/lib/furros/update-center/release_channel.py \
                  usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css \
                  usr/share/applications/furros-control-center.desktop usr/share/furros/build-version; do
     in_chroot dpkg-query -S "/$component" | grep -Eq '^furros-branding(:amd64)?: '
 done
 test -x "$AIR/usr/local/bin/furros-control-center"
 test -x "$AIR/usr/lib/furros/update-center/center.py"
+cmp "$AIR/usr/local/bin/furros-update" "$SRC/ubuntu/overlay/usr/local/bin/furros-update"
+cmp "$AIR/usr/lib/furros/update-center/release_channel.py" "$SRC/src/update-center/release_channel.py"
 # Record installed package manifest and verify dpkg consistency before cleaning APT cache
 audit=$(in_chroot dpkg --audit)
 [[ -z $audit ]] || { echo "$audit" >&2; exit 1; }

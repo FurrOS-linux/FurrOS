@@ -9,6 +9,11 @@ on:
       - '.github/workflows/downloader.yml'
   pull_request:
   workflow_dispatch:
+    inputs:
+      refresh_repository:
+        description: Build the Ubuntu image with the refreshed signed APT repository
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,7 +47,7 @@ jobs:
             bash -n "$script"
           done
           bash ubuntu/test-update.sh
-      - name: Build with a disposable signing key
+      - name: Build the Ubuntu image
         run: |
           set -euo pipefail
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
@@ -53,9 +58,16 @@ jobs:
             sudo rm -rf -- /usr/local/lib/android
           fi
           df -h "$RUNNER_TEMP"
+          repository=()
+          if [[ '${{ inputs.refresh_repository }}' == true ]]; then
+            python3 tools/arch_build_inputs.py ubuntu "$RUNNER_TEMP/iso-refresh-apt" --refresh
+            repository=(--mount "type=bind,source=$RUNNER_TEMP/iso-refresh-apt,target=/iso-refresh-apt,readonly"
+                        --env FURROS_PREBUILT_APT_REPO=/iso-refresh-apt)
+          fi
           docker run --rm --privileged --platform linux/amd64 \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
             --mount "type=bind,source=$RUNNER_TEMP/ubuntu-work,target=/work" \
+            "${repository[@]}" \
             --env SOURCE_DATE_EPOCH --env FURROS_WORK=/work "$UBUNTU_IMAGE" bash -euo pipefail -c '
               apt-get update
               apt-get install -y --no-install-recommends \

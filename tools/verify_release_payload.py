@@ -35,6 +35,7 @@ CENTER_SOURCES = {
     "usr/lib/furros/snapshot-before-upgrade": "profile/airootfs/usr/lib/furros/snapshot-before-upgrade",
 }
 CENTER_FILES = (CENTER_EXE, *CENTER_SOURCES)
+RELEASE_CHANNEL = "usr/lib/furros/update-center/release_channel.py"
 LIVE_PROGRAMS = (
     CENTER_EXE, "usr/lib/furros/update-center/center.py", "usr/lib/furros/snapshot-before-upgrade",
     "usr/local/bin/furros-brand", "usr/local/bin/furros-update", "usr/local/bin/furros-installer",
@@ -231,7 +232,11 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
     if declared_version != expected_repository:
         raise ValueError(f"Repository pin {declared_version} differs from expected {expected_repository}")
     added = (*CENTER_FILES, GERMAN) if managed_center(version) else ()
-    live_paths = (*BRANDING_FILES, *LOCALES, *added)
+    channel = (RELEASE_CHANNEL,) if (
+        (root / RELEASE_CHANNEL).exists()
+        or against_checkout and (checkout / "src/update-center/release_channel.py").is_file()
+    ) else ()
+    live_paths = (*BRANDING_FILES, *LOCALES, *added, *channel)
     live = {name: read_nonempty(root / name) for name in live_paths}
     if CENTER_EXE in live:
         if not live[CENTER_EXE].startswith(b"\x7fELF\x02\x01") or live[CENTER_EXE][18:20] != b"\x3e\x00":
@@ -241,6 +246,18 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
                 raise ValueError(f"Missing executable mode on {name}")
     if against_checkout:
         verify_checkout(live, checkout)
+        if channel and live[RELEASE_CHANNEL] != read_nonempty(
+            checkout / "src/update-center/release_channel.py"
+        ).replace(b"\r\n", b"\n"):
+            raise ValueError("The Live updater channel selector differs from the release checkout")
+        mirror_path = Path("etc/pacman.d/mirrorlist")
+        source_mirrors = checkout / "profile/airootfs" / mirror_path
+        if source_mirrors.is_file() and not set(source_mirrors.read_bytes().splitlines()) <= set(
+            read_nonempty(root / mirror_path).splitlines()
+        ):
+            raise ValueError("The Live Arch mirrorlist is missing the configured fallback mirrors")
+    if channel and not (root / RELEASE_CHANNEL).stat().st_mode & 0o111:
+        raise ValueError("The Live updater channel selector is not executable")
     report = {
         "live_version": image_version,
         "repository_version": declared_version,

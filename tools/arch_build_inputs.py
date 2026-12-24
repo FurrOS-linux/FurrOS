@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import tarfile
 import tempfile
@@ -14,6 +15,8 @@ import time
 import update_feeds as feeds
 
 DRIVERS = ("nvidia-580xx-utils", "lib32-nvidia-580xx-utils", "nvidia-580xx-dkms")
+REFRESH = Path(__file__).with_name("iso-refresh-inputs.json")
+INDEXES = {"furros.db", "furros.db.sig", "furros.files", "furros.files.sig"}
 
 
 def drivers(index):
@@ -193,10 +196,51 @@ def prepare(edition, destination, cache=None):
         stage.rename(destination)
 
 
+def prepare_refresh(edition, destination):
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    tag = feeds.channel.preview_tag()
+    pins = json.loads(REFRESH.read_bytes())
+    if pins.get("tag") != tag or set(pins) != {"tag", "lite", "offline", "ubuntu"}:
+        raise ValueError("Invalid refreshed ISO input manifest")
+    expected = pins[edition]
+    required = feeds.APT if edition == "ubuntu" else feeds.PACMAN
+    if not required <= expected.keys():
+        raise ValueError("Incomplete refreshed ISO package repository")
+    if edition == "ubuntu":
+        feeds.check_names("ubuntu", expected)
+    if edition == "offline":
+        feeds.check_names("arch", expected)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        stage = Path(tmp) / "packages"
+        stage.mkdir()
+
+        def acquire(item):
+            name, digest = item
+            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,159}", name):
+                raise ValueError(f"Invalid ISO input filename: {name}")
+            if not re.fullmatch(r"[a-f0-9]{64}", digest):
+                raise ValueError(f"Invalid ISO input checksum: {name}")
+            asset = f"iso-{edition}-{name}" if name in INDEXES else name
+            fetch(asset, digest, [f"{feeds.channel.RELEASES}/{tag}/{asset}"], stage / name, None)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(acquire, expected.items()))
+        stage.rename(destination)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("edition", choices=["lite", "offline", "drivers"])
+    parser.add_argument("edition", choices=["lite", "offline", "drivers", "ubuntu"])
     parser.add_argument("destination", type=Path)
     parser.add_argument("--cache", type=Path, help="Use only locally staged files")
+    parser.add_argument("--refresh", action="store_true", help="Use the separately pinned, signed rebuilt ISO inputs")
     args = parser.parse_args()
-    prepare(args.edition, args.destination, args.cache)
+    if args.refresh:
+        if args.edition == "drivers" or args.cache is not None:
+            parser.error("--refresh expects lite, offline or ubuntu without --cache")
+        prepare_refresh(args.edition, args.destination)
+    elif args.edition == "ubuntu":
+        parser.error("ubuntu requires --refresh")
+    else:
+        prepare(args.edition, args.destination, args.cache)
