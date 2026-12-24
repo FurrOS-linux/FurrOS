@@ -65,11 +65,25 @@ require_boot_mounts() {
     for path in /boot /boot/efi /efi; do
         [[ $'\n'$targets$'\n' == *$'\n'"$path"$'\n'* ]] || continue
         expected=$(findmnt -rn --fstab --evaluate --mountpoint "$path" -o SOURCE) || expected=
-        actual=$(findmnt -rn --nofsroot --mountpoint "$path" -o SOURCE) || actual=
-        if ! mountpoint -q "$path" || [[ -z $expected || -z $actual || $expected == *$'\n'* || $actual == *$'\n'* ]] ||
-            [[ $expected != "$actual" && ! $expected -ef $actual ]]; then
-            error "Mount the boot filesystem listed in fstab before updating."
+        if [[ $expected != /dev/* || $expected == *$'\n'* ]]; then
+            error "Could not resolve a single boot device from fstab."
             printf '%s\n' "$path" >&2
+            exit 1
+        fi
+        if ! mountpoint -q "$path"; then
+            local mount_cmd=(mount)
+            if (( $(id -u) != 0 )); then mount_cmd=(sudo mount); fi
+            if ! "${mount_cmd[@]}" -- "$path"; then
+                error "Could not mount the boot filesystem from fstab."
+                printf '%s\n' "$path" >&2
+                exit 1
+            fi
+        fi
+        actual=$(findmnt -rn --nofsroot --mountpoint "$path" -o SOURCE) || actual=
+        if ! mountpoint -q "$path" || [[ -z $actual || $actual == *$'\n'* ]] ||
+            [[ $expected != "$actual" && ! $expected -ef $actual ]]; then
+            error "The mounted boot device does not match fstab."
+            printf '%s: %s != %s\n' "$path" "$actual" "$expected" >&2
             exit 1
         fi
     done
