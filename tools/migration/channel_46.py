@@ -19,6 +19,7 @@ BASE_PACKAGES = {"furros-" + n for n in "academy branding drivers keyring mirror
 SIGNER = "5F0751FABFB70AB57362FFB4B72F620D0762C85A"
 HOSTS = ("furros.xyz", "furros.ru", "furros.online")
 RELEASES = "https://github.com/FurrOS-linux/FurrOS/releases/download"
+OLD_42_SOURCE = "https://github.com/alexmoondev/FurrOS/releases/download/x86_64-beta.4.2-test"
 UPDATER = "/usr/local/bin/furros-update"
 BRAND = Path("/usr/share/furros/build-version")
 OS_RELEASE = Path("/etc/os-release")
@@ -127,7 +128,8 @@ def validate_arch(raw, servers, policy):
         allowed.update(urls("arch", v))
     actual = [line.strip() for line in raw.decode().splitlines()
               if line.strip() and not line.lstrip().startswith("#")]
-    require(servers and set(servers) <= allowed and actual == ["Server = " + s for s in servers],
+    known = servers == [OLD_42_SOURCE] or bool(servers and set(servers) <= allowed)
+    require(known and actual == ["Server = " + s for s in servers],
             "Нестандартные источники FurrOS. Список зеркал оставлен без изменений.")
     require(not set(servers).intersection(urls("arch")) or set(servers) <= set(urls("arch")),
             "В одном списке смешаны разные версии FurrOS. Проверьте конфигурацию pacman.")

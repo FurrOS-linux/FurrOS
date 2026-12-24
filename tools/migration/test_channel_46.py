@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 import hashlib
 from pathlib import Path
 import tempfile
@@ -143,6 +144,22 @@ class ReleaseChannel(unittest.TestCase):
                         ["https://furros.ru/repo/x86_64", ch.urls("arch")[0]]):
             with self.assertRaises(RuntimeError):
                 ch.validate_arch(ch.source_bytes("arch", servers), servers, ch.POLICY)
+
+    def test_old_42_github_source_is_accepted_only_on_its_own(self):
+        source = "https://github.com/alexmoondev/FurrOS/releases/download/x86_64-beta.4.2-test"
+        servers = [source]
+        raw = ch.source_bytes("arch", servers)
+        ch.validate_arch(raw, servers, ch.POLICY)
+        with self.assertRaises(RuntimeError):
+            ch.validate_arch(raw, servers, ch.POLICY - {"DatabaseRequired"})
+        for invalid in ([source + "-other"], [source, "https://furros.ru/repo/x86_64"]):
+            with self.assertRaises(RuntimeError):
+                ch.validate_arch(ch.source_bytes("arch", invalid), invalid, ch.POLICY)
+        with patch.object(ch, "verify_repository") as verify, \
+                patch.object(ch.tempfile, "TemporaryDirectory", return_value=nullcontext("/var/tmp/test")):
+            target = ch.urls("arch")[0]
+            self.assertEqual(ch.reachable("arch", servers), target)
+            self.assertEqual(verify.call_args.args[:2], ("arch", target))
 
     def test_pin_switch_backup_restore_and_concurrent_edit(self):
         with tempfile.TemporaryDirectory() as tmp:
