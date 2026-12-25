@@ -9,7 +9,7 @@ import furros_dl_core as core
 R4_VERSION = "1.0-beta.4.3.2.1"
 PREVIEW_VERSION = "1.0-beta.4.6"
 DUAL_BASE_VERSIONS = {"1.0-beta.4.5", PREVIEW_VERSION}
-PREVIEW_TAG = "v" + PREVIEW_VERSION + "-rc2"
+PREVIEW_TAG = "v" + PREVIEW_VERSION + "-rc4"
 R4_SHA256 = "e317c3ecc1117bbcdd4782b70897b13bded7d6b46936ce5e3659ed2c877751bc"
 
 

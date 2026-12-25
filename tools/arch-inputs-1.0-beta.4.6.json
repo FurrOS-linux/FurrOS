@@ -1,18 +1,18 @@
 {
-  "tag": "v1.0-beta.4.6-rc2",
-  "rust_source_prefix": "/var/tmp/furros-build.Q9v9mCrC/rust",
   "archive_sizes": {
-    "arch-lite-4.6-rc2.tar": 30545920,
-    "arch-offline-4.6-rc2.tar": 574904320
+    "arch-lite-4.6-rc4.tar": 33484800,
+    "arch-offline-4.6-rc4.tar": 577843200
   },
   "archives": {
-    "arch-lite-4.6-rc2.tar": "ea2283776154f1bbe2bbbacd85b67a8b947d7338c1d49f4c463eb8b693b0e08b",
-    "arch-offline-4.6-rc2.tar": "41c92176a14e57399e1e00440f41b99ca25ebdb672f77175849f8831aed36b46"
+    "arch-lite-4.6-rc4.tar": "c423f88f54d4371a8e395047f35d9a5b5d7582b685315389d5b803879706f0f1",
+    "arch-offline-4.6-rc4.tar": "bcce4757daf367bc5b3f759284384d65678437593bb6e1a8c32f388ce7f1687b"
   },
   "lite_indexes": {
-    "furros.db": "67074156153b1ba16e58c88c344bf11da4e304f0c7219f713fd819f4a63cdd1c",
-    "furros.db.sig": "eceb7b9ec9eb55dc2b4c20a1b407f2b321b1ccfe8e63eb072be33e857f1b345b",
-    "furros.files": "9e6d6d5dca33a1b18870f1b335ef233c33235e55b42c0342e24c96b4dbe984c8",
-    "furros.files.sig": "adb35bbdde30935d44a076b9b95a52b37e4fa55ea26f044bdaa18c094d188b0b"
-  }
+    "furros.db": "551962f9ad29c465df88a5cdd4ce143dc3c65645affd5444c24495e87d97e892",
+    "furros.db.sig": "d9b532fdc997fcb6261a2a38e3daaac8d76f72e86dcb8dae7d9954d8e893364f",
+    "furros.files": "402b480fef74cad9fecc1dff201b2c2660688b804a7572e7813e7c0126bd05a5",
+    "furros.files.sig": "4601372d084284691e4bd6f4798c4ca67c62d13b6e4fd9f194c029828fb55ff9"
+  },
+  "tag": "v1.0-beta.4.6-rc4",
+  "rust_source_prefix": "/var/tmp/furros-build.Q9v9mCrC/rust"
 }
