@@ -10,6 +10,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      draft_apt_sha256:
+        description: SHA-256 of the signed Ubuntu Release file in the RC4 draft
+        type: string
+        default: ''
       refresh_repository:
         description: Build the Ubuntu image with the refreshed signed APT repository
         type: boolean
@@ -47,6 +51,31 @@ jobs:
             bash -n "$script"
           done
           bash ubuntu/test-update.sh
+      - name: Fetch and verify the RC4 draft APT repository
+        if: inputs.draft_apt_sha256 != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA256: ${{ inputs.draft_apt_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$RELEASE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          dir="$RUNNER_TEMP/iso-refresh-apt"
+          gh release download v1.0-beta.4.6-rc4 --repo "$GITHUB_REPOSITORY" --dir "$dir" \
+            --pattern 'furros-*.deb' --pattern 'furrboot_*.deb' \
+            --pattern Packages --pattern Packages.gz --pattern Release --pattern Release.gpg \
+            --pattern InRelease --pattern furros-archive-keyring.gpg
+          printf '%s  %s\n' "$RELEASE_SHA256" "$dir/Release" | sha256sum --check
+          PYTHONPATH=tools python3 - "$dir" <<'PY'
+          import sys
+          from pathlib import Path
+
+          import update_feeds
+
+          root = Path(sys.argv[1])
+          update_feeds.check_names("ubuntu", [p.name for p in root.iterdir()])
+          update_feeds.verify_ubuntu(root)
+          PY
       - name: Build the Ubuntu image
         run: |
           set -euo pipefail
@@ -59,8 +88,10 @@ jobs:
           fi
           df -h "$RUNNER_TEMP"
           repository=()
-          if [[ '${{ inputs.refresh_repository }}' == true ]]; then
+          if [[ '${{ inputs.refresh_repository }}' == true && ! -d "$RUNNER_TEMP/iso-refresh-apt" ]]; then
             python3 tools/arch_build_inputs.py ubuntu "$RUNNER_TEMP/iso-refresh-apt" --refresh
+          fi
+          if [[ -d "$RUNNER_TEMP/iso-refresh-apt" ]]; then
             repository=(--mount "type=bind,source=$RUNNER_TEMP/iso-refresh-apt,target=/iso-refresh-apt,readonly"
                         --env FURROS_PREBUILT_APT_REPO=/iso-refresh-apt)
           fi
