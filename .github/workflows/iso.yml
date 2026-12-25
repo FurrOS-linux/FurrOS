@@ -111,6 +111,9 @@ jobs:
             --env "PREVIEW_TAG=$(cat tools/migration/preview-tag)" "$image" bash /check.sh --disposable-container "${chain[@]}"
 
   iso:
+    permissions:
+      # GitHub requires push access to download assets from a draft release.
+      contents: write
     needs: [tests, windows-downloader, package-transitions]
     runs-on: ubuntu-24.04
     timeout-minutes: 350

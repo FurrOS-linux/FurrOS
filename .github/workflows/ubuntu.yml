@@ -36,6 +36,9 @@ jobs:
 
   iso:
     name: Ubuntu development ISO
+    permissions:
+      # GitHub requires push access to download assets from a draft release.
+      contents: write
     needs: migration
     runs-on: ubuntu-24.04
     timeout-minutes: 180
