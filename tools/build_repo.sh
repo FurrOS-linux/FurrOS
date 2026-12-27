@@ -16,6 +16,19 @@ tool_dir=$(dirname "$(realpath "$0")")
 AIR=$(realpath "$1")
 OUT=$(realpath -m "$2")
 public_certificate=${3:-}
+wallpaper_players=()
+if [[ -z $only ]]; then
+    : "${FURROS_WALLPAPER_PLAYERS_DIR:?Set the directory with the three rebuilt wallpaper player packages}"
+    for player in plasma6-wallpapers-smart-video-wallpaper-reborn mpvpaper xwinwrap-git; do
+        archives=("$FURROS_WALLPAPER_PLAYERS_DIR"/"$player"-[0-9r]*.pkg.tar.zst)
+        if [[ ${#archives[@]} -ne 1 || ! -f ${archives[0]} ]]; then
+            echo "Expected one rebuilt package for $player" >&2
+            exit 1
+        fi
+        [[ $(pacman -Qqp -- "${archives[0]}") == "$player" ]] || exit 1
+        wallpaper_players+=("${archives[0]}")
+    done
+fi
 keyring_revoked=$AIR/usr/share/furros/revoked-signers
 : "${SOURCE_DATE_EPOCH:?Set the build epoch}"
 [[ $SOURCE_DATE_EPOCH =~ ^[0-9]+$ ]] || { echo 'Invalid SOURCE_DATE_EPOCH' >&2; exit 1; }
@@ -282,17 +295,7 @@ if [[ -n ${FURROS_NVIDIA_580_DIR:-} ]]; then
         install -m 0644 "${archives[0]}" "$OUT/"
     done
 fi
-if [[ -n ${FURROS_WALLPAPER_PLAYERS_DIR:-} ]]; then
-    for player in plasma6-wallpapers-smart-video-wallpaper-reborn mpvpaper xwinwrap-git; do
-        archives=("$FURROS_WALLPAPER_PLAYERS_DIR"/"$player"-[0-9r]*.pkg.tar.zst)
-        if [[ ${#archives[@]} -ne 1 || ! -f ${archives[0]} ]]; then
-            echo "Expected one rebuilt package for $player" >&2
-            exit 1
-        fi
-        [[ $(pacman -Qqp -- "${archives[0]}") == "$player" ]] || exit 1
-        install -m 0644 "${archives[0]}" "$OUT/"
-    done
-fi
+install -m 0644 -- "${wallpaper_players[@]}" "$OUT/"
 verify_revisions
 if [[ -n $public_certificate ]]; then
     printf 'Unsigned packages ready at %s\n' "$OUT"

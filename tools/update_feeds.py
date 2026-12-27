@@ -20,6 +20,7 @@ ARCH_INPUTS = HERE / f"arch-inputs-{channel.TARGET}.json"
 BASE = {"furros-" + module for module in
         ("branding", "academy", "wallpapers", "keyring", "staya", "drivers")} | {"furrboot"}
 ARCH = BASE | {"furros-mirrorlist", "nvidia-580xx-utils", "lib32-nvidia-580xx-utils", "nvidia-580xx-dkms"}
+WALLPAPER_PLAYERS = {"plasma6-wallpapers-smart-video-wallpaper-reborn", "mpvpaper", "xwinwrap-git"}
 PACMAN = {"furros.db", "furros.db.sig", "furros.files", "furros.files.sig", "furros.gpg", "furros.fingerprint"}
 APT = {"InRelease", "Release", "Release.gpg", "Packages", "Packages.gz", "furros-archive-keyring.gpg"}
 
@@ -34,7 +35,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def check_names(base, names):
+def check_names(base, names, *, require_wallpaper_players=False):
     names = set(names)
     if base == "arch":
         packages = {n for n in names if n.endswith(".pkg.tar.zst")}
@@ -42,9 +43,11 @@ def check_names(base, names):
                 "Unexpected pacman file or missing detached signature")
         # Inspect the package metadata separately. These checks also run in
         # the publishing job before it accepts names from the checkout.
-        matches = [re.fullmatch(r"([a-z0-9-]+)-[0-9][0-9a-z.]*-[0-9]+-(?:any|x86_64)\.pkg\.tar\.zst", n)
+        matches = [re.fullmatch(r"([a-z0-9-]+)-r?[0-9][0-9a-z.]*-[0-9]+-(?:any|x86_64)\.pkg\.tar\.zst", n)
                    for n in packages]
-        required = ARCH
+        # Existing pinned inputs can predate the wallpaper packages.
+        player_present = any(match and match[1] in WALLPAPER_PLAYERS for match in matches)
+        required = ARCH | WALLPAPER_PLAYERS if require_wallpaper_players or player_present else ARCH
     elif base == "ubuntu":
         packages = {n for n in names if n.endswith(".deb")}
         require(names == APT | packages, "Unexpected APT file or incomplete index")
@@ -166,7 +169,7 @@ def stage(arch, ubuntu, destination):
         output = Path(tmp) / "stage"
         for base, source, check in (("arch", arch, verify_arch), ("ubuntu", ubuntu, verify_ubuntu)):
             files = sorted(source.iterdir())
-            check_names(base, [p.name for p in files])
+            check_names(base, [p.name for p in files], require_wallpaper_players=True)
             require(all(p.is_file() and not p.is_symlink() and p.stat().st_size for p in files),
                     "Only regular, nonempty files can be staged")
             directory = (output / "repo" / channel.TARGET / ("x86_64" if base == "arch" else "apt/amd64"))

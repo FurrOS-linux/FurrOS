@@ -71,7 +71,7 @@ python -m pip install --only-binary=:all: -r src/downloader/requirements-build.t
 
 Для видеообоев задайте сборщику `FURROS_WALLPAPERS_DIR` с разрешёнными для распространения парами `anim-*.mp4` и `anim-*.png`. В ISO попадут кадры и манифест с размером и SHA‑256 каждого видео. Для выпуска положите те же MP4 с исходными именами в GitHub Release `v<версия>` и в каталог `/downloads/wallpapers/v<версия>` на зеркалах `furros.xyz`, `furros.online` и `furros.ru`. Другой набор базовых HTTPS-адресов можно задать в `FURROS_WALLPAPER_MIRRORS` через пробел. Установщик скачивает выбранный ролик и при ошибке сохраняет кадр.
 
-Для установки проигрывателей с ISO укажите `FURROS_WALLPAPER_PLAYERS_DIR` при сборке со встроенным подписанным репозиторием. В этом каталоге должны лежать заново собранные пакеты `mpvpaper`, `xwinwrap-git` и `plasma6-wallpapers-smart-video-wallpaper-reborn`. При подготовке пакетов и финального ISO передайте один комплект обоев и один список зеркал.
+Для сборки полного подписанного репозитория Arch задайте `FURROS_WALLPAPER_PLAYERS_DIR` абсолютным путём к каталогу проигрывателей живых обоев. В этом каталоге должны лежать заново собранные пакеты `mpvpaper`, `xwinwrap-git` и `plasma6-wallpapers-smart-video-wallpaper-reborn`. При подготовке пакетов и финального ISO передайте один комплект обоев и один список зеркал.
 
 Комплект NVIDIA 580xx можно собрать на Arch x86_64 обычным пользователем с установленными `base-devel` и `git`:
 

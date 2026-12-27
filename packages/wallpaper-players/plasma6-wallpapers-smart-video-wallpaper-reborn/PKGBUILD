@@ -15,7 +15,8 @@ source=("$_project-$pkgver.tar.gz::https://codeload.github.com/luisbocanegra/$_p
 sha256sums=('6824225dcb3f3b04937273382ce893e0dac3fd91f5d24845825c9986e55efd05')
 
 build() {
-    cmake -S "$_project-$_commit" -B build -G Ninja +        -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr
+    cmake -S "$_project-$_commit" -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr
     cmake --build build
 }
 

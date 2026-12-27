@@ -35,6 +35,19 @@ class NativeUpdates(unittest.TestCase):
         self.assertEqual(assets["furros.db.sig"], "sha256:" + "a" * 64)
         self.assertEqual(self.tag, feeds.channel.urls("ubuntu")[-1].split("/")[-1])
 
+    def test_new_arch_feed_requires_all_wallpaper_players(self):
+        names = set(self.data["arch"])
+        with self.assertRaisesRegex(ValueError, "Unexpected arch package set"):
+            feeds.check_names("arch", names, require_wallpaper_players=True)
+        for filename in ("plasma6-wallpapers-smart-video-wallpaper-reborn-2.16.0-2-x86_64.pkg.tar.zst",
+                         "mpvpaper-1.9-2-x86_64.pkg.tar.zst",
+                         "xwinwrap-git-r20.539fc47-2-x86_64.pkg.tar.zst"):
+            names.update((filename, filename + ".sig"))
+        feeds.check_names("arch", names, require_wallpaper_players=True)
+        names.difference_update((filename, filename + ".sig"))
+        with self.assertRaisesRegex(ValueError, "Unexpected arch package set"):
+            feeds.check_names("arch", names)
+
     def test_reject_incomplete_or_cross_channel_publication(self):
         for base in ["arch", "ubuntu"]:
             for name in self.data[base]:
