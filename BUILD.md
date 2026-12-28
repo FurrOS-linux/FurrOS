@@ -6,11 +6,15 @@
 
 ```bash
 sudo pacman -Syu --needed archiso base-devel gnupg python gettext git rust python-fonttools libisoburn squashfs-tools \
-  curl bc binutils cpio glibc libelf libgcc openssl pahole perl rust-bindgen rust-src tar xxhash xz zlib zstd
+  curl bc binutils cpio glibc libelf libgcc openssl pahole perl rust-bindgen rust-src tar xxhash xz zlib zstd \
+  libx11 libxext libglvnd libxcursor libxxf86vm libxft libxinerama libxi \
+  libxmu libxrandr libxtst libxrender libxpresent libxss libxt
 export FURROS_CACHYOS_DIR="$PWD/../cachy-pair"
 bash tools/build_cachyos.sh "$FURROS_CACHYOS_DIR"
 sudo --preserve-env=FURROS_CACHYOS_DIR bash tools/build.sh "$PWD" "$PWD/../out"
 ```
+
+Установите библиотеки X11 и на сервере без графического окружения. При сборке Control Center библиотека `x11-dl` записывает пути из `pkg-config` в исполняемый файл. Для совпадения с подписанным пакетом все пути должны указывать на `/usr/lib`. Сборка проверяет их до запуска Cargo.
 
 Для новых установок Arch 4.7 нужны Linux, Zen, LTS и [CachyOS](kernel/linux-cachyos/). Первые три ядра поступают из одного снимка Arch. Ядро CachyOS и его заголовки соберите один раз от обычного пользователя в новый каталог на диске с местом под распаковку и компиляцию исходников. Запуск `bash tools/build_cachyos.sh --verify-source` отдельно проверяет исходники и подпись. Каталог кэша можно задать через `FURROS_CACHYOS_SOURCES`.
 

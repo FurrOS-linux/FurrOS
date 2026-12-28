@@ -87,6 +87,14 @@ if [[ $STAGE_PACKAGES == 0 && -z ${FURROS_SIGNED_REPO_DIR:-} ]]; then
     export FURROS_CACHYOS_DIR="${FURROS_CACHYOS_DIR:-$SRC/kernel/linux-cachyos}"
     python3 -I "$SRC/tools/cachyos_packages.py" "$FURROS_CACHYOS_DIR"
 fi
+# x11-dl embeds each optional library directory in its generated Rust code.
+# Missing .pc files otherwise silently change the Control Center executable.
+for pc in xext gl xcursor xxf86vm xft xinerama xi x11 x11-xcb xmu xrandr xtst xrender xpresent xscrnsaver xt; do
+    if ! libdir=$(pkg-config --variable=libdir "$pc") || [[ $libdir != /usr/lib ]]; then
+        printf 'Expected /usr/lib from pkg-config for %s. Install the Arch build dependencies in BUILD.md.\n' "$pc" >&2
+        exit 1
+    fi
+done
 umask 022
 mkdir -p -- "$OUT"
 [[ -z $(find "$OUT" -mindepth 1 -maxdepth 1 -print -quit) ]] || { echo 'Choose an empty output directory.' >&2; exit 1; }

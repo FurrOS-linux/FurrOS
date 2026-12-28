@@ -151,6 +151,31 @@ class Inputs(unittest.TestCase):
         self.assertEqual(len(arch.drivers(expected)), 3)
         self.assertEqual(len(expected), 43)
 
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
+    def test_stage_rejects_missing_or_different_x11_library_paths(self):
+        source = self.work / "source"
+        (source / "profile/airootfs").mkdir(parents=True)
+        (source / "VERSION").write_text("1.0-beta.4.7\n", encoding="ascii")
+        probe = self.work / "pkg-config"
+        probe.write_text(
+            '#!/bin/sh\n'
+            '[ "$1" = --variable=libdir ] || exit 2\n'
+            'if [ "$2" != "$MODULE" ]; then echo /usr/lib; exit 0; fi\n'
+            '[ "$DIR" != missing ] || exit 1\n'
+            'echo "$DIR"\n', encoding="ascii")
+        probe.chmod(0o755)
+        output = self.work / "stage"
+        for module, directory in (("x11-xcb", "missing"), ("xpresent", ""), ("xt", "/opt/lib")):
+            with self.subTest(module=module):
+                result = subprocess.run(
+                    ["bash", Path(__file__).with_name("build.sh"), source, output],
+                    env={"PATH": str(self.work) + os.pathsep + os.environ["PATH"],
+                         "FURROS_STAGE_PACKAGES": "1", "MODULE": module, "DIR": directory},
+                    text=True, capture_output=True, timeout=15)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"pkg-config for {module}.", result.stderr)
+                self.assertFalse(output.exists())
+
     @unittest.skipUnless(os.name == "posix" and shutil.which("rustc"), "requires a Linux Rust toolchain")
     def test_rust_source_paths_do_not_depend_on_the_workspace(self):
         prefix = json.loads(arch.feeds.ARCH_INPUTS.read_bytes())["rust_source_prefix"]

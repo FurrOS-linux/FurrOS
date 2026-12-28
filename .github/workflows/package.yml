@@ -99,15 +99,10 @@ jobs:
             --mount "type=bind,source=$RUNNER_TEMP/package,target=/out" \
             --env SOURCE_DATE_EPOCH --env PACKAGE --env EXPECTED --env FURROS_ARCH_SNAPSHOT \
             "$ARCH_IMAGE" bash -euo pipefail -c '
-              printf "Server = https://archive.archlinux.org/repos/%s/\$repo/os/\$arch\n" "$FURROS_ARCH_SNAPSHOT" > /etc/pacman.d/mirrorlist
-              pacman-key --init
-              pacman-key --populate archlinux
-              pacman -Syyuu --needed --noconfirm archiso git gettext python python-fonttools base-devel rust
-              useradd -m builder
               if [[ $PACKAGE == furrboot ]]; then
                 export FURROS_FURRBOOT_EFI=/src/bootloader/furrboot/target/x86_64-unknown-uefi/release/furrboot.efi
               fi
-              FURROS_STAGE_PACKAGES=1 bash /src/tools/build.sh /src /stage
+              bash /src/tools/ci-arch-build.sh package
               extra=()
               case "$PACKAGE" in
                 furros-keyring)

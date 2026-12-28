@@ -5,7 +5,7 @@ set -euo pipefail
 [[ $FURROS_ARCH_SNAPSHOT =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]]
 case "$1" in
     inspect) [[ -d /images && $FURROS_ISO_EDITION =~ ^(lite|offline|both)$ ]] ;;
-    kernel) ;;
+    kernel|package) ;;
     signed|development) [[ -d /packages && $FURROS_ISO_EDITION =~ ^(lite|offline)$ ]] ;;
     *) exit 2 ;;
 esac
@@ -36,8 +36,16 @@ if [[ $1 == kernel ]]; then
     python3 -I /src/tools/cachyos_packages.py /home/builder/kernels --stage /out
     exit 0
 fi
-pacman -Syyuu --needed --noconfirm archiso git gettext python python-fonttools rust base-devel
+# Use the same x11-dl build inputs for standalone packages and Live images.
+pacman -Syyuu --needed --noconfirm archiso git gettext python python-fonttools rust base-devel \
+    libx11 libxext libglvnd libxcursor libxxf86vm libxft libxinerama libxi \
+    libxmu libxrandr libxtst libxrender libxpresent libxss libxt
 case "$1" in
+    package)
+        useradd -m builder
+        FURROS_STAGE_PACKAGES=1 bash /src/tools/build.sh /src /stage
+        exit 0
+        ;;
     signed)
         export FURROS_SIGNED_REPO_DIR=/packages
         export FURROS_REPO_SIGNER=5F0751FABFB70AB57362FFB4B72F620D0762C85A
