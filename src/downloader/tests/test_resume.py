@@ -163,6 +163,42 @@ class BuildEditionTests(unittest.TestCase):
                 self.assertIn("github.com", hosts)
                 self.assertEqual(len(hosts), len(pending))
 
+    def test_stable_mirror_parts_resume_and_fall_back_to_whole_iso(self):
+        image = "furros-1.0-beta.4.7-x86_64.iso"
+        data = bytes(range(100))
+        want = hashlib.sha256(data).hexdigest()
+        self.release.update(tag_name="v1.0-beta.4.7", prerelease=False, draft=False)
+        self.add_parts(image, [41, 59])
+        for a, piece in zip(self.release["assets"], [data[:41], data[41:]]):
+            a["digest"] = "sha256:" + hashlib.sha256(piece).hexdigest()
+            a["browser_download_url"] = f"https://github.com/{core.REPO}/releases/download/v1.0-beta.4.7/{a['name']}"
+        build = core.Build(self.release, None)
+        build.whole_mirrors = True
+        url = f"https://one.test/downloads/releases/{build.tag}/{image}"
+        with tempfile.TemporaryDirectory() as folder, patch.object(core, "PROJECT_MIRRORS", ("one.test",)):
+            job = core.Job(build, folder, expected_sha256=want)
+            files = {name: Path(folder) / name for name in build.pieces}
+            name = build.pieces[1]
+            files[name].write_bytes(data[41:46])
+            # The second part is cut short. The ISO must resume at byte 50, not 9.
+            with patch.object(core, "_request", return_value=io.BytesIO(want.encode())), patch.object(
+                    core, "open_range", side_effect=[io.BytesIO(data[1:33]), io.BytesIO(data[46:50]),
+                                                    io.BytesIO(data[50:])]) as read, patch.object(job, "_download") as gh:
+                job._download_parts([name], files, want)
+            gh.assert_not_called()
+            self.assertEqual(read.call_args_list, [
+                call(url + ".part1", None, 1, 32, 41, timeout=4),
+                call(url + ".part2", None, 5, 58, 59, timeout=12),
+                call(url, None, 50, 99, 100, timeout=12)])
+            self.assertEqual(files[name].read_bytes(), data[41:])
+            with patch.object(core, "_request", return_value=io.BytesIO(want.encode())), patch.object(
+                    core, "open_range", side_effect=[OSError(), io.BytesIO(data[1:33])]):
+                self.assertEqual(job._iso_sources(want), [url])
+            with patch.object(core, "_request", return_value=io.BytesIO(b"0" * 64)), patch.object(
+                    core, "open_range") as read:
+                self.assertEqual(job._iso_sources(want), [])
+                read.assert_not_called()
+
     def test_asset_disconnect_resumes_at_absolute_mirror_offset(self):
         with tempfile.TemporaryDirectory() as folder:
             job = core.Job(SimpleNamespace(iso_name=self.lite, size=100), folder)

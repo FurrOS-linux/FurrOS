@@ -13,6 +13,8 @@ import urllib.request
 
 HOSTS = ("furros.xyz", "furros.ru", "furros.online")
 SAMPLE_SIZE = 4096
+# A cold ISO range can take over 20 seconds to return from a CDN edge.
+RANGE_TIMEOUT = 35
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 STABLE = "1.0-beta.4.7"
 MANIFEST = Path(__file__).with_name(f"images-{STABLE}.json")
@@ -26,7 +28,7 @@ def check_range(url, size, offset, expected):
         "Accept-Encoding": "identity",
     })
     try:
-        with DIRECT.open(request, timeout=6) as response:
+        with DIRECT.open(request, timeout=RANGE_TIMEOUT) as response:
             if response.geturl() != url or response.headers.get("Content-Encoding", "identity") != "identity":
                 return "bad"
             if response.status == 200 and response.headers.get("Content-Length") == str(size):

@@ -813,13 +813,20 @@ class Job:
             try:
                 if not mirror_checksum_matches(url, want, ubuntu=b.base == "ubuntu", timeout=4):
                     return None
-                # CDN edges sometimes ignore the first Range request.
-                for _ in range(2):
+                # Large ISO objects can take much longer to open than their
+                # individual parts. Keep the whole image as a second route.
+                probes = [(url, b.size)] * 2
+                part = name + ".part1"
+                first = b.assets.get(part)
+                canonical = f"https://github.com/{REPO}/releases/download/{b.tag}/{part}"
+                if b.tag == PROMOTED_TAG and first and first.get("browser_download_url") == canonical:
+                    probes[0] = (url + ".part1", first["size"])
+                for candidate, length in probes:
                     self._check_stop()
                     try:
-                        with open_range(url, None, 1, 32, b.size, timeout=4) as r:
+                        with open_range(candidate, None, 1, 32, length, timeout=4) as r:
                             if len(r.read(32)) == 32:
-                                return url
+                                return candidate
                     except TRANSFER_ERRORS:
                         continue
             except TRANSFER_ERRORS:
@@ -839,11 +846,17 @@ class Job:
         return urls
 
     def _mirror_piece(self, urls, base, size, dest, report, check, failed=None, asset_url=None,
-                      slow=None, source=None, allowed=None):
-        # The mirrors serve one ISO. Convert part-relative resume offsets to ISO offsets.
-        # A CDN can ignore Range transiently. Retry once after rotating
-        # through all verified mirrors, keeping the strict Content-Range check.
-        for url in ([asset_url] if asset_url else []) + urls * 2:
+                      slow=None, source=None, allowed=None, piece=None):
+        # Track failures per probed source. On retry translate the retained
+        # part offset to the corresponding absolute offset in the ISO.
+        attempts = [(asset_url, asset_url, 0, size)] if asset_url else []
+        for retry in (False, True):
+            for url in urls:
+                if not retry and piece and url.endswith(".iso.part1"):
+                    attempts.append((url, url.rsplit("/", 1)[0] + "/" + piece, 0, size))
+                else:
+                    attempts.append((url, url.removesuffix(".part1"), base, self.b.size))
+        for url, target, offset, length in attempts:
             check()
             if allowed and not allowed(url):
                 continue
@@ -851,8 +864,7 @@ class Job:
             if have >= size:
                 return have == size
             try:
-                offset, length = (0, size) if url == asset_url else (base, self.b.size)
-                with open_range(url, None, offset + have, offset + size - 1, length, timeout=12) as response:
+                with open_range(target, None, offset + have, offset + size - 1, length, timeout=12) as response:
                     if source:
                         source(urllib.parse.urlsplit(url).hostname)
                     with dest.open("ab") as stream:
@@ -997,7 +1009,7 @@ class Job:
                     candidates, base, size, dest, report, check,
                     lambda url: failed("github" if url == asset else url),
                     asset if primary == "github" else None,
-                    lambda url, rate: slow("github" if url == asset else url, rate), source, allowed)
+                    lambda url, rate: slow("github" if url == asset else url, rate), source, allowed, piece=name)
             finally:
                 with lock:
                     if primary:

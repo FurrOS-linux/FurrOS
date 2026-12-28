@@ -65,8 +65,15 @@ class MirrorStatusTests(unittest.TestCase):
                 with patch.object(mirror_status.DIRECT, "open", return_value=reply) as request:
                     self.assertEqual(mirror_status.check_range(url, size, offset, digest), expected)
                 self.assertEqual(request.call_args.args[0].get_header("Range"), f"bytes={offset}-{end}")
+                self.assertEqual(request.call_args.kwargs["timeout"], mirror_status.RANGE_TIMEOUT)
                 if status == 200:
                     reply.read.assert_not_called()
+
+    def test_timed_out_mirror_fails_without_sampling_the_remaining_offsets(self):
+        images, samples = mirror_status.release_images(mirror_status.MANIFEST)
+        with patch.object(mirror_status.DIRECT, "open", side_effect=TimeoutError) as request:
+            self.assertEqual(mirror_status.probe(("one.test", next(iter(images))), images, samples), "bad")
+            request.assert_called_once()
 
     def test_all_published_images_have_three_in_bounds_samples(self):
         images, ranges = mirror_status.release_images(mirror_status.MANIFEST)
