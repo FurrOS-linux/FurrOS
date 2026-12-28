@@ -167,3 +167,25 @@ class Inputs(unittest.TestCase):
                            env=env, check=True)
             self.assertEqual(subprocess.check_output([output], text=True).strip(), f"{prefix}/bindings.rs")
             self.assertNotIn(os.fsencode(target), output.read_bytes())
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("rustc"), "requires a Linux Rust toolchain")
+    def test_dependency_paths_match_signed_control_center(self):
+        wrapper = Path(__file__).with_name("arch-rustc.sh")
+        for custom_cache in (False, True):
+            root = self.work / ("ci home" if custom_cache else "build home")
+            cargo = root / ("custom cargo" if custom_cache else ".cargo")
+            source = cargo / "registry/src/example-1.0/main.rs"
+            source.parent.mkdir(parents=True)
+            source.write_text('fn main() { println!("{}", file!()); }', encoding="utf-8")
+            env = dict(os.environ, HOME=str(root), FURROS_RUST_TARGET=str(root / "target"),
+                       FURROS_RUST_SOURCE_PREFIX="/usr/src/furros/target", FURROS_RUST_WRAPPER="")
+            env.setdefault("RUSTUP_HOME", str(Path.home() / ".rustup"))
+            env.pop("CARGO_HOME", None)
+            if custom_cache:
+                env["CARGO_HOME"] = f"{cargo}/"
+            output = root / "test"
+            subprocess.run(["bash", str(wrapper), "rustc", str(source), "-o", str(output)],
+                           env=env, check=True)
+            self.assertEqual(subprocess.check_output([output], text=True).strip(),
+                             "/home/builder/.cargo/registry/src/example-1.0/main.rs")
+            self.assertNotIn(os.fsencode(root), output.read_bytes())
