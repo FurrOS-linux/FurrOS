@@ -180,6 +180,7 @@ jobs:
             ARCH_IMAGE="mirror.gcr.io/library/$ARCH_IMAGE"
             docker pull --platform linux/amd64 "$ARCH_IMAGE"
           fi
+          printf 'ARCH_INSPECT_IMAGE=%s\n' "$ARCH_IMAGE" >> "$GITHUB_ENV"
           test "$(tr -d '\r\n' < VERSION)" = 1.0-beta.4.7
           editions=("$ISO_TARGET")
           if [[ "$ISO_TARGET" == both ]]; then editions=(lite offline); fi
@@ -229,15 +230,21 @@ jobs:
           fi
       - name: Inspect the built ISO payloads
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xorriso squashfs-tools gettext libarchive-tools
-          version=$(tr -d '\r\n' < VERSION)
+          set -euo pipefail
+          # Ubuntu 24.04's unsquashfs 4.6.1 aborts when streaming the full
+          # filesystem. Inspect read-only media in a fresh pinned Arch container.
+          reports="$RUNNER_TEMP/payload-reports"
+          mkdir "$reports"
+          docker run --pull=never --rm --platform linux/amd64 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/furros-iso,target=/images,readonly" \
+            --mount "type=bind,source=$reports,target=/out" \
+            --env FURROS_ARCH_SNAPSHOT --env "FURROS_ISO_EDITION=$ISO_TARGET" \
+            "$ARCH_INSPECT_IMAGE" bash /src/tools/ci-arch-build.sh inspect
           editions=("$ISO_TARGET")
           if [[ "$ISO_TARGET" == both ]]; then editions=(lite offline); fi
           for edition in "${editions[@]}"; do
-            directory="$RUNNER_TEMP/furros-iso/$edition"
-            python3 tools/verify_release_payload.py --iso "$directory/"*.iso --version "$version" \
-              --repository signed --require-furrboot --against-checkout > "$directory/release-payload.json"
+            install -m644 "$reports/$edition.json" "$RUNNER_TEMP/furros-iso/$edition/release-payload.json"
           done
       - name: Check installation and first boot
         if: inputs.smoke || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')

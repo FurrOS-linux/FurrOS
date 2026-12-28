@@ -1,12 +1,32 @@
 #!/usr/bin/env bash
 # Single-use Arch container. Never switch from a requested release to a development key.
 set -euo pipefail
-[[ -e /.dockerenv && $EUID = 0 && ( $1 == kernel || -d /packages ) && -f /src/VERSION && -d /out ]]
+[[ -e /.dockerenv && $EUID = 0 && -f /src/VERSION && -d /out ]]
 [[ $FURROS_ARCH_SNAPSHOT =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]]
-[[ $1 == kernel || ${FURROS_ISO_EDITION:-} == lite || ${FURROS_ISO_EDITION:-} == offline ]]
+case "$1" in
+    inspect) [[ -d /images && $FURROS_ISO_EDITION =~ ^(lite|offline|both)$ ]] ;;
+    kernel) ;;
+    signed|development) [[ -d /packages && $FURROS_ISO_EDITION =~ ^(lite|offline)$ ]] ;;
+    *) exit 2 ;;
+esac
 printf 'Server = https://archive.archlinux.org/repos/%s/$repo/os/$arch\n' "$FURROS_ARCH_SNAPSHOT" > /etc/pacman.d/mirrorlist
 pacman-key --init
 pacman-key --populate archlinux
+if [[ $1 == inspect ]]; then
+    pacman -Syyuu --needed --noconfirm libisoburn python squashfs-tools gettext libarchive
+    pacman -Q squashfs-tools libisoburn gettext libarchive
+    version=$(tr -d '\r\n' < /src/VERSION)
+    editions=("$FURROS_ISO_EDITION")
+    if [[ $FURROS_ISO_EDITION == both ]]; then editions=(lite offline); fi
+    for edition in "${editions[@]}"; do
+        images=("/images/$edition/"*.iso)
+        [[ ${#images[@]} == 1 && -f ${images[0]} && ! -L ${images[0]} ]]
+        runuser -u nobody -- python3 -B /src/tools/verify_release_payload.py \
+            --iso "${images[0]}" --version "$version" --repository signed \
+            --require-furrboot --against-checkout > "/out/$edition.json"
+    done
+    exit 0
+fi
 if [[ $1 == kernel ]]; then
     pacman -Syyuu --needed --noconfirm base-devel curl bc binutils cpio gettext glibc libelf libgcc \
         openssl pahole perl python rust rust-bindgen rust-src tar xxhash xz zlib zstd
