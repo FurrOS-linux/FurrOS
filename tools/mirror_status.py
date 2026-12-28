@@ -14,26 +14,8 @@ import urllib.request
 HOSTS = ("furros.xyz", "furros.ru", "furros.online")
 SAMPLE_SIZE = 4096
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-IMAGES = {
-    "4.3.2.1 · Arch Lite": ("4.3.2.1-r4", "furros-1.0-beta.4.3.2.1-r4b", 2445475840),
-    "4.3.2.1 · Arch Offline": ("4.3.2.1-r4", "furros-offline-1.0-beta.4.3.2.1-r4b", 4865916928),
-}
-
-
-# Samples from the published ISO files after verifying their complete SHA-256.
-# Refresh these values when publishing replacement images.
-SAMPLES = {
-    "furros-1.0-beta.4.3.2.1-r4b": (
-        (32768, "426c08f1e2b860a3f0b2d6e363bf0154f6c0d5dd0b1ab72b568671ba8f101e36"),
-        (815158613, "bad508d70e1d10b54aee01313cdb9c387a25ee031304c2381a91c03edbfb3fce"),
-        (1630317226, "a1c6d477eabb70efb47fe9ab50e50abb8f937148c66f50569f6fa41313015d1f"),
-    ),
-    "furros-offline-1.0-beta.4.3.2.1-r4b": (
-        (32768, "e35f5c683d6ebe25e4a0897d8db596e09d4dc44fb4059b4148b567926e68b7a1"),
-        (1621972309, "7e5f3e0589f021756d8b05545a43092e44b7f6ae6cf54d4f248a45b3cedf4e31"),
-        (3243944618, "7b9b186668055c79381599c40606c26ba71730004e6a67172e226b5c9ab2865a"),
-    ),
-}
+STABLE = "1.0-beta.4.7"
+MANIFEST = Path(__file__).with_name(f"images-{STABLE}.json")
 
 
 def check_range(url, size, offset, expected):
@@ -59,18 +41,20 @@ def check_range(url, size, offset, expected):
         return "bad"
 
 
-def preview_images(path):
-    """Use only the manifest staged for this candidate, never discover a build by URL."""
+def release_images(path):
+    """Use only the two signed images named in the release manifest."""
     pins = json.loads(path.read_bytes())
-    tag = pins.get("tag")
-    if not isinstance(tag, str) or not re.fullmatch(r"v1\.0-beta\.4\.6-rc[1-9][0-9]{0,3}", tag):
-        raise ValueError("Expected a FurrOS 4.6 candidate tag")
-    version = tag.removeprefix("v1.0-beta.")
+    version = STABLE.removeprefix("1.0-beta.")
+    editions = {"furros": "Arch Lite", "furros-offline": "Arch Offline"}
+    expected = {f"{prefix}-{STABLE}-x86_64.iso" for prefix in editions}
+    if not isinstance(pins, dict) or pins.get("tag") != "v" + STABLE or pins.keys() != expected | {"tag"}:
+        raise ValueError(f"Expected exactly the two images for {STABLE}")
     images, samples = {}, {}
-    for prefix, edition in (("furros-ubuntu", "Ubuntu"), ("furros", "Arch Lite"),
-                            ("furros-offline", "Arch Offline")):
-        name = f"{prefix}-1.0-beta.4.6"
-        row = pins.get(name + "-x86_64.iso", {})
+    for prefix, edition in editions.items():
+        name = f"{prefix}-{STABLE}"
+        row = pins[name + "-x86_64.iso"]
+        if not isinstance(row, dict):
+            raise ValueError(f"Invalid manifest entry for {name}")
         size = row.get("length")
         ranges = row.get("samples")
         if (type(size) is not int or size < 1024**3 or not isinstance(ranges, list) or len(ranges) != 3
@@ -84,7 +68,7 @@ def preview_images(path):
     return images, samples
 
 
-def probe(pair, images=IMAGES, samples=SAMPLES):
+def probe(pair, images, samples):
     host, label = pair
     version, name, size = images[label]
     url = f"https://{host}/downloads/releases/v1.0-beta.{version}/{name}-x86_64.iso"
@@ -95,12 +79,8 @@ def probe(pair, images=IMAGES, samples=SAMPLES):
     return "ok"
 
 
-def main(folder, preview=None):
-    images, samples = IMAGES.copy(), SAMPLES.copy()
-    if preview:
-        additional, ranges = preview_images(preview)
-        images.update(additional)
-        samples.update(ranges)
+def main(folder, manifest=MANIFEST):
+    images, samples = release_images(manifest)
     pairs = [(host, label) for label in images for host in HOSTS]
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         results = dict(zip(pairs, pool.map(lambda pair: probe(pair, images, samples), pairs)))
@@ -138,6 +118,6 @@ td,th{padding:16px;border-bottom:1px solid #55384a;white-space:nowrap}p{color:#d
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--preview", type=Path, help="Activate the signed candidate's images manifest after publishing")
+    parser.add_argument("--manifest", type=Path, default=MANIFEST, help="Verified stable image manifest")
     options = parser.parse_args()
-    main(options.folder, options.preview)
+    main(options.folder, options.manifest)

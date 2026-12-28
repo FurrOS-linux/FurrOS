@@ -690,7 +690,7 @@ dependencies = [
 
 [[package]]
 name = "furros-installer"
-version = "1.0.0-beta.4.6"
+version = "1.0.0-beta.4.7"
 dependencies = [
  "ab_glyph",
  "eframe",
@@ -699,6 +699,7 @@ dependencies = [
  "serde_json",
  "shlex",
  "wayland-client",
+ "wayland-protocols",
  "wayland-protocols-wlr",
  "x11rb",
  "yaml-rust",

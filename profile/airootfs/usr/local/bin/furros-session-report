@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Read-only session diagnostics. Never launch applications from desktop files."""
+
+import argparse
+import configparser
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+
+def data_dirs():
+    first = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
+    other = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    return list(dict.fromkeys(Path(s) for s in [first, *other.split(":")] if s.startswith("/")))
+
+
+def entries(roots):
+    # The first desktop ID wins, including Hidden tombstones.
+    seen = set()
+    for root in roots:
+        apps = root / "applications"
+        for path in sorted(apps.rglob("*.desktop")):
+            key = "-".join(path.relative_to(apps).parts)
+            if key in seen:
+                continue
+            seen.add(key)
+            doc = configparser.ConfigParser(interpolation=None, strict=False)
+            try:
+                if not path.is_file() or path.stat().st_size > 1024 * 1024:
+                    continue
+                doc.read_string(path.read_text(encoding="utf-8"))
+                section = doc["Desktop Entry"]
+                if section.get("Type") != "Application" or section.getboolean("Hidden", False):
+                    continue
+                yield key, path, dict(section)
+            except (OSError, configparser.Error, KeyError, ValueError):
+                yield key, path, None
+
+
+def icons(roots):
+    found = set()
+    for folder in [Path.home() / ".icons", *(root / part for root in roots for part in ("icons", "pixmaps"))]:
+        for _, _, files in os.walk(folder):
+            for name in files:
+                if name.endswith((".png", ".svg", ".xpm", ".svgz")):
+                    found.add(name.rsplit(".", 1)[0])
+    return found
+
+
+def executable(name):
+    if not name or "\x00" in name:
+        return False
+    if "/" in name:
+        return name.startswith("/") and Path(name).is_file() and os.access(name, os.X_OK)
+    return bool(shutil.which(name))
+
+
+def inspect(key, item, known):
+    problems = []
+    if item is None:
+        return ["unreadable desktop entry"], None
+    try:
+        args = shlex.split(item.get("exec", ""))
+    except ValueError:
+        args = []
+    if item.get("dbusactivatable", "").lower() != "true" and (not args or not executable(args[0])):
+        problems.append("Exec missing or unavailable")
+    if item.get("tryexec") and not executable(item["tryexec"]):
+        problems.append("TryExec unavailable")
+    icon = item.get("icon", "")
+    if icon:
+        if icon.startswith("/"):
+            if not Path(icon).is_file():
+                problems.append("missing icon file")
+        elif icon not in known and re.sub(r"\.(png|svg|xpm)$", "", icon) not in known:
+            problems.append(f"icon not found in scanned directories ({icon})")
+    startup = item.get("startupwmclass", "")
+    steam = [m[1] for arg in args if (m := re.fullmatch(r"steam://rungameid/([0-9]+)", arg))]
+    candidate = None
+    if len(steam) == 1 and not startup and any(Path(arg).name in ("steam", "com.valvesoftware.Steam") for arg in args):
+        candidate = "steam_app_" + steam[0]
+    elif key == "opencode.desktop" and not startup:
+        candidate = "ai.opencode.desktop"
+    return problems, candidate
+
+
+def owner(path):
+    if not shutil.which("pacman"):
+        return "unknown"
+    try:
+        r = subprocess.run(["pacman", "-Qqo", "--", str(path)], timeout=1, capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else "no pacman owner reported"
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return "unknown"
+
+
+def catalog():
+    roots = data_dirs()
+    known = icons(roots)
+    issues, classes = {}, {}
+    total = 0
+    for key, path, item in entries(roots):
+        if item and item.get("nodisplay", "").lower() == "true":
+            continue
+        total += 1
+        problems, candidate = inspect(key, item, known)
+        if candidate:
+            classes.setdefault(candidate, set()).add(key)
+        if item and item.get("startupwmclass"):
+            classes.setdefault(item["startupwmclass"], set()).add(key)
+        classes.setdefault(key.removesuffix(".desktop"), set()).add(key)
+        if problems or candidate:
+            issues[key] = (path, problems, candidate)
+    print(f"Visible desktop IDs (before desktop-specific filters): {total}. Entries to review: {len(issues)}.")
+    print("Icon lookup uses XDG files. Check class suggestions against a running window before editing.")
+    for key, (path, problems, candidate) in sorted(issues.items())[:80]:
+        if candidate:
+            if len(classes[candidate]) == 1:
+                problems.append(f"verify StartupWMClass={candidate}")
+            else:
+                problems.append(f"ambiguous window ID {candidate}")
+        print(f"{key!r} ({owner(path)}) - " + ", ".join(ascii(p)[1:-1] for p in problems))
+    if len(issues) > 80:
+        print("Showing the first 80 entries.")
+
+
+def read_value(path):
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def session_files(share):
+    for folder in ("xsessions", "wayland-sessions"):
+        for path in sorted((share / folder).glob("*.desktop")):
+            doc = configparser.ConfigParser(interpolation=None, strict=False)
+            try:
+                if not path.is_file() or path.stat().st_size > 1024 * 1024:
+                    continue
+                doc.read_string(read_value(path))
+                item = doc["Desktop Entry"]
+                if item.getboolean("Hidden", False):
+                    continue
+                cmd = shlex.split(item.get("Exec", ""))
+                if not cmd or not executable(cmd[0]):
+                    state = "Exec unavailable"
+                elif item.get("TryExec") and not executable(item["TryExec"]):
+                    state = "TryExec unavailable"
+                else:
+                    state = "available"
+            except (configparser.Error, KeyError, ValueError):
+                state = "unreadable"
+            yield folder, token(path.stem), state
+
+
+def token(text):
+    return text if re.fullmatch(r"[a-zA-Z0-9._@+-]{1,80}", text) else "unknown"
+
+
+def systemctl(*args):
+    try:
+        proc = subprocess.run(["/usr/bin/systemctl", "--no-pager", *args], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=4)
+        return proc.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def login_hint(desktop, target, dm, sessions):
+    if desktop == "console" and target == "multi-user.target" and dm.get("LoadState") != "loaded":
+        return "Console-only install. No graphical login was requested."
+    if dm.get("ActiveState") == "failed":
+        return "Display manager failed. Check journalctl -b -u " + token(dm.get("Id", "display-manager.service"))
+    if not sessions:
+        return "No desktop sessions found in /usr/share. Check the installed desktop packages."
+    if not any(state == "available" for _, _, state in sessions):
+        return "No usable session launcher. Check the desktop packages shown above."
+    if target == "multi-user.target":
+        return "The default boot target is text mode."
+    if dm.get("LoadState") in {"not-found", "masked"}:
+        return "A desktop is installed, but its display manager is missing, disabled or masked."
+    if dm.get("ActiveState") == "inactive":
+        return "A desktop is installed. Its display manager is inactive."
+    if dm.get("ActiveState") == "active":
+        return "Display manager running. This does not confirm the desktop started."
+    return "Could not confirm a graphical login. Check systemctl status display-manager."
+
+
+def cosmic_login_hint(root, desktop, manager):
+    current = os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")
+    mismatch = ("cosmic" in current and os.environ.get("WAYLAND_DISPLAY")
+                and os.environ.get("XDG_SESSION_TYPE") == "tty")
+    if not mismatch and not (
+        desktop == "cosmic" and manager in {"cosmic-greeter.service", "greetd.service"}
+    ):
+        return ""
+    # Only identify the exact launcher used by earlier installations.
+    # Do not expose the user, environment or a customized login command.
+    path = root / "etc/greetd/cosmic-greeter.toml"
+    try:
+        import tomllib
+        initial = tomllib.loads(read_value(path)).get("initial_session")
+    except (ImportError, ValueError):
+        initial = None
+    if isinstance(initial, dict) and initial.get("command") == "/usr/bin/start-cosmic":
+        return ("COSMIC autologin can inherit a TTY session type. Check [initial_session] "
+                "in /etc/greetd/cosmic-greeter.toml for the Wayland launcher.")
+    if mismatch:
+        return "COSMIC reports XDG_SESSION_TYPE=tty with a Wayland display. Check the session launcher."
+    return ""
+
+
+def login(root=Path("/")):
+    settings = read_value(root / "etc/furros/settings.conf")
+    selection = re.search(r"^DESKTOP=([a-z0-9_-]+)$", settings, re.M)
+    desktop = selection[1] if selection else "unknown"
+    target = token(systemctl("get-default"))
+    fields = ("Id", "LoadState", "ActiveState", "SubState", "Result")
+    raw = systemctl("show", "display-manager.service", "--property=" + ",".join(fields))
+    dm = {k: token(v) for k, sep, v in (s.partition("=") for s in raw.splitlines()) if sep and k in fields}
+    print(f"Installer selection: {desktop} | Default target: {target}")
+    print("Display manager:", " ".join(f"{key}={dm.get(key, 'unknown')}" for key in fields))
+    sessions = list(session_files(root / "usr/share"))
+    for folder, name, state in sessions:
+        print(f"{folder}/{name}: {state}")
+    print(login_hint(desktop, target, dm, sessions))
+    if hint := cosmic_login_hint(root, desktop, dm.get("Id")):
+        print(hint)
+    # Never include the complete kernel command line, connector EDID or journal in this report.
+    options = read_value(root / "proc/cmdline").split()
+    if "systemd.volatile=overlay" in options:
+        print("Temporary snapshot. Save files elsewhere and boot the regular FurrOS entry before changing packages.")
+    elif not sessions and not (root / "run/archiso").exists() and not (root / "usr/share/furros/ubuntu-live").exists():
+        print("List desktop installation options: furros-de --list")
+    if "nomodeset" in options:
+        print("nomodeset is active. Check whether Safe Graphics was selected.")
+    drm = root / "sys/module/nvidia_drm/parameters/modeset"
+    if drm.exists():
+        print("nvidia_drm modeset:", token(read_value(drm)))
+    for path in sorted((root / "sys/class/drm").glob("card[0-9]*-*/status")):
+        print(token(path.parent.name), token(read_value(path)))
+
+
+def memory():
+    print("Values in KiB. PSS apportions shared pages between processes.")
+    print("PID       PSS   Pss_Anon   SwapPss    Process")
+    records = []
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            if proc.stat().st_uid != os.getuid():
+                continue
+            data = proc.joinpath("smaps_rollup").read_text()
+            values = dict(re.findall(r"^(Pss|Pss_Anon|SwapPss):\s+(\d+)", data, re.M))
+            name = proc.joinpath("comm").read_text(errors="replace").strip()
+            records.append((int(values["Pss"]), proc.name, values, name))
+        except (OSError, KeyError, ValueError):
+            continue
+    for pss, pid, values, name in sorted(records, reverse=True)[:30]:
+        print(f"{pid:>6} {pss:>8} {values.get('Pss_Anon', '?'):>10} {values.get('SwapPss', '?'):>9}    {ascii(name)}")
+    for path in ("/proc/pressure/memory", "/proc/sys/vm/swappiness", "/sys/module/zswap/parameters/enabled"):
+        try:
+            print(path, Path(path).read_text().strip())
+        except OSError:
+            print(path, "unavailable")
+    for cmd in (["swapon", "--show=TYPE,SIZE,USED,PRIO"], ["oomctl", "--no-pager"],
+                ["journalctl", "--disk-usage"]):
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=4, text=True, errors="replace")
+            print(r.stdout[:5000].strip() if r.returncode == 0 else f"{cmd[0]} unavailable")
+        except (OSError, subprocess.TimeoutExpired):
+            print(cmd[0], "unavailable")
+
+
+def previous():
+    pattern = ("systemd-oomd|oom-kill|out of memory|killed process|gpu reset|gpu hang|"
+               "(cosmic-comp|kwin_wayland|gnome-shell|Xorg).*(segfault|dumped core|exited|failed)|"
+               "session .* logged out|removed session")
+    print("Previous boot, last matching events visible to this user. An event alone does not establish cause.")
+    try:
+        r = subprocess.run(["journalctl", "-b", "-1", "--no-pager", "-o", "short-monotonic",
+                            "-n", "80", "--case-sensitive=no", "--grep", pattern],
+                           timeout=12, capture_output=True, text=True, errors="replace")
+        if r.returncode == 0 and r.stdout.strip() and "-- No entries --" not in r.stdout:
+            print(r.stdout[:24000].rstrip())
+        else:
+            print("No matching events visible. The previous journal may be absent or access restricted.")
+    except (OSError, subprocess.TimeoutExpired):
+        print("Previous journal unavailable.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    commands = {"login": login, "catalog": catalog, "memory": memory, "previous": previous}
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("report", choices=commands)
+    sys.exit(commands[parser.parse_args().report]())

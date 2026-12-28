@@ -12,6 +12,7 @@ import furros_dl_preview as preview
 
 class UbuntuPreviewTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(preview.core, "PROMOTED_TAG", preview.PREVIEW_TAG))
         self.version = "1.0-beta.4.6"
         assets = []
         for base in ("furros", "furros-offline", "furros-ubuntu"):
@@ -20,7 +21,7 @@ class UbuntuPreviewTests(unittest.TestCase):
                 name = f"{base}-{self.version}-x86_64.iso{suffix}"
                 assets.append(dict(name=name, state="uploaded", size=125,
                                    browser_download_url="https://example.invalid/" + name))
-        self.release = dict(tag_name=preview.preview_tag(self.version), draft=False, prerelease=True, assets=assets)
+        self.release = dict(tag_name=preview.preview_tag(self.version), draft=False, prerelease=False, assets=assets)
 
     def test_pinned_preview_only_reads_46(self):
         with patch.object(preview, "PINNED_VERSION", self.version), patch.object(
@@ -38,7 +39,10 @@ class UbuntuPreviewTests(unittest.TestCase):
     def test_candidate_keeps_its_own_mirror_directory(self):
         tag = "v" + self.version + "-rc999"
         with patch.object(preview, "PREVIEW_TAG", tag):
-            build = preview.select_release(self.version, dict(self.release, tag_name=tag))
+            build = preview.select_release(self.version, dict(self.release, tag_name=tag, prerelease=True))
+            self.assertNotIn(self.version, preview.bundled_channels().values())
+            with self.assertRaises(preview.core.DLError):
+                preview.select_release(self.version, dict(self.release, tag_name=tag, prerelease=False))
             for variant in (build, build.select_variant(True), build.ubuntu):
                 self.assertEqual(variant.tag, tag)
                 self.assertNotIn("-rc", variant.iso_name)
@@ -50,6 +54,7 @@ class UbuntuPreviewTests(unittest.TestCase):
         previous = "1.0-beta.4.5"
         release = json.loads(json.dumps(self.release).replace(self.version, previous))
         release["tag_name"] = "v" + previous
+        release["prerelease"] = True
         with patch.object(preview, "PREVIEW_TAG", "v" + self.version + "-rc2"):
             self.assertEqual(preview.PREVIEW_VERSION, self.version)
             self.assertEqual(preview.select_release(previous, release).ubuntu.tag, "v" + previous)
@@ -63,8 +68,11 @@ class UbuntuPreviewTests(unittest.TestCase):
             with self.subTest(i=i), self.assertRaises(preview.core.DLError):
                 preview.select_release(self.version, dict(self.release, assets=assets))
 
-    def test_preview_requires_published_prerelease(self):
-        for change in (dict(prerelease=False), dict(draft=True)):
+    def test_promoted_tag_only_accepts_public_stable_metadata(self):
+        self.assertNotIn(self.version, preview.bundled_channels().values())
+        self.assertEqual(preview.select_release(self.version, self.release).tag, "v1.0-beta.4.6-rc4")
+        for change in (dict(prerelease=True), dict(prerelease=None), dict(prerelease=0),
+                       dict(draft=True), dict(tag_name="v1.0-beta.4.6-rc2")):
             with self.subTest(change=change), self.assertRaises(preview.core.DLError):
                 preview.select_release(self.version, dict(self.release, **change))
 
@@ -114,6 +122,7 @@ class UbuntuPreviewTests(unittest.TestCase):
 
 class BundledIndexTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(preview.core, "PROMOTED_TAG", preview.PREVIEW_TAG))
         import furros_dl_live as live
         self.tag = preview.PREVIEW_TAG
         self.images = [f"{base}-{preview.PREVIEW_VERSION}-x86_64.iso" for base in
@@ -145,6 +154,53 @@ class BundledIndexTests(unittest.TestCase):
         self.assertTrue(build.ubuntu.url(build.ubuntu.pieces[1])[0].endswith(".ubuntu.part2-of-2"))
         self.assertTrue(build.url(build.pieces[0])[0].endswith(".preview.part1"))
         self.assertTrue(build.ubuntu.whole_mirrors and build.select_variant(True).whole_mirrors)
+
+    def test_stable_mirror_selection_uses_the_same_channel_as_github(self):
+        with patch.object(preview.core, "_request", side_effect=self.request):
+            build = preview.find_preview(preview.PREVIEW_VERSION)
+        for image in (build, build.select_variant(True), build.ubuntu):
+            digest = image.iso_sha256()
+            job = preview.core.Job(image, ".")
+            url = "https://two.test/downloads/releases/" + self.tag + "/" + image.iso_name
+            with patch.object(preview.core, "_request", side_effect=self.request), patch.object(
+                    preview.core, "open_range", side_effect=lambda *a, **k: io.BytesIO(b"x" * 32)) as probe:
+                self.assertEqual(job._iso_sources(digest), [url])
+                probe.assert_called_once_with(url, None, 1, 32, image.size, timeout=4)
+                self.assertEqual(job._iso_sources("0" * 64), [])
+                self.assertEqual(probe.call_count, 1)
+            with patch.object(preview.core, "_request") as fetch:
+                for change in (dict(prerelease=True), dict(prerelease=0), dict(draft=True)):
+                    with patch.dict(image._release, change):
+                        self.assertEqual(job._iso_sources(digest), [])
+                fetch.assert_not_called()
+
+    def test_ubuntu_sidecar_on_mirrors_with_github_names(self):
+        image = self.images[2]
+        url = "https://two.test/downloads/releases/" + self.tag + "/" + image
+
+        def request(address, **kwargs):
+            if address == url + ".sha256":
+                raise HTTPError(address, 404, "missing", None, None)
+            if address == url + ".ubuntu.sha256":
+                return io.BytesIO(self.pins[image].encode())
+            return self.request(address, **kwargs)
+
+        with patch.object(preview.core, "_request", side_effect=request), patch.object(
+                preview.core, "open_range", return_value=io.BytesIO(b"x" * 32)):
+            build = preview.find_preview(preview.PREVIEW_VERSION)
+            job = preview.core.Job(build.ubuntu, ".")
+            self.assertEqual(job._iso_sources(self.pins[image]), [url])
+
+    def test_no_suffix_retry_for_arch_access_denied_or_mismatch(self):
+        url = "https://two.test/image.iso"
+        for ubuntu, status in ((False, 404), (True, 403), (True, 500)):
+            with patch.object(preview.core, "_request", side_effect=HTTPError(url, status, "", None, None)) as get:
+                with self.assertRaises(HTTPError):
+                    preview.core.mirror_checksum_matches(url, "a"*64, ubuntu=ubuntu, timeout=3)
+                get.assert_called_once_with(url + ".sha256", timeout=3)
+        with patch.object(preview.core, "_request", return_value=io.BytesIO(b"0" * 64)) as get:
+            self.assertFalse(preview.core.mirror_checksum_matches(url, "a"*64, ubuntu=True, timeout=3))
+            get.assert_called_once_with(url + ".sha256", timeout=3)
 
     def test_no_fallback_on_removed_malformed_or_withdrawn_metadata(self):
         for response, error in ((None, HTTPError("https://api.github.com/", 404, "", None, None)),

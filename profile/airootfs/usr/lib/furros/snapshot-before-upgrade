@@ -1,6 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-[[ ! -d /run/archiso && -s /etc/snapper/configs/root && -x /usr/bin/snapper ]] || exit 0
-[[ $(findmnt -n -o FSTYPE --target /) == btrfs ]] || exit 0
-exec /usr/bin/snapper --no-dbus -c root create -c number -d "FurrOS upgrade $(date -u '+%Y-%m-%d %H:%M')"
+[[ ! -d /run/archiso ]] || exit 0
+snapshot=unavailable
+if [[ -s /etc/snapper/configs/root && -x /usr/bin/snapper ]] &&
+        [[ $(findmnt -n -o FSTYPE --target /) == btrfs ]]; then
+    for path in / /.snapshots; do
+        if [[ -L $path ]] || ! /usr/bin/btrfs subvolume show "$path" >/dev/null; then
+            printf 'FurrOS: cannot verify Btrfs subvolume %s. Check the root Snapper configuration and mounts before retrying.\n' "$path" >&2
+            exit 1
+        fi
+    done
+    # Keep snapperd's live list in sync with the snapshot created by pacman.
+    # An installer chroot may see the live system's bus, never its root.
+    snapper=(/usr/bin/snapper)
+    if [[ ! -S /run/dbus/system_bus_socket ]] || /usr/bin/systemd-detect-virt --chroot; then
+        snapper+=(--no-dbus)
+    fi
+    snapshot=$("${snapper[@]}" -c root create --print-number -c number -d "FurrOS upgrade $(date -u '+%Y-%m-%d %H:%M')")
+    if [[ ! $snapshot =~ ^[1-9][0-9]*$ || -L /.snapshots/$snapshot || -L /.snapshots/$snapshot/snapshot ]] ||
+            ! /usr/bin/btrfs subvolume show "/.snapshots/$snapshot/snapshot" >/dev/null; then
+        printf '%s\n' 'FurrOS: could not verify the root snapshot.' >&2
+        exit 1
+    fi
+    printf 'FurrOS: root snapshot %s. Separate boot filesystems are outside this snapshot.\n' "$snapshot"
+else
+    printf '%s\n' 'FurrOS: no verified rollback snapshot is available.' >&2
+fi
+if [[ -d /run/furros-update ]]; then
+    record=$(mktemp /run/furros-update/snapshot.XXXXXX)
+    printf '%s\n' "$snapshot" > "$record"
+    chmod 0644 "$record"
+    mv -T -- "$record" /run/furros-update/snapshot
+fi

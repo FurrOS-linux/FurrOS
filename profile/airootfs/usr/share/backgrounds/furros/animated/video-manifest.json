@@ -1,0 +1,85 @@
+{
+  "mirrors": [
+    "https://furros.xyz/downloads/wallpapers/v1.0-beta.4.2",
+    "https://furros.online/downloads/wallpapers/v1.0-beta.4.2",
+    "https://furros.ru/downloads/wallpapers/v1.0-beta.4.2"
+  ],
+  "videos": {
+    "anim-basshunter-dota.mp4": {
+      "sha256": "4e4897d2ccee9b9f1668efe9753c12016ef403f80df7cc5223511d5d64e96ef7",
+      "size": 27206561
+    },
+    "anim-better-luck-next-time.mp4": {
+      "sha256": "a2a58e08036c96f5ddcd6bd97007b834fcc858e20c03b9831cbdd5d646081521",
+      "size": 24194568
+    },
+    "anim-ch4insaww.mp4": {
+      "sha256": "68643c8aa5a02aa89a56a6ffafa6393afae51262d64539e51972125264c9d574",
+      "size": 21523810
+    },
+    "anim-close-eyes.mp4": {
+      "sha256": "f8f90cd4e447215108df9709f5d112952998bba85d276a115d82a82108c60594",
+      "size": 6334511
+    },
+    "anim-contact.mp4": {
+      "sha256": "30e57e8ccabad47b9f3ca8956cc1d82f7b7d6cae0a9724a067fb14d966392870",
+      "size": 17341381
+    },
+    "anim-do-not-push.mp4": {
+      "sha256": "e69307dbdd90a959ba1ccb4b120d7bcbc3aff8ea114645d9b9c4ec559632e25f",
+      "size": 1193598
+    },
+    "anim-emo-boy.mp4": {
+      "sha256": "f2b43b0751ed338eb084d631c552d249254e13be26c6363a2bd434da70294970",
+      "size": 18551812
+    },
+    "anim-gallery-piece.mp4": {
+      "sha256": "7823436ee3f5146a2e4b49ad0f6552ae8f492df3b3624e68c6fe2dd19c655644",
+      "size": 10020309
+    },
+    "anim-i-wish-we-never-met.mp4": {
+      "sha256": "b8cf45e47d2b46a8f4ede406cf3d7ae1312f39a4a863248401c3f29cd45a0bea",
+      "size": 7304781
+    },
+    "anim-if-i-take-you-home.mp4": {
+      "sha256": "b60c26beb0cf958fa4d6880fc16a98d6fc57f7a5633302793e5bd8ac552fbea1",
+      "size": 3890019
+    },
+    "anim-kismet.mp4": {
+      "sha256": "281c03d8f9e00538bb2ed22d80eb225cf0102237b4b734d3f0324415b495833a",
+      "size": 17851412
+    },
+    "anim-kiss-me.mp4": {
+      "sha256": "2b2ca86443660bf4502065df7494cbf0b6674b3c7cc36ece110c48650d8c7d9c",
+      "size": 10121155
+    },
+    "anim-mommy.mp4": {
+      "sha256": "05a6765313e67cb9154d55abc5af4d2908da65296e0d606f1f32a36ba34c95b2",
+      "size": 22689481
+    },
+    "anim-namida.mp4": {
+      "sha256": "a5bd29a74fc9aececfa91d37c2a065c464c7c017393212be029311eb964aa4f1",
+      "size": 22974687
+    },
+    "anim-nasty-dog.mp4": {
+      "sha256": "43311aca323b774858a297007f4976ea73ca8172d8437e6d36edad339d335a30",
+      "size": 16200466
+    },
+    "anim-number.mp4": {
+      "sha256": "59454244e4328809c6e1d38410df6c326896382ff4550175bc5fd0bc2ef0eee3",
+      "size": 12771018
+    },
+    "anim-paper-planes.mp4": {
+      "sha256": "2f9b4892a6d592f8208a63f492a337b433d38673e6e92c223ca2fa4b54e01be6",
+      "size": 8179008
+    },
+    "anim-pretty-cvnt.mp4": {
+      "sha256": "ada90650cb3910998628788704e48c91d8fb1fd229ac96de585d3ddcccd2dd99",
+      "size": 11910009
+    },
+    "anim-you-got-curves.mp4": {
+      "sha256": "0265f5c44d9aa6e9ba2a048131a8ddb2f48cd846887d57c5252161a11788d691",
+      "size": 10295001
+    }
+  }
+}

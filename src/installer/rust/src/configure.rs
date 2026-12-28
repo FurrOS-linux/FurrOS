@@ -13,9 +13,9 @@ help() {
     echo "Boot read-only snapshots with a writable overlay (systemd.volatile=overlay)."
 }
 "#;
-const NVIDIA_MODULES: &str = "MODULES=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)\n";
+use super::kernel_modules::NVIDIA_MODULES;
 const NVIDIA_SLEEP: &str = "options nvidia NVreg_PreserveVideoMemoryAllocations=1\n";
-const AMDGPU_LTS: &str =
+pub(super) const AMDGPU_LTS: &str =
     "options amdgpu si_support=1 cik_support=1\noptions radeon si_support=0 cik_support=0\n";
 
 pub(super) fn fields(v: &Value, allowed: &[&str]) -> Result<()> {
@@ -134,7 +134,7 @@ pub fn initramfs(p: &Value) -> Result<Value> {
     if flag(p, "early_nvidia")? {
         entries.push((
             "etc/mkinitcpio.conf.d/furros-nvidia.conf",
-            NVIDIA_MODULES.into(),
+            format!("MODULES=({})\n", NVIDIA_MODULES.join(" ")),
         ));
         entries.push((
             "etc/modprobe.d/80-furros-nvidia-sleep.conf",

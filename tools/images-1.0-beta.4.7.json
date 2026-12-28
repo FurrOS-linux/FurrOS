@@ -1,0 +1,55 @@
+{
+  "tag": "v1.0-beta.4.7",
+  "furros-1.0-beta.4.7-x86_64.iso": {
+    "length": 2346663936,
+    "sha256": "35de0c42e1ba5ddb9632e88e7b1d059987086b694f233a94d536fefa8b4410dc",
+    "parts": [
+      "9f452bb6c64b260f3648edb9346b060aa746343e48f0865033a5c43fa55d64c0",
+      "8b883184e0492d627cfd5f57d5ac35c1efce4cbe5bf62d9593f68f6898c134a0",
+      "b37b5174c5a6738118ea9f4b79273eb99e91d02791e93855372469195962fc89",
+      "486d14196b97e16ba538f6eb8741bce51a8faccdbfe90ec36428175c5c5941e8"
+    ],
+    "samples": [
+      [
+        32768,
+        "3abccf5bc3db072843f0f682e40914f41ae5c9057df155b0a5038f866259f188"
+      ],
+      [
+        782221312,
+        "163fd9226004668cac1602bb041f8ce602087daa5ff127d198ccbe12aab38554"
+      ],
+      [
+        1564442624,
+        "4edac900f70979f62ca3c34733b1dccd0a0b5131f5678cdf13fd06b641554e13"
+      ]
+    ]
+  },
+  "furros-offline-1.0-beta.4.7-x86_64.iso": {
+    "length": 5476227072,
+    "sha256": "71338abfa4dd8d329364d44d5ae2819871de16e05ff7d905d5a932efa88b69c9",
+    "parts": [
+      "fccc415316c732e280d366a158a1e26af6a9d2544fd3479eadb64d5ac839d19a",
+      "a43309370a2f65a95e36b7f4dbd2d9a810e8e4d764535bf124dd77ba86199b7a",
+      "7ce14dd811af5f51ee2dcdb182e47292e10b64ae1cb1108fe7950460c8fcc6b1",
+      "3b3ec933396d8ba9f5e225e55f45036960e80a70ac104b55e95fb9e0637e33bc",
+      "5730cc8ecc3a68034e4bbb422128da5b02497943e86bb0898d1251916aea391b",
+      "3822151b27aaba8d5a07ee56e8b026332524bb08948af17c391d688acf51a6e4",
+      "0e1c4b5e3966508a9936c30ad98bb109a29118e33e9f9d4b7e9d36ab13c655ba",
+      "0fea3f965c3373e01bfde87d04c8ae8f76caa55a631d8538f4d71fe7133c5e47"
+    ],
+    "samples": [
+      [
+        32768,
+        "a43914e4d06dcc8cdb9eb207126dc7fd7b5300fa5be285adfe3849d3dfeb132d"
+      ],
+      [
+        1825409024,
+        "4399e170152be0e662e601023f5790becab3e3ebdac89b81bb35f814cec14c09"
+      ],
+      [
+        3650818048,
+        "dbf2c6bc30609df41991abde3e83a4115ab2d24168031b00a383a1588f343f35"
+      ]
+    ]
+  }
+}

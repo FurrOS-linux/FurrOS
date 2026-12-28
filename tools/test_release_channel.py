@@ -12,6 +12,30 @@ import release_channel as channel
 
 
 class ReleaseChannelTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "linux", "Channel activation uses Linux locking")
+    def test_failed_apt_source_switch_restores_the_original_mirror_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mirrors, source = root / "mirrors", root / "source"
+            mirrors.write_bytes(b"old")
+            before = {mirrors: b"old", source: None}
+            after = {mirrors: b"new", source: b"deb source"}
+            replace = channel.replace
+
+            def failing_replace(path, original, data):
+                if path == source:
+                    raise OSError("Cannot publish source")
+                return replace(path, original, data)
+
+            with patch.object(channel, "CHANNEL_LOCK", root / "lock"), \
+                    patch.object(channel, "APT_LIST", source), \
+                    patch.object(channel, "managed_ubuntu", return_value=([], before)), \
+                    patch.object(channel, "replace", side_effect=failing_replace):
+                with self.assertRaisesRegex(OSError, "Cannot publish source"):
+                    channel.activate(before, after)
+            self.assertEqual(mirrors.read_bytes(), b"old")
+            self.assertFalse(source.exists())
+
     def test_api_includes_prereleases_but_omits_drafts_and_missing_indexes(self):
         complete = [{"name": name, "state": "uploaded"} for name in ("furros.db", "furros.db.sig")]
         rows = [
@@ -119,3 +143,99 @@ class ReleaseChannelTests(unittest.TestCase):
             command.side_effect = ["\n".join(channel.ARCH_POLICY), url]
             with patch.object(channel, "ARCH_LIST", path):
                 self.assertEqual(channel.managed_arch(), ([], {}))
+
+    @unittest.skipUnless(sys.platform == "linux", "Channel activation uses Linux locking")
+    def test_updater_keeps_the_channel_locked_after_activation(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lock, path = root / "lock", root / "mirrors"
+            path.write_bytes(b"old")
+            before, after = {path: b"old"}, {path: b"new"}
+            with patch.object(channel, "CHANNEL_LOCK", lock):
+                with lock.open("w+") as owner:
+                    fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    with self.assertRaisesRegex(RuntimeError, "in progress"):
+                        channel.activate(before, after)
+                    self.assertEqual(path.read_bytes(), before[path])
+                    worker = (
+                        "import sys; sys.path.insert(0,sys.argv[1]); "
+                        "import release_channel as c; from pathlib import Path; "
+                        "c.CHANNEL_LOCK=Path(sys.argv[2]); p=Path(sys.argv[3]); "
+                        "c.activate({p:b'old'}, {p:b'new'})"
+                    )
+                    subprocess.run([sys.executable, "-IBc", worker, str(Path(channel.__file__).parent),
+                                    str(lock), str(path)], stdin=owner, check=True, timeout=10)
+                    self.assertEqual(path.read_bytes(), after[path])
+                    with self.assertRaisesRegex(RuntimeError, "in progress"):
+                        channel.activate(after, before)
+                channel.activate(after, before)
+                self.assertEqual(path.read_bytes(), before[path])
+
+    @unittest.skipUnless(sys.platform == "linux", "Channel activation uses Linux locking")
+    def test_failure_after_either_apt_publication_restores_both_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mirrors, source = root / "mirrors", root / "source"
+            before = {mirrors: b"old", source: None}
+            after = {mirrors: b"new", source: b"deb source"}
+            mirrors.write_bytes(before[mirrors])
+            sync = channel.sync_source
+            for failed in after:
+                def failing_sync(path, value):
+                    if path == failed and value == after[path]:
+                        raise OSError("directory sync failed")
+                    sync(path, value)
+
+                with self.subTest(path=failed), patch.object(channel, "CHANNEL_LOCK", root / "lock"), \
+                        patch.object(channel, "APT_LIST", source), \
+                        patch.object(channel, "managed_ubuntu", return_value=([], before)), \
+                        patch.object(channel, "sync_source", side_effect=failing_sync):
+                    with self.assertRaisesRegex(OSError, "directory sync failed"):
+                        channel.activate(before, after)
+                    self.assertEqual(mirrors.read_bytes(), b"old")
+                    self.assertFalse(source.exists())
+
+    @unittest.skipUnless(sys.platform == "linux", "Channel activation uses Linux locking")
+    def test_apt_rollback_keeps_mirrors_while_list_is_still_visible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mirrors, source = root / "mirrors", root / "source"
+            before = {mirrors: None, source: None}
+            after = {mirrors: b"new", source: b"deb source"}
+            replace = channel.replace
+
+            def failing_replace(path, old, value):
+                if path == source and value is None:
+                    raise OSError("unlink refused")
+                replace(path, old, value)
+
+            with patch.object(channel, "CHANNEL_LOCK", root / "lock"), \
+                    patch.object(channel, "APT_LIST", source), \
+                    patch.object(channel, "managed_ubuntu", return_value=([], before)), \
+                    patch.object(channel, "replace", side_effect=failing_replace), \
+                    patch.object(channel, "sync_source", side_effect=[None, OSError("sync failed")]):
+                with self.assertRaisesRegex(RuntimeError, "Could not restore"):
+                    channel.activate(before, after)
+                self.assertEqual(mirrors.read_bytes(), b"new")
+                self.assertEqual(source.read_bytes(), b"deb source")
+
+    @unittest.skipUnless(sys.platform == "linux", "Channel activation uses Linux locking")
+    def test_only_stock_local_apt_packages_are_switched_to_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            local = root / "local.list"
+            with patch.object(channel, "APT_LOCAL", local), patch.object(channel, "CHANNEL_LOCK", root / "lock"), \
+                    patch.object(channel, "APT_MIRRORS", root / "mirrors"), patch.object(channel, "APT_LIST", root / "source"):
+                for entry in (channel.APT_LOCAL_DIRECT, channel.APT_LOCAL_SOURCE):
+                    local.write_bytes(entry + b"\n")
+                    self.assertTrue(channel.managed_ubuntu()[1])
+                    self.assertEqual(local.read_bytes(), entry + b"\n")
+                    channel.prepare_local_apt()
+                    self.assertEqual(local.read_bytes(), channel.APT_LOCAL_SOURCE + b"\n")
+                    self.assertTrue(channel.managed_ubuntu()[1])
+                for other in (channel.APT_LOCAL_DIRECT + b" # keep", b"deb file:/elsewhere ./", b""):
+                    local.write_bytes(other)
+                    self.assertFalse(channel.managed_ubuntu()[1])
+                    channel.prepare_local_apt()
+                    self.assertEqual(local.read_bytes(), other)

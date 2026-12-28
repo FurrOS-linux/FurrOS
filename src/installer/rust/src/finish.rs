@@ -68,12 +68,14 @@ pub(super) fn mirrorlist(input: &str, version: &str) -> Result<String> {
     if urls.is_empty() {
         return Err("no usable project mirrors");
     }
-    if matches!(version, "1.0-beta.4.5" | "1.0-beta.4.6")
+    if matches!(version, "1.0-beta.4.5" | "1.0-beta.4.6" | "1.0-beta.4.7")
         && ["furros.xyz", "furros.ru", "furros.online"]
             .iter()
             .any(|host| urls.contains(&format!("https://{host}/repo/{version}/x86_64")))
     {
-        let tag = if version == "1.0-beta.4.6" {
+        let tag = if version == "1.0-beta.4.7" {
+            "v1.0-beta.4.7"
+        } else if version == "1.0-beta.4.6" {
             include_str!("../../../../tools/migration/preview-tag").trim()
         } else {
             "v1.0-beta.4.5"
@@ -247,7 +249,7 @@ fn invalid_index_never_reaches_pacman() {
 #[test]
 fn signed_backup_is_last_and_only_for_supported_project_mirrors() {
     let config = "Server = https://furros.ru/repo/x86_64";
-    for v in ["1.0-beta.4.5", "1.0-beta.4.6"] {
+    for v in ["1.0-beta.4.5", "1.0-beta.4.6", "1.0-beta.4.7"] {
         let result = mirrorlist(config, v).unwrap();
         assert_eq!(result.lines().count(), 2);
         let tag = result.lines().last().unwrap().rsplit('/').next().unwrap();
@@ -255,7 +257,7 @@ fn signed_backup_is_last_and_only_for_supported_project_mirrors() {
             let rc = tag.strip_prefix("v1.0-beta.4.6-rc").unwrap();
             assert!((1..=9999).contains(&rc.parse::<usize>().unwrap()));
         } else {
-            assert_eq!(tag, "v1.0-beta.4.5");
+            assert_eq!(tag, format!("v{v}"));
         }
         assert_eq!(mirrorlist(&result, v).unwrap(), result);
         assert!(!mirrorlist(config, "1.0-beta.4.3.2.1")

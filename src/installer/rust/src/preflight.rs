@@ -18,7 +18,16 @@ fn legacy_kernel_is_normalized_before_install() {
     assert_eq!(p["kernel"], "linux");
     let mut kernels = crate::strings(&CATALOG["policy"]["kernels"]).unwrap();
     kernels.sort();
-    assert_eq!(kernels, ["linux", "linux-lts", "linux-zen"]);
+    let mut supported = super::kernels::ALL;
+    supported.sort();
+    assert_eq!(kernels, supported);
+    for kernel in kernels {
+        p["kernel"] = json!(kernel);
+        normalize(&mut p, true).unwrap();
+        assert_eq!(p["kernel"], kernel);
+    }
+    p["kernel"] = json!("linux-other");
+    assert!(normalize(&mut p, true).is_err());
 }
 pub fn check(p: &Value, dry: bool) -> Result<Value> {
     let obj = p.as_object().ok_or("expected installation plan")?;

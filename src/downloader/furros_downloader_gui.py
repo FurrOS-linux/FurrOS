@@ -726,8 +726,10 @@ class FindWorker(QThread):
     def run(self):
         try:
             if self.preview or self.channel:
-                from furros_dl_preview import PREVIEW_VERSION, R4_VERSION, find_preview
-                version = {"stable": R4_VERSION, "preview": PREVIEW_VERSION}.get(self.channel)
+                from furros_dl_preview import bundled_channels, find_preview, unavailable
+                version = bundled_channels().get(self.channel)
+                if self.channel and version is None:
+                    raise unavailable()
                 self.found.emit(find_preview(version))
             else:
                 self.found.emit(core.find_build(*self.args))
@@ -1032,10 +1034,16 @@ class SetupPage(Page):
             self.channels = ChannelPicker()
             release_label.setBuddy(self.channels)
             self.channels.setAccessibleName(release_label.text())
-            self.channels.addItem(T("Стабильный · 4.3.2.1 R4b", "Stable · 4.3.2.1 R4b"), "stable")
-            self.channels.addItem(T("Предрелизный · 4.6", "Preview · 4.6"), "preview")
+            from furros_dl_preview import bundled_channels
+            for channel, version in bundled_channels().items():
+                title = (T("Стабильный · {0}", "Stable · {0}") if channel == "stable"
+                         else T("Предрелизный · {0}", "Preview · {0}"))
+                self.channels.addItem(title.format(version.removeprefix("1.0-beta.")), channel)
             self.channels.setCurrentIndex(self.channels.findData(self.win.channel))
             self.channels.currentIndexChanged.connect(self.change_channel)
+            if self.channels.count() == 1:
+                release_label.setText(self.channels.currentText())
+                self.channels.hide()
             cl.addWidget(release_label)
             cl.addWidget(self.channels)
             self.retry_release = QPushButton(T("Попробовать снова", "Try again"))
@@ -2175,9 +2183,11 @@ class Window(QWidget):
                                and self.settings.value("resumeRepository", "", type=str) == args.repo)
         self.channel = None
         if getattr(args, "combined", False):
-            from furros_dl_preview import PREVIEW_VERSION, preview_tag
+            from furros_dl_preview import bundled_channels, preview_tag
             saved_tag = self.settings.value("resumeTag", "", type=str) if self.resume_on_open else ""
-            self.channel = "preview" if saved_tag == preview_tag(PREVIEW_VERSION) else "stable"
+            channels = bundled_channels()
+            self.channel = next((name for name, version in channels.items() if preview_tag(version) == saved_tag),
+                                next(iter(channels)))
         self.token = None if args.preview else os.environ.get("GITHUB_TOKEN")
         self.build = None
         self.folder = "."

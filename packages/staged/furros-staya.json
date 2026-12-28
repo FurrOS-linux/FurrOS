@@ -1,7 +1,7 @@
 {
-  "pkgver": "1.0.r202612150306",
-  "pkgrel": 2,
-  "description": "The FurrOS Pack: names of the supporters shown in About FurrOS",
+  "pkgver": "1.0.r202612260000",
+  "pkgrel": 1,
+  "description": "FurrOS supporter list",
   "dependencies": [],
   "paths": [
     "usr/share/furros-staya"

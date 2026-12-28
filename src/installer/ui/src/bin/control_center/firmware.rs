@@ -95,9 +95,12 @@ pub(super) fn check(id: &str) -> io::Result<()> {
             }
         }
     }
-    if (id.starts_with("theme-") || matches!(id, "repair" | "repair-check"))
+    if (id.starts_with("theme-") || matches!(id, "repair" | "repair-check" | "sprite"))
         && !Path::new(EFI).is_dir()
     {
+        return Err(unavailable());
+    }
+    if id == "sprite" && !loader_var("LoaderInfo").starts_with("FurrBoot ") {
         return Err(unavailable());
     }
     if matches!(id, "repair" | "repair-check")
@@ -126,6 +129,7 @@ fn theme() -> String {
 /// The privileged request independently re-checks them at execution time.
 #[derive(Default)]
 pub(super) struct Settings {
+    pub loader: Option<super::background::Loader>,
     pub entries: String,
     pub default: String,
     pub timeout: String,
@@ -168,9 +172,11 @@ impl Settings {
             ..Self::default()
         };
         if loader_var("LoaderInfo").starts_with("FurrBoot ") {
-            data.configured_seconds = super::background::loader_dir()
-                .ok()
-                .and_then(|dir| fs::read_to_string(dir.join("furrboot.conf")).ok())
+            data.loader = super::background::loader_dir().ok();
+            data.configured_seconds = data
+                .loader
+                .as_ref()
+                .and_then(|loader| fs::read_to_string(loader.dir.join("furrboot.conf")).ok())
                 .map(|s| timeout_from_config(&s));
             data.entries = loader_var("LoaderEntries");
             data.default = loader_var("LoaderEntryDefault");
@@ -210,6 +216,7 @@ mod tests {
     #[test]
     fn select_effective_settings_and_exclude_missing_loaders() {
         let mut data = Settings {
+            loader: None,
             entries: "furros.conf\0auto-windows".into(),
             default: "auto-windows".into(),
             timeout: "20".into(),

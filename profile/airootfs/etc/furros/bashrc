@@ -40,3 +40,39 @@ if ! command grep -Fqx FASTFETCH=0 /etc/furros/settings.conf 2>/dev/null &&
     FURROS_FETCHED=1
     fastfetch
 fi
+
+# A booted FurrBoot snapshot can look identical to a normal login on the TTY.
+if [[ -t 1 && -z ${FURROS_SNAPSHOT_NOTICE-} ]] &&
+        command grep -Eq '(^|[[:space:]])systemd\.volatile=overlay([[:space:]]|$)' /proc/cmdline 2>/dev/null; then
+    FURROS_SNAPSHOT_NOTICE=1
+    case ${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}} in
+        ru*) printf '%s\n' 'Временный снимок. Изменения системы пропадут при перезагрузке.' \
+                 'Перед установкой пакетов выбери обычный пункт FurrOS в меню загрузки.' ;;
+        de*) printf '%s\n' 'Temporärer Snapshot. Systemänderungen gehen beim Neustart verloren.' \
+                 'Zum Installieren von Paketen den normalen FurrOS-Starteintrag wählen.' ;;
+        es*) printf '%s\n' 'Instantánea temporal. Los cambios del sistema se perderán al reiniciar.' \
+                 'Para instalar paquetes elige la entrada normal de FurrOS al arrancar.' ;;
+        pl*) printf '%s\n' 'Tymczasowa migawka. Zmiany systemowe znikną po ponownym uruchomieniu.' \
+                 'Przed instalacją pakietów wybierz zwykłą pozycję FurrOS przy rozruchu.' ;;
+        *)   printf '%s\n' 'Temporary snapshot. System changes disappear on reboot.' \
+                 'Before installing packages, boot the regular FurrOS menu entry.' ;;
+    esac
+fi
+
+# On a text console, make recovery discoverable even if SDDM cannot start X.
+# No package manager, privileged command or network lookup runs during login.
+if [[ -t 0 && -t 1 && -z ${FURROS_X11_NOTICE-}${FURROS_SNAPSHOT_NOTICE-} &&
+      -z ${DISPLAY-}${WAYLAND_DISPLAY-}${SSH_CONNECTION-} && ${XDG_SESSION_TYPE-} == tty &&
+      -d /sys/module/nvidia && -x /usr/local/bin/furros-drivers &&
+      -d /var/lib/pacman/local/nvidia-580xx-utils-580.196.11-1 &&
+      -d /var/lib/pacman/local/xorg-server-26.1.0-4 ]]; then
+    FURROS_X11_NOTICE=1
+    case ${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}} in
+        ru*) printf '%s\n' 'Xorg несовместим с NVIDIA 580xx. Если нет экрана входа, проверь возможность восстановления без изменений в системе.' ;;
+        de*) printf '%s\n' 'Xorg ist mit NVIDIA 580xx inkompatibel. Fehlt der Anmeldebildschirm, prüfe die Wiederherstellung ohne Änderungen am System.' ;;
+        es*) printf '%s\n' 'Xorg es incompatible con NVIDIA 580xx. Si no aparece la pantalla de inicio de sesión, comprueba las opciones de recuperación sin modificar el sistema.' ;;
+        pl*) printf '%s\n' 'Xorg jest niezgodny z NVIDIA 580xx. Jeśli nie widzisz ekranu logowania, sprawdź możliwość przywrócenia bez zmian w systemie.' ;;
+        *)   printf '%s\n' 'Xorg is incompatible with NVIDIA 580xx. If the login screen is missing, check recovery options without changing the system.' ;;
+    esac
+    printf '%s\n' '  furros-drivers --repair-x11 --check'
+fi

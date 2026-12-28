@@ -1,7 +1,79 @@
 //! Same palette and rounded controls as the installer. Icons don't rely on emoji fonts.
 use super::*;
 use egui::{pos2, vec2, Rect, Stroke, StrokeKind};
-pub(super) fn row(ui: &mut egui::Ui, i: usize, selected: bool) -> bool {
+pub(super) fn sections(ui: &mut egui::Ui, page: &mut usize) {
+    ui.spacing_mut().item_spacing.y = 6.;
+    for i in [0, 4, 6, 9, 3, 1, 2, 7, 5, 8] {
+        if matches!(i, 0 | 3 | 5) {
+            ui.separator();
+        }
+        if row(ui, i, *page == i) {
+            *page = i;
+        }
+    }
+}
+
+pub(super) fn header(ui: &mut egui::Ui, page: &mut usize, logo: Option<&egui::TextureHandle>) {
+    let id = ui.make_persistent_id("sections-menu");
+    let available = ui.available_width();
+    let logo_width = (available * 0.30).min(128.);
+    ui.horizontal(|ui| {
+        if let Some(t) = logo {
+            ui.image((t.id(), t.size_vec2() * (logo_width / t.size_vec2().x)));
+        } else {
+            ui.label(RichText::new("FurrOS").font(bold(20.)).color(PINK));
+        }
+        let width = ui.available_width().min(250.);
+        ui.add_space(ui.available_width() - width);
+        let title = tr(PAGES[*page]);
+        let text = ui
+            .painter()
+            .layout(title.into(), bold(15.), INK, width - 48.);
+        let (rect, button) = ui.allocate_exact_size(
+            vec2(width, (text.size().y + 14.).max(40.)),
+            egui::Sense::click(),
+        );
+        button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
+        let button = button.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if button.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(id));
+        }
+        let active = button.hovered() || button.has_focus() || ui.memory(|m| m.is_popup_open(id));
+        let p = ui.painter();
+        p.rect_filled(rect, 11, if active { MAROON } else { CARD });
+        for dy in [-5., 0., 5.] {
+            p.hline(
+                rect.left() + 12. ..=rect.left() + 28.,
+                rect.center().y + dy,
+                Stroke::new(2_f32, PINK),
+            );
+        }
+        p.galley(
+            rect.left_center() + vec2(38., -text.size().y / 2.),
+            text,
+            INK,
+        );
+        let height = (ui.ctx().screen_rect().bottom() - rect.bottom() - 28.).max(60.);
+        egui::popup_below_widget(
+            ui,
+            id,
+            &button,
+            egui::PopupCloseBehavior::CloseOnClick,
+            |ui| {
+                ui.set_width(232.);
+                ui.set_max_height(height);
+                egui::ScrollArea::vertical()
+                    .max_height(height)
+                    .id_salt("menu-scroll")
+                    .show(ui, |ui| {
+                        sections(ui, page);
+                    });
+            },
+        );
+    });
+}
+
+fn row(ui: &mut egui::Ui, i: usize, selected: bool) -> bool {
     let title = tr(PAGES[i]);
     let width = ui.available_width() - 5.;
     let text = ui.painter().layout(
@@ -132,6 +204,37 @@ pub(super) fn icon(p: &egui::Painter, origin: egui::Pos2, i: usize, c: egui::Col
                 p.circle_filled(point(x, y), 2.1, c);
             }
             p.circle_filled(point(0., 4.), 5., c);
+        }
+    }
+}
+
+#[test]
+fn compact_navigation_fits_all_sections() {
+    let ctx = egui::Context::default();
+    design::style(&ctx);
+    let logo = ctx.load_texture(
+        "test-lockup",
+        egui::ColorImage::new([90, 30], egui::Color32::WHITE),
+        Default::default(),
+    );
+    for width in [320., 480., 829.] {
+        for mut page in 0..PAGES.len() {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 240.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE.inner_margin(12))
+                        .show(ctx, |ui| {
+                            let available = ui.available_width();
+                            header(ui, &mut page, Some(&logo));
+                            assert!(ui.min_rect().width() <= available + 1.);
+                            assert!(ui.available_height() >= 140.);
+                        });
+                },
+            );
         }
     }
 }

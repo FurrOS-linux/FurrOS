@@ -94,7 +94,7 @@ def exercise(expected_width, layout_cases):
                                            size=identity.size, pieces=[identity.name])
             window.pages["setup"].queue_scan = lambda: None
             setup = rendered(window, "setup")
-            setup.channels.setCurrentIndex(setup.channels.findData("preview"))
+            assert setup.channels.currentData() == "stable" and setup.channels.count() == 1
             window.arch_build = SimpleNamespace(title="v1.0-beta.4.6-rc2", offline=True,
                                                 has_offline=True, size=identity.size, pieces=[identity.name])
             window.ubuntu_build = SimpleNamespace(title="v1.0-beta.4.6-rc2", offline=True, base="ubuntu",

@@ -20,7 +20,7 @@ BASE_PACKAGES = [
     "git", "htop", "pciutils", "ufw", "zram-generator", "power-profiles-daemon", "pacman-contrib", "fakeroot",
     "reflector", "gvfs",  # gvfs (+ udisks2): file managers see USB sticks (tester report 24.11, Thunar)
     "fuse2", "fuse3", "fwupd", "unzip", "7zip", "wget", "which",
-    "python", "pyside6", "qt6-declarative", "qt6-svg", "qt6-webengine", "libnotify",
+    "python", "python-gobject", "pyside6", "qt6-declarative", "qt6-svg", "qt6-webengine", "libnotify",
     # laptop/multimedia keys in the tiling desktops (brightness, play/pause/next)
     "brightnessctl", "playerctl",
     "cowsay", "lolcat", "cmatrix", "sl",
@@ -29,8 +29,6 @@ BASE_PACKAGES = [
 # id, title, blurb, ram (MB idle, approx), level, display manager, packages, session name, x11?
 # desktops the testers haven't confirmed yet (beta, 24.11: MATE, Deepin)
 EXPERIMENTAL = " Экспериментальная: тестеры её ещё не проверили, возможны ошибки."
-# Zen and LTS retain the standard Arch kernel as a fallback.
-KERNEL_SPARES = " Стандартное ядро Arch устанавливается как запасное."
 
 DESKTOPS = [
     {
@@ -316,11 +314,12 @@ ANIMATED_STEMS = frozenset(stem for stem, _, _ in ANIMATED)
 VIDEO_DESKTOPS = {"kde", "hyprland", "sway", "niri", "cosmic", "i3", "bspwm", "awesome", "qtile"}   # COSMIC: mpvpaper
 X11_VIDEO_DESKTOPS = {"i3", "bspwm", "awesome", "qtile"}
 
-# Keep the standard Arch kernel as a fallback when Zen or LTS is selected.
+# Arch installs all four. This selection only sets the default menu entry.
 KERNELS = [
-    {"id": "linux", "name": "Обычное", "blurb": "Свежее ядро Arch. Подходит почти всем", "default": True},
-    {"id": "linux-zen", "name": "Zen", "blurb": "Отзывчивее под нагрузкой: игры, стримы, музыка." + KERNEL_SPARES, "default": False},
-    {"id": "linux-lts", "name": "LTS", "blurb": "Долгой поддержки: меньше сюрпризов, для работы и старого железа." + KERNEL_SPARES, "default": False},
+    {"id": "linux", "name": "Linux", "blurb": "Стандартное ядро Arch для повседневной работы.", "default": True},
+    {"id": "linux-zen", "name": "Zen", "blurb": "Настроено для отзывчивой работы под нагрузкой.", "default": False},
+    {"id": "linux-lts", "name": "LTS", "blurb": "Версия Linux с длительной поддержкой.", "default": False},
+    {"id": "linux-cachyos", "name": "CachyOS", "blurb": "Ядро с оптимизациями CachyOS для игр и рабочего стола.", "default": False},
 ]
 KERNEL_IDS = {k["id"] for k in KERNELS}
 

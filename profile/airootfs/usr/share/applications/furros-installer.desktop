@@ -2,6 +2,7 @@
 Type=Application
 Name=Install FurrOS
 Name[ru]=Установить FurrOS
+Name[de]=FurrOS installieren
 Name[pl]=Zainstaluj FurrOS
 Name[es]=Instalar FurrOS
 Exec=furros-installer

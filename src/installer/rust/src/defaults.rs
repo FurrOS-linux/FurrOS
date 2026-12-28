@@ -1,7 +1,7 @@
 //! Fixed system files. The caller cannot supply file names or a destination directory.
 use super::{json, Result, Value};
 
-// Desktop I/O limits, rotational BFQ, network defaults, journal and OOM limits.
+// Journal and OOM defaults ship in furros-core. Do not mask them with installer overrides.
 const DEFAULTS: &[(&str, &str)] = &[
     (
         "etc/sysctl.d/80-furros-desktop.conf",
@@ -35,38 +35,6 @@ const DEFAULTS: &[(&str, &str)] = &[
             "net.ipv4.conf.default.send_redirects = 0\n",
             "net.ipv4.conf.all.accept_source_route = 0\n",
             "net.ipv6.conf.all.accept_source_route = 0\n",
-        ),
-    ),
-    (
-        "etc/systemd/journald.conf.d/80-furros.conf",
-        concat!(
-            "[Journal]\n",
-            "SystemMaxUse=1G\n",
-        ),
-    ),
-    (
-        "etc/systemd/system/user@.service.d/80-furros-oomd.conf",
-        concat!(
-            "[Service]\n",
-            "ManagedOOMMemoryPressure=kill\n",
-            "ManagedOOMMemoryPressureLimit=50%\n",
-        ),
-    ),
-    (
-        // Both managers report the same cgroup. Keep the PSI settings in sync
-        // so a user daemon-reload does not remove it from oomd (systemd #43174).
-        "etc/systemd/user/-.slice.d/80-furros-oomd.conf",
-        concat!(
-            "[Slice]\n",
-            "ManagedOOMMemoryPressure=kill\n",
-            "ManagedOOMMemoryPressureLimit=50%\n",
-        ),
-    ),
-    (
-        "etc/systemd/system/-.slice.d/80-furros-oomd.conf",
-        concat!(
-            "[Slice]\n",
-            "ManagedOOMSwap=kill\n",
         ),
     ),
 ];
@@ -203,8 +171,12 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            10
+            6
         );
+        assert!(files("pc")
+            .unwrap()
+            .iter()
+            .all(|(path, _)| !path.starts_with("etc/systemd/")));
     }
     #[test]
     fn repeated_configuration() {

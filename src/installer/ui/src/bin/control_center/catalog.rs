@@ -262,7 +262,7 @@ impl Inventory {
         }
     }
 }
-fn local_query(args: &[&str]) -> Option<String> {
+pub(super) fn local_query(args: &[&str]) -> Option<String> {
     let reply = std::process::Command::new("/usr/bin/timeout")
         .args(["-k", "2", "20"])
         .args(args)

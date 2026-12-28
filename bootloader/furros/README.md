@@ -10,8 +10,8 @@ The menu is written by `furrboot-update` from what is installed:
 - **FurrOS**: the configured kernel, with fallback support for `linux-cachyos` and its legacy name `linux-furros`;
 - **Safe graphics**: the same kernel with `nomodeset`;
 - **Other kernel**: every other kernel in `/boot`;
-- **System snapshots**: the 12 newest snapper snapshots that carry their own kernel. They boot read-only, and
-  changes are gone after a reboot;
+- **System snapshots**: the 12 newest snapper snapshots that carry their own kernel. The system root uses a temporary overlay.
+  A reboot discards changes to the root. Files on separate mounts such as `/home` can persist.
 - **Windows**, **Other Linux** and **UEFI settings**: found by FurrBoot itself.
 
 On x86-64 UEFI, FurrBoot checks readable filesystems for an EFI application at

@@ -28,8 +28,10 @@ ARCH_LIST = Path("/etc/pacman.d/furros-mirrorlist")
 APT_MIRRORS = Path("/etc/apt/furros-46.mirrors")
 APT_LIST = Path("/etc/apt/sources.list.d/furros-46.list")
 APT_LOCAL = Path("/etc/apt/sources.list.d/furros-local.list")
+CHANNEL_LOCK = Path("/run/furros-release-channel.lock")
 APT_SOURCE = f"deb [signed-by={KEYS['ubuntu']}] mirror+file:{APT_MIRRORS} ./\n".encode()
-APT_LOCAL_SOURCE = f"deb [signed-by={KEYS['ubuntu']}] file:/var/lib/furros/apt-repo ./".encode()
+APT_LOCAL_SOURCE = f"deb [signed-by={KEYS['ubuntu']}] copy:/var/lib/furros/apt-repo ./".encode()
+APT_LOCAL_DIRECT = APT_LOCAL_SOURCE.replace(b" copy:", b" file:")
 TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
 VERSION = re.compile(r"[0-9][A-Za-z0-9.+_:~-]{0,95}")
 INCLUDE = re.compile(rb"(?m)^[ \t]*Include[ \t]*=[ \t]*" + re.escape(os.fsencode(ARCH_LIST))
@@ -106,12 +108,24 @@ def managed_ubuntu():
         source, mirrors, local = read(APT_LIST), read(APT_MIRRORS), read(APT_LOCAL)
     except ValueError:
         return [], {}
-    if source not in (None, APT_SOURCE) or source is None and (local or b"").strip() != APT_LOCAL_SOURCE:
+    known = (local or b"").strip() in (APT_LOCAL_SOURCE, APT_LOCAL_DIRECT)
+    if source not in (None, APT_SOURCE) or source is None and not known:
         return [], {}
     urls = [line.rstrip("/") for line in (mirrors or b"").decode().splitlines()]
     if not all(official(url, "ubuntu") for url in urls):
         return [], {}
     return urls, {APT_MIRRORS: mirrors, APT_LIST: source}
+
+
+def prepare_local_apt():
+    # APT 3 reads file: packages directly, leaving --no-download without
+    # an archive. Only switch the stock local entry, preserving its key and URI.
+    try:
+        local = read(APT_LOCAL)
+    except ValueError:
+        return
+    if local and local.strip() == APT_LOCAL_DIRECT:
+        activate({APT_LOCAL: local}, {APT_LOCAL: local.replace(APT_LOCAL_DIRECT, APT_LOCAL_SOURCE)})
 
 
 def official(url, base):
@@ -158,6 +172,50 @@ def verify(base, *args):
         raise ValueError("Unexpected FurrOS repository signature.")
 
 
+SPLIT_PACKAGES = frozenset("furros-" + name for name in (
+    "academy", "branding", "control-center", "core", "desktop", "drivers", "keyring",
+    "mirrorlist", "report", "staya", "update", "wallpapers",
+))
+SPLIT_FLOOR = "1.0.r202612260000-1"
+
+
+def index_descriptions(listing):
+    result = {}
+    for entry in re.split(r"(?m)(?=^%FILENAME%$)", listing):
+        if not entry.strip():
+            continue
+        fields = {}
+        for section in entry.strip().split("\n\n"):
+            key, sep, value = section.partition("\n")
+            if not sep or key in fields:
+                raise ValueError("Invalid Arch index field.")
+            fields[key] = value
+        name = fields.get("%NAME%")
+        if not name or name in result:
+            raise ValueError("Missing or repeated Arch package name.")
+        result[name] = fields
+    return result
+
+
+def require_split(index, assets=None):
+    """The first split transaction needs every new owner, even on a partial mirror."""
+    missing = SPLIT_PACKAGES.difference(index)
+    if missing:
+        raise ValueError("Incomplete Arch repository. Missing " + ", ".join(sorted(missing)))
+    for name in sorted(SPLIT_PACKAGES):
+        fields = index[name]
+        version = fields.get("%VERSION%", "")
+        arch = fields.get("%ARCH%", "")
+        filename = fields.get("%FILENAME%", "")
+        if (arch not in {"any", "x86_64"} or not VERSION.fullmatch(version)
+                or filename != f"{name}-{version.rsplit(':', 1)[-1]}-{arch}.pkg.tar.zst"
+                or not re.fullmatch(r"[a-f0-9]{64}", fields.get("%SHA256SUM%", ""))
+                or compare_version("arch", version, SPLIT_FLOOR) < 0
+                or assets is not None and not {filename, filename + ".sig"} <= assets):
+            raise ValueError("Invalid split package or signature metadata for " + name)
+    return index["furros-core"]
+
+
 def arch_version(work, url, assets):
     db, sig = work / "furros.db", work / "furros.db.sig"
     raw = fetch(url + "/furros.db")
@@ -165,14 +223,14 @@ def arch_version(work, url, assets):
     sig.write_bytes(fetch(url + "/furros.db.sig"))
     verify("arch", sig, db)
     listing = command("/usr/bin/bsdtar", "-xOf", str(db), "*/desc")
-    descriptions = [dict(section.split("\n", 1) for section in entry.strip().split("\n\n"))
-                    for entry in re.split(r"(?m)(?=^%FILENAME%$)", listing) if entry.strip()]
-    if assets is not None and not {entry["%FILENAME%"] for entry in descriptions} <= assets:
+    index = index_descriptions(listing)
+    if assets is not None and not {entry["%FILENAME%"] for entry in index.values()} <= assets:
         raise ValueError("An Arch package listed in the signed index is missing from the release.")
-    matches = [entry for entry in descriptions if entry.get("%NAME%") == "furros-branding"]
-    if len(matches) != 1:
+    if "furros-branding" not in index:
         raise ValueError("No unique furros-branding package in the Arch index.")
-    sections = matches[0]
+    if "furros-core" in index or "furros-update" in index or Path("/usr/lib/furros/update-center/update_safety.sh").is_file():
+        require_split(index, assets)
+    sections = index["furros-branding"]
     version = sections.get("%VERSION%", "")
     filename = sections.get("%FILENAME%", "")
     if (sections.get("%NAME%") != "furros-branding" or sections.get("%ARCH%") != "x86_64"
@@ -306,30 +364,74 @@ def source_data(base, urls):
     return {APT_MIRRORS: "".join(f"{url}/\n" for url in urls).encode(), APT_LIST: APT_SOURCE}
 
 
-def activate(before, after):
+def hold_channel(lock):
     import fcntl
 
-    with Path("/run/furros-release-channel.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    # sudo closes extra file descriptors. The updater passes its regular lock
+    # file as stdin only for this call and keeps its own copy until exit.
+    fd = lock.fileno()
+    try:
+        if os.path.samestat(os.fstat(0), os.fstat(fd)):
+            fd = 0
+    except OSError:
+        pass
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise RuntimeError("Another update or channel change is in progress.") from None
+
+
+def sync_source(path, expected):
+    if read(path) != expected:
+        raise ValueError(f"Could not verify source configuration: {path}")
+    fd = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def activate(before, after):
+    with CHANNEL_LOCK.open("a") as lock:
+        hold_channel(lock)
         done = []
         try:
+            if any(read(path) != value for path, value in before.items()):
+                raise ValueError("Source configuration changed during verification.")
+            if APT_LIST in after:
+                # The mirror file is published before its first sources.list reference.
+                # On later switches the existing reference stays byte-for-byte unchanged.
+                _, current = managed_ubuntu()
+                if current != before:
+                    raise ValueError("APT source configuration changed during verification.")
             for path, data in after.items():
                 if before[path] != data:
                     replace(path, before[path], data)
                     done.append((path, data))
-        except ERRORS:
+                    sync_source(path, data)
+            if ARCH_LIST in after:
+                database = Path(command("/usr/bin/pacman-conf", "DBPath") or "/var/lib/pacman") / "sync"
+                for name in ("furros.db", "furros.db.sig", "furros.files", "furros.files.sig"):
+                    index = database / name
+                    if index.is_file() and not index.is_symlink():
+                        os.utime(index, (1, 1))
+        except ERRORS as error:
+            unrecovered = []
             for path, data in reversed(done):
-                replace(path, data, before[path])
+                try:
+                    replace(path, data, before[path])
+                    sync_source(path, before[path])
+                except ERRORS:
+                    unrecovered.append(str(path))
+                    if path == APT_LIST and before[path] is None:
+                        # Keep its mirror file if the new reference could not be retired.
+                        break
+            if unrecovered:
+                raise RuntimeError("Could not restore source configuration: " + ", ".join(unrecovered)) from error
             raise
-        if ARCH_LIST in after:
-            database = Path(command("/usr/bin/pacman-conf", "DBPath") or "/var/lib/pacman") / "sync"
-            for name in ("furros.db", "furros.db.sig", "furros.files", "furros.files.sig"):
-                index = database / name
-                if index.is_file() and not index.is_symlink():
-                    os.utime(index, (1, 1))
 
 
-def arch_count(urls):
+def arch_count(urls, *, plan=False):
     with tempfile.TemporaryDirectory(prefix="furros-checkupdates-") as directory:
         scratch = Path(directory)
         config, mirrors, db = (scratch / name for name in ("pacman.conf", "mirrorlist", "db"))
@@ -348,24 +450,43 @@ def arch_count(urls):
         query = subprocess.run(["/usr/bin/pacman", "-Qu", *args], capture_output=True, text=True, timeout=30)
         if query.returncode and (query.returncode != 1 or query.stderr or query.stdout):
             raise RuntimeError(query.stderr.strip() or "Could not read pending pacman updates.")
-        print(sum(not re.search(r"\[.*\]", line) for line in query.stdout.splitlines() if line))
+        if plan:
+            print(query.stdout.strip() or "No pending pacman updates.")
+        else:
+            print(sum(not re.search(r"\[.*\]", line) for line in query.stdout.splitlines() if line))
     return 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", choices=("arch", "ubuntu"))
-    parser.add_argument("action", choices=("apply", "check"))
+    parser.add_argument("action", choices=("apply", "check", "plan"))
     args = parser.parse_args()
+    if args.action == "plan" and args.base != "arch":
+        parser.error("The repository plan is available on Arch only.")
     if args.action == "apply" and os.geteuid() != 0:
         parser.exit(1, "Run channel activation as root.\n")
     try:
         configured, before = managed_arch() if args.base == "arch" else managed_ubuntu()
         if not before:
-            return 3 if args.action == "check" else 0
-        urls, version = newest(args.base, configured, distro_codename() if args.base == "ubuntu" else "")
+            if args.action in ("check", "plan"):
+                return 3
+            print("FurrOS: source configuration is managed by the user.", file=sys.stderr)
+            return 4
+        codename = distro_codename() if args.base == "ubuntu" else ""
+        if args.base == "ubuntu" and args.action == "apply":
+            prepare_local_apt()
+        urls, version = newest(args.base, configured, codename)
         if not urls:
-            return 3 if args.action == "check" else 0
+            print("FurrOS: no verified signed source is reachable.", file=sys.stderr)
+            return 5
+        if args.base == "arch" and Path("/usr/local/bin/furros-control-center").is_file():
+            local = command("/usr/bin/pacman", "-Q", "furros-branding").split()
+            if len(local) == 2 and compare_version("arch", version, local[1]) < 0:
+                raise ValueError("The signed repository is older than the installed system.")
+        if args.action == "plan":
+            print(f"FurrOS · {version} · {urls[0]}")
+            return arch_count(urls, plan=True)
         if args.action == "check":
             if args.base == "arch":
                 return 3 if urls == configured else arch_count(urls)

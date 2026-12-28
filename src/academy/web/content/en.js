@@ -20,6 +20,7 @@ window.CONTENT.en = {
     reset: "Start over", resetConfirm: "Click again to erase your progress",
   },
   keydesc: {
+    clipboardHistory: "Clipboard history (Clippy Land or CopyQ, unless you use custom shortcuts)",
     copy: "Copy", paste: "Paste", undo: "Undo", save: "Save",
     termCopy: "Copy in the terminal", termPaste: "Paste in the terminal", complete: "Complete a command or path (terminal)",
     tty: "Emergency text console (back: Ctrl+Alt+F1 or F2)", layout: "Switch keyboard layout (default)",
@@ -44,7 +45,7 @@ window.CONTENT.en = {
     noNano: "There's no editor in the sandbox. In real FurrOS try nano file.txt (quit: Ctrl+X).",
     man: "man {0}: on a real system you'd see the manual here. Quit man with q.",
     bark: "Woof! Woof! 🐶", needRoot: "error: you cannot perform this operation unless you are root. (You need sudo!)",
-    upgraded: "System updated! Every package is fresh ✨", installed: "Done! {0} is installed. Try running it.", ynHint: "🐾 pacman asked «Proceed with installation? [Y/n]». In a real terminal just press Enter: the capital Y means «yes» is the default answer. If it says [y/N], Enter means «no».",
+    previewOnly: "Practice only. Only system packages were checked.", upgraded: "System updated! Every package is fresh ✨", installed: "Done! {0} is installed. Try running it.", ynHint: "🐾 pacman asked «Proceed with installation? [Y/n]». In a real terminal just press Enter: the capital Y means «yes» is the default answer. If it says [y/N], Enter means «no».",
     pacmanHelp: "Use: pacman -Ss (search), sudo pacman -S (install), sudo pacman -R (remove), sudo pacman -Syu (update)",
     yaySandbox: "yay works just like pacman, but also with AUR packages. There's no AUR in the sandbox.",
     sudoPrompt: "[sudo] Type a practice word, never your real password:", sudoEmpty: "sudo: no password was provided", noExit: "You can't leave the sandbox, but you can just keep scrolling 😉",
@@ -266,7 +267,7 @@ window.CONTENT.en = {
             ["Which package owns a file", "<code>pacman -Qo /path/to/file</code>"],
           ] } },
           { cmd: "sudo pacman -S gimp", note: "Example: install the GIMP image editor." },
-          { cmd: "furros-control-center --section apps", note: "In FurrOS 4.6, Apps shows what’s already installed. Search for a program and check its source before installing it." },
+          { cmd: "furros-control-center --section apps", note: "In FurrOS 4.7, Apps shows what’s already installed. Search for a program and check its source before installing it." },
           { cmd: "furros-control-center --section desktops", note: "To try another desktop, install it here, sign out and choose the new session on the login screen. Your previous session stays available." },
         ] },
         { title: "Practice", blocks: [
@@ -296,8 +297,19 @@ window.CONTENT.en = {
         { title: "Regular updates", blocks: [
           { p: "FurrOS is a “rolling release”: no big yearly versions, the system updates a little every day. The best rhythm is to update <b>once a week</b>." },
           { p: "On Arch, furros-update runs a full pacman upgrade, then checks the AUR via yay and Flatpak apps if those tools are installed." },
+          { p: "On FurrOS 4.7 for Arch, furros-core provides shared files, journal settings and memory pressure policies. The command furros-update works without a desktop. The furros-control-center package includes Lapa and FurrFX. Click the paw in the tray to open System." },
+          { cmd: "systemd-analyze cat-config systemd/journald.conf && journalctl --disk-usage", note: "Show journal settings and disk usage. Updating the package leaves your settings in /etc/systemd in place." },
+          { cmd: "furros-update --plan", note: "Preview system packages without installing anything. This list excludes AUR and Flatpak apps." },
+          { cmd: "furros-update --sources", note: "Check pacman, AUR via yay and both Flatpak installations. An unavailable source has not been checked." },
+          { cmd: "furros-update --schedule", note: "See how often you get pacman reminders. Use the Control Center or choose --schedule=daily, --schedule=weekly or --schedule=off. You can always check manually." },
           { cmd: "furros-update" },
-          { cmd: "furros-control-center --section updates", note: "In FurrOS 4.6 you can also open Updates in the Control Center. Review the list of packages before you confirm installation." },
+          { cmd: "furros-session-report login", note: "Only a terminal after boot? Check the installer selection, available desktops and login manager. This command makes no changes." },
+          { cmd: "furros-de xfce", note: "If a desktop is missing, run this as your regular user to download Xfce and add missing profile files. On Arch you can enable a login manager if none is configured. Use furros-de --list to list desktops and furros-de --plan xfce to preview the installation." },
+          { cmd: "furros-drivers --display-report", note: "Login service running but no sign-in screen? Check Xorg errors. The nvidia-xorg-abi marker means the NVIDIA display driver and Xorg disagree on the ABI. Compare the package versions before reinstalling." },
+          { cmd: "furros-drivers --repair-x11 --check", note: "Read-only check for Arch. If findmnt -no FSTYPE / shows overlay, save files elsewhere and boot the regular FurrOS entry. A temporary fix is available for NVIDIA 580.196.11 with Xorg 26.1.0-4. Only for an exact package match, run furros-drivers --repair-x11 as your regular user in a text console." },
+          { cmd: "furros-update --verify-keys", note: "Check pacman keys and look for pending .pacnew repository settings. A retired key can be absent if the active signer is trusted." },
+          { cmd: "furros-update --history", note: "See recent runs and the last stage reached. If you see recovery-required, fix the reported issue and run furros-update --verify-boot before rebooting." },
+          { cmd: "furros-control-center --section updates", note: "In FurrOS 4.7 you can also open Updates in the Control Center. Review the list of packages before you confirm installation." },
           { p: "Under the hood it's plain pacman:" },
           { cmd: "sudo pacman -Syu" },
           { ul: [
@@ -391,6 +403,7 @@ window.CONTENT.en = {
       intro: "Themes, icons, fonts and fastfetch.",
       lessons: [
         { title: "Themes, icons, fonts", blocks: [
+          { cmd: "furros-control-center --section wallpapers", note: "Choose still or live wallpapers in Control Center. A game ending does not cancel a manual pause." },
           { ul: [
             "<b>KDE</b>: System Settings → Appearance. “Get New…” opens the theme catalogue.",
             "<b>GNOME</b>: the Tweaks app (gnome-tweaks) and <a href='https://extensions.gnome.org'>extensions.gnome.org</a>.",
@@ -411,7 +424,7 @@ window.CONTENT.en = {
         ] },
       ],
       quiz: [
-        { q: "Where do you change the wallpaper in FurrOS?", a: ["In the «FurrOS Wallpapers» app", "In the BIOS", "Only in the terminal"], ok: 0 },
+        { q: "Where do you change the wallpaper in FurrOS?", a: ["In Control Center", "In the BIOS", "Only in the terminal"], ok: 0 },
         { q: "Which FurrOS command updates the system, doggy style?", a: ["treat", "bark", "pet"], ok: 0 },
       ],
     },

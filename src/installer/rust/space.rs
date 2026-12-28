@@ -1,6 +1,22 @@
 //! Keep the wizard and the privileged preflight on the same catalog estimates.
 use serde_json::Value;
 
+// Arch installs four kernels. Keep space to build a replacement initramfs
+// alongside the existing images, including early NVIDIA modules.
+pub fn boot_bytes(ubuntu: bool) -> u64 {
+    if ubuntu {
+        1 << 30
+    } else {
+        2 << 30
+    }
+}
+
+pub fn whole_root_bytes(disk: u64, ubuntu: bool, uefi: bool) -> Option<u64> {
+    // GPT alignment at each end, plus the 1 MiB BIOS partition on legacy systems.
+    let overhead = if uefi { 2 } else { 3 };
+    disk.checked_sub(boot_bytes(ubuntu) + (overhead << 20))
+}
+
 pub fn estimate_mib(
     catalog: &Value,
     ubuntu: bool,
@@ -34,6 +50,21 @@ pub fn fits(root_bytes: u64, estimate_mib: u64, cache_bytes: u64) -> bool {
         .checked_mul(1 << 20)
         .and_then(|n| n.checked_add(cache_bytes))
         .is_some_and(|required| required <= root_bytes)
+}
+
+#[test]
+fn dedicated_boot_space_by_edition() {
+    assert_eq!(boot_bytes(false), 2_147_483_648);
+    assert_eq!(boot_bytes(true), 1_073_741_824);
+    assert_eq!(
+        whole_root_bytes(40 << 30, false, true),
+        Some(40_800_092_160)
+    );
+    assert_eq!(
+        whole_root_bytes(40 << 30, false, false),
+        Some(40_799_043_584)
+    );
+    assert_eq!(whole_root_bytes(2 << 30, false, false), None);
 }
 
 #[test]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FurrOS first login: apply the look for whichever desktop is running, then open Lapa's School once.
+# FurrOS first login: apply the look for whichever desktop is running, then offer the welcome tour once.
 conf=/etc/furros/settings.conf
 [[ -f $conf ]] && . "$conf"
 WALL=/usr/share/backgrounds/furros/current.png
@@ -12,73 +12,19 @@ desk=$(furros-desktop 2>/dev/null || printf '%s' "${XDG_CURRENT_DESKTOP:-}")
 desk=${desk,,}
 q() { "$@" >/dev/null 2>&1; }
 
+xfce_backdrops() (
+    # Selection and session startup can race during automatic login.
+    exec 8>"$state/wallpaper.lock" || exit 1
+    flock -w 3 8 || exit 1
+    # shellcheck source=/dev/null
+    source /usr/lib/furros/xfce-wallpaper.sh || exit 1
+    xfce_wallpaper "$1" "$WALL" "$state/wallpaper.conf"
+)
+
 xfce_look() {
-    local backdrops monitors='' workspaces=4 screen=0 output property value prefix ws
-    local wayland=false output_query_available=true wallpaper_changed=false
-    local image style themes stock desired status=0 deadline=$((SECONDS + 3))
-    local stock_wall=/usr/share/backgrounds/xfce/xfce-x.svg
-    local -A settings=() targets=()
-    [[ -r $WALL ]] || return 1
-
-    if [[ ${XDG_SESSION_TYPE:-} == wayland || ( -z ${XDG_SESSION_TYPE:-} && -n ${WAYLAND_DISPLAY:-} ) ]]; then
-        wayland=true
-        command -v wlr-randr >/dev/null || output_query_available=false
-    fi
-    while :; do
-        if backdrops=$(timeout 1s xfconf-query -c xfce4-desktop -l -v 2>/dev/null); then
-            if [[ $output_query_available == false ]]; then
-                status=1
-                break
-            elif [[ $wayland == true ]]; then
-                # Xwayland reports synthetic outputs. Ask the compositor for its real connectors.
-                output=$(LC_ALL=C timeout 1s wlr-randr 2>/dev/null) || output=''
-                monitors=$(awk '/^[^[:space:]]/ { name=$1 } $1 == "Enabled:" && $2 == "yes" { print name }' <<< "$output")
-            else
-                output=$(LC_ALL=C timeout 1s xrandr --query 2>/dev/null) || output=''
-                monitors=$(awk '$2 == "connected" && / [0-9]+x[0-9]+[+-][0-9]+[+-][0-9]+/ {print $1}' <<< "$output")
-                [[ ${DISPLAY:-} =~ \.([0-9]+)$ ]] && screen=${BASH_REMATCH[1]}
-            fi
-            [[ -n $monitors ]] && break
-            if (( SECONDS >= deadline )); then
-                status=1
-                break
-            fi
-        fi
-        (( SECONDS < deadline )) || return 1
-        sleep 0.2
-    done
-    if [[ $wayland == false && -n $monitors ]]; then
-        value=$(timeout 1s xfconf-query -c xfwm4 -p /general/workspace_count 2>/dev/null) || value=''
-        # Match the range of Xfwm's Workspaces settings dialog.
-        [[ $value =~ ^([1-9][0-9]?|100)$ ]] && workspaces=$value
-    fi
-
-    while read -r property value; do
-        [[ $property == /backdrop/* ]] && settings[$property]=$value
-        if [[ $property =~ ^(/backdrop/screen[0-9]+/monitor[^/]+/workspace[0-9]+)/last-image$ ]]; then
-            targets[${BASH_REMATCH[1]}]=1
-        fi
-    done <<< "$backdrops"
-
-    # Include active outputs as well as existing paths, including additional compositor workspaces.
-    while read -r output; do
-        [[ -n $output ]] || continue
-        [[ $output =~ ^[A-Za-z0-9_.-]+$ ]] || return 1
-        for ((ws = 0; ws < workspaces; ws++)); do
-            targets[/backdrop/screen$screen/monitor$output/workspace$ws]=1
-        done
-    done <<< "$monitors"
-
-    for prefix in "${!targets[@]}"; do
-        image=${settings[$prefix/last-image]-$stock_wall}
-        style=${settings[$prefix/image-style]-5}
-        [[ $image == "$stock_wall" ]] || continue
-        # Zoom is xfdesktop's default. Leave a configured style or slideshow alone.
-        [[ $style == 5 && ${settings[$prefix/backdrop-cycle-enable]-false} != true ]] || continue
-        q timeout 1s xfconf-query -c xfce4-desktop -p "$prefix/last-image" -n -t string -s "$WALL" || return 1
-        wallpaper_changed=true
-    done
-
+    local themes property value stock desired status=0
+    local -A settings=()
+    xfce_backdrops first || status=1
     themes=$(timeout 1s xfconf-query -c xsettings -l -v 2>/dev/null) || return 1
     settings=()
     while read -r property value; do
@@ -102,8 +48,6 @@ xfce_look() {
 /Gtk/CursorThemeName||FurrOS
 /Net/SoundThemeName|default|furros
 XFCE_APPEARANCE
-    # Reload once if xfdesktop may already have started rendering the previous backdrop.
-    [[ $wallpaper_changed == false ]] || q timeout 1s xfdesktop --reload
     return "$status"
 }
 
@@ -138,6 +82,10 @@ case "$desk" in
     *) profile=other ;;
 esac
 [[ $profile =~ ^[a-z0-9_-]+$ ]] || profile=other
+# Offer the shortcut once, even if an earlier release already set up the wallpaper.
+if [[ $profile == cosmic && ! -e $state/clipboard-configured ]]; then
+    q /usr/local/bin/furros-clipboard --setup && touch "$state/clipboard-configured"
+fi
 marker="$state/look-done-$profile"
 # Older versions kept just one marker for the desktop selected by the installer.
 if [[ -e $state/look-done && $profile == "${DESKTOP:-$profile}" && ! -e $marker ]]; then
@@ -235,6 +183,8 @@ if [[ ! -e $marker ]]; then
         ;;
     esac
     [[ $look_pending == true ]] || touch "$marker"
+elif [[ $profile == xfce ]]; then
+    xfce_backdrops extend
 fi
 
 # GNOME-family sound theme (the gnome_like helper handles the cursor)
@@ -247,10 +197,28 @@ esac
 LOGIN_SOUND=/usr/share/sounds/furros/stereo/boot.ogg
 [[ ${LOGIN_CHIME:-1} == 1 && -f $LOGIN_SOUND ]] && (sleep 2; pw-play "$LOGIN_SOUND") >/dev/null 2>&1 &
 
-if [[ ${ACADEMY_ON_FIRST_LOGIN:-1} == 1 && ! -e $state/academy-shown ]]; then
-    touch "$state/academy-shown"
-    # Pixie's welcome popup first; Lapa's School opens when it closes
-    (sleep 5; furros-welcome) >/dev/null 2>&1 &
+show_welcome() {
+    local display=${WAYLAND_DISPLAY:-} attempts=0
+    sleep 5
+    if [[ $profile == cosmic ]]; then
+        # The desktop has its own setup wizard. Keep it in focus until it exits.
+        if [[ -n $display && $display != /* && -n ${XDG_RUNTIME_DIR:-} ]]; then
+            display=$XDG_RUNTIME_DIR/$display
+        fi
+        while pgrep -u "$UID" -f '^(/usr/bin/)?cosmic-initial-setup([[:space:]]|$)' >/dev/null; do
+            [[ -z $display || -S $display ]] || return 0
+            (( ++attempts < 900 )) || return 0
+            sleep 2
+        done
+        [[ -z $display || -S $display ]] || return 0
+    fi
+    # Two sessions may reach this point at once. Claim the first run only once.
+    (set -C; : > "$state/academy-shown") || return 0
     q notify-send -a FurrOS -i furros "FurrOS 🐾" "Гав! / Woof! / Hau! / ¡Guau!"
+    furros-welcome
+}
+
+if [[ ${ACADEMY_ON_FIRST_LOGIN:-1} == 1 && ! -e $state/academy-shown ]]; then
+    show_welcome >/dev/null 2>&1 &
 fi
 exit 0

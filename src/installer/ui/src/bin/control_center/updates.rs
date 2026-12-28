@@ -1,4 +1,6 @@
+use super::{tr, AQUA, BAD, DIM};
 use eframe::egui;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::Duration;
@@ -26,6 +28,16 @@ pub(super) fn system_updater() -> Option<&'static str> {
             .any(|l| l.trim_start().starts_with("--center-system)"))
     })
 }
+pub(super) fn system_update_mode(path: &str) -> &'static str {
+    if super::read(path)
+        .lines()
+        .any(|line| line.trim_start().starts_with("--center-full-v2)"))
+    {
+        "--center-full-v2"
+    } else {
+        "--center-system"
+    }
+}
 #[test]
 fn legacy_script_falls_back_to_packaged_updater() {
     assert_eq!(select([UPDATER, COMPAT], |_| true), Some(UPDATER));
@@ -36,9 +48,148 @@ fn legacy_script_falls_back_to_packaged_updater() {
 pub(super) enum Check {
     #[default]
     Idle,
-    Pending(Receiver<Result<u32, String>>),
-    Ready(u32),
+    Pending(Receiver<Result<Report, String>>),
+    Ready(Report),
     Failed(String),
+}
+
+pub(super) enum Report {
+    Packages(u32),
+    Sources(Vec<(&'static str, Availability)>),
+}
+
+pub(super) enum Availability {
+    Count(u32),
+    State(&'static str),
+    Unavailable,
+}
+
+pub(super) fn separate_sources() -> bool {
+    Path::new("/usr/lib/furros/update-center/update_sources.py").is_file()
+        && Path::new("/etc/arch-release").is_file()
+}
+
+fn parse_sources(stdout: &[u8]) -> Option<Report> {
+    let report: serde_json::Value = serde_json::from_slice(stdout).ok()?;
+    let mut values = Vec::new();
+    for (field, label) in [
+        ("pacman", "pacman"),
+        ("aur", "AUR (yay)"),
+        ("flatpak-user", "Flatpak · --user"),
+        ("flatpak-system", "Flatpak · --system"),
+    ] {
+        let value = report.get(field)?;
+        let state = match value.as_str() {
+            Some("unavailable") => Availability::Unavailable,
+            Some("missing") => Availability::State(tr("Не установлено")),
+            Some("unconfigured") => Availability::State(tr("Источники не настроены")),
+            Some("disabled") => Availability::State(tr("Отключено")),
+            Some("skipped") => Availability::State(tr("Проверка пропущена")),
+            None => Availability::Count(value.as_u64()?.try_into().ok()?),
+            _ => return None,
+        };
+        values.push((label, state));
+    }
+    Some(Report::Sources(values))
+}
+
+impl Report {
+    fn failed_sources(&self) -> impl Iterator<Item = &'static str> + '_ {
+        let sources = match self {
+            Self::Packages(_) => &[][..],
+            Self::Sources(rows) => rows.as_slice(),
+        };
+        sources
+            .iter()
+            .filter_map(|(name, state)| matches!(state, Availability::Unavailable).then_some(*name))
+    }
+
+    pub fn show(&self, ui: &mut egui::Ui) {
+        match self {
+            Self::Packages(0) => {
+                ui.colored_label(AQUA, tr("Доступных обновлений в списке пакетов нет."));
+            }
+            Self::Packages(n) => {
+                ui.colored_label(AQUA, format!("{} · {n}", tr("Доступно обновлений")));
+            }
+            Self::Sources(rows) => {
+                ui.label(tr("Доступно обновлений"));
+                for (name, state) in rows {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(*name);
+                        match state {
+                            Availability::Count(count) => ui.colored_label(AQUA, count.to_string()),
+                            Availability::State(label) => ui.colored_label(DIM, *label),
+                            Availability::Unavailable => {
+                                ui.colored_label(BAD, tr("Проверка не удалась"))
+                            }
+                        };
+                    });
+                }
+                if self.failed_sources().next().is_some() {
+                    ui.colored_label(DIM, tr("Проверь подключение и доступность репозиториев."));
+                    if self.failed_sources().any(|name| name == "pacman") {
+                        ui.label(tr(
+                            "Открой план обновления или посмотри подробности в терминале.",
+                        ));
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new("furros-update --check").monospace(),
+                            )
+                            .selectable(true),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Reminders {
+    frequency: String,
+    refresh: bool,
+}
+
+impl Reminders {
+    pub fn show(&mut self, ui: &mut egui::Ui, panel: &mut super::transaction::Panel, busy: bool) {
+        if self.frequency.is_empty() || self.refresh && !panel.busy() {
+            let config = std::env::var_os("XDG_CONFIG_HOME")
+                .map(std::path::PathBuf::from)
+                .filter(|dir| dir.is_absolute())
+                .or_else(|| std::env::var_os("HOME").map(|dir| Path::new(&dir).join(".config")));
+            self.frequency = config
+                .map(
+                    |dir| match std::fs::read_to_string(dir.join("furros/update-frequency")) {
+                        Ok(value) => value.trim().to_owned(),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "daily".into(),
+                        _ => "unknown".into(),
+                    },
+                )
+                .filter(|s| !s.is_empty())
+                .unwrap_or("unknown".into());
+            self.refresh = false;
+        }
+        let title = tr("Напоминания об обновлениях pacman");
+        ui.label(title);
+        ui.add_enabled_ui(!busy && !panel.busy(), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (id, label, option) in [
+                    ("daily", tr("Ежедневно"), "--schedule=daily"),
+                    ("weekly", tr("Раз в неделю"), "--schedule=weekly"),
+                    ("off", tr("Отключено"), "--schedule=off"),
+                ] {
+                    if ui.selectable_label(self.frequency == id, label).clicked()
+                        && self.frequency != id
+                    {
+                        panel.command("reminders", title, vec![UPDATER, option]);
+                        self.refresh = true;
+                        ui.ctx().request_repaint();
+                    }
+                }
+            });
+        });
+    }
 }
 
 fn result(success: bool, stdout: &[u8], stderr: &[u8]) -> Result<u32, String> {
@@ -70,13 +221,15 @@ impl Check {
         let (tx, rx) = channel();
         *self = Self::Pending(rx);
         std::thread::spawn(move || {
+            let updater = system_updater().unwrap_or(UPDATER);
+            let sources = updater == UPDATER && separate_sources();
             let checked = Command::new("/usr/bin/timeout")
                 .args([
                     "-k",
                     "5",
                     "90",
-                    system_updater().unwrap_or(UPDATER),
-                    "--check",
+                    updater,
+                    if sources { "--sources-json" } else { "--check" },
                 ])
                 .stdin(Stdio::null())
                 .output()
@@ -84,8 +237,10 @@ impl Check {
                 .and_then(|o| {
                     if matches!(o.status.code(), Some(124 | 137)) {
                         Err(super::tr("Сервер не ответил за 90 секунд. Попробуй ещё раз.").into())
+                    } else if sources && o.status.success() {
+                        parse_sources(&o.stdout).ok_or_else(|| tr("Проверка не удалась").into())
                     } else {
-                        result(o.status.success(), &o.stdout, &o.stderr)
+                        result(o.status.success(), &o.stdout, &o.stderr).map(Report::Packages)
                     }
                 });
             let _ = tx.send(checked);
@@ -109,6 +264,39 @@ impl Check {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unavailable_sources_are_distinct_from_zero() {
+        let data = br#"{"pacman":0,"aur":"unavailable","flatpak-user":"disabled","flatpak-system":"missing"}"#;
+        let Some(Report::Sources(rows)) = parse_sources(data) else {
+            panic!()
+        };
+        assert!(matches!(rows[0].1, Availability::Count(0)));
+        assert!(matches!(rows[1].1, Availability::Unavailable));
+        assert!(matches!(rows[2].1, Availability::State(_)));
+        assert!(parse_sources(br#"{"pacman":0}"#).is_none());
+        assert!(
+            parse_sources(br#"{"pacman":-1,"aur":0,"flatpak-user":0,"flatpak-system":0}"#)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn hints_only_apply_to_failed_sources() {
+        let data = br#"{"pacman":"unavailable","aur":"missing","flatpak-user":0,"flatpak-system":"unavailable"}"#;
+        let failed = parse_sources(data).unwrap();
+        assert_eq!(
+            failed.failed_sources().collect::<Vec<_>>(),
+            ["pacman", "Flatpak · --system"]
+        );
+        let data = br#"{"pacman":0,"aur":"missing","flatpak-user":"disabled","flatpak-system":"unconfigured"}"#;
+        assert!(parse_sources(data)
+            .unwrap()
+            .failed_sources()
+            .next()
+            .is_none());
+        assert!(Report::Packages(1).failed_sources().next().is_none());
+    }
+
     #[test]
     fn a_failed_refresh_is_never_an_empty_update_list() {
         assert_eq!(result(true, b"0\n", b""), Ok(0));

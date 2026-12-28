@@ -71,14 +71,6 @@ mkpkg() {
     ln -s "$AIR" "$d/input"
     cp -- "$B/plan/$name/paths" "$d/paths"
     generated_metadata "$name" > "$d/PKGBUILD"
-    if [[ $name == furros-academy ]]; then
-        echo 'install=academy.install' >> "$d/PKGBUILD"
-        cat > "$d/academy.install" <<'HOOK'
-post_upgrade() {
-    /usr/bin/python3 -I -B /usr/lib/furros/academy/refresh_tray.py || echo "FurrOS: tray refresh deferred until next login"
-}
-HOOK
-    fi
     cat >> "$d/PKGBUILD" <<'EOF'
 options=(!strip !debug)
 package() {
@@ -102,7 +94,7 @@ EOF
 package_arch() {
     # The control center is a native Rust executable.
     case $1 in
-        furros-branding) echo x86_64 ;;
+        furros-branding|furros-control-center|furros-drivers) echo x86_64 ;;
         *) echo any ;;
     esac
 }
@@ -147,11 +139,99 @@ if [[ -z $only || $only == furros-keyring ]]; then
     mkdir -- "$B/furros-keyring"
     ln -s ../keyring-files "$B/furros-keyring/input"
     cat > "$B/furros-keyring/furros-keyring.install" <<'EOF'
-post_install() {
-    if usr/bin/pacman-key -l >/dev/null 2>&1; then
-        usr/bin/pacman-key --populate furros
-    fi
+check_furros_keys() {
+    local home work active file ring='' state before
+    home=$(usr/bin/pacman-conf GPGDir) || return 1
+    home=${home%/}
+    [ -n "$home" ] && [ -d "$home" ] || return 1
+    work=$1
+    active=$(cat usr/share/pacman/keyrings/furros-trusted) || return 1
+    [ "${active%:4:}:4:" = "$active" ] || return 1
+    active=${active%:4:}
+    # Match the read-only CLI check. The pacman directory is shared for
+    # public lookups. Do not copy secret material or maintain its trustdb.
+    for file in pubring.gpg pubring.kbx; do
+        if [ -e "$home/$file" ]; then
+            [ -z "$ring" ] || return 1
+            ring=$file
+        fi
+    done
+    [ -n "$ring" ] || return 1
+    for file in "$home" "$home/$ring" "$home/trustdb.gpg"; do
+        [ -O "$file" ] && [ ! -L "$file" ] || return 1
+        case $(stat -c '%A' -- "$file") in
+            ?????w*|????????w*|'') return 1 ;;
+        esac
+    done
+    before=$(stat -c '%d:%i:%s:%y:%z' -- "$home/$ring" "$home/trustdb.gpg") || return 1
+    for file in "$ring" trustdb.gpg; do
+        [ -f "$home/$file" ] && [ -s "$home/$file" ] || return 1
+        cp -- "$home/$file" "$work/" || return 1
+    done
+    state=$(usr/bin/gpg --no-options --homedir "$work" --batch --no-autostart \
+        --no-auto-check-trustdb --with-colons --list-keys) || return 1
+    [ "$(stat -c '%d:%i:%s:%y:%z' -- "$home/$ring" "$home/trustdb.gpg")" = "$before" ] || return 1
+    printf '%s\n' "$state" | awk -F: -v active="$active" '
+        function valid(s) { return length(s) == 40 && s ~ /^[0-9A-Fa-f]+$/ }
+        BEGIN { if (!valid(active)) invalid = 1 }
+        FILENAME != "-" {
+            if (!valid($0) || toupper($0) == toupper(active)) invalid = 1
+            retired[toupper($0)] = 1
+            total++
+            next
+        }
+        $1 == "pub" { primary = 1; validity = $2; flags = $12; next }
+        $1 == "sub" { primary = 0 }
+        primary && $1 == "fpr" {
+            primary = 0
+            key = toupper($10)
+            if (key in retired) {
+                if (flags !~ /D/ && validity != "r") invalid = 1
+                delete retired[key]
+            }
+            if (key == toupper(active) && validity ~ /^[fu]$/ && flags !~ /D/ && flags ~ /S/) ok = 1
+        }
+        END {
+            if (!ok || !total || invalid) exit 1
+            for (key in retired) print key
+        }
+    ' usr/share/pacman/keyrings/furros-revoked -
 }
+
+post_install() (
+    local work missing
+    if ! usr/bin/pacman-key -l >/dev/null 2>&1; then
+        printf '%s\n' 'FurrOS: pacman keyring has not been initialized. Run pacman-key --populate furros after initialization.' >&2
+        return 1
+    fi
+    work=$(mktemp -d /tmp/furros-key-check.XXXXXXXX) || return 1
+    trap 'rm -rf -- "$work"' EXIT
+    # Always submit the full revocation policy. On any failure keep the
+    # original diagnostics, including missing public keys.
+    if ! LC_ALL=C LANGUAGE=C usr/bin/pacman-key --populate furros >"$work/populate.log" 2>&1 ||
+            ! missing=$(check_furros_keys "$work"); then
+        cat "$work/populate.log" >&2
+        printf '%s\n' 'FurrOS: check package signing keys before updating again.' >&2
+        return 1
+    fi
+    # pacman-key also looks up retired keys that were never installed.
+    # Only annotate its exact, independently confirmed single-key case.
+    awk -v absent="$missing" '
+        { lines[NR] = $0 }
+        $0 == "gpg: error reading key: No public key" { missing++; at = NR }
+        END {
+            known = missing == 1 && length(absent) == 40 && absent ~ /^[0-9A-F]+$/ &&
+                lines[at-1] == "==> Appending keys from furros.gpg..." &&
+                lines[at+1] == "==> Disabling revoked keys in keyring..."
+            for (n = 1; n <= NR; n++) {
+                if (known && n == at)
+                    printf "FurrOS: pacman-key reported \"No public key\". Retired signer %s is absent.\n", absent
+                else print lines[n]
+            }
+        }
+    ' "$work/populate.log" || return 1
+    printf '%s\n' 'FurrOS: verified the trusted package signer. Retired keys are absent, revoked or disabled.'
+)
 post_upgrade() { post_install; }
 EOF
     generated_metadata furros-keyring > "$B/furros-keyring/PKGBUILD"
@@ -273,6 +353,7 @@ if [[ -n $only ]]; then
     printf 'Unsigned %s package ready at %s\n' "$only" "$OUT"
     exit 0
 fi
+python3 -I "$tool_dir/cachyos_packages.py" "${FURROS_CACHYOS_DIR:-$tool_dir/../kernel/linux-cachyos}" --stage "$OUT"
 if [[ -n ${FURROS_NVIDIA_580_DIR:-} ]]; then
     nvidia_version=
     for name in nvidia-580xx-utils nvidia-580xx-dkms lib32-nvidia-580xx-utils; do

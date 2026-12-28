@@ -17,6 +17,7 @@ window.FURROS_KEYS = {
     ["Super + V", "notifications"], ["Super + L", "lock"], ["Print", "screenshot"], ["Ctrl + Alt + Del", "logout"],
   ] },
   cosmic: { name: "COSMIC", keys: [
+    ["Super + Ctrl + V", "clipboardHistory"],
     ["Super", "menu"], ["Super + A", "apps"], ["Super + T", "term"], ["Super + F", "files"], ["Super + Q", "close"],
     ["Super + Y", "tilingToggle"], ["Super + ←/→/↑/↓", "focus"], ["Super + Shift + ←/→", "move"],
     ["Super + 1…9", "ws"], ["Super + W", "overview"], ["Super + Esc", "lock"], ["Print", "screenshot"],

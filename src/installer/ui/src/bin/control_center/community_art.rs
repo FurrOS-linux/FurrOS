@@ -128,7 +128,7 @@ pub(super) fn banner(
                 for i in 0..n{ui.painter().rect_filled(Rect::from_min_size(r.min+vec2(seg*i as f32,0.),vec2((seg-gap).max(1.),8.)),4,if i<count{accent}else{SIDE});}
             }else{
                 ui.add(egui::Label::new(RichText::new(if empty{tr("Здесь появятся имена тех, кто поддержит FurrOS на уровне «Стая».")}else{tr("Спасибо за поддержку FurrOS на Boosty!")}).font(normal(16.)).color(INK)).wrap());
-                if ui.add(design::button(tr("Стать частью Стаи"),PINK)).clicked(){let _=Command::new("/usr/bin/xdg-open").arg("https://boosty.to/furroslinux").spawn();}
+                if ui.add(design::button(tr("Стать частью Стаи"),PINK)).clicked(){let _=launch("/usr/bin/xdg-open", &["https://boosty.to/furroslinux"]);}
             }
         });
         if art>0.{

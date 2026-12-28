@@ -7,11 +7,24 @@ import unittest
 
 
 UPDATE = Path(__file__).resolve().parents[1] / "profile/airootfs/usr/local/bin/furros-update"
+SAFETY_SOURCE = "source /usr/lib/furros/update-center/update_safety.sh"
 SIGNATURES = "PackageRequired\nPackageTrustedOnly\nDatabaseRequired\nDatabaseTrustedOnly"
 REVOKED = "6D7CF8FE1B59637ACAA90BF66FA5E284DD02E46E"
 CURRENT = "1234567890ABCDEF1234567890ABCDEF12345678"
 STUBS = r"""
 gettext() { printf '%s' "${!#}"; }
+gpg() {
+    [[ $* == *"--show-keys -- keyring"* ]] || return 1
+    printf 'pub:-:\nfpr:::::::::%s:\n' "$ACTUAL_KEY"
+}
+update_start() { update_channel_fd=0; [[ ${BUSY:-0} == 0 ]]; }
+update_stage() { :; }
+update_space() { :; }
+update_root() { "$@"; }
+update_lock=fixture-lock
+update_kernel_state() { printf '%s' fixture; }
+update_boot_tools_state() { :; }
+update_postflight() { [[ ${BOOT_OK:-1} == 1 ]]; }
 pacman-conf() {
     if (( REPO_RESULT )); then return "$REPO_RESULT"; fi
     case "$*" in
@@ -79,23 +92,32 @@ class UpdateTests(unittest.TestCase):
     def invoke(self, option=None, *, trusted=None, revoked=REVOKED, live=False, mirrorlist=None, **env):
         script = UPDATE.read_text(encoding="utf-8")
         for absolute, fixture in {
+            SAFETY_SOURCE: ":",
+            '/usr/bin/python3 -I "$guard" --hook-dirs': 'echo --hookdir=/test/hooks; exit "$GUARD_STATUS"',
+            "exec /usr/bin/python3 -I /usr/lib/furros/update-center/update_keys.py":
+                'echo checked-keyring; exit "$KEY_CHECK_RESULT"',
+            "/usr/lib/furros/update-center/update_sources.py": "fixture-update-sources.py",
+            "/usr/share/pacman/keyrings/furros.gpg": "keyring",
             "/usr/share/pacman/keyrings/furros-trusted": "trusted",
             "/usr/share/furros/revoked-signers": "revoked",
             "/run/archiso": "archiso",
+            "/proc/cmdline": "cmdline",
             "/etc/pacman.d/mirrorlist": "arch-mirrorlist",
             "/etc/pacman.conf": "fixture-pacman.conf",
         }.items():
             script = script.replace(absolute, fixture)
         settings = dict(
-            REPOS="core\nextra", REPO_RESULT="0", REPO_SIGLEVEL=SIGNATURES,
+            ACTUAL_KEY=CURRENT, REPOS="core\nextra", REPO_RESULT="0", REPO_SIGLEVEL=SIGNATURES,
             SIGLEVEL=SIGNATURES, RESULT="0", PACKAGES="", UID_FIXTURE="1000",
-            INSTALLED="", DESKTOP="", FSTAB_FIXTURE="/", MOUNTS="", PACMAN_ERROR="",
+            GUARD_STATUS="0", INSTALLED="", DESKTOP="", FSTAB_FIXTURE="/", MOUNTS="", PACMAN_ERROR="",
             PACMAN_RESULT="0", AUR_RESULT="0", FLATPAK_RESULT="0",
             PACDIFF_RESULT="0", PACNEW="", XDG_SESSION_TYPE="", FURROS_KEEP_UPDATE_CHANNEL="1",
         )
         settings.update({key: str(value) for key, value in env.items()})
         with tempfile.TemporaryDirectory() as location:
             fixture = Path(location)
+            (fixture / "keyring").write_bytes(b"fixture")
+            (fixture / "cmdline").write_text(env.get("BOOT_ARGS", ""))
             if live:
                 (fixture / "archiso").mkdir()
             if trusted is not None:
@@ -117,7 +139,7 @@ class UpdateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             conf = Path(tmp)/"pacman.conf"
             conf.write_text(raw)
-            functions = UPDATE.read_text().split("case ${1:-} in")[0]
+            functions = UPDATE.read_text().replace(SAFETY_SOURCE, ":").split("case ${1:-} in")[0]
             script = functions + '\narch_config="$1"\narch_config_with_fallbacks print'
             for _ in range(2):
                 out = subprocess.check_output(["bash", "-c", script, "bash", str(conf)], text=True)
@@ -127,6 +149,14 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual(conf.read_text(),raw)
                 raw = out
                 conf.write_text(raw)
+
+    def test_legacy_nvidia_adds_only_managed_hooks(self):
+        run = self.invoke(INSTALLED=" nvidia-580xx-utils ")
+        self.assertIn("transaction -Syu --hookdir=/test/hooks", run.stdout)
+        self.assertNotIn("--hookdir", self.invoke(INSTALLED=" nvidia-utils ").stdout)
+        run = self.invoke(INSTALLED=" nvidia-580xx-utils ", GUARD_STATUS="1")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertNotIn("transaction", run.stdout)
 
     def test_numeric_output(self):
         for result, packages, count in [(2, "", "0"), (0, "a 1 -> 2\nb 2 -> 3\n", "2")]:
@@ -139,12 +169,21 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("pacman", run.stderr)
 
     def test_migration_advice(self):
-        for option in ("--check", "--notify", None):
+        for option in ("--check", "--notify", "--verify-keys", None):
             for trusted in (None, "", REVOKED.lower() + ":4:\n"):
                 with self.subTest(option=option, trusted=trusted):
                     run = self.invoke(option, REPOS="core\nfurros", trusted=trusted)
                     self.assertEqual((run.returncode, run.stdout), (1, ""))
                     self.assertIn("Migrate", run.stderr)
+
+    def test_mismatched_key_and_corrupt_revocation_list(self):
+        for extras in (dict(ACTUAL_KEY=REVOKED), dict(revoked=None), dict(revoked="short"),
+                       dict(revoked="x" * 40), dict(ACTUAL_KEY="")):
+            with self.subTest(extra=extras):
+                run = self.invoke("--check", REPOS="core\nfurros", trusted=CURRENT + ":4:\n", **extras)
+                self.assertEqual((run.returncode, run.stdout), (1, ""))
+        run = self.invoke("--check", REPOS="core\nfurros", trusted=CURRENT + ":4:\n", revoked="")
+        self.assertEqual((run.returncode, run.stdout), (0, "0\n"))
 
     def test_blank_lines_in_revocation_list_do_not_match_current_key(self):
         run = self.invoke("--check", REPOS="core\nfurros", trusted=CURRENT + ":4:\n",
@@ -155,6 +194,16 @@ class UpdateTests(unittest.TestCase):
         run = self.invoke(REPO_RESULT=7)
         self.assertEqual((run.returncode, run.stdout), (1, ""))
         self.assertIn("Could not read the pacman configuration.", run.stderr)
+
+    def test_verify_keys_preserves_check_status_and_never_updates(self):
+        for result in (0, 1):
+            run = self.invoke("--verify-keys", REPOS="core\nfurros", trusted=CURRENT + ":4:\n",
+                              KEY_CHECK_RESULT=result)
+            self.assertEqual((run.returncode, run.stdout), (result, "checked-keyring\n"), run.stderr)
+        run = self.invoke("--verify-keys", REPOS="core\nfurros", trusted=CURRENT + ":4:\n",
+                          REPO_SIGLEVEL="PackageOptional", KEY_CHECK_RESULT=0)
+        self.assertEqual(run.returncode, 1)
+        self.assertNotIn("checked-keyring", run.stdout)
 
     def test_signature_policy_for_furros_repository(self):
         for invalid in ("DatabaseOptional", "DatabaseNever", "PackageOptional", "PackageNever",
@@ -173,7 +222,7 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(self.invoke("--notify", RESULT=2).stdout, "")
         self.assertEqual(self.invoke("--notify", PACKAGES="a 1 -> 2").stdout, "notified\n")
 
-    def test_transaction_failure_continues_independent_steps_and_preserves_exit_code(self):
+    def test_transaction_failure_stops_optional_updates_and_preserves_exit_code(self):
         for error in ("database is locked", "not enough free disk space", "invalid signature", "mirror timed out"):
             with self.subTest(error=error):
                 run = self.invoke(PACMAN_RESULT=37, PACMAN_ERROR=error, FLATPAK_RESULT=4, PACNEW="/etc/test.pacnew")
@@ -182,9 +231,21 @@ class UpdateTests(unittest.TestCase):
                 self.assertIn(error, run.stderr)
                 self.assertIn("System update failed", run.stderr)
                 self.assertNotIn("aur\n", run.stdout)
-                self.assertIn("flatpak update\n", run.stdout)
-                self.assertIn("/etc/test.pacnew", run.stdout)
+                self.assertNotIn("flatpak update\n", run.stdout)
+                self.assertNotIn("/etc/test.pacnew", run.stdout)
                 self.assertNotIn("finished", run.stdout)
+
+    def test_failed_boot_check_stops_optional_updates(self):
+        run = self.invoke(BOOT_OK=0)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("Boot verification failed", run.stderr)
+        self.assertNotIn("flatpak update", run.stdout)
+        self.assertNotIn("Update finished", run.stdout)
+
+    def test_unavailable_lock_stops_before_pacman(self):
+        run = self.invoke(BUSY=1)
+        self.assertEqual(run.returncode, 1)
+        self.assertNotIn("transaction", run.stdout)
 
     def test_system_interrupt_stops_independent_steps(self):
         run = self.invoke(PACMAN_RESULT=130, PACNEW="/etc/test.pacnew")
@@ -256,6 +317,19 @@ class UpdateTests(unittest.TestCase):
         self.assertLess(run.stdout.index("mounted /boot\n"), run.stdout.index("mounted /boot/efi\n"))
         self.assertLess(run.stdout.index("mounted /boot/efi\n"), run.stdout.index("transaction"))
 
+    def test_snapshot_rejects_changes_but_allows_inspection(self):
+        boot = "root=private\t systemd.volatile=overlay quiet"
+        for option in (None, "--center-full-v2", "--center-system", "--repair-arch-mirrors",
+                       "--schedule=off", "--acknowledge-interrupted"):
+            with self.subTest(option=option):
+                run = self.invoke(option, BOOT_ARGS=boot)
+                self.assertEqual(run.returncode, 1)
+                self.assertIn("Temporary snapshot", run.stderr)
+                self.assertNotIn("private", run.stderr)
+                self.assertNotIn("transaction", run.stdout)
+        self.assertEqual(self.invoke("--check", BOOT_ARGS=boot).returncode, 0)
+        self.assertEqual(self.invoke(BOOT_ARGS="other=systemd.volatile=overlay").returncode, 0)
+
     def test_live_system_rejects_full_update(self):
         run = self.invoke(live=True)
         self.assertEqual(run.returncode, 1)
@@ -307,6 +381,12 @@ class UpdateTests(unittest.TestCase):
         run = self.invoke(**args, INSTALLED=" furros-wallpapers ", XDG_SESSION_TYPE="wayland")
         self.assertEqual(run.returncode, 0)
         self.assertIn("transaction -Syu\n", run.stdout)
+
+    def test_cinnamon_player_is_wayland_only(self):
+        args = dict(REPOS="extra\nfurros", trusted=CURRENT + ":4:\n", DESKTOP="x-cinnamon",
+                    INSTALLED=" furros-wallpapers ")
+        self.assertIn("furros/mpvpaper", self.invoke(**args, XDG_SESSION_TYPE="wayland").stdout)
+        self.assertNotIn("furros/mpvpaper", self.invoke(**args, XDG_SESSION_TYPE="x11").stdout)
 
     def test_help(self):
         self.assertIn("pacman", self.invoke("--help").stdout)

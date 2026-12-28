@@ -7,6 +7,42 @@ const EFI_COLOR: Color = Color::from_rgb(235, 181, 108);
 const NTFS_COLOR: Color = Color::from_rgb(109, 172, 238);
 const OTHER_COLOR: Color = Color::from_rgb(187, 141, 205);
 
+fn partition_kind(part: &Value) -> (&str, Color) {
+    let fs = s(&part["fstype"]);
+    if s(&part["parttype"]).eq_ignore_ascii_case(ESP) {
+        ("EFI", EFI_COLOR)
+    } else if s(&part["parttype"]).eq_ignore_ascii_case(MSR) {
+        ("MSR", NTFS_COLOR)
+    } else if s(&part["parttype"]).eq_ignore_ascii_case("de94bba4-06d1-4d40-a16a-bfd50179d6ac")
+        || s(&part["parttype"]).eq_ignore_ascii_case("0x27")
+    {
+        ("Windows RE", OTHER_COLOR)
+    } else if fs.eq_ignore_ascii_case("bitlocker") {
+        ("BitLocker", NTFS_COLOR)
+    } else if fs == "ntfs" {
+        ("NTFS", NTFS_COLOR)
+    } else {
+        (fs, OTHER_COLOR)
+    }
+}
+
+pub fn summary(part: &Value) -> String {
+    let name = match s(&part["label"]) {
+        "" => s(&part["path"]).trim_start_matches("/dev/"),
+        label => label,
+    };
+    let kind = match s(&part["fstype"]) {
+        "" => partition_kind(part).0,
+        fs => fs,
+    };
+    let size = volume_size(&part["size"]);
+    if kind.is_empty() {
+        format!("{name} ({size})")
+    } else {
+        format!("{name} ({kind}, {size})")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Segment {
     start: u64,
@@ -73,23 +109,7 @@ fn existing(disk: &Value, size: u64, lang: &str) -> Option<Vec<Segment>> {
             if len == 0 || start.checked_add(len)? > size {
                 return None;
             }
-            let fs = s(&part["fstype"]);
-            let (kind, color) = if s(&part["parttype"]).eq_ignore_ascii_case(ESP) {
-                ("EFI", EFI_COLOR)
-            } else if s(&part["parttype"]).eq_ignore_ascii_case(MSR) {
-                ("MSR", NTFS_COLOR)
-            } else if s(&part["parttype"])
-                .eq_ignore_ascii_case("de94bba4-06d1-4d40-a16a-bfd50179d6ac")
-                || s(&part["parttype"]).eq_ignore_ascii_case("0x27")
-            {
-                ("Windows RE", OTHER_COLOR)
-            } else if fs.eq_ignore_ascii_case("bitlocker") {
-                ("BitLocker", NTFS_COLOR)
-            } else if fs == "ntfs" {
-                ("NTFS", NTFS_COLOR)
-            } else {
-                (fs, OTHER_COLOR)
-            };
+            let (kind, color) = partition_kind(part);
             let name = s(&part["path"]).trim_start_matches("/dev/");
             let label = if kind.is_empty() {
                 name.into()
@@ -202,8 +222,9 @@ fn planned(
             if !uefi {
                 after.push(Segment::new(MIB, MIB, "BIOS boot", OTHER_COLOR));
             }
-            after.push(Segment::new(start, GIB, "EFI", EFI_COLOR));
-            after.push(root(start + GIB, size - start - GIB));
+            let boot = boot_bytes();
+            after.push(Segment::new(start, boot, "EFI", EFI_COLOR));
+            after.push(root(start + boot, form.estimated_root_bytes(disk, uefi)?));
             Some((after, None))
         }
         "manual" if uefi && !form.root.is_empty() => {
@@ -263,7 +284,7 @@ fn planned(
             let boot = if form.fs == "btrfs" && !form.encrypt {
                 0
             } else {
-                GIB
+                boot_bytes()
             };
             if boot > 0 {
                 after.push(Segment::new(start, boot, "FurrOS · /boot", AQUA));
@@ -296,8 +317,7 @@ fn map(ui: &mut egui::Ui, heading: &str, size: u64, segments: &[Segment]) -> egu
     ui.horizontal_wrapped(|ui| {
         for part in segments {
             ui.label(
-                Text::new(format!("■ {} · {}", part.label, gib(&json!(part.size))))
-                    .color(part.color),
+                Text::new(format!("■ {} · {}", part.label, disk_size(part.size))).color(part.color),
             );
         }
     });
@@ -374,6 +394,34 @@ pub(super) fn show(ui: &mut egui::Ui, lang: &str, form: &mut Form, disk: &Value,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reserved_partition_without_filesystem_shows_its_role() {
+        let mut part = json!({"path":"/dev/sda2","parttype":MSR.to_uppercase(),"size":16*MIB});
+        assert_eq!(summary(&part), "sda2 (MSR, 16 MiB)");
+        part["parttype"] = json!("");
+        part["fstype"] = json!("");
+        assert_eq!(summary(&part), "sda2 (16 MiB)");
+        part["fstype"] = json!("vfat");
+        part["label"] = json!("ESP");
+        assert_eq!(summary(&part), "ESP (vfat, 16 MiB)");
+    }
+
+    #[test]
+    fn preview_matches_whole_disk_gpt_and_root_estimate() {
+        let disk = demo().remove(0);
+        let mut form = Form::new("ru", false);
+        form.mode = "whole".into();
+        let size = disk["size"].as_u64().unwrap();
+        for uefi in [true, false] {
+            let (after, _) = planned(&form, &disk, size, &[], uefi).unwrap();
+            let root = after.last().unwrap();
+            let boot = &after[after.len() - 2];
+            assert_eq!(boot.size, 2 * GIB);
+            assert_eq!(boot.end(), root.start);
+            assert_eq!(Some(root.size), form.estimated_root_bytes(&disk, uefi));
+            assert_eq!(root.end(), size - MIB);
+        }
+    }
 
     #[test]
     fn aligned_gap_is_split_from_the_left_without_moving_partitions() {
@@ -390,6 +438,13 @@ mod tests {
         assert!(after.contains(&before[1]));
         assert_eq!(handle.allocation(0.), 20);
         assert_eq!(handle.allocation((300 * GIB) as f64), 30);
+        form.encrypt = true;
+        let (after, _) = planned(&form, &disk, 256 * GIB, &before, true).unwrap();
+        let boot = after.iter().find(|p| p.start == 226 * GIB).unwrap();
+        assert_eq!(boot.size, 2 * GIB);
+        let root = after.iter().find(|p| p.start == boot.end()).unwrap();
+        assert_eq!(root.size, 20 * GIB);
+        assert!(after.contains(&before[0]));
     }
 
     #[test]

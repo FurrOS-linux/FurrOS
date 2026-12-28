@@ -14,7 +14,7 @@ VERSION = "1.0-beta.4.6"
 PART_BYTES = 700 * 1024**2
 
 
-def split(image, output, limit=PART_BYTES, *, copy_signature=True):
+def split(image, output, limit=PART_BYTES, *, copy_signature=True, preview=True):
     if not 0 < limit < 2**31:
         raise ValueError("Invalid part size")
     checksum = image.with_suffix(".iso.sha256")
@@ -29,7 +29,9 @@ def split(image, output, limit=PART_BYTES, *, copy_signature=True):
     digest = hashlib.sha256()
     with image.open("rb") as stream:
         for index in range(1, count + 1):
-            suffix = f".ubuntu.part{index}-of-{count}" if ubuntu else f".preview.part{index}"
+            suffix = f".preview.part{index}" if preview else f".part{index}"
+            if ubuntu:
+                suffix = f".ubuntu.part{index}-of-{count}"
             remaining = min(limit, size - stream.tell())
             with (output / (image.name + suffix)).open("xb") as target:
                 while remaining:
@@ -57,7 +59,8 @@ def build_parts(destination, images):
         stage = Path(tmp) / "parts"
         stage.mkdir()
         for image in images:
-            split(image, stage, copy_signature=False)
+            stable = image.name in {"furros-1.0-beta.4.7-x86_64.iso", "furros-offline-1.0-beta.4.7-x86_64.iso"}
+            split(image, stage, copy_signature=False, preview=not stable)
         stage.rename(destination)
 
 

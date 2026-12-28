@@ -183,7 +183,15 @@ window.FurrTerminal = (() => {
         print("      ====        ________                ___________\n  _D _|  |_______/        \\__I_I_____===__|_________|\n   |(_)---  |   H\\________/ |   |        =|___ ___|\n   /     |  |   H  |  |     |   |         ||_| |_||   🚂 choo choo", "c-ok");
       },
       treat() { cmds["furros-update"](); },
-      "furros-update"() {
+      "furros-update"(args = []) {
+        if (!C.apt && args.length === 1 && ["--plan", "--list"].includes(args[0])) return print(T.previewOnly, "c-dim");
+        if (!C.apt && args.length === 1 && args[0] === "--sources") return print("pacman 0\nAUR (yay) —\nFlatpak (--user) 0\nFlatpak (--system) 0", "c-dim");
+        if (!C.apt && args.length === 1 && /^--schedule(?:=(daily|weekly|off))?$/.test(args[0])) {
+          if (args[0].includes("=")) st.flags.frequency = args[0].split("=")[1];
+          return print(st.flags.frequency || "daily", "c-dim");
+        }
+        if (args.length === 1 && args[0] === "--history") return print(st.flags.updated ? T.upgraded : "—", "c-dim");
+        if (args.length) return print(C.apt ? "furros-update [--history]" : "furros-update [--plan | --sources | --schedule | --history]", "c-dim");
         print(T.upgraded, "c-ok");
         st.flags.updated = true;
       },

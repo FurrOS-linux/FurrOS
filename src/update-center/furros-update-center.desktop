@@ -2,8 +2,14 @@
 Type=Application
 Name=FurrOS Updates
 Name[ru]=Обновления FurrOS
+Name[de]=FurrOS-Aktualisierungen
+Name[pl]=Aktualizacje FurrOS
+Name[es]=Actualizaciones de FurrOS
 Comment=Check and install system updates
 Comment[ru]=Проверка и установка системных обновлений
+Comment[de]=Systemaktualisierungen suchen und installieren
+Comment[pl]=Sprawdź i zainstaluj aktualizacje systemu
+Comment[es]=Buscar e instalar actualizaciones del sistema
 Exec=/usr/local/bin/furros-control-center --section updates
 TryExec=/usr/local/bin/furros-control-center
 Icon=furros-control-center

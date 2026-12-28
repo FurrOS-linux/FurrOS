@@ -10,19 +10,28 @@ use std::{
 };
 
 pub const REPO: &str = "/usr/share/furros/repo";
-pub fn names(boot: bool) -> Result<Vec<&'static str>> {
-    names_at(Path::new(REPO), boot)
+pub fn names(boot: bool, dkms: bool) -> Result<Vec<&'static str>> {
+    names_at(Path::new(REPO), boot, dkms)
 }
-fn names_at(repo: &Path, boot: bool) -> Result<Vec<&'static str>> {
+pub(crate) fn names_at(repo: &Path, boot: bool, dkms: bool) -> Result<Vec<&'static str>> {
     let mut names = vec![
         "furros-keyring",
         "furros-mirrorlist",
+        "furros-core",
+        "furros-update",
+        "furros-control-center",
+        "furros-report",
+        "furros-desktop",
         "furros-branding",
         "furros-wallpapers",
         "furros-staya",
         "furros-academy",
         "furros-drivers",
+        crate::kernels::CACHY,
     ];
+    if dkms {
+        names.push(crate::kernels::CACHY_HEADERS);
+    }
     if boot && !entries(repo, "furrboot", true)?.is_empty() {
         names.push("furrboot")
     }
@@ -137,9 +146,9 @@ impl Trust {
         trust.gpg(&["--import", "--", cert])?;
         Ok(trust)
     }
-    pub fn install_dependencies(&self, repo: &Path, boot: bool) -> Result<Value> {
+    pub fn install_dependencies(&self, repo: &Path, boot: bool, dkms: bool) -> Result<Value> {
         self.verify(&repo.join("furros.db"))?;
-        self.dependencies_at(repo, &names_at(repo, boot)?)
+        self.dependencies_at(repo, &names_at(repo, boot, dkms)?)
     }
     pub fn verify(&self, path: &Path) -> Result<()> {
         let file = path.to_str().ok_or("invalid signed path")?;
@@ -190,6 +199,7 @@ fn verified_dependencies(
     read: impl Fn(&Path) -> Result<String>,
 ) -> Result<Value> {
     let mut meta = Vec::new();
+    let mut kernel_version = None;
     for name in names {
         let path = archive(repo, name)?;
         verify(&path)?;
@@ -201,9 +211,30 @@ fn verified_dependencies(
         {
             return Err("signed package name mismatch");
         }
+        if matches!(*name, crate::kernels::CACHY | crate::kernels::CACHY_HEADERS) {
+            let mut versions = rows.lines().filter_map(|s| s.strip_prefix("pkgver = "));
+            let version = versions
+                .next()
+                .filter(|v| !v.is_empty())
+                .ok_or("missing CachyOS version")?;
+            if versions.next().is_some() || kernel_version.as_deref().is_some_and(|v| v != version)
+            {
+                return Err("CachyOS kernel and headers do not match");
+            }
+            kernel_version = Some(version.to_owned());
+        }
         meta.push(rows);
     }
-    repository::dependencies(&json!(meta))
+    let mut dependencies = repository::dependencies(&json!(meta))?;
+    // Pacstrap and the installed-package check need a concrete provider.
+    if let Some(items) = dependencies.as_array_mut() {
+        for dep in items {
+            if dep == "initramfs" {
+                *dep = json!("mkinitcpio");
+            }
+        }
+    }
+    Ok(dependencies)
 }
 #[test]
 fn incomplete_or_revoked_pins_fail_before_gpg() {
@@ -262,10 +293,10 @@ fn optional_boot_archive_is_unambiguous_and_verified_before_read() {
     let pkg = repo.join("furrboot-1.0-1-x86_64.pkg.tar.zst");
     let sig = pkg.with_extension("zst.sig");
     let other = repo.join("furrboot-1.1-1-x86_64.pkg.tar.zst");
-    assert!(!names_at(&repo, true).unwrap().contains(&"furrboot"));
+    assert!(!names_at(&repo, true, false).unwrap().contains(&"furrboot"));
     fs::write(&sig, "fixture").unwrap();
-    assert!(names_at(&repo, true).unwrap().contains(&"furrboot"));
-    assert!(!names_at(&repo, false).unwrap().contains(&"furrboot"));
+    assert!(names_at(&repo, true, false).unwrap().contains(&"furrboot"));
+    assert!(!names_at(&repo, false, false).unwrap().contains(&"furrboot"));
     assert!(archive(&repo, "furrboot").is_err());
     fs::write(&pkg, "fixture").unwrap();
     assert_eq!(archive(&repo, "furrboot").unwrap(), pkg);
@@ -294,4 +325,52 @@ fn optional_boot_archive_is_unambiguous_and_verified_before_read() {
     assert!(archive(&repo, "furrboot").is_err());
     fs::remove_file(pkg).unwrap();
     fs::remove_dir(repo).unwrap();
+}
+
+#[test]
+fn signed_kernel_and_headers_must_match() {
+    use crate::kernels::{CACHY, CACHY_HEADERS};
+    let temp = Scratch::new(Path::new("/tmp")).unwrap();
+    let repo = &temp.0;
+    for dkms in [false, true] {
+        let list = names_at(repo, false, dkms).unwrap();
+        assert!(list.contains(&CACHY));
+        assert_eq!(list.contains(&CACHY_HEADERS), dkms);
+    }
+    let pair = [CACHY, CACHY_HEADERS];
+    for name in pair {
+        for suffix in ["", ".sig"] {
+            fs::write(
+                repo.join(format!("{name}-7.3.10-3-x86_64.pkg.tar.zst{suffix}")),
+                "fixture",
+            )
+            .unwrap();
+        }
+    }
+    let resolve = |version: &str| {
+        verified_dependencies(
+            repo,
+            &pair,
+            |_| Ok(()),
+            |path| {
+                if path
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains("-headers-")
+                {
+                    Ok(format!("pkgname = {CACHY_HEADERS}\npkgver = {version}\ndepend = {CACHY}\ndepend = pahole\n"))
+                } else {
+                    Ok(format!(
+                        "pkgname = {CACHY}\npkgver = 7.3.10-3\ndepend = initramfs\n"
+                    ))
+                }
+            },
+        )
+    };
+    assert_eq!(
+        resolve("7.3.10-3").unwrap(),
+        json!(["mkinitcpio", "pahole"])
+    );
+    assert!(resolve("7.3.9-1").is_err());
 }

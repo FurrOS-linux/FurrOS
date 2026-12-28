@@ -1,0 +1,38 @@
+{
+  "pkgver": "1.0.r202612260000",
+  "pkgrel": 15,
+  "description": "FurrOS Control Center, Lapa tray and desktop companions",
+  "dependencies": [
+    "furros-core>=1.0.r202612260000-8",
+    "furros-update>=1.0.r202612260000-10",
+    "furros-staya>=1.0.r202612260000-1",
+    "libglvnd",
+    "libx11",
+    "libxkbcommon-x11",
+    "polkit",
+    "python",
+    "python-gobject",
+    "pyside6"
+  ],
+  "paths": [
+    "etc/xdg/autostart/furros-lapa.desktop",
+    "usr/lib/furros/academy/furros_lapa.py",
+    "usr/lib/furros/academy/refresh_tray.py",
+    "usr/lib/furros/update-center/center.py",
+    "usr/local/bin/furros-about",
+    "usr/local/bin/furros-control-center",
+    "usr/local/bin/furros-customization",
+    "usr/local/bin/furros-de",
+    "usr/local/bin/furros-lapa",
+    "usr/local/bin/furros-wallpapers-app",
+    "usr/share/applications/furros-about.desktop",
+    "usr/share/applications/furros-control-center.desktop",
+    "usr/share/applications/furros-customization.desktop",
+    "usr/share/applications/furros-section-*",
+    "usr/share/applications/furros-update-center.desktop",
+    "usr/share/furros/lapa",
+    "usr/share/libalpm/hooks/98-furros-lapa.hook",
+    "usr/share/licenses/furros-control-center/Thanatos-Familiar-MIT.txt",
+    "usr/share/pixmaps/furros-control-center.png"
+  ]
+}

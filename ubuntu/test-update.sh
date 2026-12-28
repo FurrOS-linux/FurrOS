@@ -6,12 +6,23 @@ box=$(mktemp -d)
 trap 'rm -rf -- "$box"' EXIT
 export PATH="$box:$PATH" LANG=C.UTF-8 HOME="$box" LOG="$box/log"
 sed -e 's@/etc/@fixture-etc/@g' -e 's@find /etc @find fixture-etc @g' \
+    -e 's@/usr/lib/furros/@fixture-lib/@g' \
     -e 's@/usr/local/bin/@fixture-local-bin/@g' \
     -e 's@/usr/bin/@fixture-bin/@g' -e 's@/sys/firmware/@fixture-sys/@g' \
     -e 's@/usr/share/furros/ubuntu-live@fixture-live@g' \
     -e 's@/var/run/@fixture-run/@g' "$tool" > "$box/update"
 cd "$box"
 tool="$box/update"
+mkdir -p fixture-lib/update-center
+cat >fixture-lib/update-center/update_safety.sh <<'STUB'
+update_start() { update_channel_fd=0; }
+update_stage() { :; }
+update_space() { :; }
+update_kernel_state() { echo linux; }
+update_boot_tools_state() { echo grub; }
+update_snapshot() { :; }
+update_postflight() { :; }
+STUB
 cat > "$box/sudo" <<'EOF'
 #!/bin/bash
 echo "$*" >> "$LOG"
@@ -50,6 +61,16 @@ MOUNTS=/boot/efi DEVICE=/dev/test1 FAIL=no-failure bash "$tool" >/dev/null
 grep -q 'full-upgrade' "$LOG"
 if FAIL=remote-ls bash "$tool" --check; then exit 1; fi
 [[ $(FAIL=no-failure bash "$tool" --check) == 1 ]]
+mkdir -p fixture-bin
+touch fixture-lib/update-center/release_channel.py
+chmod +x fixture-lib/update-center/release_channel.py
+printf '#!/bin/sh\nexit 5\n' > fixture-bin/python3
+chmod +x fixture-bin/python3
+if FAIL=no-failure bash "$tool" --check; then exit 1; fi
+printf '#!/bin/sh\nexit 3\n' > fixture-bin/python3
+[[ $(FAIL=no-failure bash "$tool" --check) == 1 ]]
+printf '#!/bin/sh\necho 2\n' > fixture-bin/python3
+[[ $(FAIL=no-failure bash "$tool" --check) == 3 ]]
 printf '#!/bin/sh\nexit 1\n' > "$box/apt"
 if FAIL=no-failure bash "$tool" --check; then exit 1; fi
 for fail in 'dpkg --configure' 'Error-Mode=any update' '--download-only' '--no-download full-upgrade' 'update-flatpak'; do

@@ -2,6 +2,7 @@
 Operation = Install
 Operation = Upgrade
 Type = Package
+Target = furros-core
 Target = furros-branding
 Target = filesystem
 Target = bash

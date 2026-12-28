@@ -2,6 +2,7 @@
 Type=Application
 Name=FurrOS Artists
 Name[ru]=Художники FurrOS
+Name[de]=FurrOS-Künstler
 Name[pl]=Artyści FurrOS
 Name[es]=Artistas de FurrOS
 Exec=python3 /usr/share/furros/artists.py

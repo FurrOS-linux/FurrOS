@@ -1,30 +1,30 @@
 {
-  "pkgver": "1.0.r202612190000",
-  "pkgrel": 6,
-  "description": "Lapa's School: the FurrOS built-in Linux textbook",
+  "pkgver": "1.0.r202612260000",
+  "pkgrel": 7,
+  "description": "Lapa's School, tutorials and setup lessons",
   "dependencies": [
+    "furros-core>=1.0.r202612260000-7",
     "python",
     "pyside6",
     "qt6-webengine",
-    "furros-staya",
-    "furros-branding>=1.0.r202612190000-14",
+    "furros-staya>=1.0.r202612260000-1",
     "openssh",
     "polkit",
     "ufw"
   ],
   "paths": [
-    "usr/lib/furros/academy",
-    "usr/local/bin/furros-academy",
-    "usr/share/applications/furros-academy.desktop",
-    "usr/local/bin/furros-welcome",
-    "usr/share/applications/furros-welcome.desktop",
-    "usr/local/bin/furros-ssh-setup",
+    "usr/lib/furros/academy/academy_native.py",
+    "usr/lib/furros/academy/furros_academy.py",
+    "usr/lib/furros/academy/furros_ssh_setup.py",
+    "usr/lib/furros/academy/furros_welcome.py",
+    "usr/lib/furros/academy/web",
     "usr/lib/furros/ssh-setup",
+    "usr/local/bin/furros-academy",
+    "usr/local/bin/furros-ssh-setup",
+    "usr/local/bin/furros-welcome",
+    "usr/share/applications/furros-academy.desktop",
     "usr/share/applications/furros-ssh-setup.desktop",
-    "usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy",
-    "usr/local/bin/furros-about",
-    "usr/local/bin/furros-lapa",
-    "usr/share/applications/furros-about.desktop",
-    "etc/xdg/autostart/furros-lapa.desktop"
+    "usr/share/applications/furros-welcome.desktop",
+    "usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy"
   ]
 }

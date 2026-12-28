@@ -65,21 +65,24 @@ impl Session {
             return Ok(());
         }
         super::signed::media_key(Path::new(super::signed::REPO))?;
+        use super::{json, network, readiness, resolution};
         let mut pending = None;
         let mut drivers = crate::drivers::Drivers::default();
-        if self.offline {
+        let multi = if self.offline {
             self.before("prepare", out)?;
-            let selection = super::resolution::offline(&self.plan, out, &mut drivers, ask)?;
-            self.base = Some(super::bootstrap::Base::from_selection(&selection)?);
-            self.before("prefetch_base_packages", out)?;
-            self.gpu = super::json!({"drop_kms":false,"early_nvidia":false,"legacy_amdgpu":false,"nvidia":false});
+            false
         } else {
-            use super::{json, network, readiness, resolution};
             let multi = super::extras::multilib(&self.plan, "apps")?;
             network::prepare(multi, out)?;
-            let hw = readiness::hardware(&json!({"kernel":self.plan["kernel"],"multilib":multi}));
-            self.gpu = json!({"drop_kms":hw["drop_kms"]==true,"early_nvidia":hw["early_kms"].as_array().is_some_and(|a|!a.is_empty()),
-                "legacy_amdgpu":hw["modprobe"].get("20-furros-amdgpu.conf").is_some(),"nvidia":hw["nvidia"]=="open"});
+            multi
+        };
+        let hw = readiness::hardware(&json!({"multilib":multi}));
+        self.gpu = crate::drivers::initial_flags(&hw, self.offline);
+        if self.offline {
+            let selection = resolution::offline(&self.plan, &hw, out, &mut drivers, ask)?;
+            self.base = Some(super::bootstrap::Base::from_selection(&selection)?);
+            self.before("prefetch_base_packages", out)?;
+        } else {
             let mut fresh = false;
             loop {
                 let mut snapshot = network::Snapshot::new(multi)?;
@@ -90,9 +93,7 @@ impl Session {
                     &mut base,
                     multi,
                     |names| {
-                        snapshot
-                            .pacman(&["-Sp", "--print-format", "%n", "--noconfirm"], names)
-                            .map(|_| ())
+                        snapshot.pacman(&["-Sp", "--print-format", "%n %P", "--noconfirm"], names)
                     },
                     ask,
                     out,
@@ -164,7 +165,6 @@ impl Session {
             }
             if stage == "copy_furros_files" {
                 drivers.install(
-                    &self.plan,
                     self.base.as_mut().ok_or("missing packages")?,
                     &mut self.gpu,
                     ask,
@@ -301,9 +301,13 @@ impl Session {
                 Ok(true)
             }
             "copy_furros_files" if self.base.is_some() && !self.dry => {
+                let base = self.base.as_ref().ok_or("missing packages")?;
+                let dkms =
+                    crate::strings(&base.targets)?.contains(&crate::kernels::ARCH_HEADERS[0]);
                 super::branding::apply(
                     &self.plan,
                     self.devices.as_ref().ok_or("missing target")?,
+                    dkms,
                     report,
                 )?;
                 Ok(true)

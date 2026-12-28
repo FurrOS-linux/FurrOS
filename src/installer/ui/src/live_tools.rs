@@ -14,6 +14,18 @@ fn available(page: usize, dry: bool, protected: bool, manual: bool) -> Option<To
         _ => None,
     }
 }
+fn network_command(language: &str) -> Command {
+    let locale = cat()["languages"][language][0]
+        .as_str()
+        .unwrap_or("en_US.UTF-8");
+    let mut command = Command::new("/usr/bin/xfce4-terminal");
+    command
+        .env("LANG", locale)
+        .env("LC_ALL", locale)
+        .env_remove("LANGUAGE")
+        .args(["--disable-server", "-x", "/usr/bin/nmtui", "connect"]);
+    command
+}
 impl Wizard {
     pub(super) fn live_controls(&mut self, ui: &mut egui::Ui) {
         let l = &self.f.lang;
@@ -65,11 +77,10 @@ impl Wizard {
             let (tx, rx) = channel();
             self.tool = Some(rx);
             let ctx = ui.ctx().clone();
+            let language = self.f.lang.clone();
             std::thread::spawn(move || {
                 let status = match tool {
-                    Tool::Network => Command::new("/usr/bin/xfce4-terminal")
-                        .args(["--disable-server", "-x", "/usr/bin/nmtui", "connect"])
-                        .status(),
+                    Tool::Network => network_command(&language).status(),
                     Tool::Partitions => Command::new("/usr/bin/sudo")
                         .args([
                             "-n",
@@ -124,6 +135,27 @@ impl Wizard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn network_tool_follows_installer_language() {
+        for (language, locale) in [
+            ("ru", "ru_RU.UTF-8"),
+            ("en", "en_US.UTF-8"),
+            ("de", "de_DE.UTF-8"),
+            ("pl", "pl_PL.UTF-8"),
+            ("es", "es_ES.UTF-8"),
+            ("unknown", "en_US.UTF-8"),
+        ] {
+            let cmd = network_command(language);
+            let env: std::collections::BTreeMap<_, _> = cmd.get_envs().collect();
+            for key in ["LANG", "LC_ALL"] {
+                assert_eq!(
+                    env.get(std::ffi::OsStr::new(key)),
+                    Some(&Some(std::ffi::OsStr::new(locale)))
+                );
+            }
+            assert_eq!(env.get(std::ffi::OsStr::new("LANGUAGE")), Some(&None));
+        }
+    }
     #[test]
     fn protected_and_preview_modes_never_launch_a_partition_editor() {
         for page in 0..12 {

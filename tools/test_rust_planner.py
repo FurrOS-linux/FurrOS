@@ -30,10 +30,9 @@ def app_bundle_packages(plan, bundle):
 def reference_packages(plan):
     de = catalog.desktop(plan["desktop"])
     pk = list(catalog.BASE_PACKAGES) + list(de["packages"])
-    kernel = plan.get("kernel", "linux")
-    # Always keep the stock Arch kernel, even when Zen or LTS is selected.
-    if kernel in ("linux-zen", "linux-lts"):
-        pk.insert(pk.index("linux") + 1, kernel)
+    # The signed CachyOS archive is installed after pacstrap.
+    pos = pk.index("linux") + 1
+    pk[pos:pos] = ["linux-zen", "linux-lts"]
     if de["x11"]:
         pk += catalog.X11_PACKAGES
     for bundle in (b for b in catalog.APP_BUNDLES if b["id"] in plan["apps"]):

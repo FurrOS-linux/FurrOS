@@ -13,8 +13,12 @@ for (const apt of [false, true]) {
     vm.runInContext(web("content/" + lang + ".levels.js") + (apt ? read("ubuntu/academy-apt.js") : ""), ctx);
   }
   vm.runInContext(web("terminal.js"), ctx);
+  vm.runInContext(web("keys.js"), ctx);
+  assert(ctx.window.FURROS_KEYS.cosmic.keys.some(([key, action]) =>
+    key === "Super + Ctrl + V" && action === "clipboardHistory"));
   for (const lang of languages) {
     const course = ctx.window.CONTENT[lang];
+    assert.match(course.keydesc.clipboardHistory, /Clippy Land.*CopyQ/);
     if (!apt) {
       assert.match(JSON.stringify(course), /linux-cachyos/);
       assert.doesNotMatch(JSON.stringify(course), /linux-furros/);
@@ -29,7 +33,13 @@ for (const apt of [false, true]) {
     const center = chapters.find(ch => ch.id === "updates").lessons[0].blocks
       .filter(b => b.cmd === "furros-control-center --section updates");
     assert.equal(center.length, 1);
-    assert.match(center[0].note, /4\.6/);
+    assert.match(center[0].note, /4\.7/);
+    if (!apt) {
+      for (const token of ["furros-core", "journalctl --disk-usage", "furros-update --verify-keys", "furros-session-report login", "furros-de xfce", "furros-de --list", "furros-de --plan xfce", "furros-drivers --display-report", "furros-drivers --repair-x11 --check", "findmnt -no FSTYPE /", "nvidia-xorg-abi", "furros-update --plan", "furros-update --history",
+                           "furros-update --verify-boot", "recovery-required"]) {
+        assert.ok(JSON.stringify(chapters).includes(token), lang + " " + token);
+      }
+    }
     const packages = chapters.find(ch => ch.id === "packages").lessons[0].blocks;
     for (const section of ["apps", "desktops"]) {
       const guide = packages.filter(b => b.cmd === "furros-control-center --section " + section);
@@ -65,6 +75,12 @@ for (const apt of [false, true]) {
     const printed = [];
     const session = ctx.window.FurrTerminal.session("packages", course, text => printed.push(text), noop,
       (_, password, count) => { pending = password; done = count; }, noop);
+    if (!apt) {
+      session.run("furros-update --plan");
+      assert.equal(printed.pop(), course.term.previewOnly);
+      session.run("furros-update --history");
+      assert.equal(printed.pop(), "—");
+    }
     session.run(apt ? "pacman -Ss cowsay" : "apt search cowsay");
     assert.equal(done, 0);
     printed.length = 0;

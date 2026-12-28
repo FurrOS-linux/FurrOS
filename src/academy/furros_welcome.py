@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """FurrOS welcome popup: a small tour with Danyok on the first login after installation (like GNOME Tour).
-When it closes, Lapa's School opens.   furros-welcome [--no-school] [--screenshot out.png [page]]"""
+The last page offers Lapa's School.   furros-welcome [--no-school] [--screenshot out.png [page]]"""
 import os
 import shutil
 import subprocess
@@ -17,7 +17,7 @@ from furros_academy import SHARE, ui_lang  # noqa: E402
 from furros_ssh_setup import SshSetup, setup_available, translate  # noqa: E402
 
 DISCORD, TELEGRAM = "https://discord.gg/ZA3GuBYKwG", "https://t.me/FurrOS_Linux"
-UPDATE_CENTER = "/usr/lib/furros/update-center/center.py"
+UPDATE_CENTER = "/usr/local/bin/furros-control-center"
 UPDATE_LABEL = {
     "ru": "Центр обновлений FurrOS", "en": "FurrOS Update Center",
     "pl": "Centrum aktualizacji FurrOS", "es": "Centro de actualizaciones de FurrOS",
@@ -178,7 +178,7 @@ class Welcome(QDialog):
         top.addWidget(logo)
         top.addStretch()
         skip = QPushButton(self.t["skip"], objectName="skip", cursor=Qt.PointingHandCursor)
-        skip.clicked.connect(self.accept)
+        skip.clicked.connect(self.reject)
         top.addWidget(skip)
         lay.addLayout(top)
 
@@ -191,7 +191,7 @@ class Welcome(QDialog):
             page = self.page(img, title, text)
             if index == 1 and os.access(UPDATE_CENTER, os.X_OK):
                 update = QPushButton(UPDATE_LABEL.get(lang, UPDATE_LABEL["en"]), cursor=Qt.PointingHandCursor)
-                update.clicked.connect(lambda: QProcess.startDetached(UPDATE_CENTER))
+                update.clicked.connect(lambda: QProcess.startDetached(UPDATE_CENTER, ["--section", "updates"]))
                 page.layout().insertWidget(page.layout().count() - 1, update, 0, Qt.AlignLeft)
             if index == 1 and setup_available():
                 setup = QPushButton(translate(lang, "title"), cursor=Qt.PointingHandCursor)
@@ -300,8 +300,7 @@ def main():
         return app.exec()
     w.show()
     app.exec()
-    # then Lapa's School, starting from its home page
-    if "--no-school" not in sys.argv and shutil.which("furros-academy"):
+    if w.result() == QDialog.DialogCode.Accepted and "--no-school" not in sys.argv and shutil.which("furros-academy"):
         subprocess.Popen(["furros-academy", "--welcome"], start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return 0

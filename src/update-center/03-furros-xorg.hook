@@ -1,0 +1,13 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = xorg-server
+Target = nvidia-580xx-utils
+
+[Action]
+Description = Checking Xorg compatibility with NVIDIA 580xx...
+When = PreTransaction
+Exec = /usr/bin/python3 -I /usr/lib/furros/update-center/xorg_guard.py --transaction
+NeedsTargets
+AbortOnFail

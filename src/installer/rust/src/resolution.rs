@@ -2,7 +2,7 @@
 //! running Live system. Optional downloads are separate from this transaction.
 use crate::{
     bootstrap::{capture, config, Scratch, OFFLINE},
-    json, keep_windows, packages, readiness, signed, strings, transaction, Result, Value,
+    json, keep_windows, packages, signed, strings, transaction, Result, Value,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -73,8 +73,12 @@ pub fn online(
     let mut targets = strings(&selection)?;
     let groups = groups(&available, &members, &targets)?;
     let trust = signed::Trust::new()?;
-    let deps =
-        trust.install_dependencies(Path::new(signed::REPO), keep_windows::detect()?.is_none())?;
+    let dkms = crate::drivers::needs_headers(hw, false);
+    let deps = trust.install_dependencies(
+        Path::new(signed::REPO),
+        keep_windows::detect()?.is_none(),
+        dkms,
+    )?;
     for name in strings(&deps)? {
         if !targets.contains(&name) {
             targets.push(name)
@@ -111,6 +115,7 @@ pub fn online(
 }
 pub fn offline(
     p: &Value,
+    hw: &Value,
     report: &mut impl Write,
     drivers: &mut crate::drivers::Drivers,
     ask: &mut crate::extras::Questions,
@@ -118,7 +123,6 @@ pub fn offline(
     if p["desktop"] != "xfce" || p["offline"] != true {
         return Err("invalid offline profile");
     }
-    let hw = readiness::hardware(&json!({"kernel":"linux"}));
     let _ = writeln!(
         report,
         "@@P 4.0 {}",
@@ -147,8 +151,11 @@ pub fn offline(
     let available = pacman(&["-Slq"])?;
     let members = pacman(&["-Sgg"])?;
     let groups = groups(&available, &members, &targets)?;
-    let deps = signed::Trust::new()?
-        .install_dependencies(Path::new(signed::REPO), keep_windows::detect()?.is_none())?;
+    let deps = signed::Trust::new()?.install_dependencies(
+        Path::new(signed::REPO),
+        keep_windows::detect()?.is_none(),
+        crate::drivers::needs_headers(hw, true),
+    )?;
     for name in strings(&deps)? {
         if !targets.contains(&name) {
             targets.push(name)
@@ -167,12 +174,17 @@ pub fn offline(
         let mut base = crate::bootstrap::Base::from_selection(&selection)?;
         *drivers = crate::drivers::Drivers::prepare(
             p,
-            &hw,
+            hw,
             &mut base,
             false,
             |names| {
-                pacman(&[&["-Sp", "--print-format", "%n", "--noconfirm"][..], names].concat())
-                    .map(|_| ())
+                pacman(
+                    &[
+                        &["-Sp", "--print-format", "%n %P", "--noconfirm"][..],
+                        names,
+                    ]
+                    .concat(),
+                )
             },
             ask,
             report,

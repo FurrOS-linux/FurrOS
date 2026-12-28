@@ -1,0 +1,12 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = furros-control-center
+Target = furros-core
+
+[Action]
+Description = Refreshing Lapa in active desktop sessions...
+When = PostTransaction
+Exec = /usr/bin/python3 -I -B /usr/lib/furros/academy/refresh_tray.py
+Depends = furros-control-center

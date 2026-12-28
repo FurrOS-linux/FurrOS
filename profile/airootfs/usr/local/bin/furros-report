@@ -32,6 +32,10 @@ collect() {
     echo "kernel: $(uname -r)"
     echo "boot: $([[ -d /sys/firmware/efi ]] && echo UEFI || echo BIOS)"
     echo "session: ${XDG_CURRENT_DESKTOP:-?} / ${XDG_SESSION_TYPE:-?}"
+    if [[ -x /usr/local/bin/furros-session-report && ! -d /run/archiso ]]; then
+        sec "Graphical login"
+        run /usr/local/bin/furros-session-report login
+    fi
     sec "Graphics and network"
     run lspci -nnk | grep -A3 -E 'VGA|3D|Display|Network|Ethernet' || true
     if [[ -n ${DISPLAY:-} ]] && command -v glxinfo >/dev/null; then

@@ -1,49 +1,25 @@
 //! Follow the installed session's message locale, including regional variants.
 use serde_json::Value;
-use std::{env, sync::LazyLock};
+use std::sync::LazyLock;
 
-const SUPPORTED: [&str; 5] = ["ru", "en", "de", "pl", "es"];
+#[path = "../../messages.rs"]
+mod messages;
+#[cfg(test)]
+use messages::{language, SUPPORTED};
+
 static WORDS: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../resources/center.json"))
         .expect("control center translations")
 });
 static LANGUAGE: LazyLock<&'static str> = LazyLock::new(|| {
-    let values =
-        ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"].map(|k| env::var(k).unwrap_or_default());
     let saved = super::read("/etc/furros/settings.conf");
     let fallback = saved
         .lines()
         .find_map(|s| s.strip_prefix("UI_LANG="))
         .unwrap_or("")
         .trim_matches(['\'', '"']);
-    language(
-        values
-            .iter()
-            .map(String::as_str)
-            .filter(|v| !matches!(*v, "C.UTF-8" | "C.utf8"))
-            .chain([fallback]),
-    )
+    messages::session(fallback)
 });
-fn language<'a>(locales: impl Iterator<Item = &'a str>) -> &'static str {
-    for list in locales {
-        for locale in list.split(':') {
-            let code = locale
-                .split(['_', '-', '.', '@'])
-                .next()
-                .unwrap_or_default();
-            if let Some(&lang) = SUPPORTED
-                .iter()
-                .find(|lang| lang.eq_ignore_ascii_case(code))
-            {
-                return lang;
-            }
-            if matches!(code, "C" | "POSIX") {
-                return "en";
-            }
-        }
-    }
-    "en"
-}
 
 fn translate<'a>(lang: &str, word: &'a str) -> &'a str {
     if lang == "ru" {
@@ -97,6 +73,11 @@ mod tests {
                 }
             }
         }
+        // Native language names are deliberately not translated.
+        for value in include_str!("language.rs").split("tr(\"").skip(1) {
+            let key = value.split('"').next().unwrap();
+            assert!(words.contains_key(key), "Missing language translation: {key}");
+        }
         for file in [
             include_str!("../furros-control-center.rs"),
             include_str!("catalog.rs"),
@@ -106,6 +87,7 @@ mod tests {
             include_str!("personal.rs"),
             include_str!("design.rs"),
             include_str!("transaction.rs"),
+            include_str!("desktop_cli.rs"),
             include_str!("background.rs"),
             include_str!("pets.rs"),
             include_str!("picker.rs"),

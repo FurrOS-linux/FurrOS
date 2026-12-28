@@ -34,6 +34,9 @@ RANGE_WORKERS = 4
 PROJECT_MIRRORS = ("furros.xyz", "furros.ru", "furros.online")
 UA = "furros-downloader/1.0"
 BUNDLED_HASHES = {}
+# Promotion changes GitHub metadata without renaming signed files or the tag.
+PROMOTED_TAG = "v1.0-beta.4.7"
+R4_TAG = "v1.0-beta.4.3.2.1-r4"
 PUBLIC_ISOS = {
     "v1.0-beta.4.2": {
         "name": "furros-1.0-beta.4.2-x86_64.iso",
@@ -42,6 +45,16 @@ PUBLIC_ISOS = {
         "digest": "sha256:5f82160adad43f5190fe1b2420c0c45d46ca76af77f3a021633adac2ebd5fcfb",
     },
 }
+
+
+def matches_channel(tag, prerelease):
+    # Historical R4b media was shipped with both release states.
+    if type(prerelease) is not bool:
+        return False
+    if tag == R4_TAG:
+        return True
+    expected_prerelease = tag != PROMOTED_TAG
+    return prerelease is expected_prerelease
 
 
 class DLError(Exception):
@@ -157,6 +170,19 @@ def _request(url, token=None, accept=None, start=0, timeout=60, end=None):
     if start or end is not None:
         req.add_header("Range", f"bytes={start}-" + (str(end) if end is not None else ""))
     return OPENER.open(req, timeout=timeout)
+
+
+def mirror_checksum_matches(url, digest, *, ubuntu, timeout):
+    # Some mirrors retain the GitHub Ubuntu suffix. Never retry a mismatch.
+    try:
+        stream = _request(url + ".sha256", timeout=timeout)
+    except urllib.error.HTTPError as error:
+        if not ubuntu or error.code != 404:
+            raise
+        error.close()
+        stream = _request(url + ".ubuntu.sha256", timeout=timeout)
+    with stream:
+        return stream.read(4096).split()[:1] == [digest.encode("ascii")]
 
 
 def ubuntu_image(release, token=None, *, image_version=None):
@@ -773,9 +799,8 @@ class Job:
         b = self.b
         if not getattr(b, "whole_mirrors", False) or b.token or b._release.get("draft") is not False:
             return []
-        r4 = b.tag == "v1.0-beta.4.3.2.1-r4"
-        prerelease = b._release.get("prerelease")
-        if prerelease is not True and not (r4 and prerelease is False):
+        r4 = b.tag == R4_TAG
+        if not matches_channel(b.tag, b._release.get("prerelease")):
             return []
         name = b.iso_name
         if r4:
@@ -786,9 +811,8 @@ class Job:
         def probe(host):
             url = f"https://{host}/downloads/releases/{b.tag}/{name}"
             try:
-                with _request(url + ".sha256", timeout=4) as r:
-                    if r.read(4096).split()[:1] != [want.encode("ascii")]:
-                        return None
+                if not mirror_checksum_matches(url, want, ubuntu=b.base == "ubuntu", timeout=4):
+                    return None
                 # CDN edges sometimes ignore the first Range request.
                 for _ in range(2):
                     self._check_stop()

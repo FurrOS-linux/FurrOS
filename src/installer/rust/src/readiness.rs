@@ -244,7 +244,7 @@ fn describe(text: &str, laptop: bool, finger: bool) -> Value {
     }
     if laptop
         && families.len() == 1
-        && !families.contains(&0)
+        && families.contains(&2)
         && cards.iter().any(|x| matches!(x.1, "8086" | "1002"))
     {
         notes.push(json!([
@@ -373,7 +373,8 @@ mod tests {
         assert_eq!(describe("", false, false)[0][0], "warn")
     }
 }
-fn drivers(text: &str, laptop: bool, finger: bool, virt: &str, multi: bool, kernel: &str) -> Value {
+fn drivers(text: &str, laptop: bool, finger: bool, virt: &str, options: &Value) -> Value {
+    let multi = options["multilib"] == true;
     let mut result = json!({"nvidia":null,"drop_kms":false,"early_kms":[],"broadcom":[]});
     let notes = describe(text, laptop, finger);
     let cards: Vec<_> = text
@@ -390,23 +391,13 @@ fn drivers(text: &str, laptop: bool, finger: bool, virt: &str, multi: bool, kern
     if multi {
         packages.extend(["lib32-mesa", "lib32-vulkan-icd-loader"])
     }
-    let mut headers = vec!["linux-headers"];
-    match kernel {
-        "linux-lts" => headers.push("linux-lts-headers"),
-        "linux-zen" => headers.push("linux-zen-headers"),
-        _ => {}
-    }
     for &(_, vendor, id, name) in &cards {
         match vendor {
             "10de" => {
                 let family = if families.len() > 1 { 0 } else { family(id) };
                 if family == 2 {
-                    if headers.len() > 1 {
-                        packages.push("nvidia-open-dkms");
-                        packages.extend(headers.iter().copied())
-                    } else {
-                        packages.push("nvidia-open")
-                    }
+                    packages.push("nvidia-open-dkms");
+                    packages.extend(crate::kernels::ARCH_HEADERS);
                     packages.extend(["nvidia-utils", "nvidia-settings"]);
                     if multi {
                         packages.push("lib32-nvidia-utils")
@@ -422,7 +413,7 @@ fn drivers(text: &str, laptop: bool, finger: bool, virt: &str, multi: bool, kern
                     }
                     result["nvidia"] = json!("nouveau");
                     if family == 1 {
-                        let mut repo = headers.clone();
+                        let mut repo = crate::kernels::ARCH_HEADERS.to_vec();
                         repo.extend(["nvidia-580xx-dkms", "nvidia-580xx-utils"]);
                         if multi {
                             repo.push("lib32-nvidia-580xx-utils")
@@ -438,8 +429,10 @@ fn drivers(text: &str, laptop: bool, finger: bool, virt: &str, multi: bool, kern
                 if multi {
                     packages.push("lib32-vulkan-radeon")
                 }
-                if kernel == "linux-lts" {
-                    result["modprobe"] = json!({"20-furros-amdgpu.conf":"options amdgpu si_support=1 cik_support=1\noptions radeon si_support=0 cik_support=0\n"})
+                // LTS is installed even when another kernel boots by default.
+                if crate::kernels::ALL.contains(&"linux-lts") {
+                    result["modprobe"] =
+                        json!({"20-furros-amdgpu.conf":crate::configure::AMDGPU_LTS});
                 }
             }
             "8086" => {
@@ -461,9 +454,9 @@ fn drivers(text: &str, laptop: bool, finger: bool, virt: &str, multi: bool, kern
             packages.push("lib32-vulkan-swrast")
         }
     }
-    if matches!(result["nvidia"].as_str(), Some("open" | "legacy"))
-        && laptop
-        && cards.iter().any(|x| matches!(x.1, "8086" | "1002"))
+    // nvidia-prime depends on nvidia-utils, which would blacklist nouveau
+    // even if the separately signed 580xx package set had to be skipped.
+    if result["nvidia"] == "open" && laptop && cards.iter().any(|x| matches!(x.1, "8086" | "1002"))
     {
         packages.push("nvidia-prime")
     }
@@ -493,21 +486,20 @@ fn drivers(text: &str, laptop: bool, finger: bool, virt: &str, multi: bool, kern
 pub fn hardware(options: &Value) -> Value {
     let (text, laptop, finger) = detect();
     let virt = super::inventory::output("systemd-detect-virt", &["--vm"]).unwrap_or_default();
-    drivers(
-        &text,
-        laptop,
-        finger,
-        &virt,
-        options["multilib"] == true,
-        options["kernel"].as_str().unwrap_or("linux"),
-    )
+    drivers(&text, laptop, finger, &virt, options)
 }
 #[cfg(test)]
 mod hardware_tests {
     use super::*;
     #[test]
     fn hybrid_lts() {
-        let d=drivers("GPU [0300]: NVIDIA [10de:2503]\nGPU [0300]: AMD [1002:1111]\nWiFi [0280]: Broadcom [14e4:4365]",true,true,"",true,"linux-lts");
+        let d = drivers(
+            "GPU [0300]: NVIDIA [10de:2503]\nGPU [0300]: AMD [1002:1111]\nWiFi [0280]: Broadcom [14e4:4365]",
+            true,
+            true,
+            "",
+            &json!({"multilib":true,"kernel":"linux-lts"}),
+        );
         let p = super::super::strings(&d["packages"]).unwrap();
         for name in [
             "nvidia-open-dkms",
@@ -524,14 +516,67 @@ mod hardware_tests {
         assert_eq!(d["drop_kms"], true);
     }
     #[test]
+    fn all_kernel_choices_cover_nvidia_dkms() {
+        for kernel in crate::kernels::ALL {
+            for (id, field) in [("10de:2503", "packages"), ("10de:1c81", "repo_packages")] {
+                let pci = format!("GPU [0300]: NVIDIA [{id}]");
+                let hw = drivers(&pci, false, false, "", &json!({"kernel":kernel}));
+                let packages = crate::strings(&hw[field]).unwrap();
+                for name in crate::kernels::ARCH_HEADERS {
+                    assert!(packages.contains(&name));
+                }
+                assert!(!packages.contains(&crate::kernels::CACHY_HEADERS));
+                if field == "packages" {
+                    assert!(packages.contains(&"nvidia-open-dkms"));
+                    assert!(!packages.contains(&"nvidia-open"));
+                }
+            }
+        }
+    }
+    #[test]
+    fn lts_graphics_options_follow_the_installed_kernels_in_both_editions() {
+        let pci = "GPU [0300]: AMD [1002:6798]\nGPU [0300]: NVIDIA [10de:2503]";
+        for kernel in crate::kernels::ALL {
+            let hw = drivers(pci, true, false, "", &json!({"kernel":kernel}));
+            for offline in [true, false] {
+                let flags = crate::drivers::initial_flags(&hw, offline);
+                assert_eq!(flags["legacy_amdgpu"], true);
+                assert_eq!(flags["nvidia"], !offline);
+                assert_eq!(flags["early_nvidia"], !offline);
+                assert_eq!(flags["drop_kms"], !offline);
+            }
+        }
+        let intel = drivers(
+            "GPU [0300]: Intel [8086:1111]",
+            false,
+            false,
+            "",
+            &json!({}),
+        );
+        assert_eq!(
+            crate::drivers::initial_flags(&intel, true)["legacy_amdgpu"],
+            false
+        );
+    }
+    #[test]
+    fn hybrid_pascal_has_a_working_nouveau_fallback() {
+        let pci = "GPU [0300]: GTX 1050 [10de:1c81]\nGPU [0380]: Intel [8086:1111]";
+        let plan = drivers(pci, true, false, "", &json!({"multilib":true}));
+        assert_eq!(plan["nvidia"], "legacy");
+        let list = crate::strings(&plan["packages"]).unwrap();
+        assert!(!list.contains(&"nvidia-prime"));
+        assert!(list.contains(&"vulkan-nouveau"));
+        assert!(list.contains(&"lib32-vulkan-nouveau"));
+        assert!(!describe(pci, true, false).to_string().contains("prime-run"));
+    }
+    #[test]
     fn unsupported_nvidia_and_vm() {
         let legacy = drivers(
             "GPU [0300]: GTX [10de:1b80]",
             false,
             false,
             "",
-            true,
-            "linux-zen",
+            &json!({"kernel":"linux-zen","multilib":true}),
         );
         assert!(legacy["repo_packages"]
             .as_array()
@@ -542,12 +587,11 @@ mod hardware_tests {
             true,
             false,
             "",
-            true,
-            "linux",
+            &json!({"multilib":true}),
         );
         assert_eq!(mixed["nvidia"], "nouveau");
         assert!(mixed["repo_packages"].is_null());
-        let vm = drivers("", false, false, "qemu", true, "linux");
+        let vm = drivers("", false, false, "qemu", &json!({"multilib":true}));
         assert!(vm["packages"]
             .as_array()
             .unwrap()

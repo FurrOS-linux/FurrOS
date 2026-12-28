@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# The COSMIC shortcut uses a Latin keysym on all keyboard layouts.
+set -eu
+case ${1:-} in
+    --setup)
+        dir="${XDG_CONFIG_HOME:-$HOME/.config}/cosmic/com.system76.CosmicSettings.Shortcuts/v1"
+        # This is a first-login default. A user's custom map takes precedence.
+        [[ ! -e $dir/custom && ! -L $dir/custom ]] || exit 0
+        umask 077
+        mkdir -p -- "$dir"
+        tmp=$(mktemp "$dir/.shortcuts.XXXXXXXX")
+        trap 'rm -f -- "$tmp"' EXIT
+        printf '%s\n' '{' '    (modifiers: [Super, Ctrl], key: "v"): Spawn("/usr/local/bin/furros-clipboard"),' '}' >"$tmp"
+        ln -T -- "$tmp" "$dir/custom" || [[ -f $dir/custom ]]
+        exit ;;
+    '') ;;
+    *) exit 2 ;;
+esac
+if command -v cosmic-applet-clippy-land >/dev/null; then
+    exec cosmic-applet-clippy-land --toggle
+elif command -v flatpak >/dev/null && timeout 4 flatpak info io.github.k33wee.clippy-land >/dev/null 2>&1; then
+    exec flatpak run io.github.k33wee.clippy-land --toggle
+elif command -v copyq >/dev/null; then
+    exec copyq toggle
+fi
+case ${LANG:-} in
+    ru*) message='Для истории буфера обмена установите Clippy Land или CopyQ.' ;;
+    de*) message='Installiere Clippy Land oder CopyQ für den Zwischenablageverlauf.' ;;
+    es*) message='Instala Clippy Land o CopyQ para ver el historial del portapapeles.' ;;
+    pl*) message='Zainstaluj Clippy Land lub CopyQ, aby wyświetlić historię schowka.' ;;
+    *) message='Install Clippy Land or CopyQ to use clipboard history.' ;;
+esac
+printf '%s\n' "$message" >&2
+notify-send -a FurrOS FurrOS "$message" || :
+exit 1

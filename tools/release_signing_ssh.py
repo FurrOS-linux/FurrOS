@@ -26,7 +26,7 @@ def main(stream):
     )
     index = role == "repo" and name in ("furros.db", "furros.files")
     migration = role == "iso" and re.fullmatch(
-        r"FurrOS-Migrate-to-4\.6(?:-hotfix[1-9][0-9]*)?\.sh", name
+        r"FurrOS-Migrate-to-4\.(?:6(?:-hotfix[1-9][0-9]*)?|7)\.sh", name
     )
     limit = MAX_PACKAGE_BYTES if package else 16 * 1024 * 1024
     if not (package or index or migration) or type(size) is not int or not 0 < size <= limit:

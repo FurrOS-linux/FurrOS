@@ -40,7 +40,7 @@ class EditionTests(unittest.TestCase):
         self.assertTrue(self.app.testAttribute(gui.Qt.ApplicationAttribute.AA_DontUseNativeDialogs))
         picker = gui.ChannelPicker()
         self.addCleanup(picker.deleteLater)
-        picker.addItems(["Stabil · 4.3.2.1 R4b", "Vorschau · 4.6"])
+        picker.addItems(["Stabil · 4.6", "Vorschau · 5.0"])
         picker.resize(340, picker.sizeHint().height())
         picker.show()
         self.addCleanup(picker.close)
@@ -140,11 +140,32 @@ class EditionTests(unittest.TestCase):
         self.assertEqual(self.win.build.base, "ubuntu")
         self.assertFalse(self.page.bases.isHidden())
 
+    def test_combined_uses_promoted_release_without_retired_choice(self):
+        self.win.args.combined = True
+        self.win.channel = "stable"
+        self.win.find_build = Mock()
+        with patch.object(self.gui, "LANG", "en"):
+            page = self.gui.SetupPage(self.win)
+        self.addCleanup(page.deleteLater)
+        self.assertEqual(page.channels.count(), 1)
+        self.assertEqual(page.channels.currentData(), "stable")
+        self.assertEqual(page.channels.currentText(), "Stable · 4.7")
+        self.assertTrue(page.channels.isHidden())
+        result = Mock()
+        worker = self.gui.FindWorker(self.gui.core.REPO, None, None, channel="stable")
+        worker.found.connect(result)
+        with patch("furros_dl_preview.find_preview", return_value=self.build) as lookup:
+            worker.run()
+        lookup.assert_called_once_with("1.0-beta.4.7")
+        result.assert_called_once_with(self.build)
+
     def test_unavailable_preview_allows_return_to_stable(self):
         self.win.args.combined = True
         self.win.channel = "stable"
         self.win.find_build = Mock()
-        page = self.gui.SetupPage(self.win)
+        with patch("furros_dl_preview.bundled_channels",
+                   return_value={"stable": "1.0-beta.4.6", "preview": "1.0-beta.4.7"}):
+            page = self.gui.SetupPage(self.win)
         self.addCleanup(page.deleteLater)
         self.win.current = page
         self.win.build = self.build

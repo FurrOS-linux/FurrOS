@@ -1,7 +1,13 @@
 //! Installer artwork and profiles, with user-only wallpaper and template operations.
 use super::*;
+#[path = "../../preview.rs"]
+mod preview;
 #[path = "profiles.rs"]
 mod profiles;
+#[path = "playback.rs"]
+mod playback;
+#[path = "solid.rs"]
+mod solid;
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -22,7 +28,7 @@ fn localized(s: &str) -> &str {
 pub(super) fn greeter() -> Option<PathBuf> {
     fs::read_link("/etc/systemd/system/display-manager.service").ok()
 }
-fn profile(id: &str) -> Option<&'static Value> {
+pub(super) fn profile(id: &str) -> Option<&'static Value> {
     DATA["profiles"]
         .as_array()?
         .iter()
@@ -88,6 +94,18 @@ fn current() -> String {
     }
     String::new()
 }
+fn layer_player(d: &str, wayland: bool) -> bool {
+    wayland && ["niri", "cosmic", "sway", "hyprland", "cinnamon"]
+        .iter().any(|id| d.contains(id))
+}
+#[test]
+fn cinnamon_video_requires_wayland() {
+    assert!(layer_player("x-cinnamon", true));
+    assert!(!layer_player("x-cinnamon", false));
+    assert!(!layer_player("gnome", true));
+    assert!(layer_player("cosmic", true));
+}
+
 fn player(d: &str) -> bool {
     if d.contains("plasma") || d.contains("kde") {
         return Path::new(
@@ -103,22 +121,47 @@ fn player(d: &str) -> bool {
             .iter()
             .all(|p| Path::new(p).is_file());
     }
-    ["niri", "cosmic", "sway", "hyprland"]
-        .iter()
-        .any(|id| d.contains(id))
-        && Path::new("/usr/bin/mpvpaper").is_file()
+    layer_player(d, crate::wayland_display().is_some()) && Path::new("/usr/bin/mpvpaper").is_file()
+}
+fn verified_clip(path: &Path, metadata: &Value) -> bool {
+    let Some(size) = metadata["size"].as_u64().filter(|n| *n > 0) else { return false };
+    let Some(sum) = metadata["sha256"].as_str().filter(|s| s.len() == 64) else { return false };
+    if !path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == size) {
+        return false;
+    }
+    let Ok(file) = fs::File::open(path) else { return false };
+    Command::new("/usr/bin/sha256sum").stdin(file).output().is_ok_and(|o| {
+        o.status.success() && o.stdout.get(..64) == Some(sum.as_bytes())
+    })
+}
+#[test]
+fn local_videos_require_matching_hash_and_length() {
+    let dir = env::temp_dir().join(format!("furros-video-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("test.mp4");
+    fs::write(&file, b"abc").unwrap();
+    let row = serde_json::json!({"size":3, "sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"});
+    assert!(verified_clip(&file, &row));
+    fs::write(&file, b"xyz").unwrap();
+    assert!(!verified_clip(&file, &row));
+    assert!(!verified_clip(&file, &Value::Null));
+    fs::remove_dir_all(dir).unwrap();
 }
 fn video(stem: &str) -> Option<PathBuf> {
     if !DATA["animated"].as_array()?.iter().any(|v| v[0] == stem) {
         return None;
     }
     let name = format!("{stem}.mp4");
+    let manifest: Value = serde_json::from_slice(
+        &fs::read(format!("{BG_DIR}/animated/video-manifest.json")).ok()?,
+    ).ok()?;
+    let metadata = &manifest["videos"][&name];
     for dir in [
         format!("{BG_DIR}/animated"),
         "/var/lib/furros/wallpapers".into(),
     ] {
         let p = Path::new(&dir).join(&name);
-        if p.is_file() {
+        if verified_clip(&p, metadata) {
             return Some(p);
         }
     }
@@ -133,7 +176,7 @@ fn video(stem: &str) -> Option<PathBuf> {
         .arg(&dest)
         .status()
         .is_ok_and(|s| s.success());
-    (ok && dest.is_file()).then_some(dest)
+    (ok && verified_clip(&dest, metadata)).then_some(dest)
 }
 fn apply(path: &str, animated: bool) -> io::Result<String> {
     let p = Path::new(path);
@@ -156,12 +199,159 @@ fn apply(path: &str, animated: bool) -> io::Result<String> {
     checked(&mut cmd)?;
     Ok(message.into())
 }
+type WallpaperList = std::sync::Arc<[(String, String, bool, String)]>;
+
+fn decode_preview(reader: impl io::BufRead + io::Seek) -> Option<egui::ColorImage> {
+    let img = preview::decode(reader, 720, 440).ok()?.into_rgba8();
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        [img.width() as usize, img.height() as usize], img.as_raw(),
+    ))
+}
+
+fn read_preview(path: &str) -> Option<egui::ColorImage> {
+    let file = fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > 32 * 1024 * 1024 {
+        return None;
+    }
+    decode_preview(io::BufReader::new(file))
+}
+
+#[test]
+fn preview_limits_reject_bad_images() {
+    assert!(decode_preview(io::Cursor::new(b"missing image")).is_none());
+    for (width, valid) in [(16, true), (8193, false)] {
+        let mut data = io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(width, 2)
+            .write_to(&mut data, image::ImageFormat::Png).unwrap();
+        data.set_position(0);
+        assert_eq!(decode_preview(data).is_some(), valid);
+    }
+}
+
+#[test]
+fn gallery_does_not_upscale_small_previews() {
+    for (width, height) in [(16, 2), (360, 203), (720, 440)] {
+        let mut data = io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(width, height)
+            .write_to(&mut data, image::ImageFormat::Png).unwrap();
+        data.set_position(0);
+        let img = decode_preview(data).unwrap();
+        assert_eq!(img.size, [width as usize, height as usize]);
+    }
+}
+
+fn gallery(animated: bool) -> WallpaperList {
+    let mut entries = vec![];
+    if animated {
+        for row in DATA["animated"].as_array().unwrap() {
+            let stem = row[0].as_str().unwrap();
+            let path = format!("{BG_DIR}/animated/{stem}.png");
+            if Path::new(&path).is_file() && !Path::new(&path).is_symlink() {
+                entries.push((path, row[1].as_str().unwrap().to_string(), row[2] == true));
+            }
+        }
+    } else {
+        let mut names: Vec<_> = fs::read_dir(BG_DIR)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file() && !p.is_symlink() && p.extension().is_some_and(|ext| ext == "png")
+            })
+            .collect();
+        names.sort_by_key(|p| {
+            DATA["wallpapers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|v| v[0] == p.file_name().unwrap().to_string_lossy().as_ref())
+                .unwrap_or(usize::MAX)
+        });
+        for p in names {
+            let name = p.file_name().unwrap().to_string_lossy();
+            if matches!(
+                name.as_ref(),
+                "current.png" | "furros-velvet.png" | "furros-velvet-2.png"
+            ) {
+                continue;
+            }
+            let title = DATA["wallpapers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v[0] == name.as_ref())
+                .and_then(|v| v[1].as_str())
+                .filter(|_| i18n::locale() == "ru")
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    name.trim_start_matches("furros-")
+                        .trim_end_matches(".png")
+                        .replace('-', " ")
+                });
+            entries.push((p.to_string_lossy().into_owned(), title, false));
+        }
+    }
+    entries.into_iter().map(|(path, name, flash)| {
+        let thumbnail = Path::new("/usr/share/furros/thumbs")
+            .join(Path::new(&path).file_name().unwrap());
+        let preview = if thumbnail.is_file() && !thumbnail.is_symlink() {
+            thumbnail.to_string_lossy().into_owned()
+        } else {
+            path.clone()
+        };
+        (path, name, flash, preview)
+    }).collect()
+}
+
+#[derive(Default)]
+struct Gallery {
+    loaded: Option<(std::time::Instant, WallpaperList)>,
+    pending: Option<mpsc::Receiver<WallpaperList>>,
+}
+
+impl Gallery {
+    fn entries(&mut self, ctx: &egui::Context, animated: bool) -> Option<WallpaperList> {
+        if let Some(rx) = &self.pending {
+            match rx.try_recv() {
+                Ok(list) => {
+                    self.loaded = Some((std::time::Instant::now(), list));
+                    self.pending = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.pending = None;
+                    self.loaded = Some((std::time::Instant::now(), Default::default()));
+                }
+                Err(mpsc::TryRecvError::Empty) => (),
+            }
+        }
+        if self.pending.is_none()
+            && self.loaded.as_ref().is_none_or(|(time, _)| time.elapsed() >= Duration::from_secs(30))
+        {
+            let (tx, rx) = mpsc::channel();
+            self.pending = Some(rx);
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(gallery(animated));
+                ctx.request_repaint();
+            });
+        }
+        self.loaded.as_ref().map(|(_, list)| list.clone())
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Panel {
+    galleries: [Gallery; 2],
     picker: picker::Picker,
-    textures: HashMap<String, Option<egui::TextureHandle>>,
+    textures: HashMap<String, (u64, Option<egui::TextureHandle>)>,
+    texture_clock: u64,
+    decoding: HashMap<String, mpsc::Receiver<Option<egui::ColorImage>>>,
     active: Option<String>,
     animated: bool,
+    playback: playback::Playback,
+    solid: solid::Color,
     pub(super) group: usize,
     choice: Option<usize>,
     job: Option<mpsc::Receiver<io::Result<String>>>,
@@ -181,6 +371,7 @@ impl Panel {
         });
     }
     pub fn poll(&mut self, ctx: &egui::Context) {
+        self.poll_images(ctx);
         let Some(rx) = &self.job else { return };
         if ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose)
@@ -204,6 +395,7 @@ impl Panel {
             }
         }
         self.job = None;
+        self.playback.invalidate();
     }
     fn status(&self, ui: &mut egui::Ui) {
         if self.job.is_some() {
@@ -214,22 +406,47 @@ impl Panel {
         }
     }
     pub fn texture(&mut self, ui: &egui::Ui, path: &str) -> Option<egui::TextureHandle> {
-        let img = self
-            .textures
-            .entry(path.into())
-            .or_insert_with(|| {
-                let img = image::open(path).ok()?.thumbnail(720, 440).into_rgba8();
-                Some(ui.ctx().load_texture(
-                    path,
-                    egui::ColorImage::from_rgba_unmultiplied(
-                        [img.width() as usize, img.height() as usize],
-                        img.as_raw(),
-                    ),
-                    ARTWORK,
-                ))
-            })
-            .as_ref()?;
-        Some(img.clone())
+        self.texture_clock = self.texture_clock.wrapping_add(1);
+        if let Some((access, texture)) = self.textures.get_mut(path) {
+            *access = self.texture_clock;
+            return texture.clone();
+        }
+        if self.decoding.len() < 2 && !self.decoding.contains_key(path) {
+            let (tx, rx) = mpsc::sync_channel(1);
+            self.decoding.insert(path.to_owned(), rx);
+            let name = path.to_owned();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let image = read_preview(&name);
+                let _ = tx.send(image);
+                ctx.request_repaint();
+            });
+        }
+        None
+    }
+    fn poll_images(&mut self, ctx: &egui::Context) {
+        let ready: Vec<_> = self.decoding.iter().filter_map(|(path, rx)| {
+            match rx.try_recv() {
+                Ok(image) => Some((path.clone(), image)),
+                Err(mpsc::TryRecvError::Disconnected) => Some((path.clone(), None)),
+                Err(mpsc::TryRecvError::Empty) => None,
+            }
+        }).collect();
+        for (path, image) in ready {
+            self.decoding.remove(&path);
+            let handle = image.map(|pixels| ctx.load_texture(&path, pixels, ARTWORK));
+            // At most 64 RGBA thumbnails of 720 x 440, including failed lookups.
+            if self.textures.len() >= 64 {
+                if let Some(old) = self.textures.iter()
+                    .min_by_key(|(_, (access, _))| *access)
+                    .map(|(key, _)| key.clone())
+                {
+                    self.textures.remove(&old);
+                }
+            }
+            self.texture_clock = self.texture_clock.wrapping_add(1);
+            self.textures.insert(path, (self.texture_clock, handle));
+        }
     }
     pub fn controls(&mut self, ui: &mut egui::Ui, appearance: impl FnOnce(&mut egui::Ui)) {
         ui.horizontal_wrapped(|ui| {
@@ -264,61 +481,22 @@ impl Panel {
     }
     pub fn wallpapers(&mut self, ui: &mut egui::Ui) {
         let active = self.active.get_or_insert_with(current).clone();
-        let mut entries = vec![];
+        if !self.animated {
+            if let Some(rgb) = self.solid.show(ui, &active, self.job.is_none()) {
+                self.start(move || solid::set(rgb));
+            }
+        }
         if self.animated {
+            self.playback_controls(ui);
             ui.colored_label(
                 WARN,
                 tr("В некоторых видео есть вспышки. При отсутствии видео останется кадр."),
             );
-            for row in DATA["animated"].as_array().unwrap() {
-                let stem = row[0].as_str().unwrap();
-                let path = format!("{BG_DIR}/animated/{stem}.png");
-                if Path::new(&path).is_file() {
-                    entries.push((path, row[1].as_str().unwrap().to_string(), row[2] == true));
-                }
-            }
-        } else {
-            let mut names: Vec<_> = fs::read_dir(BG_DIR)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.is_file() && !p.is_symlink() && p.extension().is_some_and(|ext| ext == "png")
-                })
-                .collect();
-            names.sort_by_key(|p| {
-                DATA["wallpapers"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .position(|v| v[0] == p.file_name().unwrap().to_string_lossy().as_ref())
-                    .unwrap_or(usize::MAX)
-            });
-            for p in names {
-                let name = p.file_name().unwrap().to_string_lossy();
-                if matches!(
-                    name.as_ref(),
-                    "current.png" | "furros-velvet.png" | "furros-velvet-2.png"
-                ) {
-                    continue;
-                }
-                let title = DATA["wallpapers"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find(|v| v[0] == name.as_ref())
-                    .and_then(|v| v[1].as_str())
-                    .filter(|_| i18n::locale() == "ru")
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| {
-                        name.trim_start_matches("furros-")
-                            .trim_end_matches(".png")
-                            .replace('-', " ")
-                    });
-                entries.push((p.to_string_lossy().into_owned(), title, false));
-            }
         }
+        let Some(entries) = self.galleries[usize::from(self.animated)].entries(ui.ctx(), self.animated) else {
+            ui.spinner();
+            return;
+        };
         if entries.is_empty() {
             ui.weak(tr("Совпадений нет."));
         }
@@ -333,7 +511,7 @@ impl Panel {
         for (key, label, credit, color) in packs {
             let group: Vec<_> = entries
                 .iter()
-                .filter(|(p, _, _)| {
+                .filter(|(p, ..)| {
                     if self.animated {
                         key.is_empty()
                     } else {
@@ -362,16 +540,18 @@ impl Panel {
                                 "" => "/usr/share/furros/furros-logo.png".to_owned(),
                                 _ => format!("/usr/share/furros/avatars/furros-{key}.png"),
                             };
-                            if let Some(t) = self.texture(ui, &avatar) {
-                                let r = ui.add(
-                                    egui::Image::new((t.id(), egui::vec2(48., 48.)))
-                                        .corner_radius(24),
-                                );
-                                ui.painter().circle_stroke(
-                                    r.rect.center(),
-                                    25.,
-                                    egui::Stroke::new(2_f32, color),
-                                );
+                            let (rect, _) = ui.allocate_exact_size(egui::vec2(48., 48.), egui::Sense::hover());
+                            if ui.is_rect_visible(rect.expand(80.)) {
+                                if let Some(t) = self.texture(ui, &avatar) {
+                                    egui::Image::new((t.id(), rect.size()))
+                                        .corner_radius(24)
+                                        .paint_at(ui, rect);
+                                    ui.painter().circle_stroke(
+                                        rect.center(),
+                                        25.,
+                                        egui::Stroke::new(2_f32, color),
+                                    );
+                                }
                             }
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 1.;
@@ -397,23 +577,16 @@ impl Panel {
             }
             for row in group.chunks(cols) {
                 ui.columns(cols, |cols| {
-                    for (ui, (path, title, flash)) in cols.iter_mut().zip(row.iter().copied()) {
-                        let thumb = format!(
-                            "/usr/share/furros/thumbs/{}",
-                            Path::new(path).file_name().unwrap().to_string_lossy()
-                        );
+                    for (ui, (path, title, flash, preview)) in cols.iter_mut().zip(row.iter().copied()) {
                         let selected = active == *path;
-                        let Some(t) = self.texture(
-                            ui,
-                            if Path::new(&thumb).is_file() {
-                                &thumb
-                            } else {
-                                path
-                            },
-                        ) else {
+                        let w = ui.available_width();
+                        let tile = egui::Rect::from_min_size(ui.next_widget_position(), egui::vec2(w, w * 9. / 16.));
+                        let Some(t) = ui.is_rect_visible(tile.expand(80.))
+                            .then(|| self.texture(ui, preview)).flatten() else {
+                            ui.allocate_space(egui::vec2(w, w * 9. / 16.));
+                            if self.animated { ui.label(title.as_str()); }
                             continue;
                         };
-                        let w = ui.available_width();
                         let (r, resp) = ui
                             .allocate_exact_size(egui::vec2(w, w * 9. / 16.), egui::Sense::click());
                         let resp = resp

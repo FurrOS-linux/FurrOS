@@ -79,17 +79,11 @@ fn terminal(recovery: bool, lang: &str) {
     }
 }
 
-pub(super) fn ready(args: &[String]) -> bool {
+pub(super) fn ready(args: &[String], lang: &str) -> bool {
     let Ok(cmd) = std::fs::read_to_string("/proc/cmdline") else {
         return false;
     };
     let mode = action(&cmd, Path::new(DONE).exists());
-    let lang = args
-        .windows(2)
-        .find(|a| a[0] == "--lang")
-        .map(|a| a[1].as_str())
-        .filter(|s| matches!(*s, "en" | "pl" | "es" | "de"))
-        .unwrap_or("ru");
     if args.iter().any(|a| a == TERMINAL_MODE) {
         if mode != Action::Start {
             terminal(mode == Action::Recover, lang);

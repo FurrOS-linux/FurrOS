@@ -4,10 +4,25 @@ mod space;
 #[path = "../../rust/ubuntu_apps.rs"]
 pub mod ubuntu_apps;
 pub const GIB: u64 = 1 << 30;
+pub fn boot_bytes() -> u64 {
+    space::boot_bytes(super::ubuntu())
+}
 pub const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 pub const MSR: &str = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
-pub fn gib(v: &Value) -> String {
-    format!("{:.1} GiB", v.as_u64().unwrap_or(0) as f64 / GIB as f64)
+pub fn disk_size(bytes: u64) -> String {
+    const MIB: u64 = 1 << 20;
+    if bytes >= GIB {
+        format!("{:.1} GiB", bytes as f64 / GIB as f64)
+    } else if bytes % MIB == 0 {
+        format!("{} MiB", bytes / MIB)
+    } else if bytes < MIB {
+        "<1 MiB".into()
+    } else {
+        format!("{:.1} MiB", bytes as f64 / MIB as f64)
+    }
+}
+pub fn volume_size(v: &Value) -> String {
+    disk_size(v.as_u64().unwrap_or_default())
 }
 pub fn s(v: &Value) -> &str {
     v.as_str().unwrap_or("")
@@ -99,7 +114,12 @@ impl Form {
     pub fn edition(&mut self, offline: bool) {
         self.offline = offline;
         self.desktop = if offline { "xfce" } else { "kde" }.into();
-        self.kernel = "linux".into();
+        if !rows(&cat()["kernels"])
+            .iter()
+            .any(|row| row["id"] == self.kernel)
+        {
+            self.kernel = "linux".into();
+        }
         self.video.clear();
         self.apps = rows(&cat()["apps"])
             .iter()
@@ -186,7 +206,10 @@ impl Form {
         {
             return Some("Установщик не сжимает разделы BitLocker. Освободи не менее 20 ГиБ через «Управление дисками» в Windows.");
         }
-        if parts.iter().any(|part| part["ntfs_alignment_unavailable"] == true) {
+        if parts
+            .iter()
+            .any(|part| part["ntfs_alignment_unavailable"] == true)
+        {
             return Some("Границы NTFS не позволяют безопасно выделить выбранный объём. Освободи место через «Управление дисками» в Windows.");
         }
         if parts.iter().any(|part| {
@@ -216,9 +239,16 @@ impl Form {
         if role == "esp" {
             return Self::is_esp(part) && part["mountpoint"].is_null();
         }
-        if matches!(ty.as_str(), ESP | MSR | "de94bba4-06d1-4d40-a16a-bfd50179d6ac" | "0x27")
-            || matches!(fs.as_str(), "ntfs" | "ntfs3" | "bitlocker")
-            || size < if role == "boot" { GIB } else { 20 * GIB }
+        if matches!(
+            ty.as_str(),
+            ESP | MSR | "de94bba4-06d1-4d40-a16a-bfd50179d6ac" | "0x27"
+        ) || matches!(fs.as_str(), "ntfs" | "ntfs3" | "bitlocker")
+            || size
+                < if role == "boot" {
+                    boot_bytes()
+                } else {
+                    20 * GIB
+                }
         {
             return false;
         }
@@ -247,14 +277,14 @@ impl Form {
         )
     }
 
-    pub fn fits_root(&self, disk: &Value) -> bool {
-        self.estimated_root_bytes(disk)
+    pub fn fits_root(&self, disk: &Value, uefi: bool) -> bool {
+        self.estimated_root_bytes(disk, uefi)
             .is_some_and(|capacity| space::fits(capacity, self.estimated_install_mib(), 0))
     }
 
-    pub fn estimated_root_bytes(&self, disk: &Value) -> Option<u64> {
+    pub fn estimated_root_bytes(&self, disk: &Value, uefi: bool) -> Option<u64> {
         match self.mode.as_str() {
-            "whole" => disk["size"].as_u64()?.checked_sub(GIB + (2 << 20)),
+            "whole" => space::whole_root_bytes(disk["size"].as_u64()?, super::ubuntu(), uefi),
             "manual" => rows(&disk["parts"])
                 .iter()
                 .find(|part| part["path"] == self.root && self.eligible(part, "root"))?["size"]
@@ -278,7 +308,7 @@ impl Form {
                 amount.checked_sub(if self.fs == "btrfs" && !self.encrypt {
                     0
                 } else {
-                    GIB
+                    boot_bytes()
                 })
             }
             _ => None,
@@ -303,7 +333,10 @@ impl Form {
         match self.mode.as_str() {
             "whole" => {
                 let bios = if uefi { "" } else { "BIOS boot 1 MiB   ·   " };
-                Some(format!("{bios}EFI 1 GiB (FAT32)   ·   / {fs}"))
+                Some(format!(
+                    "{bios}EFI {} GiB (FAT32)   ·   / {fs}",
+                    boot_bytes() / GIB
+                ))
             }
             "alongside" if uefi && !self.esp.is_empty() => {
                 let free = d["free"].as_u64()?;
@@ -320,22 +353,22 @@ impl Form {
                     let remaining = row["size"].as_u64()?.checked_sub(bytes)?;
                     (
                         bytes,
-                        format!(
-                            "{} NTFS → {:.1} GiB   ·   ",
-                            self.ntfs,
-                            remaining as f64 / GIB as f64
-                        ),
+                        format!("{} NTFS → {}   ·   ", self.ntfs, disk_size(remaining)),
                     )
                 };
                 let (boot, root) = if self.fs == "btrfs" && !self.encrypt {
-                    ("", size)
+                    (String::new(), size)
                 } else {
-                    ("/boot 1 GiB   ·   ", size - GIB)
+                    let bytes = boot_bytes();
+                    (
+                        format!("/boot {} GiB   ·   ", bytes / GIB),
+                        size.checked_sub(bytes)?,
+                    )
                 };
                 Some(format!(
-                    "{ntfs}EFI {}   ·   {boot}/ {fs} ≈ {:.1} GiB",
+                    "{ntfs}EFI {}   ·   {boot}/ {fs} ≈ {}",
                     self.esp,
-                    root as f64 / GIB as f64
+                    disk_size(root)
                 ))
             }
             _ => None,
@@ -442,7 +475,7 @@ impl Form {
             return None;
         }
         let d = self.disk_row(disks)?;
-        if !self.fits_root(d) {
+        if !self.fits_root(d, uefi) {
             return None;
         }
         let mut plan = json!({"mode":self.mode,"disk":self.disk,"ui_lang":self.lang,"locale":self.locale,"timezone":self.timezone,"layouts":self.layouts,"layout_toggle":self.toggle,
@@ -505,6 +538,23 @@ pub fn demo() -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn small_partitions_and_leftover_space_keep_their_size() {
+        for (bytes, expected) in [
+            (0, "0 MiB"),
+            (512 << 10, "<1 MiB"),
+            (1536 << 10, "1.5 MiB"),
+            (16 << 20, "16 MiB"),
+            (260 << 20, "260 MiB"),
+            (512 << 20, "512 MiB"),
+            (GIB, "1.0 GiB"),
+            (2 * GIB, "2.0 GiB"),
+            (72 * GIB, "72.0 GiB"),
+        ] {
+            assert_eq!(volume_size(&json!(bytes)), expected);
+        }
+    }
+
     fn ready() -> Form {
         let mut f = Form::new("ru", true);
         f.disk = "/dev/vda".into();
@@ -532,6 +582,43 @@ mod tests {
         }
         f.again = "1234".into();
         assert!(!f.account_valid());
+    }
+
+    #[test]
+    fn arch_plan_sends_selected_default_in_both_editions() {
+        let kernels = ["linux", "linux-zen", "linux-lts", "linux-cachyos"];
+        let catalog = rows(&cat()["kernels"]);
+        assert_eq!(
+            catalog.iter().map(|row| s(&row["id"])).collect::<Vec<_>>(),
+            kernels
+        );
+        let mut f = ready();
+        let disks = demo();
+        for offline in [true, false] {
+            f.edition(offline);
+            for id in kernels {
+                f.kernel = id.into();
+                let plan = f.plan(&disks, true).unwrap();
+                assert_eq!(plan["kernel"], id);
+                assert_eq!(plan["offline"], offline);
+            }
+        }
+    }
+
+    #[test]
+    fn arch_edition_keeps_the_selected_default() {
+        let mut f = ready();
+        for row in rows(&cat()["kernels"]) {
+            let id = s(&row["id"]);
+            f.kernel = id.into();
+            for offline in [true, false] {
+                f.edition(offline);
+                assert_eq!(f.kernel, id);
+            }
+        }
+        f.kernel = "unavailable".into();
+        f.edition(true);
+        assert_eq!(f.kernel, "linux");
     }
 
     #[test]
@@ -597,7 +684,11 @@ mod tests {
         assert!(f
             .layout_preview(&disks[0], false)
             .unwrap()
-            .contains("BIOS boot 1 MiB   ·   EFI 1 GiB"));
+            .contains("BIOS boot 1 MiB   ·   EFI 2 GiB"));
+        assert_eq!(
+            f.estimated_root_bytes(&disks[0], true),
+            Some(254 * GIB - (2 << 20))
+        );
         f.mode = "alongside".into();
         f.esp = "/dev/vda1".into();
         f.ntfs = "/dev/vda2".into();
@@ -606,9 +697,10 @@ mod tests {
         let layout = f.layout_preview(&disks[0], true).unwrap();
         assert!(
             layout.contains("NTFS → 80.0 GiB")
-                && layout.contains("/boot 1 GiB")
-                && layout.contains("39.0 GiB")
+                && layout.contains("/boot 2 GiB")
+                && layout.contains("38.0 GiB")
         );
+        assert_eq!(f.estimated_root_bytes(&disks[0], true), Some(38 * GIB));
         disks[0]["parts"][1]["room"] = json!(25 * GIB);
         assert!(f.layout_preview(&disks[0], true).is_none());
         assert!(f.plan(&disks, true).is_none());
@@ -618,6 +710,19 @@ mod tests {
         assert!(!f.layout_preview(&disks[0], true).unwrap().contains("NTFS"));
         assert!(f.plan(&disks, true).unwrap().get("shrink").is_none());
     }
+    #[test]
+    fn manual_boot_minimum_does_not_apply_to_a_shared_esp() {
+        let mut f = ready();
+        f.mode = "manual".into();
+        f.encrypt = true;
+        let mut d = demo();
+        let parts = &mut d[0]["parts"];
+        assert!(f.eligible(&parts[0], "esp"));
+        assert!(f.eligible(&parts[3], "boot"));
+        parts[3]["size"] = json!(2 * GIB - 1);
+        assert!(!f.eligible(&parts[3], "boot"));
+    }
+
     #[test]
     fn ubuntu_offline_defers_flatpaks_but_requires_apt_for_native_extras() {
         let mut f = ready();

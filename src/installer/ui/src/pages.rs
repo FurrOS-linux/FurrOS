@@ -1,6 +1,83 @@
 use super::*;
 use classic::{bold, normal};
 
+fn nouveau_choice(q: &Value) -> Option<&'static str> {
+    if q["title"] != "NVIDIA 580xx" || q.get("action").is_some() {
+        return None;
+    }
+    let cause = q["detail"].as_str()?.strip_suffix(". Fallback: nouveau.")?;
+    if cause.starts_with("Xorg video ABI ") && cause.contains("incompatible with NVIDIA") {
+        Some("Эта версия Xorg несовместима с NVIDIA 580xx. Экран входа X11 может не запуститься. Можно продолжить с открытым драйвером Nouveau. В играх производительность может быть ниже.")
+    } else {
+        Some("Не удалось подготовить драйвер NVIDIA 580xx. Можно продолжить с открытым драйвером Nouveau. Подробности есть в журнале установки.")
+    }
+}
+
+#[test]
+fn legacy_driver_choice_is_explicit_and_localized() {
+    let mut prompt = serde_json::json!({
+        "title":"NVIDIA 580xx",
+        "detail":"Xorg video ABI 28 or newer is incompatible with NVIDIA 580 through 580.196.11. Fallback: nouveau."
+    });
+    let text = nouveau_choice(&prompt).unwrap();
+    for lang in ["ru", "en", "de", "es", "pl"] {
+        let translated = tr(lang, text);
+        assert!(translated.contains("X11") && translated.contains("Nouveau"));
+        if lang != "ru" {
+            assert_ne!(translated, text);
+        }
+    }
+    prompt["detail"] = Value::from("optional driver missing. Fallback: nouveau.");
+    assert!(!nouveau_choice(&prompt).unwrap().contains("Xorg"));
+    prompt["action"] = Value::from("retry");
+    assert_eq!(nouveau_choice(&prompt), None);
+    assert_eq!(
+        nouveau_choice(&serde_json::json!({"title":"Other","detail":text})),
+        None
+    );
+}
+
+fn btrfs_hint(ubuntu: bool) -> &'static str {
+    if ubuntu {
+        "Сжатие и снимки системы: можно откатиться, если обновление что-то сломает"
+    } else {
+        "Сжатие данных. Для снимков перед обновлениями выбери «Снимки системы». Для установки этой функции нужен интернет."
+    }
+}
+
+fn install_warning<'a>(lang: &str, warning: &'a str) -> &'a str {
+    if warning == "No online FurrOS repository enabled. Check the project mirrors." {
+        tr(
+            lang,
+            "Репозиторий FurrOS не подключён. Перед обновлением проверь список зеркал.",
+        )
+    } else if warning.starts_with("NVIDIA 580xx: ") && warning.ends_with(". Fallback: nouveau.") {
+        tr(lang, "Для видеокарты NVIDIA выбран драйвер Nouveau.")
+    } else {
+        warning
+    }
+}
+
+#[test]
+fn repository_warning_and_snapshot_choice_are_localized() {
+    let msg = "No online FurrOS repository enabled. Check the project mirrors.";
+    let hint = btrfs_hint(false);
+    assert_ne!(hint, btrfs_hint(true));
+    for lang in ["ru", "en", "de", "es", "pl"] {
+        let warning = install_warning(lang, msg);
+        assert!(warning.contains("FurrOS"));
+        assert_ne!(warning, msg);
+        assert!(tr(lang, hint).contains(tr(lang, "Снимки системы")));
+        if lang != "ru" {
+            assert_ne!(warning, install_warning("ru", msg));
+            assert_ne!(tr(lang, hint), hint);
+        }
+        let fallback = install_warning(lang, "NVIDIA 580xx: Xorg. Fallback: nouveau.");
+        assert!(fallback.contains("Nouveau"));
+        assert_eq!(install_warning(lang, "Unknown warning"), "Unknown warning");
+    }
+}
+
 fn niri_needs_gpu(desktop: &str) -> bool {
     desktop == "niri"
         && super::ubuntu()
@@ -25,7 +102,7 @@ fn radio(ui: &mut egui::Ui, selected: bool, label: &str) -> bool {
                 if selected { AQUA } else { CARD },
                 egui::Stroke::new(3_f32, SIDE),
             );
-            ui.add(egui::Label::new(label).wrap());
+            ui.add(egui::Label::new(label).wrap().selectable(false));
         })
         .response
         .interact(egui::Sense::click())
@@ -101,6 +178,16 @@ pub(super) fn card(
             body(ui);
         })
         .response
+}
+fn choice_card(ui: &mut egui::Ui, selected: bool, body: impl FnOnce(&mut egui::Ui)) -> bool {
+    card(ui, selected, |ui| {
+        ui.style_mut().interaction.selectable_labels = false;
+        body(ui);
+    })
+    .interact(egui::Sense::click())
+    .card_ripple(ui)
+    .on_hover_cursor(egui::CursorIcon::PointingHand)
+    .clicked()
 }
 fn title(ui: &mut egui::Ui, text: &str) {
     ui.label(Text::new(text).font(bold(20.)));
@@ -307,7 +394,7 @@ impl Wizard {
                         format!(
                             "{} ({})",
                             d["model"].as_str().unwrap_or(s(&d["path"])).trim(),
-                            gib(&d["size"])
+                            volume_size(&d["size"])
                         )
                     })
                     .collect();
@@ -690,7 +777,7 @@ impl Wizard {
                                 if !enabled {
                                     ui.disable();
                                 }
-                                if card(ui, self.f.desktop == id, |ui| {
+                                if choice_card(ui, self.f.desktop == id, |ui| {
                                     ui.spacing_mut().item_spacing.y = 6.;
                                     ui.set_min_height(282.);
                                     self.picture(
@@ -770,12 +857,7 @@ impl Wizard {
                                             },
                                         ),
                                     );
-                                })
-                                .interact(egui::Sense::click())
-                                .card_ripple(ui)
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .clicked()
-                                    && enabled
+                                }) && enabled
                                     && self.f.desktop != id
                                 {
                                     self.f.desktop = id.into();
@@ -796,6 +878,30 @@ impl Wizard {
                     self.check_connection(ui);
                 }
                 ui.spacing_mut().item_spacing = egui::vec2(16., 14.);
+                if std::mem::take(&mut self.focus_kernel) {
+                    ui.scroll_to_cursor_animation(
+                        Some(egui::Align::Min),
+                        egui::style::ScrollAnimation::none(),
+                    );
+                }
+                if super::ubuntu() {
+                    title(ui, tr(l, "Ядро"));
+                } else {
+                    title(ui, tr(l, "Ядро по умолчанию"));
+                    ui.horizontal_wrapped(|ui| {
+                        for row in rows(&cat()["kernels"]) {
+                            if radio(ui, self.f.kernel == row["id"], tr(l, s(&row["name"]))) {
+                                self.f.kernel = s(&row["id"]).into();
+                            }
+                        }
+                    });
+                }
+                if let Some(k) = rows(&cat()["kernels"])
+                    .iter()
+                    .find(|k| k["id"] == self.f.kernel)
+                {
+                    ui.colored_label(DIM, tr(l, s(&k["blurb"])));
+                }
                 let apps = rows(&cat()["apps"]);
                 if !self.f.offline {
                     if super::ubuntu() {
@@ -859,7 +965,7 @@ impl Wizard {
                                 if !enabled {
                                     ui.disable();
                                 }
-                                let response = card(ui, on, |ui| {
+                                let clicked = choice_card(ui, on, |ui| {
                                     ui.set_min_height(h);
                                     ui.spacing_mut().item_spacing.y = 10.;
                                     ui.horizontal(|ui| {
@@ -908,36 +1014,20 @@ impl Wizard {
                                         },
                                     );
                                 });
-                                if response
-                                    .interact(egui::Sense::click())
-                                    .card_ripple(ui)
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .clicked()
-                                    && enabled
-                                {
+                                if clicked && enabled {
                                     select(&mut self.f.apps, id, !on);
                                 }
                             }
                         });
                     }
                 }
-                software_estimate(ui, l, &self.f, self.f.disk_row(&self.inventory.disks));
-                title(ui, tr(l, "Ядро"));
-                ui.add_enabled_ui(!self.f.offline, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        for row in rows(&cat()["kernels"]) {
-                            if radio(ui, self.f.kernel == row["id"], tr(l, s(&row["name"]))) {
-                                self.f.kernel = s(&row["id"]).into();
-                            }
-                        }
-                    });
-                });
-                if let Some(k) = rows(&cat()["kernels"])
-                    .iter()
-                    .find(|k| k["id"] == self.f.kernel)
-                {
-                    ui.colored_label(DIM, tr(l, s(&k["blurb"])));
-                }
+                software_estimate(
+                    ui,
+                    l,
+                    &self.f,
+                    self.f.disk_row(&self.inventory.disks),
+                    self.uefi,
+                );
                 if self.f.offline
                     && !self.f.apps.is_empty()
                     && (!super::ubuntu() || self.f.requires_network(true))
@@ -1110,6 +1200,7 @@ impl Wizard {
                 .stroke(egui::Stroke::new(3_f32, if selected { PINK } else { SIDE }))
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
+                    ui.style_mut().interaction.selectable_labels = false;
                     let x = ui.max_rect().right();
                     let top = ui.cursor().min.y;
                     ui.set_max_width((ui.available_width() - 135.).max(150.));
@@ -1139,19 +1230,7 @@ impl Wizard {
                     }
                     let parts = rows(&d["parts"])
                         .iter()
-                        .map(|p| {
-                            let name = if s(&p["label"]).is_empty() {
-                                s(&p["path"])
-                            } else {
-                                s(&p["label"])
-                            };
-                            format!(
-                                "{} ({}, {})",
-                                name.trim_start_matches("/dev/"),
-                                s(&p["fstype"]),
-                                gib(&p["size"])
-                            )
-                        })
+                        .map(super::partition_map::summary)
                         .collect::<Vec<_>>()
                         .join(", ");
                     ui.add(
@@ -1172,7 +1251,7 @@ impl Wizard {
                     ui.painter().text(
                         egui::pos2(x, top + 24.),
                         egui::Align2::RIGHT_CENTER,
-                        gib(&d["size"]),
+                        volume_size(&d["size"]),
                         bold(19.),
                         AQUA,
                     );
@@ -1238,20 +1317,54 @@ impl Wizard {
                 ),
             );
         }
-        ui.columns(2,|cols|{
-            for (col,label,choices) in [
-                (0,"Файловая система",vec![("btrfs","Btrfs (рекомендуем)","Сжатие и снимки системы: можно откатиться, если обновление что-то сломает"),("ext4","ext4","Классика: просто и надёжно, но без снимков для отката")]),
-                (1,"Подкачка (swap)",vec![("zram","zram (рекомендуем)","Сжатая подкачка в памяти: быстро и не тратит диск"),("file","Файл подкачки 4 ГБ","Нужен, если хочешь спящий режим или у тебя мало памяти"),("none","Нет","")])
-            ]{
-                let ui=&mut cols[col];ui.spacing_mut().item_spacing.y=6.;
-                ui.label(Text::new(tr(l,label)).font(bold(19.)));
-                for (id,title,desc) in choices{
-                    let selected=if col==0{f.fs==id}else{f.swap==id};
-                    if radio(ui,selected,tr(l,title)){
-                        if col==0{f.fs=id.into();select(&mut f.apps,"snapshots",id=="btrfs" && !f.offline);}
-                        else{f.swap=id.into();}
+        ui.columns(2, |cols| {
+            for (col, label, choices) in [
+                (
+                    0,
+                    "Файловая система",
+                    vec![
+                        ("btrfs", "Btrfs (рекомендуем)", btrfs_hint(super::ubuntu())),
+                        (
+                            "ext4",
+                            "ext4",
+                            "Классика: просто и надёжно, но без снимков для отката",
+                        ),
+                    ],
+                ),
+                (
+                    1,
+                    "Подкачка (swap)",
+                    vec![
+                        (
+                            "zram",
+                            "zram (рекомендуем)",
+                            "Сжатая подкачка в памяти: быстро и не тратит диск",
+                        ),
+                        (
+                            "file",
+                            "Файл подкачки 4 ГБ",
+                            "Нужен, если хочешь спящий режим или у тебя мало памяти",
+                        ),
+                        ("none", "Нет", ""),
+                    ],
+                ),
+            ] {
+                let ui = &mut cols[col];
+                ui.spacing_mut().item_spacing.y = 6.;
+                ui.label(Text::new(tr(l, label)).font(bold(19.)));
+                for (id, title, desc) in choices {
+                    let selected = if col == 0 { f.fs == id } else { f.swap == id };
+                    if radio(ui, selected, tr(l, title)) {
+                        if col == 0 {
+                            f.fs = id.into();
+                            select(&mut f.apps, "snapshots", id == "btrfs" && !f.offline);
+                        } else {
+                            f.swap = id.into();
+                        }
                     }
-                    if !desc.is_empty(){ui.label(Text::new(tr(l,desc)).font(normal(13.)).color(DIM));}
+                    if !desc.is_empty() {
+                        ui.label(Text::new(tr(l, desc)).font(normal(13.)).color(DIM));
+                    }
                 }
             }
         });
@@ -1288,6 +1401,9 @@ impl Wizard {
                 };
                 ui.horizontal_wrapped(|ui| {
                     ui.strong(label);
+                    if role == "boot" {
+                        ui.label(format!("≥ {} GiB", boot_bytes() / GIB));
+                    }
                     for p in parts.iter().filter(|p| !s(&p["path"]).is_empty()) {
                         if !f.eligible(p, role) {
                             continue;
@@ -1301,7 +1417,7 @@ impl Wizard {
                         ui.selectable_value(
                             value,
                             path.into(),
-                            format!("{path}  {}  {}", s(&p["fstype"]), gib(&p["size"])),
+                            format!("{path}  {}  {}", s(&p["fstype"]), volume_size(&p["size"])),
                         )
                         .ripple(ui);
                     }
@@ -1312,7 +1428,7 @@ impl Wizard {
             ui.label(format!(
                 "{}   {}    /    min 20 GiB",
                 tr(l, "Доступно"),
-                gib(&d["free"])
+                volume_size(&d["free"])
             ));
             let free = d["free"].as_u64().unwrap_or(0);
             if free >= 20 * GIB {
@@ -1344,7 +1460,7 @@ impl Wizard {
                         .selectable_value(
                             &mut f.ntfs,
                             id.into(),
-                            format!("{id}   NTFS   {}", gib(&part["size"])),
+                            format!("{id}   NTFS   {}", volume_size(&part["size"])),
                         )
                         .ripple(ui)
                         .changed()
@@ -1362,7 +1478,7 @@ impl Wizard {
             }
         }
         super::partition_map::show(ui, l, f, d, self.uefi);
-        software_estimate(ui, l, f, Some(d));
+        software_estimate(ui, l, f, Some(d), self.uefi);
         if let Some(layout) = f.layout_preview(d, self.uefi) {
             ui.separator();
             ui.colored_label(AQUA, layout);
@@ -1427,7 +1543,7 @@ impl Wizard {
                                 || Path::new("/usr/share/backgrounds/furros/animated")
                                     .join(&video)
                                     .is_file());
-                        if card(ui, self.f.wall == file, |ui| {
+                        if choice_card(ui, self.f.wall == file, |ui| {
                             ui.spacing_mut().item_spacing.y = 6.;
                             ui.spacing_mut().interact_size.y = 19.;
                             let w = ui.available_width();
@@ -1466,12 +1582,7 @@ impl Wizard {
                             if available && item[2] == true {
                                 ui.colored_label(BAD, tr(&l, "Есть мигающие цвета"));
                             }
-                        })
-                        .interact(egui::Sense::click())
-                        .card_ripple(ui)
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                        {
+                        }) {
                             self.f.wall = file;
                             self.f.video = if available && can_video {
                                 video
@@ -1504,13 +1615,13 @@ impl Wizard {
         let l = f.lang.as_str();
         let target = f.target().to_owned();
         let disk = f.disk_row(&self.inventory.disks);
-        software_estimate(ui, l, f, disk);
+        software_estimate(ui, l, f, disk, self.uefi);
         let mode = match f.mode.as_str() {
             "manual" => "Свои разделы",
             "alongside" => "Рядом с Windows",
             _ => "Весь диск",
         };
-        let size = disk.map(|d| gib(&d["size"])).unwrap_or_default();
+        let size = disk.map(|d| volume_size(&d["size"])).unwrap_or_default();
         let model = disk.map(|d| s(&d["model"]).trim()).unwrap_or_default();
         let app_names = rows(&cat()["apps"])
             .iter()
@@ -1540,6 +1651,11 @@ impl Wizard {
             _ => f.swap.clone(),
         };
         let swap = format!("{} — {}", tr(l, "Подкачка (swap)"), swap);
+        let kernel_label = if super::ubuntu() {
+            "Ядро"
+        } else {
+            "Ядро по умолчанию"
+        };
         let mut jump = None;
         for (page, key, value) in [
             (
@@ -1574,16 +1690,26 @@ impl Wizard {
             ),
             (
                 6,
+                kernel_label,
+                if super::ubuntu() {
+                    "linux-generic".to_owned()
+                } else {
+                    rows(&cat()["kernels"])
+                        .iter()
+                        .find(|row| row["id"] == f.kernel)
+                        .map(|row| s(&row["name"]))
+                        .unwrap_or(&f.kernel)
+                        .to_owned()
+                },
+            ),
+            (
+                6,
                 "Программы",
-                format!(
-                    "{} · {}",
-                    if app_names.is_empty() {
-                        tr(l, "ничего лишнего")
-                    } else {
-                        &app_names
-                    },
-                    tr(l, "Ядро: {0}").replace("{0}", &f.kernel)
-                ),
+                if app_names.is_empty() {
+                    tr(l, "ничего лишнего").to_owned()
+                } else {
+                    app_names
+                },
             ),
             (
                 4,
@@ -1653,7 +1779,7 @@ impl Wizard {
                             .ripple(ui)
                             .clicked()
                         {
-                            jump = Some(page);
+                            jump = Some((page, key == kernel_label));
                         }
                     });
                 });
@@ -1704,10 +1830,10 @@ impl Wizard {
                             if let Some(amount) = allocation {
                                 let left = d["free"].as_u64().unwrap_or_default() - amount;
                                 ui.label(format!(
-                                    "FurrOS · {:.1} GiB · {} · {:.1} GiB",
-                                    amount as f64 / GIB as f64,
+                                    "FurrOS · {} · {} · {}",
+                                    disk_size(amount),
                                     tr(l, "Нераспределено"),
-                                    left as f64 / GIB as f64
+                                    disk_size(left)
                                 ));
                             }
                         }
@@ -1748,8 +1874,9 @@ impl Wizard {
                     false,
                 );
             });
-        if let Some(page) = jump {
+        if let Some((page, focus_kernel)) = jump {
             self.back_to(page);
+            self.focus_kernel = focus_kernel;
         }
     }
     fn report(&mut self, ui: &mut egui::Ui) {
@@ -1938,20 +2065,28 @@ impl Wizard {
                 if self.scan.is_some() {
                     ui.label(tr(l, "Проверяю состояние дисков после ошибки."));
                 } else if matches!(self.inventory.recovery.as_str(), "audited" | "verified") {
-                    if ui.button(tr(l, "Проверить состояние установки")).ripple(ui).clicked() {
+                    if ui
+                        .button(tr(l, "Проверить состояние установки"))
+                        .ripple(ui)
+                        .clicked()
+                    {
                         self.retry(ui.ctx());
                         return;
                     }
                 } else if !self.inventory.recovery.is_empty() {
                     ui.colored_label(WARN, tr(l, "Установка прервалась на этапе работы с диском. Проверь разметку и файловые системы перед повторной установкой."));
-                } else if ui.button(tr(l, "Повторить с новой проверкой дисков")).ripple(ui).clicked() {
+                } else if ui
+                    .button(tr(l, "Повторить с новой проверкой дисков"))
+                    .ripple(ui)
+                    .clicked()
+                {
                     self.retry(ui.ctx());
                     return;
                 }
             }
         }
         for w in &self.warnings {
-            ui.colored_label(WARN, w);
+            ui.colored_label(WARN, install_warning(l, w));
         }
         if self.page == 10
             && self
@@ -1963,12 +2098,18 @@ impl Wizard {
         }
         if let Some(q) = &self.question {
             ui.strong(s(&q["title"]));
+            let fallback = nouveau_choice(q);
             let positive = match s(&q["action"]) {
+                _ if fallback.is_some() => "Продолжить с Nouveau",
                 "retry" => "Повторить загрузку",
                 "continue" => "Продолжить",
                 _ => "Пропустить",
             };
-            ui.label(tr(l, s(&q["detail"])));
+            let detail = match fallback {
+                Some(notice) => notice,
+                None => s(&q["detail"]),
+            };
+            ui.label(tr(l, detail));
             for (reply, label) in [(false, "Прервать установку"), (true, positive)]
             {
                 if ui.button(tr(l, label)).ripple(ui).clicked() {
@@ -2025,13 +2166,13 @@ impl Wizard {
     }
 }
 
-fn software_estimate(ui: &mut egui::Ui, lang: &str, form: &Form, disk: Option<&Value>) {
+fn software_estimate(ui: &mut egui::Ui, lang: &str, form: &Form, disk: Option<&Value>, uefi: bool) {
     let estimated = form.estimated_install_mib();
     ui.label(
         tr(lang, "Оценка занятого места: ≈ {0} GiB")
             .replace("{0}", &format!("{:.1}", estimated as f64 / 1024.)),
     );
-    if let Some(capacity) = disk.and_then(|disk| form.estimated_root_bytes(disk)) {
+    if let Some(capacity) = disk.and_then(|disk| form.estimated_root_bytes(disk, uefi)) {
         if capacity / (1 << 20) < estimated {
             ui.colored_label(BAD, tr(lang, "Для выбранных программ не хватает места. Выбери раздел побольше или убери часть программ."));
         }
@@ -2041,7 +2182,7 @@ fn software_estimate(ui: &mut egui::Ui, lang: &str, form: &Form, disk: Option<&V
             } else {
                 DIM
             },
-            tr(lang, "Раздел FurrOS: ≈ {0}").replace("{0}", &gib(&json!(capacity))),
+            tr(lang, "Раздел FurrOS: ≈ {0}").replace("{0}", &disk_size(capacity)),
         );
     }
     ui.colored_label(DIM, tr(lang, "Оценка включает систему, выбранные программы и файл подкачки. Размер зависит от версий пакетов."));

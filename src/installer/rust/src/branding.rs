@@ -65,7 +65,7 @@ pub fn install_archives(repo: &Path, names: &[&str], overwrite: bool) -> Result<
     chroot(&args)?;
     verify(&json!(names), &json!({}))
 }
-fn install_repository() -> Result<()> {
+fn install_repository(dkms: bool) -> Result<()> {
     let repo = Path::new(signed::REPO);
     let trust = signed::Trust::new()?;
     trust.verify(&repo.join("furros.db"))?;
@@ -80,7 +80,7 @@ fn install_repository() -> Result<()> {
     chroot(&["pacman-key", "--lsign-key", trust.fingerprint()?])?;
     install_archives(
         repo,
-        &signed::names(keep_windows::detect()?.is_none())?,
+        &signed::names(keep_windows::detect()?.is_none(), dkms)?,
         true,
     )
 }
@@ -164,7 +164,7 @@ fn settings(p: &Value, video: &str) -> Result<String> {
 fn terminal(original: &str) -> String {
     original.replacen("if [[ -z \u{24}{FURROS_NO_FETCH-}","if ! command grep -Fqx FASTFETCH=0 /etc/furros/settings.conf 2>/dev/null &&\n        [[ -z \u{24}{FURROS_NO_FETCH-}",1)
 }
-pub fn apply(p: &Value, devices: &Value, report: &mut impl Write) -> Result<()> {
+pub fn apply(p: &Value, devices: &Value, dkms: bool, report: &mut impl Write) -> Result<()> {
     #[cfg(target_os = "linux")]
     crate::transaction::check_mount(devices)?;
     #[cfg(not(target_os = "linux"))]
@@ -183,7 +183,7 @@ pub fn apply(p: &Value, devices: &Value, report: &mut impl Write) -> Result<()> 
         }
     );
     if !crate::ubuntu::active() {
-        install_repository()?;
+        install_repository(dkms)?;
     }
     let root = Path::new(ROOT);
     let de = postinstall::desktop(p)?["id"]

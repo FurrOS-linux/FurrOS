@@ -3,7 +3,8 @@ Description=FurrOS: check for updates once a day
 
 [Timer]
 OnStartupSec=10min
-OnUnitActiveSec=1d
+OnCalendar=*-*-* 12:00:00
+RandomizedDelaySec=15min
 Persistent=true
 
 [Install]

@@ -13,6 +13,7 @@ on:
     paths:
       - 'src/downloader/**'
       - 'tools/build-preview.ps1'
+      - 'tools/downloader_bundle.py'
       - 'tools/images-*.json'
       - '.github/workflows/downloader.yml'
 
@@ -173,14 +174,14 @@ jobs:
           python-version: '3.13'
       - run: 'python -m pip install --only-binary=:all: -r src/downloader/requirements-build.txt'
       - run: python -m unittest discover -s src/downloader/tests
-      - name: Build stable and preview channels with pinned boot templates
+      - name: Build the stable Arch downloader with its pinned boot template
         id: package
         shell: pwsh
         run: |
-          $name = 'FurrOS-Downloader-4.3.2.1-4.6'
+          $version = (Get-Content src/downloader/VERSION.combined -Raw).Trim()
+          $name = "FurrOS-Downloader-4.7-$version"
           $signing = @{}
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $version = (Get-Content src/downloader/VERSION.combined -Raw).Trim()
             if ($env:GITHUB_REF_NAME -cne "downloader-combined/v$version") {
               throw 'Combined downloader tag and component version disagree'
             }
@@ -189,29 +190,20 @@ jobs:
             }
             $signing.CombinedPublisherSha256 = $env:COMBINED_PUBLISHER_SHA256
             "publisher=$env:COMBINED_PUBLISHER_SHA256" >> $env:GITHUB_OUTPUT
-            $name += "-$version"
           }
           New-Item -ItemType Directory images | Out-Null
-          $preview = (Get-Content tools/migration/preview-tag -Raw).Trim()
-          if ($preview -cnotmatch '^v1\.0-beta\.4\.6-rc[1-9][0-9]{0,3}$') { throw 'Invalid preview tag' }
-          foreach ($base in 'arch', 'ubuntu', 'r4-live') {
-            $tag = if ($base -eq 'r4-live') { 'v1.0-beta.4.3.2.1-r4' } else { $preview }
-            $expected = @{
-              'arch' = '583a39fbeb8f787ec4f693b7f34740770e98e307fb3c37b432b356742c5d692e'
-              'ubuntu' = '9486c819957ad7439410589731bfcd53e2abbbebe7179bcc7fc7aa256a1a0ee2'
-              'r4-live' = 'd9ff7b709a21629022195f8d79ad01dcfc1317bf7f524d4c2c499d65b9b38662'
-            }[$base]
-            foreach ($domain in 'furros.ru','furros.online','furros.xyz') {
-              try {
-                Invoke-WebRequest "https://$domain/downloads/releases/$tag/$base.efi" -OutFile "images/$base.efi" -TimeoutSec 20 -ErrorAction Stop
-                if ((Get-FileHash "images/$base.efi").Hash -ne $expected) { throw "Invalid $base template" }
-                break
-              } catch {
-                if ($domain -eq 'furros.xyz') { throw }
-              }
+          $tag = 'v1.0-beta.4.7'
+          $expected = '583a39fbeb8f787ec4f693b7f34740770e98e307fb3c37b432b356742c5d692e'
+          foreach ($domain in 'furros.ru','furros.online','furros.xyz') {
+            try {
+              Invoke-WebRequest "https://$domain/downloads/releases/$tag/arch.efi" -OutFile images/arch.efi -TimeoutSec 20 -ErrorAction Stop
+              if ((Get-FileHash images/arch.efi).Hash -ne $expected) { throw 'Invalid Arch template' }
+              break
+            } catch {
+              if ($domain -eq 'furros.xyz') { throw }
             }
           }
-          ./tools/build-preview.ps1 -Output dist -LiveBundle "$PWD/images" -UseReleaseManifest -PublicChannel -CombinedChannels -LiveEfiTemplate "$PWD/images/r4-live.efi" @signing
+          ./tools/build-preview.ps1 -Output dist -LiveBundle "$PWD/images" -UseReleaseManifest -PublicChannel -CombinedChannels @signing
           $exe = Get-Item -LiteralPath "dist/$name.exe"
           $proc = Start-Process $exe.FullName -ArgumentList '--help' -WindowStyle Hidden -PassThru
           if (!$proc.WaitForExit(30000) -or $proc.ExitCode -ne 0) { throw 'Smoke test failed' }
@@ -282,7 +274,7 @@ jobs:
         run: |
           if ($env:GITHUB_REF_NAME -cnotmatch '^downloader-combined/v(\d+\.\d+\.\d+)$') { throw 'Invalid version' }
           $version = $Matches[1]
-          $expected = "FurrOS-Downloader-4.3.2.1-4.6-$version.exe"
+          $expected = "FurrOS-Downloader-4.7-$version.exe"
           $files = @(Get-ChildItem signed -File -Recurse)
           if ($files.Count -ne 1 -or $files[0].Name -cne $expected) { throw 'Unexpected signing output' }
           $file = $files[0]
@@ -329,7 +321,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF_NAME" =~ ^downloader-combined/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          name="FurrOS-Downloader-4.3.2.1-4.6-${GITHUB_REF_NAME#downloader-combined/v}.exe"
+          name="FurrOS-Downloader-4.7-${GITHUB_REF_NAME#downloader-combined/v}.exe"
           sha256sum --check "$name.sha256"
           gh release create "$GITHUB_REF_NAME" "$name" "$name.sha256" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --latest=false --title "$name" --generate-notes

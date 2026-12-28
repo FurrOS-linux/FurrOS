@@ -45,6 +45,7 @@ class ReadinessTests(unittest.TestCase):
         self.release = {"ID": "furros", "ID_LIKE": "arch", "VERSION_ID": "1.0-beta.4.5"}
         self.fingerprint = "a" * 40
         self.local = {
+            "/proc/cmdline": "quiet",
             "/usr/share/pacman/keyrings/furros-trusted": f"{self.fingerprint}:4:\n",
             "/usr/share/furros/revoked-signers": "b" * 40 + "\n",
         }
@@ -70,6 +71,11 @@ class ReadinessTests(unittest.TestCase):
             is_file=Mock(return_value=name in self.local),
             read_text=Mock(side_effect=lambda: self.local[name])
         )
+
+    def test_temporary_boot_detected_before_package_operations(self):
+        self.local["/proc/cmdline"] = "quiet systemd.volatile=overlay splash"
+        self.assertEqual(center.readiness(), "snapshot")
+        self.command.assert_not_called()
 
     def test_arch_current_signed_channel(self):
         self.assertEqual(center.readiness(), "arch")

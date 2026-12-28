@@ -1,11 +1,12 @@
 //! Small, read-only reports stay inside the app. Never run privileged or
 //! interactive commands here. Limit both the subprocess and the rendered text.
-use super::{action, bold, card, normal, tr, Base, BAD, DIM, WARN};
+use super::{action, bold, card, tr, Base, BAD, DIM, WARN};
 use eframe::egui::{self, RichText};
 use std::io::{self, Read};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
-use std::time::Duration;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 const LIMIT: usize = 32768;
 
@@ -20,19 +21,65 @@ fn text(mut input: impl Read) -> io::Result<(String, bool)> {
         bytes.truncate(LIMIT);
         io::copy(&mut input, &mut io::sink())?;
     }
-    let value = String::from_utf8_lossy(&bytes)
-        .chars()
-        .filter(|c| matches!(c, '\n' | '\t') || !c.is_control())
-        .collect::<String>()
-        .trim()
-        .to_owned();
+    let mut plain = String::new();
+    let input = String::from_utf8_lossy(&bytes);
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        let control = match c {
+            '\x1b' => chars.next(),
+            '\u{9b}' => Some('['),
+            '\u{9d}' => Some(']'),
+            '\n' | '\t' => {
+                plain.push(c);
+                continue;
+            }
+            _ if c.is_control() => continue,
+            _ => {
+                plain.push(c);
+                continue;
+            }
+        };
+        match control {
+            Some('[') => {
+                for ch in chars.by_ref() {
+                    if ('@'..='~').contains(&ch) {
+                        break;
+                    }
+                }
+            }
+            Some(']' | 'P' | '^' | '_') => {
+                while let Some(ch) = chars.next() {
+                    if matches!(ch, '\x07' | '\u{9c}')
+                        || (ch == '\x1b' && chars.next_if_eq(&'\\').is_some())
+                    {
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let value = plain.trim().to_owned();
     Ok((value, clipped))
 }
 
 pub(super) fn available(id: &str) -> bool {
     matches!(
         id,
-        "hardware" | "drivers" | "history" | "firmware" | "disk-info" | "diagnose" | "game-status"
+        "hardware"
+            | "drivers"
+            | "driver-verify"
+            | "update-plan"
+            | "update-history"
+            | "update-keys"
+            | "history"
+            | "firmware"
+            | "disk-info"
+            | "diagnose"
+            | "session-memory"
+            | "session-previous"
+            | "session-catalog"
+            | "game-status"
     )
 }
 
@@ -45,8 +92,9 @@ fn capture(id: &str, base: Base) -> io::Result<Report> {
     let cmd = action(id, base)
         .filter(|args| available(id) && args[0] != "/usr/bin/sudo")
         .ok_or(io::ErrorKind::InvalidInput)?;
+    let seconds = if id == "update-plan" { "200" } else { "30" };
     let mut child = Command::new("/usr/bin/timeout")
-        .args(["-k", "2", "30"])
+        .args(["-k", "2", seconds])
         .args(cmd)
         .env("SYSTEMD_COLORS", "0")
         .env("NO_COLOR", "1")
@@ -54,19 +102,28 @@ fn capture(id: &str, base: Base) -> io::Result<Report> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
+    // A descendant can outlive the report and retain either descriptor.
+    // Wait for the direct child in parallel with both bounded readers.
     let stderr = child.stderr.take().unwrap();
-    let errors = std::thread::spawn(move || text(stderr));
-    let out = text(child.stdout.take().unwrap());
-    let status = child.wait()?;
-    let (stdout, cut) = out?;
-    let (err, truncated) = errors.join().map_err(|_| io::ErrorKind::Interrupted)??;
+    let stdout = child.stdout.take().unwrap();
+    let exited = &OnceLock::new();
+    let (status, out, errors) = std::thread::scope(|s| {
+        let out = s.spawn(move || text(super::transaction::pipe(stdout, exited)));
+        let errors = s.spawn(move || text(super::transaction::pipe(stderr, exited)));
+        let status = child.wait();
+        let _ = exited.set(Instant::now());
+        (status, out.join(), errors.join())
+    });
+    let status = status?;
+    let (stdout, cut) = out.map_err(|_| io::ErrorKind::Interrupted)??;
+    let (err, truncated) = errors.map_err(|_| io::ErrorKind::Interrupted)??;
     let mut body = [stdout, err]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("\n");
     if matches!(status.code(), Some(124 | 137)) {
-        body = tr("Проверка заняла больше 30 секунд. Повтори попытку.").into();
+        body = tr("Проверка заняла больше {} секунд. Повтори попытку.").replace("{}", seconds);
     } else if body.is_empty() {
         body = if status.success() {
             tr("Нет записей.").into()
@@ -109,7 +166,13 @@ impl Panel {
         });
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn hide(&mut self) {
+        self.title.clear();
+        self.report = None;
+        self.reveal = false;
+    }
+
+    pub(super) fn poll(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.pending {
             let report = match rx.try_recv() {
                 Ok(data) => Some(data),
@@ -118,15 +181,21 @@ impl Panel {
             };
             if let Some(report) = report {
                 self.pending = None;
+                if self.title.is_empty() {
+                    return;
+                }
                 self.report = Some(report.unwrap_or_else(|e| Report {
                     body: e.to_string(),
                     failed: true,
                     clipped: false,
                 }));
             } else {
-                ui.ctx().request_repaint_after(Duration::from_millis(300));
+                ctx.request_repaint_after(Duration::from_millis(300));
             }
         }
+    }
+
+    pub(super) fn show(&mut self, ui: &mut egui::Ui) {
         if self.title.is_empty() {
             return;
         }
@@ -164,7 +233,7 @@ impl Panel {
                     .max_height(280.)
                     .show(ui, |ui| {
                         ui.add(
-                            egui::Label::new(RichText::new(&report.body).font(normal(14.)))
+                            egui::Label::new(RichText::new(&report.body).monospace())
                                 .selectable(true)
                                 .wrap(),
                         );
@@ -172,7 +241,7 @@ impl Panel {
             }
         });
         if close {
-            *self = Self::default();
+            self.hide();
         }
     }
 }
@@ -180,6 +249,39 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn firmware_output_strips_terminal_sequences() {
+        let input =
+            b"\x1b[32mOK\x1b[0m \x1b]8;;https://example.org\x1b\\device\x1b]8;;\x07\n\x1b[31";
+        assert_eq!(text(&input[..]).unwrap(), ("OK device".into(), false));
+    }
+    #[test]
+    fn hidden_report_is_drained_without_redisplay() {
+        let (tx, rx) = channel();
+        let mut panel = Panel {
+            pending: Some(rx),
+            title: "fwupd".into(),
+            ..Default::default()
+        };
+        panel.hide();
+        assert!(panel.busy());
+        tx.send(Err(io::ErrorKind::Interrupted.into())).unwrap();
+        panel.poll(&egui::Context::default());
+        assert!(!panel.busy());
+        assert!(panel.report.is_none());
+    }
+    #[test]
+    fn package_trust_report_does_not_request_elevated_access() {
+        assert!(available("update-keys"));
+        assert_eq!(
+            action("update-keys", Base::Arch),
+            Some(vec!["/usr/local/bin/furros-update", "--verify-keys"])
+        );
+        assert!(action("update-keys", Base::Ubuntu).is_none());
+        assert!(action("update-keys", Base::Unknown).is_none());
+        assert!(!available("update-keys --populate"));
+        assert!(!available("verify-boot"));
+    }
     #[test]
     fn bounded_and_read_only() {
         assert_eq!(

@@ -210,7 +210,10 @@ pub fn settings(p: &Value) -> Result<Value> {
     {
         return Err("invalid locale");
     }
-    let mut locales = vec![loc, "en_US.UTF-8"];
+    // Keep the Control Center languages available after an offline installation.
+    let mut locales = vec![
+        loc, "de_DE.UTF-8", "en_US.UTF-8", "es_ES.UTF-8", "pl_PL.UTF-8", "ru_RU.UTF-8",
+    ];
     locales.sort_unstable();
     locales.dedup();
     let gen: String = locales.iter().map(|l| format!("{l} UTF-8\n")).collect();
@@ -245,7 +248,11 @@ mod tests {
     fn preserve_empty_variant_slots() {
         let mut p = json!({"locale":"en_US.UTF-8","layouts":["us","ru(phonetic)","pl"],"desktop":"deepin","toggle":"grp:win_space_toggle"});
         let r = settings(&p).unwrap();
-        assert_eq!(r["generate"], "en_US.UTF-8 UTF-8\n");
+        assert_eq!(
+            r["generate"],
+            "de_DE.UTF-8 UTF-8\nen_US.UTF-8 UTF-8\nes_ES.UTF-8 UTF-8\npl_PL.UTF-8 UTF-8\nru_RU.UTF-8 UTF-8\n"
+        );
+        assert_eq!(r["files"]["/etc/locale.conf"], "LANG=en_US.UTF-8\n");
         assert_eq!(
             r["files"]["/etc/vconsole.conf"],
             "KEYMAP=pl2\nFONT=cyr-sun16\n"

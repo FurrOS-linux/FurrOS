@@ -196,6 +196,26 @@ def prepare(edition, destination, cache=None):
         stage.rename(destination)
 
 
+def prepare_47(edition, destination, cache=None):
+    import arch_release as release
+
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    if edition not in release.EDITIONS:
+        raise ValueError("4.7 requires an Arch Lite or Offline repository")
+    pins = release.validate(json.loads(release.MANIFEST.read_bytes()))[edition]
+    name = release.archive_name(edition)
+    urls = [f"https://{host}/downloads/releases/{release.TAG}/{name}" for host in feeds.channel.HOSTS]
+    urls.append(f"{feeds.channel.RELEASES}/{release.TAG}/{name}")
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        temp = Path(tmp)
+        stage = temp / "packages"
+        stage.mkdir()
+        fetch(name, pins["sha256"], urls, temp / name, cache, pins["size"])
+        unpack(temp / name, stage, pins["files"])
+        stage.rename(destination)
+
+
 def prepare_refresh(edition, destination):
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(destination)
@@ -236,8 +256,13 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path)
     parser.add_argument("--cache", type=Path, help="Use only locally staged files")
     parser.add_argument("--refresh", action="store_true", help="Use the separately pinned, signed rebuilt ISO inputs")
+    parser.add_argument("--release-47", action="store_true", help="Require pinned 4.7 Arch archives")
     args = parser.parse_args()
-    if args.refresh:
+    if args.release_47:
+        if args.refresh or args.edition not in {"lite", "offline"}:
+            parser.error("--release-47 expects lite or offline without --refresh")
+        prepare_47(args.edition, args.destination, args.cache)
+    elif args.refresh:
         if args.edition == "drivers" or args.cache is not None:
             parser.error("--refresh expects lite, offline or ubuntu without --cache")
         prepare_refresh(args.edition, args.destination)

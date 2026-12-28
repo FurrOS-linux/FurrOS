@@ -112,6 +112,9 @@ pub fn validate(input: &Value) -> Result<Value> {
     for key in ["apps", "live_apps"] {
         if let Some(items) = p.get(key) {
             let choices = strings(items)?;
+            if choices.contains(&"snapshots") && p["filesystem"] != "btrfs" {
+                return Err("Snapper snapshots require a Btrfs root");
+            }
             let valid = strings(&catalog[key])?;
             if !choices.is_empty()
                 && ((key == "live_apps") != offline || choices.iter().any(|id| !valid.contains(id)))
@@ -120,7 +123,7 @@ pub fn validate(input: &Value) -> Result<Value> {
             }
         }
     }
-    if offline && (p["desktop"] != catalog["offline_desktop"] || kernel != "linux") {
+    if offline && p["desktop"] != catalog["offline_desktop"] {
         return Err("incompatible offline profile");
     }
     Ok(json!({"kernel":kernel,"targets":targets}))
@@ -129,6 +132,26 @@ pub fn validate(input: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_snapshots_on_ext4_before_changing_the_disk() {
+        for offline in [true, false] {
+            let key = if offline { "live_apps" } else { "apps" };
+            let mut input = json!({
+                "plan":{"mode":"whole","disk":"/dev/vda","desktop":"xfce","offline":offline},
+                "catalog":{"desktops":["xfce"],"offline_desktop":"xfce","kernels":["linux"],
+                           "apps":["snapshots"],"live_apps":["snapshots"]}
+            });
+            input["plan"][key] = json!(["snapshots"]);
+            input["plan"]["filesystem"] = json!("ext4");
+            assert_eq!(validate(&input).unwrap_err(), "Snapper snapshots require a Btrfs root");
+            input["plan"]["filesystem"] = json!("btrfs");
+            validate(&input).unwrap();
+            input["plan"][key] = json!([]);
+            input["plan"]["filesystem"] = json!("ext4");
+            validate(&input).unwrap();
+        }
+    }
 
     #[test]
     fn refuses_ephemeral_and_firmware_devices_even_in_supplied_plans() {

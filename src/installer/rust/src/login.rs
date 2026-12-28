@@ -48,10 +48,21 @@ fn cosmic(original: &str, user: &str) -> Result<String> {
         return Err("missing COSMIC default session");
     }
     doc["initial_session"] = table();
-    doc["initial_session"]["command"] = value("/usr/bin/start-cosmic");
+    // greetd starts the initial session as a TTY. start-cosmic keeps an inherited type.
+    doc["initial_session"]["command"] =
+        value("/usr/bin/env XDG_SESSION_TYPE=wayland /usr/bin/start-cosmic");
     doc["initial_session"]["user"] = value(user);
     Ok(doc.to_string())
 }
+#[cfg(any(test, target_os = "linux"))]
+fn boot_target(de: &Value) -> &'static str {
+    if de["dm"].is_null() {
+        "multi-user.target"
+    } else {
+        "graphical.target"
+    }
+}
+
 fn options(p: &Value, de: &Value, session: &str, virt: &str) -> Result<Value> {
     desktop::setup(&json!({"dm":de["dm"],"desktop":de["id"],"session":session,
         "default_session":de["session"],"apps":p.get("apps").unwrap_or(&json!([])),"virt":virt,
@@ -136,38 +147,6 @@ mod linux {
         }
         Ok(format!("/{rel}"))
     }
-    fn deepin() -> Result<()> {
-        use std::os::unix::fs::PermissionsExt;
-        let root = Path::new(ROOT);
-        let wrapper = "usr/bin/dde-lock";
-        if root.join(wrapper).is_symlink()
-            || root.join("usr/libexec/deepin/dde-lock").exists()
-            || !root
-                .join("usr/lib/deepin/dde-lock")
-                .metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        {
-            return Ok(());
-        }
-        let Some(text) = read(wrapper)? else {
-            return Ok(());
-        };
-        let old = r#"REAL_BINARY="/usr/libexec/deepin/dde-lock""#;
-        if text.lines().filter(|l| *l == old).count() == 1 {
-            let updated = text
-                .split_inclusive('\n')
-                .map(|l| {
-                    if l.trim_end_matches('\n') == old {
-                        l.replace("/libexec/", "/lib/")
-                    } else {
-                        l.to_owned()
-                    }
-                })
-                .collect::<String>();
-            save(wrapper, &updated, None)?;
-        }
-        Ok(())
-    }
     fn initial(user: &str) -> Result<()> {
         let file = "etc/greetd/cosmic-greeter.toml";
         if !Path::new(ROOT).join("usr/bin/start-cosmic").is_file() {
@@ -186,8 +165,13 @@ mod linux {
         check_mount(devices)?;
         let session = verify(de)?;
         let id = de["id"].as_str().ok_or("missing desktop")?;
-        if id == "deepin" {
-            deepin()?
+        if id == "deepin" && !crate::ubuntu::active() {
+            run(
+                "/usr/bin/python3",
+                &["-I", "-B", "/usr/lib/furros/deepin_lock.py"],
+                true,
+                true,
+            )?;
         }
         run(
             "/usr/bin/systemctl",
@@ -275,14 +259,8 @@ exec /usr/bin/sway "$@"
         if id == "gnome" {
             run("dconf", &["update"], true, false)?
         }
-        if de["dm"].is_null() {
-            run(
-                "systemctl",
-                &["set-default", "multi-user.target"],
-                true,
-                true,
-            )?
-        }
+        // Set the target inside the fresh installation, including after a retry.
+        run("systemctl", &["set-default", boot_target(de)], true, true)?;
         if cfg["cosmic"] == true && initial(p["username"].as_str().ok_or("missing user")?).is_err()
         {
             return Err("COSMIC autologin unavailable");
@@ -293,6 +271,17 @@ exec /usr/bin/sway "$@"
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_installs_start_their_display_manager() {
+        for de in crate::preflight::CATALOG["desktops"].as_array().unwrap() {
+            let expected = if de["id"] == "console" {
+                "multi-user.target"
+            } else {
+                "graphical.target"
+            };
+            assert_eq!(boot_target(de), expected, "{}", de["id"]);
+        }
+    }
     #[test]
     fn session_exec() {
         assert_eq!(launchers("[Desktop Entry]\nExec=\"/usr/bin/start x\" foo %U\nTryExec=start\n[Action]\nExec=else").unwrap(),["/usr/bin/start x","start"]);
@@ -307,7 +296,12 @@ mod tests {
             .parse::<toml_edit::DocumentMut>()
             .unwrap();
         assert_eq!(result["settings"]["delay"].as_integer(), Some(3));
+        assert_eq!(result["default_session"]["command"].as_str(), Some("greet"));
         assert_eq!(result["initial_session"]["user"].as_str(), Some("tester"));
+        assert_eq!(
+            result["initial_session"]["command"].as_str(),
+            Some("/usr/bin/env XDG_SESSION_TYPE=wayland /usr/bin/start-cosmic")
+        );
         assert!(cosmic("", "a").is_err());
     }
     #[test]

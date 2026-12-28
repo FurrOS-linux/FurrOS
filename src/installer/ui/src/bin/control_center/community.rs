@@ -36,8 +36,8 @@ pub(super) fn instance(target: (usize, usize)) -> Option<UnixDatagram> {
     let dir = env::var_os("XDG_RUNTIME_DIR")?;
     let path = Path::new(&dir).join(format!(
         "furros-control-{}.sock",
-        env::var("WAYLAND_DISPLAY")
-            .or_else(|_| env::var("DISPLAY"))
+        crate::wayland_display()
+            .or_else(|| env::var("DISPLAY").ok().filter(|v| !v.is_empty()))
             .unwrap_or_default()
             .replace('/', "_")
     ));
@@ -68,7 +68,7 @@ type Badges = Vec<(bool, String, String, String)>;
 pub(super) struct Panel {
     pub tab: usize,
     pub visited: bool,
-    pub tray: Option<std::path::PathBuf>,
+    tray: tray::Tray,
     pub nav: Option<Receiver<(usize, usize)>>,
     names: Option<Vec<String>>,
     badges: Option<Badges>,
@@ -98,20 +98,12 @@ impl Panel {
     pub fn links(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             if ui.button(tr("Школа Лапы")).clicked() {
-                let _ = Command::new("/usr/local/bin/furros-academy").spawn();
+                let _ = launch("/usr/local/bin/furros-academy", &[]);
             }
-            if let Some(path) = &self.tray {
-                if ui.button(tr("Спрятать Лапу до следующего входа")).clicked()
-                    && UnixDatagram::unbound()
-                        .and_then(|sock| sock.send_to(b"hide", path))
-                        .is_ok()
-                {
-                    self.tray = None;
-                }
-            }
+            self.tray.show(ui);
             for (name, url) in LINKS {
                 if ui.link(name).clicked() {
-                    let _ = Command::new("/usr/bin/xdg-open").arg(url).spawn();
+                    let _ = launch("/usr/bin/xdg-open", &[url]);
                 }
             }
         });
@@ -155,9 +147,18 @@ print(json.dumps([[k in got,k,*a.text(k,sys.argv[1])[1:]] for k,_,_ in a.ACH]))"
             });
         }
         if let Some(rx) = &self.loading {
-            if let Ok(rows) = rx.try_recv() {
-                self.badges = Some(rows);
-                self.loading = None;
+            match rx.try_recv() {
+                Ok(rows) => {
+                    self.badges = Some(rows);
+                    self.loading = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.loading = None;
+                    self.badges = Some(Vec::new());
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                }
             }
         }
         let Some(rows) = &self.badges else {

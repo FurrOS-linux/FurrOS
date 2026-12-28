@@ -123,17 +123,14 @@ pub fn install(p: &Value) -> Result<Value> {
 
 fn audit(root: &Path, p: &Value) -> Result<Value> {
     let kernel = p["kernel"].as_str().ok_or("missing kernel")?;
-    if !matches!(kernel, "linux" | "linux-zen" | "linux-lts") {
+    if !crate::kernels::ALL.contains(&kernel) {
         return Err("unexpected kernel");
     }
     let mut paths = vec!["etc/fstab".to_owned(), "etc/kernel/cmdline".to_owned()];
     if p["grub"] == true {
         paths.push("boot/grub/grub.cfg".to_string());
     }
-    for k in ["linux", kernel]
-        .into_iter()
-        .take(if kernel == "linux" { 1 } else { 2 })
-    {
+    for k in crate::kernels::ALL {
         paths.extend([
             format!("boot/vmlinuz-{k}"),
             format!("boot/initramfs-{k}.img"),
@@ -179,6 +176,15 @@ mod tests {
             .unwrap()
             .contains(&json!("boot/initramfs-linux-lts.img")));
         assert!(r.as_array().unwrap().contains(&json!("boot/grub/grub.cfg")));
+        for kernel in crate::kernels::ALL {
+            for path in [
+                format!("boot/vmlinuz-{kernel}"),
+                format!("boot/initramfs-{kernel}.img"),
+            ] {
+                assert!(r.as_array().unwrap().contains(&json!(path)));
+            }
+        }
+        assert!(audit(&dir, &json!({"kernel":"linux-other"})).is_err());
         std::fs::remove_dir(dir).unwrap();
     }
 }

@@ -115,7 +115,7 @@ pub fn layout(p: &Value) -> Result<Value> {
     };
     let mut root = first;
     if !inside {
-        root += (1 << 30) / unit;
+        root += crate::space::boot_bytes(crate::ubuntu::active()) / unit;
         add(first, root - 1, "8300", "FurrOS boot", LINUX_TYPE);
     }
     add(root, last, "8304", "FurrOS", ROOT_TYPE);
@@ -203,6 +203,30 @@ mod tests {
         assert!(layout(&done).is_ok());
         done["table"]["partitions"][1]["size"] = json!(2_097_153);
         assert!(layout(&done).is_err());
+    }
+
+    #[test]
+    fn separate_boot_stays_inside_the_confirmed_gap() {
+        for unit in [512u64, 4096] {
+            let first = (64u64 << 30) / unit;
+            let boot = (2u64 << 30) / unit;
+            let last = first + disk::MIN / unit - 1;
+            let mut p =
+                json!({"disk":"/dev/vda","first":first,"last":last,"unit":unit,"inside":false});
+            let cmd = layout(&p).unwrap();
+            assert_eq!(cmd["cmd"][2], format!("0:{first}:{}", first + boot - 1));
+            assert_eq!(cmd["cmd"][8], format!("0:{}:{last}", first + boot));
+            p["table"] = json!({"device":"/dev/vda","label":"gpt","sectorsize":unit,"partitions":[
+                {"node":"/dev/vda3","start":first,"size":boot,"type":LINUX_TYPE},
+                {"node":"/dev/vda4","start":first+boot,"size":last-first+1-boot,"type":ROOT_TYPE}
+            ]});
+            assert_eq!(
+                layout(&p).unwrap()["devices"],
+                json!(["/dev/vda3", "/dev/vda4"])
+            );
+            p["table"]["partitions"][0]["size"] = json!(boot / 2);
+            assert!(layout(&p).is_err());
+        }
     }
 
     #[test]

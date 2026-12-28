@@ -1,15 +1,19 @@
 """Regression tests for the release payload gate."""
 
 from io import BytesIO
+import hashlib
 import os
+import random
 from pathlib import Path
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import verify_release_payload as gate
 
@@ -28,22 +32,22 @@ class ReleasePayloadTest(unittest.TestCase):
 
     def test_archiso_explicitly_sets_modes_for_live_commands(self):
         script = Path(__file__).with_name("build.sh").read_text(encoding="utf-8")
-        for path in gate.LIVE_PROGRAMS:
+        for path in (*gate.LIVE_PROGRAMS, *gate.SPLIT_PROGRAMS):
             self.assertIn(f'["/{path}"]="0:0:755"', script)
 
     @unittest.skipIf(os.name == "nt", "requires POSIX modes")
     def test_live_commands_must_run_as_desktop_user(self):
-        for name in gate.LIVE_PROGRAMS:
+        for name in (*gate.LIVE_PROGRAMS, *gate.SPLIT_PROGRAMS):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
             path.chmod(0o755)
-        gate.verify_live_modes(self.root)
-        for name in gate.LIVE_PROGRAMS:
+        gate.verify_live_modes(self.root, split=True)
+        for name in (*gate.LIVE_PROGRAMS, *gate.SPLIT_PROGRAMS):
             path = self.root / name
             path.chmod(0o700)
             with self.assertRaisesRegex(ValueError, "executable mode"):
-                gate.verify_live_modes(self.root)
+                gate.verify_live_modes(self.root, split=True)
             path.chmod(0o755)
 
     def setUp(self):
@@ -91,6 +95,117 @@ class ReleasePayloadTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing executable mode"):
             gate.inspect(self.root, version)
 
+    def test_release_suffix_does_not_skip_native_or_split_checks(self):
+        for suffix in ("", "-rc1", "-rc.3", "+build.2"):
+            with self.subTest(suffix=suffix):
+                self.assertTrue(gate.managed_center("1.0-beta.4.6" + suffix))
+                self.assertFalse(gate.split_packages("1.0-beta.4.6" + suffix))
+                self.assertTrue(gate.split_packages("1.0-beta.4.7" + suffix))
+                self.assertTrue(gate.split_packages("1.0-beta.4.10" + suffix))
+        self.assertFalse(gate.managed_center("1.0-beta.4.5-rc.7"))
+        self.assertFalse(gate.split_packages("1.0-beta.4.7unknown"))
+
+    @unittest.skipIf(os.name == "nt", "requires POSIX symlinks and permissions")
+    def test_split_image_requires_recovery_helpers_and_relative_aliases(self):
+        version = "1.0-beta.4.7-rc1"
+        self.write(gate.VERSION, version + "\n")
+        self.write("etc/os-release", f'VERSION_ID="{version}"\n')
+        for member in (*gate.CENTER_FILES, gate.GERMAN, *gate.SPLIT_FILES):
+            self.write(member, member + "\n")
+            (self.root / member).chmod(0o755)
+        (self.root / gate.CENTER_EXE).write_bytes(b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\x00")
+        for path, target in gate.CENTER_ALIASES.items():
+            (self.root / path).symlink_to(target)
+        self.assertEqual(gate.inspect(self.root, version)["live_symlinks"], gate.CENTER_ALIASES)
+        alias = self.root / "usr/local/bin/furros-de"
+        alias.unlink()
+        for value in (None, "/usr/local/bin/furros-control-center", "furros-brand"):
+            if value:
+                alias.symlink_to(value)
+            with self.assertRaisesRegex(ValueError, "furros-de"):
+                gate.inspect(self.root, version)
+            alias.unlink(missing_ok=True)
+        alias.symlink_to("furros-control-center")
+        for name in ("usr/lib/furros/drivers/repair_x11.py", "usr/lib/furros/drivers/display_report.py",
+                     "usr/local/bin/furros-session-report", "usr/local/bin/furros-clipboard"):
+            (self.root / name).unlink()
+            with self.assertRaises(FileNotFoundError):
+                gate.inspect(self.root, version)
+            self.write(name, name)
+
+    def test_split_file_and_directory_owners_are_unambiguous(self):
+        from staged_packages import manifests
+        packages = manifests()
+        for name in (*gate.SPLIT_FILES, *gate.CENTER_ALIASES, *gate.CENTER_FILES):
+            self.assertIn(gate.payload_owner(name, packages), packages)
+        self.assertEqual(gate.payload_owner("usr/lib/furros/drivers/repair_x11.py", packages), "furros-drivers")
+        for name in ("usr/lib/furros/deepin_lock.py", "usr/share/libalpm/hooks/62-furros-deepin-lock.hook"):
+            self.assertIn(name, gate.SPLIT_SOURCES)
+            self.assertEqual(gate.payload_owner(name, packages), "furros-core")
+        self.assertEqual(gate.payload_owner("usr/lib/furros/academy/refresh_tray.py", packages), "furros-control-center")
+        with self.assertRaisesRegex(ValueError, "one staged owner"):
+            gate.payload_owner("usr/lib/furros/academy/missing.py", packages)
+        packages["other"] = SimpleNamespace(name="other", paths=["usr/lib/furros/drivers/repair_x11.py"])
+        with self.assertRaisesRegex(ValueError, "one staged owner"):
+            gate.payload_owner("usr/lib/furros/drivers/repair_x11.py", packages)
+
+    def test_split_helpers_must_match_checkout(self):
+        for member in gate.SPLIT_SOURCES:
+            with self.subTest(member=member), self.assertRaisesRegex(ValueError, "Live helper"):
+                gate.verify_checkout({member: b"old copy"}, gate.CHECKOUT)
+
+    @unittest.skipUnless(os.name != "nt" and shutil.which("bsdtar"), "requires bsdtar and symlinks")
+    def test_package_alias_is_not_a_copied_file_or_another_command(self):
+        name = "usr/local/bin/furros-de"
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for link in ("furros-control-center", "furros-about", None):
+            if link:
+                path.symlink_to(link)
+            else:
+                path.write_bytes(b"furros-control-center")
+            subprocess.run(["bsdtar", "-cf", "pkg.tar", name], check=True, cwd=self.root)
+            self.assertEqual(gate.package_link_matches(self.root / "pkg.tar", name, "furros-control-center"),
+                             link == "furros-control-center")
+            path.unlink()
+
+    @unittest.skipUnless(shutil.which("mksquashfs") and shutil.which("unsquashfs"), "requires squashfs-tools")
+    def test_entire_image_is_read_even_outside_selected_paths(self):
+        root = self.root / "outside"
+        root.mkdir()
+        rng = random.Random(47)
+        (root / "data").write_bytes(b"".join(rng.randbytes(1024) * 8 for _ in range(64)))
+        sfs = self.root / "test.sfs"
+        subprocess.run(["mksquashfs", str(root), str(sfs), "-comp", "xz", "-noappend", "-processors", "1",
+                        "-no-progress"], check=True, stdout=subprocess.DEVNULL)
+        gate.verify_squashfs_data(sfs)
+        data = bytearray(sfs.read_bytes())
+        data[len(data) // 2] ^= 0x80
+        sfs.write_bytes(data)
+        with self.assertRaisesRegex(ValueError, "Cannot read complete SquashFS"):
+            gate.verify_squashfs_data(sfs)
+
+    @unittest.skipUnless(all(shutil.which(x) for x in ("mksquashfs", "unsquashfs", "xorriso")),
+                         "requires squashfs-tools and xorriso")
+    def test_extract_from_real_iso(self):
+        source = self.root / "source"
+        image_dir = self.root / "media/arch/x86_64"
+        image_dir.mkdir(parents=True)
+        sfs = image_dir / "airootfs.sfs"
+        iso = self.root / "test.iso"
+        self.write(f"source/{gate.VERSION}", LEGACY + "\n")
+        self.write("source/unused", "other data\n")
+        subprocess.run(["mksquashfs", str(source), str(sfs), "-noappend", "-processors", "1",
+                        "-no-progress", "-quiet"], check=True)
+        self.write("media/arch/x86_64/airootfs.sha512", gate.digest(sfs, "sha512") + "  " + sfs.name + "\n")
+        subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-r", "-o", str(iso), str(self.root / "media")],
+                       check=True, stderr=subprocess.PIPE)
+        temporary = self.root / "extract"
+        temporary.mkdir()
+        extracted = gate.extract_iso(iso, temporary)
+        self.assertEqual((extracted / gate.VERSION).read_text().strip(), LEGACY)
+        self.assertFalse((extracted / "unused").exists())
+
     def inspect_signed(self, *, packaged_version=CURRENT, stale=None, mirrors="https://furros.xyz/repo/x86_64",
                        furrboot=None, fingerprint=b"A" * 40, **options):
         with patch.object(gate, "read_nonempty", wraps=gate.read_nonempty) as read:
@@ -125,6 +240,21 @@ class ReleasePayloadTest(unittest.TestCase):
         self.assertEqual(gate.inspect(self.root, CURRENT, repository="source")["repository"], "source")
         with self.assertRaisesRegex(ValueError, "does not embed a signed"):
             gate.inspect(self.root, CURRENT, repository="signed")
+
+    @unittest.skipIf(os.name == "nt", "Arch temporary directories")
+    def test_small_tmpfs_does_not_override_explicit_workspace(self):
+        image = self.root / "example.iso"
+        image.touch()
+        def usage(folder):
+            return SimpleNamespace(free=(32 if folder == Path("/tmp") else 2048) << 20)
+
+        with patch.object(gate.tempfile, "gettempdir", return_value="/tmp"), \
+                patch.object(gate.shutil, "disk_usage", side_effect=usage), \
+                patch.object(os, "access", return_value=True), patch.object(Path, "is_dir", return_value=True), \
+                patch.dict(os.environ, {"TMPDIR": "", "TMP": "", "TEMP": ""}):
+            self.assertEqual(gate.iso_workspace(image), Path("/var/tmp"))
+            os.environ["TMPDIR"] = "/tmp"
+            self.assertEqual(gate.iso_workspace(image), Path("/tmp"))
 
     def test_finished_iso_rejects_missing_repository_by_default(self):
         argv = ["verify_release_payload.py", "--iso", "local.iso", "--version", CURRENT]
@@ -222,6 +352,48 @@ class ReleasePayloadTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not contain FurrBoot"):
             self.inspect_signed(require_furrboot=True)
 
+    def test_lite_and_offline_use_one_published_repository(self):
+        manifest = self.repo.parent / "inputs.json"
+        manifest.write_text("{}", encoding="utf-8")
+        release = {}
+        for edition in ("lite", "offline"):
+            files = {}
+            for name in gate.REPO_METADATA:
+                data = (edition + name).encode()
+                files[name] = hashlib.sha256(data).hexdigest()
+                if edition == "lite":
+                    self.write(f"{gate.REPO}/{name}", data.decode())
+            release[edition] = {"files": files}
+        with patch("arch_release.validate", return_value=release):
+            pins = gate.published_index_pins(self.repo, manifest)
+            self.write(f"{gate.REPO}/furros.db.sig", "offlinefurros.db.sig")
+            with self.assertRaisesRegex(ValueError, "metadata differs"):
+                gate.published_index_pins(self.repo, manifest)
+        url = "https://furros.xyz/repo/1.0-beta.4.7/x86_64"
+        with patch.object(gate, "build_opener") as create:
+            create.return_value.open.side_effect = [BytesIO(("offline" + name).encode()) for name in gate.UPDATE_INDEX]
+            gate.check_published(self.repo, [url], pins=pins)
+            headers = dict(create.return_value.addheaders)
+            self.assertTrue(headers["User-Agent"].startswith("FurrOS/"))
+            self.assertEqual(headers["Accept-Encoding"], "identity")
+            create.return_value.open.side_effect = [BytesIO(b"litefurros.db")]
+            with self.assertRaisesRegex(ValueError, "differs from the signed index"):
+                gate.check_published(self.repo, [url], pins=pins)
+
+    def test_published_check_only_retries_transient_failures(self):
+        url = "https://furros.ru/repo/1.0-beta.4.7/x86_64/furros.db.sig"
+        with patch.object(gate, "build_opener") as create:
+            opener = create.return_value
+            opener.open.side_effect = [URLError(ssl.SSLEOFError()), ConnectionResetError(), BytesIO(b"sig")]
+            self.assertEqual(gate.published_bytes(opener, url), b"sig")
+            self.assertEqual(opener.open.call_count, 3)
+            self.assertTrue(all(call.args == (url,) for call in opener.open.call_args_list))
+            opener.open.reset_mock()
+            opener.open.side_effect = URLError(ssl.SSLCertVerificationError())
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                gate.published_bytes(opener, url)
+            self.assertEqual(opener.open.call_count, 1)
+
     def test_published_check_rejects_404_and_mismatched_mirror(self):
         for name in gate.UPDATE_INDEX:
             self.write(f"{gate.REPO}/{name}", "expected index data")
@@ -231,6 +403,7 @@ class ReleasePayloadTest(unittest.TestCase):
             opener.open.side_effect = HTTPError(url + "/furros.db", 404, "Not Found", {}, None)
             with self.assertRaisesRegex(ValueError, "Published repository unavailable.*404"):
                 gate.check_published(self.repo, [url])
+            self.assertTrue(opener.open.side_effect.closed)
             opener.open.side_effect = None
             opener.open.return_value = BytesIO(b"wrong index data")
             with self.assertRaisesRegex(ValueError, "differs from the signed index"):

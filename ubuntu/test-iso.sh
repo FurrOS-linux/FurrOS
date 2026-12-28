@@ -45,8 +45,10 @@ for list in furros-ubuntu furros-security; do
 done
 unsquashfs -cat "$squash" usr/lib/furros/update-center/center.py |
     cmp - "$src/../src/update-center/center.py"
-unsquashfs -cat "$squash" usr/lib/furros/update-center/release_channel.py |
-    cmp - "$src/../src/update-center/release_channel.py"
+for helper in release_channel.py update_safety.sh update_journal.py; do
+    unsquashfs -cat "$squash" "usr/lib/furros/update-center/$helper" |
+        cmp - "$src/../src/update-center/$helper"
+done
 unsquashfs -cat "$squash" usr/local/bin/furros-update |
     cmp - "$src/overlay/usr/local/bin/furros-update"
 unsquashfs -cat "$squash" usr/share/applications/furros-update-center.desktop |

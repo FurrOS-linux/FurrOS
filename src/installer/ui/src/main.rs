@@ -11,6 +11,7 @@ mod classic;
 mod feedback;
 mod launch;
 mod live_tools;
+mod messages;
 mod model;
 mod motion;
 use motion::Ripple;
@@ -72,6 +73,10 @@ fn cat() -> &'static Value {
                     Some("aur" | "bypass-zapret2" | "bypass-tgwsproxy")
                 )
             });
+        } else {
+            catalog["pages"][6] = Value::from("Ядро и ПО");
+            catalog["titles"][6] = Value::from("Ядро и программы");
+            catalog["subtitle"][6] = Value::from("Установятся все четыре ядра. Выбранное запустится автоматически. Остальные можно выбрать в меню загрузки.");
         }
         catalog
     });
@@ -111,6 +116,7 @@ struct Wizard {
     uefi: bool,
     offline_available: bool,
     show_passwords: bool,
+    focus_kernel: bool,
     filters: [String; 3],
     page: usize,
     inventory: Inventory,
@@ -162,6 +168,7 @@ impl Wizard {
             uefi: dry || Path::new("/sys/firmware/efi").is_dir(),
             offline_available,
             show_passwords: false,
+            focus_kernel: false,
             filters: Default::default(),
             page: 0,
             recheck: None,
@@ -501,6 +508,14 @@ impl eframe::App for Wizard {
         self.shell(ctx);
     }
 }
+fn startup_language<'a>(args: &'a [String], session: &'a str) -> &'a str {
+    args.windows(2)
+        .find(|a| a[0] == "--lang")
+        .map(|a| a[1].as_str())
+        .filter(|s| messages::SUPPORTED.contains(s))
+        .unwrap_or(session)
+}
+
 fn main() -> eframe::Result {
     let args: Vec<_> = std::env::args().collect();
     let capture = args.windows(3).find(|a| a[0] == "--screenshot").map(|a| {
@@ -521,15 +536,11 @@ fn main() -> eframe::Result {
         || args.iter().any(|a| a == "--dry-run")
         || !cfg!(target_os = "linux")
         || (!Path::new("/run/archiso").is_dir() && !ubuntu());
-    if !dry && !launch::ready(&args) {
+    let session = if dry { "ru" } else { messages::session("ru") };
+    let lang = startup_language(&args, session);
+    if !dry && !launch::ready(&args, lang) {
         std::process::exit(1);
     }
-    let lang = args
-        .windows(2)
-        .find(|a| a[0] == "--lang")
-        .map(|a| a[1].as_str())
-        .filter(|l| cat()["languages"][l].is_array())
-        .unwrap_or("ru");
     let size = capture
         .as_ref()
         .and_then(|_| {
@@ -591,6 +602,18 @@ fn main() -> eframe::Result {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn installer_keeps_explicit_language_and_otherwise_uses_session() {
+        let session = super::messages::language(["fr:de_AT.UTF-8", "ru"].into_iter());
+        assert_eq!(super::startup_language(&[], session), "de");
+        let args = ["installer".into(), "--lang".into(), "ru".into()];
+        assert_eq!(super::startup_language(&args, session), "ru");
+        assert_eq!(
+            super::startup_language(&["--lang".into(), "xx".into()], session),
+            "de"
+        );
+    }
+
     use super::*;
 
     #[test]
@@ -607,10 +630,14 @@ mod tests {
         let ctx = egui::Context::default();
         let mut wizard = Wizard::new(&ctx, true, "ru");
         wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
-        let click = |wizard: &mut Wizard, page, x, y| {
+        let click = |wizard: &mut Wizard, page, label: &str| {
             wizard.page = page;
-            let pos = egui::pos2(x, y);
-            for state in [None, None, Some(true), Some(false)] {
+            let mut pos = egui::Pos2::ZERO;
+            // Let the page settle, then click the visible text rather than a fixed coordinate.
+            for (i, state) in [None, None, None, Some(true), Some(false)]
+                .into_iter()
+                .enumerate()
+            {
                 let mut input = egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -627,16 +654,34 @@ mod tests {
                         modifiers: Default::default(),
                     });
                 }
-                let _ = ctx.run(input, |ctx| wizard.shell(ctx));
+                let frame = ctx.run(input, |ctx| wizard.shell(ctx));
+                if i == 1 {
+                    pos = frame
+                        .shapes
+                        .iter()
+                        .find_map(|s| match &s.shape {
+                            egui::Shape::Text(t) if t.galley.text() == label => {
+                                Some(t.visual_bounding_rect().center())
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| panic!("missing label: {label}"));
+                }
             }
         };
-        click(&mut wizard, 4, 375., 309.);
+        click(&mut wizard, 4, "VBOX HARDDISK");
         assert_eq!(wizard.f.disk, "/dev/vda");
-        click(&mut wizard, 5, 679., 446.);
+        click(&mut wizard, 5, "GNOME");
         assert_eq!(wizard.f.desktop, "gnome");
-        click(&mut wizard, 6, 365., 312.);
+        click(&mut wizard, 6, "CachyOS");
+        assert_eq!(wizard.f.kernel, "linux-cachyos");
+        assert!(wizard.f.apps.iter().any(|a| a == "office"));
+        click(&mut wizard, 6, "Офис");
+        assert_eq!(wizard.f.kernel, "linux-cachyos");
         assert!(!wizard.f.apps.iter().any(|a| a == "office"));
-        click(&mut wizard, 7, 345., 240.);
+        click(&mut wizard, 7, "Пикси: лежит");
+        assert_eq!(wizard.f.wall, "furros-pixie-lying.png");
+        click(&mut wizard, 7, "FurrOS");
         assert_eq!(wizard.f.wall, "furros-default.png");
     }
     #[test]

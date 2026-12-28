@@ -1,0 +1,41 @@
+{
+  "pkgver": "1.0.r202612260000",
+  "pkgrel": 11,
+  "description": "FurrOS terminal updates, release channels, boot checks and history",
+  "dependencies": [
+    "furros-core>=1.0.r202612260000-1",
+    "furros-keyring>=1.0.r202612260000-2",
+    "furros-mirrorlist>=1.0.r202612260000-1",
+    "bash",
+    "pacman",
+    "pacman-contrib",
+    "fakeroot",
+    "curl",
+    "libarchive",
+    "gnupg",
+    "gettext",
+    "util-linux",
+    "python"
+  ],
+  "paths": [
+    "etc/pacman.d/hooks/05-furros-snapshot.hook",
+    "etc/systemd/user/furros-update-check.service",
+    "etc/systemd/user/furros-update-check.timer",
+    "etc/systemd/user/timers.target.wants",
+    "usr/lib/furros/snapshot-before-upgrade",
+    "usr/lib/furros/update-center/furros-update-v1",
+    "usr/lib/furros/update-center/release_channel.py",
+    "usr/lib/furros/update-center/update_journal.py",
+    "usr/lib/furros/update-center/update_keys.py",
+    "usr/lib/furros/update-center/xorg_guard.py",
+    "usr/lib/furros/update-center/03-furros-xorg.hook",
+    "usr/lib/furros/update-center/update_sources.py",
+    "usr/lib/furros/update-center/update_safety.sh",
+    "usr/local/bin/furros-pacman-hint",
+    "usr/local/bin/furros-update",
+    "usr/share/locale/de/LC_MESSAGES/furros-update.mo",
+    "usr/share/locale/es/LC_MESSAGES/furros-update.mo",
+    "usr/share/locale/pl/LC_MESSAGES/furros-update.mo",
+    "usr/share/locale/ru/LC_MESSAGES/furros-update.mo"
+  ]
+}

@@ -22,6 +22,7 @@ HEADER = """set -eu
 echo QA_STARTED
 trap 'if [ $? -ne 0 ]; then echo QA_FAILED; systemctl poweroff; fi' EXIT
 """
+ARCH_KERNELS = ("linux", "linux-zen", "linux-lts", "linux-cachyos")
 SYSTEM_CHECK = """
 test ! -d /run/archiso
 test -s /boot/vmlinuz-linux
@@ -179,6 +180,25 @@ echo CASPER_RAM_BOOT_OK
 """
 
 
+def boot_check(kernel, *, migration=False):
+    if kernel not in ARCH_KERNELS or (migration and kernel != "linux"):
+        raise ValueError("Invalid kernel for first boot")
+    # Migration retains the installed set. New installations include all four.
+    if migration:
+        return SYSTEM_CHECK
+    packages = " ".join(ARCH_KERNELS)
+    return f"""
+test ! -d /run/archiso
+test "$(cat "/usr/lib/modules/$(uname -r)/pkgbase")" = {kernel}
+pacman -Q {packages}
+for image in {packages}; do
+    test -s "/boot/vmlinuz-$image"
+    test -s "/boot/initramfs-$image.img"
+done
+echo "BOOT_KERNEL_OK {kernel}"
+"""
+
+
 def base_plan(offline, desktop="xfce", filesystem="ext4"):
     return dict(mode="whole", disk="/dev/vda", filesystem=filesystem, username="furqa",
                 password=secrets.token_hex(16), hostname="furqa", desktop=desktop,
@@ -187,12 +207,15 @@ def base_plan(offline, desktop="xfce", filesystem="ext4"):
 
 
 def install(offline, test_aur=False, desktop="xfce", alongside=None, *, filesystem="ext4", sector_size=512,
-            fixed_iso=False, ubuntu=False, applications=(), casper45=False, manual=False):
+            fixed_iso=False, ubuntu=False, applications=(), casper45=False, manual=False, kernel="linux"):
     if manual and (alongside or fixed_iso or casper45):
         raise ValueError("manual requires a separate UEFI fixture")
     if casper45 and not (ubuntu and offline and alongside == "free" and not fixed_iso):
         raise ValueError("The 4.5 compatibility profile is only for a Casper upgrade test")
     plan = base_plan(offline, desktop, filesystem)
+    if kernel not in ARCH_KERNELS or (ubuntu and kernel != "linux"):
+        raise ValueError("Invalid kernel for this installation")
+    plan["kernel"] = kernel
     setup = verify = ""
     if alongside:
         plan.update(mode="alongside", esp="/dev/vda1")
@@ -343,6 +366,8 @@ def main():
                         help="Stage the Offline ISO on synthetic NTFS, then boot it into RAM without a CD")
     parser.add_argument("--bios", action="store_true", help="Use QEMU's default SeaBIOS")
     parser.add_argument("--desktop", choices=["xfce", "kde"], default="xfce")
+    parser.add_argument("--kernel", choices=ARCH_KERNELS, default="linux",
+                        help="Choose the installer's default kernel and verify it on first boot")
     parser.add_argument("--check-live", action="store_true", help="Check mapped Xfce windows before partitioning")
     parser.add_argument("--code", type=Path, help="OVMF code")
     parser.add_argument("--vars", type=Path, help="matching template or legacy VM NVRAM")
@@ -377,6 +402,8 @@ def main():
         parser.error("--timeout must be positive")
     if args.mode == "migration" and not args.migrator:
         parser.error("migration requires --migrator")
+    if args.mode == "migration" and args.kernel != "linux":
+        parser.error("--kernel requires an ISO installation")
     for path in (args.image, args.code, args.vars, args.migrator):
         if path and (not path.is_file() or "," in str(path)):
             parser.error(f"Expected a regular file without commas: {path}")
@@ -406,16 +433,17 @@ bash /run/migrate.sh --check
         subprocess.run(create + ["disk.qcow2", "40G"], check=True)
         script = install(args.mode == "offline", args.test_aur, args.desktop, args.alongside,
                          filesystem=args.filesystem, sector_size=args.sector_size, fixed_iso=args.fixed_iso,
-                         manual=args.manual)
+                         manual=args.manual, kernel=args.kernel)
         if args.fixed_iso:
             boot(args, "stage", stage_fixed_iso(args.image.stat().st_size), args.image)
         if args.check_live:
             script = live_session("arch") + script
         boot(args, "install", script, None if args.fixed_iso else args.image)
-    checks = SYSTEM_CHECK + GREETER
+    system = boot_check(args.kernel, migration=args.mode == "migration")
+    checks = system + GREETER
     if args.desktop == "kde":
         # Autologin skips the greeter. Require a working session for the test user.
-        checks = SYSTEM_CHECK + """
+        checks = system + """
 pacman -Q plasma-workspace
 for attempt in {1..120}; do
     if pgrep -u furqa -x plasmashell && pgrep -u furqa -x kwin_wayland; then break; fi
@@ -434,6 +462,7 @@ pgrep -u furqa -x kwin_wayland
         checks += "test -s /usr/share/applications/furros-update-center.desktop\n"
         checks += "test -s /etc/pacman.d/hooks/05-furros-snapshot.hook\n"
         checks += "test -x /usr/lib/furros/snapshot-before-upgrade\n"
+        checks += "/usr/local/bin/furros-update --verify-boot\n"
         checks += "test ! -e /etc/sudoers.d/99-furros-install\n"
     if args.mode == "offline":
         checks += "pacman -Q firefox xfce4-session\n"

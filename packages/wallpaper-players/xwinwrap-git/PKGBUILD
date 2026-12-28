@@ -1,6 +1,6 @@
 pkgname=xwinwrap-git
 pkgver=r20.539fc47
-pkgrel=2
+pkgrel=3
 pkgdesc='Run a wallpaper player inside a background window on X11'
 arch=('x86_64')
 url='https://github.com/takase1121/xwinwrap'

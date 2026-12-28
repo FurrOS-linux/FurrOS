@@ -5,11 +5,18 @@
 Запускайте сборку на Arch Linux x86‑64 из проверенной копии исходников в отдельной сборочной среде. Каталог для ISO должен быть пустым. Для локальной сборки не загружайте настройки выпуска из `.env`.
 
 ```bash
-sudo pacman -Syu --needed archiso base-devel gnupg python gettext git rust python-fonttools libisoburn squashfs-tools
-sudo bash tools/build.sh "$PWD" "$PWD/../out"
+sudo pacman -Syu --needed archiso base-devel gnupg python gettext git rust python-fonttools libisoburn squashfs-tools \
+  curl bc binutils cpio glibc libelf libgcc openssl pahole perl rust-bindgen rust-src tar xxhash xz zlib zstd
+export FURROS_CACHYOS_DIR="$PWD/../cachy-pair"
+bash tools/build_cachyos.sh "$FURROS_CACHYOS_DIR"
+sudo --preserve-env=FURROS_CACHYOS_DIR bash tools/build.sh "$PWD" "$PWD/../out"
 ```
 
-По умолчанию собирается облегчённый ISO. Для образа с пакетами Xfce и Firefox, который устанавливается без интернета, запустите `sudo env FURROS_ISO_EDITION=offline bash tools/build.sh "$PWD" "$PWD/../out-offline"`. В имени этого ISO будет префикс `furros-offline-`.
+Для новых установок Arch 4.7 нужны Linux, Zen, LTS и [CachyOS](kernel/linux-cachyos/). Первые три ядра поступают из одного снимка Arch. Ядро CachyOS и его заголовки соберите один раз от обычного пользователя в новый каталог на диске с местом под распаковку и компиляцию исходников. Запуск `bash tools/build_cachyos.sh --verify-source` отдельно проверяет исходники и подпись. Каталог кэша можно задать через `FURROS_CACHYOS_SOURCES`.
+
+Передайте тот же `FURROS_CACHYOS_DIR` для Lite и Offline. При повторном использовании готовой пары проверьте её через `python3 -I tools/cachyos_packages.py "$FURROS_CACHYOS_DIR"`. Для сборки из уже подписанного `FURROS_SIGNED_REPO_DIR` отдельный каталог ядра не нужен.
+
+По умолчанию собирается облегчённый ISO. Для образа с пакетами Xfce и Firefox, который устанавливается без интернета, запустите `sudo env FURROS_CACHYOS_DIR="$FURROS_CACHYOS_DIR" FURROS_ISO_EDITION=offline bash tools/build.sh "$PWD" "$PWD/../out-offline"`. В имени этого ISO будет префикс `furros-offline-`.
 
 Для локальной установки сборщик создаёт отдельный ключ GnuPG, подписывает пакеты FurrOS и оба индекса, затем удаляет закрытый ключ. В ISO остаются открытый ключ, его отпечаток и подписанный репозиторий. После упаковки сборщик сверяет их с проверенными файлами.
 
@@ -23,7 +30,7 @@ sudo bash tools/build.sh "$PWD" "$PWD/../out"
 /usr/lib/furros/installer/furros-installer-backend --verify-repository /usr/share/furros/repo
 ```
 
-### Установщик 4.6 и Центр управления
+### Установщик 4.7 и Центр управления
 
 Обе Live-системы запускают общий интерфейс на Rust и отдельный исполнитель установки. Код находится в `src/installer/ui` и `src/installer/rust`. Центр управления собирается из того же Cargo-проекта, что и интерфейс, и поставляется в пакете `furros-branding`. Проверьте владельца файла `/usr/local/bin/furros-control-center` в установленной системе с помощью `pacman -Qo` или `dpkg -S`.
 
@@ -50,22 +57,25 @@ node tools/test_academy.js
 
 ### Загрузчик для Windows
 
-Для сборки с двумя каналами подготовьте проверенные шаблоны `r4-live.efi`, `arch.efi` и `ubuntu.efi` в одной папке. Точные источники и контрольные суммы указаны в [.github/workflows/downloader.yml](.github/workflows/downloader.yml). Укажите через `$bundle` путь к этой папке, а через `$out` новый каталог вне репозитория.
+Для Windows собирается FurrOS Downloader с Arch Lite и Arch Offline из стабильного выпуска 1.0 Beta 4.7. Задайте в `$bundle` каталог с проверенным шаблоном, в `$out` укажите новый каталог вне репозитория.
+
+- Шаблон [arch.efi](https://furros.xyz/downloads/releases/v1.0-beta.4.7/arch.efi). Ожидаемая SHA-256 указана в [сценарии сборки](.github/workflows/downloader.yml).
+- Версии, размеры, суммы ISO и частей берутся из `tools/images-1.0-beta.4.7.json` в проверенном дереве исходников.
 
 ~~~powershell
 python -m pip install --only-binary=:all: -r src/downloader/requirements-build.txt
-./tools/build-preview.ps1 -Output $out -LiveBundle $bundle -UseReleaseManifest -PublicChannel -CombinedChannels -LiveEfiTemplate (Join-Path $bundle 'r4-live.efi')
+./tools/build-preview.ps1 -Output $out -LiveBundle $bundle -PublicChannel -CombinedChannels -UseReleaseManifest
 ~~~
 
-В режиме `-UseReleaseManifest` сборщик берёт размеры и контрольные суммы из `tools/images-1.0-beta.4.6.json`. Номер RC должен совпадать с `tools/migration/preview-tag`. Стабильный канал использует 4.3.2.1 R4b. Проверяйте выбор каждого ISO, обрыв и возобновление загрузки, недоступность одного зеркала и [запуск Live без флешки](docs/windows-live-qa.md).
+Команда создаёт локальный EXE без подписи Windows. Для проверки новых образов до утверждения манифеста положите в `$bundle` оба ISO с файлами `.sha256` и уберите `-UseReleaseManifest`. В этом режиме программа вычисляет размеры и суммы по локальным образам.
 
-Перед выгрузкой проверьте весь комплект по [инструкции предрелиза](docs/preview-release.md). У частей Arch суффикс `.preview.partN`, у Ubuntu `.ubuntu.partN-of-M`. Для Ubuntu в GitHub Releases используйте `.ubuntu.sha256` и обычную подпись `.iso.sig`.
+Проверьте выбор каждого ISO, обрыв и возобновление загрузки, недоступность зеркала и [запуск Live без флешки](docs/windows-live-qa.md). Контрольную сумму целого ISO и суммы частей нужно проверить независимо. Для частей Arch используется суффикс `.partN`. [Перечень файлов и порядок проверки 4.7](docs/4.7.md).
 
 ### Подготовка выпуска
 
 Перед релизом обновите `VERSION`. Сборщик записывает этот номер в образ, и установщик показывает его в боковой панели. Для отдельной сборки номер можно переопределить переменной `FURROS_BUILD_VERSION`.
 
-Подготовка подписанного архива миграции описана в [инструкции мигратора](tools/migration/README.md).
+Для сборки и проверки единого скрипта перехода на 4.7 воспользуйтесь [инструкцией мигратора](tools/migration/README.md).
 
 Базовый образ использует зеркала Arch, ресурсы из checkout, systemd‑boot для live UEFI и GRUB для установленной системы. Ключ выпуска и недоступные внешние видео, курсоры и бинарные пакеты для этой сборки не требуются. [Ядро linux-cachyos](kernel/linux-cachyos/), проприетарный драйвер для старых NVIDIA, FurrBoot и видеообои из прежних сборок требуют отдельных входов. Установщик сообщает о недоступных опциях.
 
@@ -96,7 +106,7 @@ python3 tools/verify_release_payload.py --iso out/furros.iso --version "$(cat VE
 
 Для локального ISO без FurrBoot оставьте `--repository signed --against-checkout` и уберите оба аргумента FurrBoot. При проверке готового образа по умолчанию требуется подписанный репозиторий. Режим `--repository source` служит для диагностики старых образов без пакетов. Для тестового ISO со старыми пакетами передайте `--repository-version 1.0-beta.4.3.2`. Проверка содержимого дополняет проверку подписей репозитория на стадии сборки и проверку отдельной подписи ISO перед выпуском.
 
-Перед публикацией загрузите подписанные пакеты и оба индекса в новый каталог зеркала, например `/repo/1.0-beta.4.3.2.1/x86_64`. Каталог 4.3.2 продолжает обслуживать прежние установки. Повторите команду для нового ISO с `--check-published`. Она проверит совпадение `furros.db` и его подписи на всех настроенных HTTPS-зеркалах с копиями в ISO. Если каталог недоступен, индекс отличается или образ использует старый набор для QA, проверка выпуска завершится ошибкой.
+Опубликуйте полный подписанный репозиторий Offline в `/repo/1.0-beta.4.7/x86_64`. Пакеты, общие с Lite, должны совпадать побайтно. Список драйверов для автономной установки входит только в Offline. После публикации повторите команду для обоих ISO с `--check-published`. Проверка сопоставит встроенные индексы с описью своей редакции, затем сверит `furros.db` и его подпись на всех зеркалах со значениями полного репозитория.
 
 После разделения и подписи ISO сложите части, файлы `.sha256` и `.sig` обеих редакций в отдельный каталог. Запустите `python3 tools/release_downloads.py out/release --keyring ./furros-iso-signing.gpg` с независимо проверенным ключом ISO. Скрипт проверит нумерацию частей, SHA-256 и подпись потока данных каждой редакции, затем выведет таблицу ссылок для описания выпуска. Используется версия из `VERSION`. Перед открытием выпуска сверьте имена и хеши загруженных файлов с локальными.
 
@@ -135,7 +145,7 @@ Arch собирает пакеты, индексы и ISO. Windows подпис�
 1. Подготовьте пакеты на Arch из проверенного checkout. Укажите полный отпечаток ключа пакетов в `FURROS_REPO_SIGNER`, путь к его открытому сертификату в `FURROS_REPO_PUBLIC_KEY` и опубликованный HTTPS-адрес будущего репозитория в `FURROS_REPO_URL`. Сохраните параметры снимка Arch и ресурсы, чтобы использовать их при сборке ISO.
 
    ```bash
-   sudo --preserve-env=FURROS_REPO_SIGNER,FURROS_REPO_PUBLIC_KEY,FURROS_REPO_URL,FURROS_BUILD_USER,FURROS_ARCH_SNAPSHOT,SOURCE_DATE_EPOCH,FURROS_WALLPAPERS_DIR,FURROS_WALLPAPER_PLAYERS_DIR,FURROS_NVIDIA_580_DIR \
+   sudo --preserve-env=FURROS_REPO_SIGNER,FURROS_REPO_PUBLIC_KEY,FURROS_REPO_URL,FURROS_BUILD_USER,FURROS_ARCH_SNAPSHOT,SOURCE_DATE_EPOCH,FURROS_WALLPAPERS_DIR,FURROS_WALLPAPER_PLAYERS_DIR,FURROS_NVIDIA_580_DIR,FURROS_CACHYOS_DIR \
      bash tools/build.sh "$PWD" "$PWD/out-repo"
    ```
 

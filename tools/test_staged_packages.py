@@ -19,7 +19,7 @@ class StagedPackagesTest(unittest.TestCase):
         self.definitions = staged.manifests()
         self.air = self.root / "airootfs"
         self.rows = [path for pkg in self.definitions.values() for path in pkg.paths if not path.endswith("*")]
-        self.rows += ["usr/local/bin/furros-control-center", "usr/local/bin/furros-update", "usr/share/wallpapers/FurrOS_neon"]
+        self.rows.append("usr/share/wallpapers/FurrOS_neon")
         for row in self.rows:
             path = self.air / row
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -47,9 +47,21 @@ class StagedPackagesTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("".join(f"/{row}\n" for row in rows), encoding="utf-8", newline="\n")
 
+    def test_power_profiles_work_without_a_gtk_desktop(self):
+        # Arch's powerprofilesctl imports gi, an optional dependency of the daemon.
+        self.assertIn("python-gobject", self.definitions["furros-control-center"].dependencies)
+        catalog = Path(__file__).resolve().parents[1] / "src/installer/ui/resources/catalog.json"
+        base = json.loads(catalog.read_bytes())["base"]
+        self.assertTrue({"python-gobject", "power-profiles-daemon"} <= set(base))
+
     def test_exact_package_ownership(self):
         groups = staged.split_files(self.air, self.definitions)
-        self.assertEqual(groups["furros-branding"], ["usr/local/bin/furros-control-center", "usr/local/bin/furros-update"])
+        self.assertIn("usr/local/bin/furros-control-center", groups["furros-control-center"])
+        self.assertIn("usr/local/bin/furros-update", groups["furros-update"])
+        self.assertIn("usr/share/furros/build-version", groups["furros-core"])
+        self.assertIn("usr/local/bin/furros-lapa", groups["furros-control-center"])
+        self.assertFalse(any(path.startswith("usr/local/bin/") for path in groups["furros-branding"]))
+        self.assertEqual(groups["furros-desktop"], [])
         self.assertIn("usr/local/bin/furros-welcome", groups["furros-academy"])
         self.assertIn("usr/share/wallpapers/FurrOS_neon", groups["furros-wallpapers"])
         self.assertEqual(groups["furros-keyring"], [])
@@ -108,6 +120,24 @@ class StagedPackagesTest(unittest.TestCase):
         (self.air / bad).unlink()
         with self.assertRaisesRegex(ValueError, "Missing staged package path"):
             staged.split_files(self.air, self.definitions)
+
+    def test_unclaimed_files_block_the_build(self):
+        new = "usr/share/furros/misplaced"
+        (self.air / new).touch()
+        self.write_rows([*self.rows, new])
+        with self.assertRaisesRegex(ValueError, "Unowned staged paths"):
+            staged.split_files(self.air, self.definitions)
+
+    def test_cycle_and_gui_leak(self):
+        for name, dependency, reason in (
+            ("furros-core", "furros-update", "Circular"),
+            ("furros-core", "furros-staya", "terminal updater"),
+            ("furros-staya", "furros-desktop", "Invalid staged dependency"),
+        ):
+            graph = dict(self.definitions)
+            graph[name] = replace(graph[name], dependencies=(dependency,))
+            with self.assertRaisesRegex(ValueError, reason):
+                staged.check_dependencies(graph)
 
     def test_revision_requires_identical_bytes_or_newer_version(self):
         previous, candidate = self.root / "old.pkg", self.root / "new.pkg"

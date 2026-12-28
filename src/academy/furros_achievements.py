@@ -5,6 +5,7 @@ shown in FurrOS Control Center. Stored in ~/.local/share/furros/achievements.jso
 Counters that existed before the first check (pacman runs during installation, old shell history) go into a
 baseline, so only what the user does by themselves counts."""
 import json
+import tempfile
 import os
 import re
 import time
@@ -83,9 +84,20 @@ def load():
 
 def save(d):
     DATA.mkdir(parents=True, exist_ok=True)
-    tmp = STORE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1))
-    tmp.replace(STORE)
+    import fcntl
+    with (DATA / ".achievements.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        current = load()
+        for key, value in current.items():
+            if key != "_base":
+                d.setdefault(key, value)
+        fd, tmp = tempfile.mkstemp(dir=DATA, prefix=".achievements-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
+                json.dump(d, file, ensure_ascii=False, indent=1)
+            os.replace(tmp, STORE)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
 
 
 def _pacman_counts():

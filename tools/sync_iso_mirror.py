@@ -8,16 +8,16 @@ import re
 import shutil
 import subprocess
 import tempfile
-from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-from publish_preview import MANIFEST, PUBLIC_KEY, REPO, verify
+from candidate_47 import IMAGES, MANIFEST, VERSION
+from publish_preview import PUBLIC_KEY, REPO, verify, verify_program_files
 from release_downloads import gpg_path, parts
 
-API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
+API = f"https://api.github.com/repos/{REPO}/releases/latest"
 DOWNLOAD = f"https://github.com/{REPO}/releases/download"
 PIN = re.compile(r"sha256:[0-9a-f]{64}")
-TAG = re.compile(r"v[0-9]+(?:\.[0-9]+)*(?:-beta(?:\.[0-9]+)*)(?:-(?:rc|r)[0-9]+)?|v[0-9]+(?:\.[0-9]+)*")
+TAG = "v" + VERSION
 
 
 def fetch(url, limit):
@@ -28,20 +28,12 @@ def fetch(url, limit):
     return body
 
 
-def candidates():
-    url = API
-    while url:
-        with urlopen(Request(url, headers={"User-Agent": "FurrOS-ISO-mirror"}), timeout=30) as response:
-            page = json.loads(response.read(16 * 1024**2))
-            following = re.search(r'<([^>]+)>; rel="next"', response.headers.get("Link", ""))
-        for release in page:
-            tag = release["tag_name"]
-            assets = {asset["name"] for asset in release["assets"] if asset["state"] == "uploaded"}
-            if not release["draft"] and TAG.fullmatch(tag) and {MANIFEST, MANIFEST + ".sig"} <= assets:
-                yield release
-        url = following[1] if following else None
-        if url and not url.startswith(API.partition("?")[0] + "?"):
-            raise ValueError("Unexpected pagination endpoint")
+def stable_release():
+    release = json.loads(fetch(API, 4 * 1024**2))
+    if (release.get("draft") is not False or release.get("prerelease") is not False
+            or release.get("tag_name") != TAG):
+        raise ValueError(f"Expected public stable release {TAG}")
+    return release
 
 
 def transfer(url, target, asset, pin):
@@ -59,8 +51,96 @@ def transfer(url, target, asset, pin):
                 raise ValueError(f"Corrupt release asset {target.name}")
 
 
-def sync(root, release):
+def replace_index(path, data):
+    if path.exists() and path.read_bytes() == data:
+        return
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as pointer:
+        temporary = Path(pointer.name)
+        pointer.write(data)
+    try:
+        temporary.chmod(0o644)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def media_index(directory, revision, assets):
+    """Check existing and freshly generated indexes before switching a mirror."""
+    index = json.loads((directory / "index.json").read_bytes())
+    if (index.get("tag") != TAG or index.get("revision") != revision
+            or [e["iso"] for e in index["images"]] != list(IMAGES)):
+        raise ValueError("Unexpected local image set")
+    for item in index["images"]:
+        image = item["iso"]
+        sequence = [path.name for path in parts(directory, image)]
+        if (item["parts"] != sequence or item["checksum"] != image + ".sha256"
+                or item["signature"] != image + ".sig"
+                or {key for key in assets if key.startswith(image + ".part")} != set(sequence)):
+            raise ValueError(f"Incorrect image links: {image}")
+        for name in [*sequence, item["checksum"], item["signature"]]:
+            path = directory / name
+            if path.is_symlink() or not path.is_file() or path.stat().st_size != assets[name]["size"]:
+                raise ValueError(f"Incorrect mirror file: {name}")
+        for name in (item["checksum"], item["signature"]):
+            path = directory / name
+            if path.stat().st_size > 8192 or "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest() != assets[name]["digest"]:
+                raise ValueError(f"Incorrect mirror sidecar: {name}")
+        checksum, filename = (directory / item["checksum"]).read_text(encoding="ascii").split()
+        full = directory / image
+        if (filename.removeprefix("*") != image or checksum != item["sha256"]
+                or not re.fullmatch("[0-9a-f]{64}", checksum) or full.is_symlink() or not full.is_file()
+                or full.stat().st_size != sum(assets[n]["size"] for n in sequence)):
+            raise ValueError(f"Incomplete local image: {image}")
+    return index
+
+
+def publish_downloads(root, directory, index, assets, base):
+    """Offer the same verified files to direct links and to Windows clients."""
+    target = root / "releases" / TAG
+    target.mkdir(parents=True, exist_ok=True)
+    executables = [name for name in assets if re.fullmatch(r"FurrOS-Downloader-4[.]7-[0-9]+[.][0-9]+[.][0-9]+[.]exe", name)]
+    if len(executables) != 1:
+        raise ValueError("Expected one Windows downloader")
+    exe = executables[0]
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        stage = Path(temp)
+        for program, limit in ((exe, 128 * 1024**2), ("FurrOS-Migrate-to-4.7.sh", 16 * 1024**2)):
+            def read_program(suffix, maximum):
+                name = program + suffix
+                path = target / name
+                asset = assets[name]
+                if not 0 < asset["size"] <= maximum or path.is_symlink():
+                    raise ValueError(f"Invalid program asset: {name}")
+                if not path.exists():
+                    path = stage / name
+                    transfer(f"{base}/{name}", path, asset, asset["digest"])
+                if not path.is_file() or path.stat().st_size != asset["size"]:
+                    raise ValueError(f"Unexpected program size: {name}")
+                data = path.read_bytes()
+                if "sha256:" + hashlib.sha256(data).hexdigest() != asset["digest"]:
+                    raise ValueError(f"Incorrect program digest: {name}")
+                return data
+
+            verify_program_files(program, read_program, limit)
+
+        for item in index["images"]:
+            for name in [item["iso"], item["checksum"], item["signature"], *item["parts"]]:
+                src = directory / name
+                dst = target / name
+                if dst.is_symlink() or (dst.exists() and not dst.samefile(src)):
+                    raise ValueError(f"Conflicting direct download: {name}")
+                if not dst.exists():
+                    os.link(src, stage / name)
+        for path in stage.iterdir():
+            os.link(path, target / path.name)
+    latest = dict(tag=TAG, version=VERSION, iso=IMAGES[0], offline_iso=IMAGES[1], exe=exe, revision=index["revision"])
+    replace_index(target.parent / "current.json", (json.dumps(latest) + "\n").encode())
+
+
+def sync(root, release, *, direct=False):
     tag = release["tag_name"]
+    if tag != TAG or release.get("draft") is not False or release.get("prerelease") is not False:
+        raise ValueError("Not the supported stable release")
     base = f"{DOWNLOAD}/{tag}"
     payload = fetch(f"{base}/{MANIFEST}", 1024**2)
     signature = fetch(f"{base}/{MANIFEST}.sig", 8192)
@@ -68,29 +148,34 @@ def sync(root, release):
     seal = json.loads(payload)
     if seal["repository"] != REPO or seal["tag"] != tag or seal["release_id"] != release["id"]:
         raise ValueError("Release seal does not match the GitHub release")
-    # Keep old URLs valid if assets under the same tag are ever replaced.
     revision = hashlib.sha256(payload).hexdigest()
-    version = re.sub(r"-(?:rc|r)[0-9]+$", "", tag[1:])
     assets = {asset["name"]: asset for asset in release["assets"] if asset["state"] == "uploaded"}
+    digests = {name: asset.get("digest") for name, asset in assets.items()}
+    for name, data in [(MANIFEST, payload), (MANIFEST + ".sig", signature)]:
+        if digests.pop(name, None) != "sha256:" + hashlib.sha256(data).hexdigest():
+            raise ValueError(f"Incorrect GitHub digest for {name}")
+    if (len(assets) != len(release["assets"]) or digests != seal["files"]
+            or not all(isinstance(value, str) and PIN.fullmatch(value) for value in digests.values())):
+        raise ValueError("GitHub assets differ from the signed release")
     destination = root / "iso" / tag / revision
     destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.is_symlink():
+        raise ValueError("Invalid mirror directory")
     if not destination.exists():
         with tempfile.TemporaryDirectory(dir=root / "iso") as workspace:
             stage = Path(workspace) / "media"
             stage.mkdir(mode=0o755)
-            images = [f"{prefix}-{version}-x86_64.iso" for prefix in ("furros", "furros-offline", "furros-ubuntu")]
             entries = []
             keyring = Path(workspace) / "iso.gpg"
             keyring.write_bytes(PUBLIC_KEY)
-            for image in images:
-                ubuntu = image.startswith("furros-ubuntu-")
-                checksum = image + (".ubuntu.sha256" if ubuntu else ".sha256")
-                prefix = image + (".ubuntu.part" if ubuntu else ".preview.part")
+            for image in IMAGES:
+                checksum = image + ".sha256"
+                prefix = image + ".part"
                 names = [name for name in seal["files"] if name.startswith(prefix)
-                         and re.fullmatch(r"[1-9][0-9]{0,2}(?:-of-[1-9][0-9]{0,2})?", name[len(prefix):])]
+                         and re.fullmatch(r"[1-9][0-9]{0,2}", name[len(prefix):])]
                 for name in [*names, checksum, image + ".sig"]:
                     transfer(f"{base}/{name}", stage / name, assets[name], seal["files"][name])
-                ordered = parts(stage, image, preview=True)
+                ordered = parts(stage, image)
                 with (stage / image).open("xb") as out:
                     for part in ordered:
                         with part.open("rb") as source:
@@ -108,30 +193,22 @@ def sync(root, release):
             (stage / "index.json").write_text(json.dumps(dict(tag=tag, revision=revision, images=entries)) + "\n",
                                              encoding="utf-8")
             stage.rename(destination)
-    with tempfile.NamedTemporaryFile(dir=root, delete=False) as pointer:
-        pointer.write((destination / "index.json").read_bytes())
-        temporary = Path(pointer.name)
-    try:
-        temporary.chmod(0o644)
-        os.replace(temporary, root / "iso-current.json")
-    finally:
-        temporary.unlink(missing_ok=True)
+    index = media_index(destination, revision, assets)
+    if direct:
+        publish_downloads(root, destination, index, assets, base)
+    replace_index(root / "iso-current.json", (json.dumps(index) + "\n").encode())
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("downloads", type=Path, help="Local web directory for /downloads/")
-    root = parser.parse_args().downloads.resolve(strict=True)
-    for candidate in candidates():
-        try:
-            sync(root, candidate)
-        except (URLError, ValueError, KeyError, subprocess.CalledProcessError) as error:
-            print(f"{candidate['tag_name']}: {error}", flush=True)
-            if (root / "iso-current.json").exists():
-                raise SystemExit(1)
-        else:
-            return
-    raise SystemExit("No usable signed FurrOS ISO release")
+    parser.add_argument("--direct", action="store_true", help="Update the direct ISO, Windows and migration links")
+    args = parser.parse_args()
+    root = args.downloads.resolve(strict=True)
+    try:
+        sync(root, stable_release(), direct=args.direct)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"{TAG}: {error}") from error
 
 
 if __name__ == "__main__":

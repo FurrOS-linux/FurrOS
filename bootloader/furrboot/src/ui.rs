@@ -621,7 +621,7 @@ impl App {
             Item::Safe => (st.safe.into(), st.cap_safe.into(), st.say_safe, b's'),
             Item::OtherLinux => (st.other_linux.into(), st.linux_choose.into(), st.linux_note[0], b's'),
             Item::Kernels => {
-                let names: Vec<String> = self.cfg.kernels().iter().map(|e| e.title.clone()).collect();
+                let names: Vec<&str> = self.cfg.kernels().into_iter().map(Entry::kernel_title).collect();
                 (st.other_kernel.into(), names.join(", "), st.say_kern, b's')
             }
         }
@@ -906,7 +906,7 @@ impl App {
                 (e.date.map(|d| self.when(d)).unwrap_or_else(|| e.title.clone()), if e.subtitle.is_empty() { e.title.clone() } else { e.subtitle.clone() })
             } else {
                 let e = &entries[i];
-                (e.title.clone(), if e.when.is_empty() { e.subtitle.clone() } else { e.when.clone() })
+                (e.kernel_title().into(), if e.when.is_empty() { e.subtitle.clone() } else { e.when.clone() })
             };
             let tx = row.left_at(y + LROW_H / 2.0) + 30.0;
             let main = self.fonts.fit(&self.cv, Face::N900, 26.0, &main, lp.w - 330.0);
@@ -936,7 +936,7 @@ impl App {
             comic::panel(&mut self.cv, &dp, th.card, th.ink, 5.0, Some((th.pink, 14.0)));
             let lx = |yy: f32| dp.left_at(yy) + 44.0;
             let head = if foreign { self.external_title(self.list_sel) }
-                else if snaps { let e = &entries[self.list_sel]; e.date.map(|d| self.when(d)).unwrap_or_else(|| e.title.clone()) } else { entries[self.list_sel].title.clone() };
+                else if snaps { let e = &entries[self.list_sel]; e.date.map(|d| self.when(d)).unwrap_or_else(|| e.title.clone()) } else { entries[self.list_sel].kernel_title().into() };
             let head = self.fonts.fit(&self.cv, Face::Dela, 32.0, &head, dp.w - 100.0);
             self.fonts.draw(&mut self.cv, Face::Dela, 32.0, lx(dp.y + 70.0), dp.y + 70.0, Align::Left, th.ink, &head);
             let fields: Vec<(&str, String)> = if let Some(targets) = self.external() {

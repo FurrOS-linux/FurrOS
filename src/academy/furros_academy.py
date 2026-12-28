@@ -12,6 +12,9 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from furros_language import ui_lang  # noqa: E402
+
 WEB = HERE / "web"
 LINUX = platform.system() == "Linux"
 ROOT = Path(os.environ.get("FURROS_ROOT", "/" if LINUX else HERE.parents[1] / "profile/airootfs"))
@@ -35,17 +38,6 @@ def detect_desktop():
     except OSError:
         pass
     return "kde"
-
-
-def ui_lang():
-    try:
-        for line in Path("/etc/furros/settings.conf").read_text().splitlines():
-            if line.startswith("UI_LANG="):
-                return line.split("=", 1)[1].strip()
-    except OSError:
-        pass
-    lang = (os.environ.get("LANG") or "ru")[:2]
-    return lang if lang in ("ru", "en", "pl", "es", "de") else "en"
 
 
 def terminal_cmd(cmd):

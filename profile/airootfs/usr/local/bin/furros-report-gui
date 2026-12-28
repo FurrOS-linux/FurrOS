@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """«Отчёт об ошибке»: runs furros-report, shows what's inside, and lets the person save it to a USB stick, copy it,
 or get a link (paste.rs, only after a yes) to paste into Discord or a GitHub issue. Started from the app menu and
-from the installer's error screen. Four languages, from /etc/furros/settings.conf (UI_LANG) or $LANG."""
+from the installer's error screen. Uses the desktop session language."""
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -13,18 +12,10 @@ from PySide6.QtGui import QDesktopServices, QFont, QGuiApplication
 from PySide6.QtWidgets import (QApplication, QInputDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib/furros"))
+from furros_language import ui_lang  # noqa: E402
 
-def lang():
-    try:
-        m = re.search(r"^UI_LANG=(\w+)", Path("/etc/furros/settings.conf").read_text(), re.M)
-        if m:
-            return m.group(1)
-    except OSError:
-        pass
-    return (os.environ.get("LANG") or "en")[:2]
-
-
-L = lang()
+L = ui_lang()
 ISSUE_URL = "https://github.com/FurrOS-linux/FurrOS/issues/new?title=FurrOS%20installation%20error"
 TEXT = {
     "device": ("Выберите накопитель", "Choose a drive", "Wybierz nośnik", "Elige una unidad", "Laufwerk wählen"),

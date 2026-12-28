@@ -9,43 +9,37 @@ import mirror_status
 
 
 class MirrorStatusTests(unittest.TestCase):
-    def test_defaults_only_track_the_stable_release(self):
-        images = mirror_status.IMAGES
-        self.assertEqual(len(images), 2)
-        self.assertEqual({tag for tag, _, _ in images.values()}, {"4.3.2.1-r4"})
-        self.assertEqual({name for _, name, _ in images.values()}, set(mirror_status.SAMPLES))
-
-    def test_candidate_uses_the_rc_path_and_canonical_filename(self):
-        manifest = Path(__file__).with_name("images-1.0-beta.4.6.json")
-        images, samples = mirror_status.preview_images(manifest)
-        tag = json.loads(manifest.read_bytes())["tag"]
-        self.assertEqual(len(images), 3)
-        for label, (_, name, size) in images.items():
-            self.assertNotIn(label, mirror_status.IMAGES)
-            self.assertNotIn("-rc", name)
+    def test_stable_arch_pair(self):
+        images, samples = mirror_status.release_images(mirror_status.MANIFEST)
+        self.assertEqual(set(images), {"4.7 · Arch Lite", "4.7 · Arch Offline"})
+        for label, (version, name, size) in images.items():
+            self.assertEqual(version, "4.7")
             with patch.object(mirror_status, "check_range", return_value="ok") as check:
                 self.assertEqual(mirror_status.probe(("one.test", label), images, samples), "ok")
                 self.assertEqual(check.call_count, 3)
                 self.assertEqual(check.call_args.args[0],
-                                 f"https://one.test/downloads/releases/{tag}/{name}-x86_64.iso")
+                                 f"https://one.test/downloads/releases/v1.0-beta.4.7/{name}-x86_64.iso")
                 self.assertEqual(check.call_args.args[1], size)
 
-    def test_ignore_unpublished_candidates_and_reject_bad_samples(self):
+    def test_reject_retired_releases_and_bad_samples(self):
         with tempfile.TemporaryDirectory() as tmp:
-            doc = Path(__file__).with_name("images-1.0-beta.4.6.json")
-            data = json.loads(doc.read_bytes())
-            with patch.object(mirror_status, "check_range", return_value="ok"):
+            with patch.object(mirror_status, "check_range", return_value="ok") as check:
                 mirror_status.main(Path(tmp))
-                page = Path(tmp, "index.html")
-                self.assertNotIn("4.6-rc", page.read_text(encoding="utf-8"))
-                mirror_status.main(Path(tmp), doc)
-                self.assertIn("4.6-rc", page.read_text(encoding="utf-8"))
+                self.assertEqual(check.call_count, 18)
+                page = Path(tmp, "index.html").read_text(encoding="utf-8")
+                self.assertNotIn("4.6", page)
+                self.assertNotIn("4.3.2.1", page)
+                self.assertIn("4.7 · Arch Lite", page)
+            old = Path(__file__).with_name("images-1.0-beta.4.6.json")
+            with self.assertRaises(ValueError):
+                mirror_status.release_images(old)
             bad = Path(tmp, "invalid.json")
-            row = data["furros-1.0-beta.4.6-x86_64.iso"]
+            data = json.loads(mirror_status.MANIFEST.read_bytes())
+            row = data["furros-1.0-beta.4.7-x86_64.iso"]
             row["samples"][2][0] = row["length"] - 50
             bad.write_text(json.dumps(data))
             with self.assertRaises(ValueError):
-                mirror_status.preview_images(bad)
+                mirror_status.release_images(bad)
 
     def test_range_responses(self):
         size = 100_000
@@ -75,9 +69,13 @@ class MirrorStatusTests(unittest.TestCase):
                     reply.read.assert_not_called()
 
     def test_all_published_images_have_three_in_bounds_samples(self):
-        for _, name, size in mirror_status.IMAGES.values():
-            samples = mirror_status.SAMPLES[name]
+        images, ranges = mirror_status.release_images(mirror_status.MANIFEST)
+        self.assertEqual(set(ranges), {name for _, name, _ in images.values()})
+        for _, name, size in images.values():
+            samples = ranges[name]
+            self.assertEqual(len(samples), 3)
             self.assertEqual(len({offset for offset, _ in samples}), 3)
             for offset, digest in samples:
+                self.assertGreaterEqual(offset, 0)
                 self.assertLessEqual(offset + mirror_status.SAMPLE_SIZE, size)
                 self.assertRegex(digest, r"^[0-9a-f]{64}$")

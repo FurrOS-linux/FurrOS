@@ -179,6 +179,9 @@ impl Base {
         );
         let status = cache::check(&json!({"files":files,"directory":repo}))?;
         if status["invalid"] != json!([]) {
+            for name in strings(&status["invalid"])?.into_iter().take(20) {
+                let _ = writeln!(report, "Missing or corrupt ISO package: {name}");
+            }
             return Err("missing or corrupt ISO packages");
         }
         let _ = writeln!(

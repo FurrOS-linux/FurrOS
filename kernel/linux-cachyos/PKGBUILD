@@ -85,12 +85,6 @@
 # https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/7/html/performance_tuning_guide/sect-red_hat_enterprise_linux-performance_tuning_guide-configuring_transparent_huge_pages
 : "${_hugepage:=always}"
 
-# CPU compiler optimizations - Defaults to native if left empty
-# - "native" (use compiler autodetection)
-# - "zen4" (Use znver4 compiler optimizations)
-# - "generic" (kernel's default - to share the package between machines with different CPU µarch as long as they are x86-64)
-: "${_processor_opt:=}"
-
 # Clang LTO mode, only available with the "llvm" compiler - options are "none", "full" or "thin".
 # ATTENTION - one of three predefined values should be selected!
 # "full: uses 1 thread for Linking, slow and uses more memory, theoretically with the highest performance gains."
@@ -184,7 +178,7 @@ fi
 
 pkgbase="linux-$_pkgsuffix"
 _major=7.3
-_minor=1
+_minor=10
 #_minorc=$((_minor+1))
 #_rcver=rc8
 pkgver=${_major}.${_minor}
@@ -234,6 +228,7 @@ source=(
 validpgpkeys=(
   E18447AC260021D31F3FF6C4C8A2A4774B8B63C4  # Eric Naim <dnaim@cachyos.org>
   E8B9AA39F054E30E8290D492C3C4820857F654FE  # Peter Jung <admin@ptr1337.dev>
+  FA8F4EED8E0A3C02E087A18E886DC30D41BCA90F  # Peter Jung <ptr1337@cachyos.org>
 )
 
 # LLVM makedepends
@@ -342,19 +337,8 @@ prepare() {
     echo "Setting config..."
     cp ../config .config
 
-    ### Select CPU optimization
-    if [ -n "$_processor_opt" ]; then
-        MARCH="${_processor_opt^^}"
-
-        case "$MARCH" in
-            GENERIC_V[1-4]) scripts/config -e GENERIC_CPU -d MZEN4 -d X86_NATIVE_CPU \
-                --set-val X86_64_VERSION "${MARCH//GENERIC_V}";;
-            ZEN4) scripts/config -d GENERIC_CPU -e MZEN4 -d X86_NATIVE_CPU;;
-            NATIVE) scripts/config -d GENERIC_CPU -d MZEN4 -e X86_NATIVE_CPU;;
-        esac
-    else
-        scripts/config -d GENERIC_CPU -d MZEN4 -e X86_NATIVE_CPU
-    fi
+    # Install media and DKMS headers must work on CPUs other than the builder's.
+    scripts/config -d X86_NATIVE_CPU -d MZEN4 -e GENERIC_CPU --set-val X86_64_VERSION 1
 
     ### Selecting CachyOS config
     if [ "$_cachy_config" = "yes" ]; then
@@ -541,6 +525,12 @@ prepare() {
 
     ### Running make xconfig
     [ "$_makexconfig" = "yes" ] &&  make "${BUILD_FLAGS[@]}" xconfig
+
+    if ! grep -Fxq 'CONFIG_GENERIC_CPU=y' .config ||
+       ! grep -Fxq 'CONFIG_X86_64_VERSION=1' .config ||
+       grep -Fxq 'CONFIG_X86_NATIVE_CPU=y' .config; then
+        _die "FurrOS requires the portable x86-64 kernel configuration"
+    fi
 
     ### Save configuration for later reuse
     echo "Save configuration for later reuse..."
@@ -877,7 +867,7 @@ for _p in "${pkgname[@]}"; do
     }"
 done
 
-b2sums=('b744477e1202ae7c63020645fdd923625da6edd2bde61d01d9c7755e6d9628fc3fb00e615261f02a5c503d5c890cb9f8e1e9f068aea7ed01fda45b2d64e7216a'
+b2sums=('2b3b4456bee9b7d19fc05727e32f87cdd0fc2a13bea7101ada416947a0e44ecf7d1c5ce1034fce02a51555178cc70ea61c37949e1f5f32c75b1fefc5542fdc14'
         'SKIP'
         'e21485bd3d917be15837eb51ddb9aeb4a0df5fb7b18ccbf1d520aff2340833935e441f634e4ae8482a21ff38a9dec9f320bec3459aedf15087909b6eb2cff7db'
         'f7238c3f206e4784c1ac6e3a020fd417667cb5e16c7aaeb4c02f3c4df61687beebac6075665c89b80552392aac915390a12694c8a06b20dcdbdfd8cb52d4a3ff')

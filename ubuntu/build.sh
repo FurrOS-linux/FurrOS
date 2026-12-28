@@ -164,7 +164,11 @@ for event in desktop-login desktop-logout; do
     ln -sf "$event.ogg" "$sounds/$event.oga"
 done
 bash "$SRC/ubuntu/stage-xfce-theme.sh" "$AIR"
+install -Dm644 "$SRC/src/furros_language.py" "$AIR/usr/lib/furros/furros_language.py"
 python3 "$SRC/tools/stage_update_center.py" "$AIR"
+for helper in update_safety.sh update_journal.py; do
+    cmp "$AIR/usr/lib/furros/update-center/$helper" "$SRC/src/update-center/$helper"
+done
 install -Dm755 "$AIR/usr/local/bin/furros-update" "$AIR/usr/lib/furros/update-center/furros-update-v1"
 rm -f "$AIR/usr/share/furros/previews/deepin.png" "$AIR/usr/local/bin/furros-dde-wm-guard" \
       "$AIR/etc/systemd/user/"{furros-dde-wm-guard.service,furros-firstrun-dde.service,dde-session@x11.service.d/furros-wm-guard.conf}
@@ -244,18 +248,27 @@ EOF
 mkdir -p "$AIR/usr/share/backgrounds/furros/animated" "$AIR/usr/share/furros/pkgs"
 if compgen -G "/root/videos/out/anim-*" >/dev/null; then
     PYTHONPATH="$SRC/tools/furros_data" python3 -B - /root/videos/out "$AIR/usr/share/backgrounds/furros/animated" <<'EOF'
+import hashlib
+import json
 import shutil
 import sys
 from pathlib import Path
 from catalog import ANIMATED_STEMS
 
 source, target = map(Path, sys.argv[1:])
+manifest_file = target / "video-manifest.json"
+manifest = json.loads(manifest_file.read_text())
 for asset in source.glob("anim-*"):
     if asset.stem in ANIMATED_STEMS and asset.suffix in (".png", ".mp4"):
         shutil.copy(asset, target)
+        if asset.suffix == ".mp4":
+            with (target / asset.name).open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            manifest["videos"][asset.name] = {"size": asset.stat().st_size, "sha256": digest}
+manifest_file.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 EOF
 else
-    log "NOTE: /root/videos/out not present — shipping static FurrOS wallpapers only"
+    log "Using bundled frames and the verified video catalog"
 fi
 
 # FurrOS cursor theme (use make_cursor.py if present, cached render if present, else clean Breeze cursor inheritance)
@@ -369,10 +382,10 @@ in_chroot update-initramfs -c -k all || in_chroot update-initramfs -u -k all
 log "Generating FurrOS files.list and GPG signing key..."
 (
   cd "$AIR"
-  for alias in furros-about furros-customization furros-wallpapers-app; do
+  for alias in furros-about furros-customization furros-wallpapers-app furros-de; do
       ln -sfn furros-control-center "usr/local/bin/$alias"
   done
-  for p in usr/share/furros/skel usr/local/bin/furros-customization usr/share/applications/furros-customization.desktop usr/share/furros/TERMS.md usr/lib/furros/academy usr/lib/furros/drivers usr/local/bin/furros-drivers usr/local/bin/furros-update \
+  for p in usr/share/furros/skel usr/local/bin/furros-customization usr/local/bin/furros-de usr/share/applications/furros-customization.desktop usr/share/furros/TERMS.md usr/lib/furros/academy usr/lib/furros/drivers usr/local/bin/furros-drivers usr/local/bin/furros-update \
            usr/local/bin/furros-report usr/local/bin/furros-report-gui usr/share/applications/furros-report.desktop \
            usr/local/bin/furros-brand usr/local/bin/furros-firstrun usr/local/bin/furros-wallpaper \
            usr/local/bin/furros-set-wallpaper usr/local/bin/furros-wallpapers-app usr/local/bin/furros-pacman-hint \
@@ -382,7 +395,7 @@ log "Generating FurrOS files.list and GPG signing key..."
            etc/xdg/autostart/furros-wallpaper-cosmic.desktop etc/systemd/resolved.conf.d/80-furros-privacy.conf \
            usr/local/bin/furros-control-center usr/share/applications/furros-control-center.desktop usr/share/applications/furros-section-*.desktop \
            usr/lib/furros/install-apps usr/lib/furros/install-desktop etc/systemd/system/furros-apps.service \
-           usr/lib/furros/update-center/center.py usr/lib/furros/update-center/release_channel.py usr/lib/furros/update-center/furros-update-v1 usr/share/applications/furros-update-center.desktop \
+           usr/lib/furros/furros_language.py usr/lib/furros/xfce-wallpaper.sh usr/lib/furros/update-center/center.py usr/lib/furros/update-center/release_channel.py usr/lib/furros/update-center/update_safety.sh usr/lib/furros/update-center/update_journal.py usr/lib/furros/update-center/furros-update-v1 usr/share/applications/furros-update-center.desktop \
            etc/apt/apt.conf.d/90furros-branding usr/share/furros-staya usr/share/furros usr/share/backgrounds/furros \
            usr/share/plymouth/themes/furros usr/share/grub/themes/furros usr/share/sddm/themes/furros \
            usr/share/themes/adw-gtk3-dark usr/share/doc/furros-branding/adw-gtk3 \
@@ -465,7 +478,7 @@ ln -sfn /var/lib/furros/apt-repo "$AIR/usr/share/furros/apt-repo"
 install -m644 "$REPO_OUT/furros-archive-keyring.gpg" "$AIR/usr/share/keyrings/furros-archive-keyring.gpg"
 install -m644 "$REPO_OUT/furros-archive-keyring.gpg" "$AIR/usr/share/furros/furros-archive-keyring.gpg"
 cat > "$AIR/etc/apt/sources.list.d/furros-local.list" <<'EOF'
-deb [signed-by=/usr/share/keyrings/furros-archive-keyring.gpg] file:/var/lib/furros/apt-repo ./
+deb [signed-by=/usr/share/keyrings/furros-archive-keyring.gpg] copy:/var/lib/furros/apt-repo ./
 EOF
 # Keep development builds confined to their local repository. Only the
 # official key is allowed to subscribe an image to the public update channel.

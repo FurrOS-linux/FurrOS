@@ -16,16 +16,16 @@
 
 ## 1. Скачай образ
 
-На [странице стабильного выпуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4) выбери загрузчик для Windows или скачай все части одной сборки **R4b**. В Lite четыре части, в Offline семь. К ним нужны файлы `.sha256` и `.sig` именно этого образа. Lite требует сети. Offline устанавливает Xfce и Firefox без интернета.
+Скачай готовый ISO или [FurrOS Downloader для Windows](https://furros.xyz/download.html?lang=ru). Используй Arch Lite для установки по сети или Arch Offline для установки Xfce и Firefox без интернета.
 
-Примеры ниже относятся к стабильной R4b на Arch. [Предрелиз 4.5](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.5) также включает Ubuntu. Для [кандидата 4.6](docs/4.6.md) есть отдельная инструкция. Не смешивай части из разных выпусков.
+На [странице выпуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.7) образы разбиты на части. Для Lite скачай все файлы от `.iso.part1` до `.iso.part4`, для Offline — от `.iso.part1` до `.iso.part8`. Для выбранного образа также нужны `.iso.sha256` и `.iso.sig`. Не смешивай части разных образов.
 
-Используй отдельную папку для каждой сборки. Если скачал цельный ISO с сайта, пропусти объединение и проверь его хеш и подпись. В Linux выбери одну строку image. Для проверки подписи получи открытый ключ ISO у команды проекта, сверь полный отпечаток по независимому каналу и сохрани проверенный ключ в формате GPG в furros-iso-signing.gpg. При ошибке остановись.
+Используй отдельную папку для каждой сборки. Если скачал цельный ISO с сайта, пропусти объединение и проверь его хеш и подпись. В Linux выбери одну строку image. Для проверки подписи скачай [открытый ключ ISO](https://furros.xyz/downloads/releases/v1.0-beta.4.7/furros-iso-signing.gpg), сверь полный отпечаток по независимому каналу и сохрани проверенный ключ в формате GPG в furros-iso-signing.gpg. При ошибке остановись.
 
 ~~~bash
-image=furros-1.0-beta.4.3.2.1-r4b-x86_64.iso       # Lite
-# image=furros-offline-1.0-beta.4.3.2.1-r4b-x86_64.iso
-(set -C; cat "$image".r4b.part[1-9] > "$image") &&
+image=furros-1.0-beta.4.7-x86_64.iso       # Lite
+# image=furros-offline-1.0-beta.4.7-x86_64.iso
+(set -C; cat "$image".part[1-9] > "$image") &&
   sha256sum -c "$image.sha256" &&
   gpgv --keyring "$PWD/furros-iso-signing.gpg" "$image.sig" "$image"
 ~~~
@@ -34,13 +34,13 @@ image=furros-1.0-beta.4.3.2.1-r4b-x86_64.iso       # Lite
 - Windows (PowerShell). Установи GnuPG и убедись, что доступна команда `gpgv`. Если уже есть цельный ISO, выполни только последние пять команд начиная с `$expected`.
 
 ~~~powershell
-$image = 'furros-1.0-beta.4.3.2.1-r4b-x86_64.iso'
-# $image = 'furros-offline-1.0-beta.4.3.2.1-r4b-x86_64.iso'
-$count = if ($image -like 'furros-offline-*') { 7 } else { 4 }
+$image = 'furros-1.0-beta.4.7-x86_64.iso'
+# $image = 'furros-offline-1.0-beta.4.7-x86_64.iso'
+$count = if ($image -like 'furros-offline-*') { 8 } else { 4 }
 $output = [IO.File]::Open((Join-Path $PWD $image), 'CreateNew', 'Write')
 try {
     foreach ($n in 1..$count) {
-        $part = [IO.File]::OpenRead((Join-Path $PWD "$image.r4b.part$n"))
+        $part = [IO.File]::OpenRead((Join-Path $PWD "$image.part$n"))
         try { $part.CopyTo($output) } finally { $part.Dispose() }
     }
 } finally { $output.Dispose() }
@@ -76,13 +76,14 @@ if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
 3. **Проверка готовности** — интернет, режим загрузки, память, диск. Красный пункт останавливает установку, жёлтый только предупреждает. Нет интернета — подключись через значок сети в углу экрана.
 4. **Регион** — часовой пояс и раскладки клавиатуры.
 5. **Диск** — **«Весь диск»** (всё на нём сотрётся), **«Рядом с Windows»** или **«Свои разделы»**: размечаешь диск сам (кнопка «Открыть менеджер разделов») и выбираешь раздел для FurrOS и существующий раздел EFI — так удобно ставить рядом с Arch или другим Linux. Тут же можно выбрать Btrfs (рекомендуем: снимки системы и откат), шифрование и подкачку.
+   При ручной установке Arch 4.7 с шифрованием выдели под `/boot` отдельный раздел Linux размером от 2 ГиБ. Не выбирай для этого существующий EFI-раздел Windows.
 6. **Рабочий стол** — если сомневаешься, бери **KDE Plasma**. Xfce, MATE и Deepin пока помечены «Экспериментальная».
-7. **Программы** — браузер, наборы программ и ядро. Обычное ядро подходит всем; если выберешь Zen или LTS, стандартное ядро Arch останется запасным.
+7. **Ядро и приложения** — выбери ядро для обычной загрузки, браузер и наборы программ. Установщик Arch Lite и Offline добавляет Linux, Zen, LTS и CachyOS. Проверь выбор на итоговом экране. Остальные ядра будут доступны в меню загрузчика.
 8. **Оформление** — обои (есть анимированные) и мелочи вроде «Школы Лапы» при первом входе.
 9. **Аккаунт** — имя, имя пользователя латиницей и пароль. Пароль нужен для входа и для `sudo`, не забудь его.
 10. **Итог** — проверь всё, особенно диск, и нажми **«Установить»**. После этого назад дороги нет.
 
-Если интернет недоступен, на шаге «Рабочий стол» выбери **«Установить без интернета (Xfce)»**. Образ содержит Xfce, Firefox и обычное ядро Arch. Дополнительные программы и фирменные драйверы можно поставить после первого входа.
+Если нет подключения к сети, запусти образ Offline и на шаге «Рабочий стол» выбери **«Установить без интернета (Xfce)»**. Можно выбрать любое из четырёх ядер. Дополнительные приложения и драйверы можно установить после первого входа.
 
 При онлайн-установке сначала скачиваются и проверяются базовые пакеты, затем начинается разметка диска. Когда Лапа скажет «Готово!», вытащи флешку и перезагрузись.
 
@@ -118,16 +119,16 @@ if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
 
 ## 1. Download the image
 
-Choose the Windows downloader on the [stable release page](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4) or get all **R4b** parts of one image. Lite has four parts and Offline has seven. Get that image’s `.sha256` and `.sig` files too. Lite needs a connection. Offline installs Xfce and Firefox without one.
+Download a full ISO or the [Windows downloader](https://furros.xyz/download.html?lang=en). Choose Arch Lite for an online installation or Arch Offline to install Xfce and Firefox without an internet connection.
 
-These examples cover the stable Arch R4b images. [Preview 4.5](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.5) also includes Ubuntu. See [the 4.6 candidate guide](docs/4.6.md) for the next preview. Keep parts from different releases separate.
+The [GitHub release](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.7) provides split images. Get `.iso.part1` through `.iso.part4` for Lite or `.iso.part1` through `.iso.part8` for Offline. Also get the matching `.iso.sha256` and `.iso.sig`. Do not mix parts from different images.
 
-Use a fresh folder for each build. For a complete ISO from the website skip joining and verify the checksum and signature. On Linux choose one image assignment. Obtain the public ISO key from the team, confirm its full fingerprint independently and save the verified GPG keyring as furros-iso-signing.gpg. Stop on any error.
+Use a fresh folder for each build. For a complete ISO from the website skip joining and verify the checksum and signature. On Linux choose one image assignment. Download the [public ISO key](https://furros.xyz/downloads/releases/v1.0-beta.4.7/furros-iso-signing.gpg), confirm its full fingerprint independently and save the verified GPG keyring as furros-iso-signing.gpg. Stop on any error.
 
 ~~~bash
-image=furros-1.0-beta.4.3.2.1-r4b-x86_64.iso       # Lite
-# image=furros-offline-1.0-beta.4.3.2.1-r4b-x86_64.iso
-(set -C; cat "$image".r4b.part[1-9] > "$image") &&
+image=furros-1.0-beta.4.7-x86_64.iso       # Lite
+# image=furros-offline-1.0-beta.4.7-x86_64.iso
+(set -C; cat "$image".part[1-9] > "$image") &&
   sha256sum -c "$image.sha256" &&
   gpgv --keyring "$PWD/furros-iso-signing.gpg" "$image.sig" "$image"
 ~~~
@@ -136,13 +137,13 @@ image=furros-1.0-beta.4.3.2.1-r4b-x86_64.iso       # Lite
 - Windows (PowerShell). Install GnuPG and make sure `gpgv` is available. If you have a complete ISO, run only the last five commands starting with `$expected`.
 
 ~~~powershell
-$image = 'furros-1.0-beta.4.3.2.1-r4b-x86_64.iso'
-# $image = 'furros-offline-1.0-beta.4.3.2.1-r4b-x86_64.iso'
-$count = if ($image -like 'furros-offline-*') { 7 } else { 4 }
+$image = 'furros-1.0-beta.4.7-x86_64.iso'
+# $image = 'furros-offline-1.0-beta.4.7-x86_64.iso'
+$count = if ($image -like 'furros-offline-*') { 8 } else { 4 }
 $output = [IO.File]::Open((Join-Path $PWD $image), 'CreateNew', 'Write')
 try {
     foreach ($n in 1..$count) {
-        $part = [IO.File]::OpenRead((Join-Path $PWD "$image.r4b.part$n"))
+        $part = [IO.File]::OpenRead((Join-Path $PWD "$image.part$n"))
         try { $part.CopyTo($output) } finally { $part.Dispose() }
     }
 } finally { $output.Dispose() }
@@ -178,13 +179,14 @@ On the live desktop open **«Install FurrOS»**. Lapa guides you through each st
 3. **Readiness check** — internet, boot mode, memory, disk. A red item stops the install, a yellow one only warns. No internet? Connect with the network icon in the screen corner.
 4. **Region** — time zone and keyboard layouts.
 5. **Disk** — **«Whole disk»** (everything on it is erased), **«Next to Windows»** or **«Your own partitions»**: you partition the disk yourself (the «Open the partition manager» button) and pick a partition for FurrOS and an existing EFI partition — handy next to Arch or another Linux. Here you also choose Btrfs (recommended: system snapshots and rollback), encryption and swap.
+   For a manual encrypted Arch 4.7 installation, use a separate Linux partition of at least 2 GiB for `/boot`. Keep the existing Windows EFI partition separate.
 6. **Desktop** — if unsure, take **KDE Plasma**. Xfce, MATE and Deepin are still marked «Experimental».
-7. **Apps** — a browser, app bundles and the kernel. The standard kernel suits everyone; pick Zen or LTS and the standard Arch kernel remains available as a fallback.
+7. **Kernel & apps** — pick the default kernel, a browser and any app bundles. New Arch Lite and Offline installations include Linux, Zen, LTS and CachyOS. Check the default on the summary screen. You can start any of the others from the boot menu.
 8. **Look** — wallpapers (animated ones too) and small things like opening Lapa's School at first login.
 9. **Account** — your name, a Latin-letters user name and a password. You need the password to log in and for `sudo`, don't forget it.
 10. **Summary** — check everything, especially the disk, and press **«Install»**. There's no way back after that.
 
-If you have no internet connection, select **«Install without internet (Xfce)»** on the Desktop page. The image includes Xfce, Firefox and the standard Arch kernel. You can add optional apps and vendor drivers after first boot.
+If you have no internet connection, boot the Offline image and select **Install without internet (Xfce)** on the Desktop page. All four kernels are available. You can add optional apps and vendor drivers after first boot.
 
 Online installation downloads and verifies the base packages before partitioning. When Lapa says «Done!», remove the stick and reboot.
 

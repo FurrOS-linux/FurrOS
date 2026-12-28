@@ -6,7 +6,7 @@
 set -u
 WALL=$(readlink -f -- "${1:?usage: furros-set-wallpaper PICTURE [VIDEO]}")
 VIDEO=${2:-}
-if [[ -n $VIDEO ]]; then VIDEO=$(readlink -f -- "$VIDEO"); fi
+if [[ -n $VIDEO ]]; then VIDEO=$(readlink -f -- "$VIDEO") || exit 2; fi
 [[ -f $WALL ]] || { echo "no such picture: $WALL" >&2; exit 2; }
 [[ -z $VIDEO || -f $VIDEO ]] || { echo "no such video: $VIDEO" >&2; exit 2; }
 if [[ $WALL == *$'\n'* || $WALL == *$'\r'* || $VIDEO == *$'\n'* || $VIDEO == *$'\r'* ]]; then
@@ -27,10 +27,17 @@ esac
 q() { "$@" >/dev/null 2>&1; }
 
 conf="${XDG_CONFIG_HOME:-$HOME/.config}/furros"
-mkdir -p "$conf"
-config_tmp=$(mktemp "$conf/.wallpaper.XXXXXXXX")
+mkdir -p "$conf" || exit 1
+exec 8>"$conf/wallpaper.lock" || exit 1
+flock -w 20 8 || exit 1
+config_tmp=$(mktemp "$conf/.wallpaper.XXXXXXXX") || exit 1
 trap 'rm -f -- "$config_tmp"' EXIT
-printf 'WALLPAPER=%s\nWALLPAPER_VIDEO=%s\n' "$WALL" "$VIDEO" > "$config_tmp"
+printf 'WALLPAPER=%s\nWALLPAPER_VIDEO=%s\n' "$WALL" "$VIDEO" > "$config_tmp" || exit 1
+if [[ $desk == *xfce* ]]; then
+    # shellcheck source=/dev/null
+    source /usr/lib/furros/xfce-wallpaper.sh || exit 1
+    xfce_wallpaper select "$WALL" "$conf/wallpaper.conf" || exit 1
+fi
 mv -fT -- "$config_tmp" "$conf/wallpaper.conf" || exit 1
 
 json_string() { python3 -c 'import json, sys; print(json.dumps(sys.argv[1], ensure_ascii=False))' "$1"; }
@@ -60,17 +67,17 @@ case "$desk" in
     gnome_like org.gnome.desktop.background
     q gsettings set org.gnome.desktop.screensaver picture-uri "file://$WALL"
     ;;
-*cinnamon*) gnome_like org.cinnamon.desktop.background ;;
+*cinnamon*)
+    gnome_like org.cinnamon.desktop.background
+    if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
+        furros-wallpaper --apply "$VIDEO" || exit 1
+    fi
+    ;;
 *mate*)
     q gsettings set org.mate.background picture-filename "$WALL"
     q gsettings set org.mate.background picture-options zoom
     ;;
-*xfce*)
-    for p in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'last-image$'); do
-        q xfconf-query -c xfce4-desktop -p "$p" -s "$WALL"
-    done
-    q xfdesktop --reload
-    ;;
+*xfce*) ;;
 *lxqt*) q pcmanfm-qt --set-wallpaper "$WALL" --wallpaper-mode stretch ;;
 *deepin* | *dde*)
     q busctl --user call org.deepin.dde.Appearance1 /org/deepin/dde/Appearance1 \
@@ -79,30 +86,23 @@ case "$desk" in
 *cosmic*)
     # Support both shared and per-theme COSMIC backgrounds.
     for suffix in "" .Dark .Light; do
-        bg="$HOME/.config/cosmic/com.system76.CosmicBackground$suffix/v1"
-        mkdir -p "$bg"
-        printf '(output: "all", source: Path(%s), filter_by_theme: true, rotation_frequency: 300, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)\n' "$(json_string "$WALL")" > "$bg/all"
-        echo true > "$bg/same-on-all"
+        bg="${XDG_CONFIG_HOME:-$HOME/.config}/cosmic/com.system76.CosmicBackground$suffix/v1"
+        mkdir -p -- "$bg" || exit 1
+        config_tmp=$(mktemp "$bg/.all.XXXXXXXX") || exit 1
+        printf '(output: "all", source: Path(%s), filter_by_theme: true, rotation_frequency: 300, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)\n' "$(json_string "$WALL")" > "$config_tmp" || exit 1
+        mv -fT -- "$config_tmp" "$bg/all" || exit 1
+        config_tmp=$(mktemp "$bg/.same.XXXXXXXX") || exit 1
+        echo true > "$config_tmp" || exit 1
+        mv -fT -- "$config_tmp" "$bg/same-on-all" || exit 1
     done
-    # the video plays on top of that picture via mpvpaper (furros-wallpaper; it also starts at login through
-    # /etc/xdg/autostart/furros-wallpaper-cosmic.desktop). A still picture: stop the old video
-    q pkill -x furros-wallpaper
-    q pkill -x mpvpaper
-    [[ -n $VIDEO ]] && setsid -f furros-wallpaper >/dev/null 2>&1
+    furros-wallpaper --apply "$VIDEO" || exit 1
     ;;
 *hyprland* | *sway* | *niri*)
-    # furros-wallpaper reads ~/.config/furros/wallpaper.conf: restart it detached from this process
-    q pkill -x furros-wallpaper
-    q pkill -x swaybg
-    q pkill -x mpvpaper
-    setsid -f furros-wallpaper >/dev/null 2>&1
+    furros-wallpaper --apply "$VIDEO" || exit 1
     ;;
 *qtile* | *i3* | *bspwm* | *awesome*)
-    # the X11 tiling desktops: furros-wallpaper puts the picture on with feh and plays the video with xwinwrap + mpv
     [[ $desk == *qtile* ]] && q qtile cmd-obj -o screen -f set_wallpaper -a "$WALL" fill
-    q pkill -x furros-wallpaper
-    q pkill -x xwinwrap
-    setsid -f furros-wallpaper >/dev/null 2>&1
+    furros-wallpaper --apply "$VIDEO" || exit 1
     ;;
 *)
     command -v feh >/dev/null && q feh --bg-fill "$WALL"

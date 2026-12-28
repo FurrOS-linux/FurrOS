@@ -14,6 +14,8 @@ use std::{env, fs, io, path::Path, process::Command};
 
 #[path = "../skin.rs"]
 mod skin;
+#[path = "control_center/tray.rs"]
+mod tray;
 use skin::*;
 #[path = "control_center/i18n.rs"]
 mod i18n;
@@ -32,6 +34,10 @@ mod community;
 mod community_art;
 #[path = "control_center/design.rs"]
 mod design;
+#[path = "control_center/desktop_cli.rs"]
+mod desktop_cli;
+#[path = "control_center/language.rs"]
+mod language;
 #[path = "control_center/navigation.rs"]
 mod navigation;
 #[path = "control_center/picker.rs"]
@@ -134,12 +140,19 @@ fn detect(os: &str) -> Base {
         Base::Unknown
     }
 }
+fn executable(path: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
 fn read(p: &str) -> String {
     fs::read_to_string(p).unwrap_or_default()
 }
 fn output(p: &str, args: &[&str]) -> String {
-    Command::new(p)
+    Command::new("/usr/bin/timeout")
+        .args(["-k", "2", "8", p])
         .args(args)
+        .env("NO_COLOR", "1")
+        .stdin(std::process::Stdio::null())
         .output()
         .ok()
         .filter(|o| o.status.success())
@@ -149,8 +162,22 @@ fn output(p: &str, args: &[&str]) -> String {
 fn base() -> Base {
     detect(&read("/etc/os-release"))
 }
+fn snapshot_boot(cmdline: &str) -> bool {
+    cmdline
+        .split_whitespace()
+        .any(|param| param == "systemd.volatile=overlay")
+}
+
+fn volatile_root() -> bool {
+    static SNAPSHOT: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| snapshot_boot(&read("/proc/cmdline")));
+    *SNAPSHOT
+}
+
 fn live() -> bool {
-    Path::new("/run/archiso").exists() || Path::new("/usr/share/furros/ubuntu-live").exists()
+    volatile_root()
+        || Path::new("/run/archiso").exists()
+        || Path::new("/usr/share/furros/ubuntu-live").exists()
 }
 fn install(base: Base, index: usize) -> Option<Vec<&'static str>> {
     let desktop = index >= catalog::items().0.len();
@@ -214,7 +241,7 @@ fn action(id: &str, b: Base) -> Option<Vec<&'static str>> {
         "firmware" => vec!["/usr/bin/fwupdmgr", "get-devices"],
         "disk-info" => vec!["/usr/bin/lsblk", "-o", "NAME,FSTYPE,SIZE,MOUNTPOINTS"],
         "power-saver" | "balanced" | "performance" => vec![
-            "/usr/bin/powerprofilesctl",
+            POWER_CTL,
             "set",
             match id {
                 "power-saver" => "power-saver",
@@ -222,6 +249,10 @@ fn action(id: &str, b: Base) -> Option<Vec<&'static str>> {
                 _ => "performance",
             },
         ],
+        "update-plan" if b == Base::Arch => vec![UPDATER, "--plan"],
+        "update-history" if b == Base::Arch => vec![UPDATER, "--history"],
+        "update-keys" if b == Base::Arch => vec![UPDATER, "--verify-keys"],
+        "driver-verify" if b == Base::Arch => vec!["/usr/local/bin/furros-drivers", "--verify"],
         "history" => vec![
             "/usr/bin/tail",
             "-n",
@@ -253,8 +284,20 @@ fn action(id: &str, b: Base) -> Option<Vec<&'static str>> {
             "FurrOS Control Center",
         ],
         "snapshots" => vec!["/usr/bin/sudo", "/usr/bin/snapper", "-c", "root", "list"],
-        "boot" => vec!["/usr/bin/sudo", "/usr/bin/furrboot-update"],
-        "boot-check" => vec!["/usr/bin/sudo", "/usr/bin/furrboot-update", "--dry-run"],
+        "boot" => vec![
+            "/usr/bin/sudo",
+            "/usr/bin/furrboot-update",
+            "--require-installed",
+        ],
+        "boot-check" => vec![
+            "/usr/bin/sudo",
+            "/usr/bin/furrboot-update",
+            "--require-installed",
+            "--dry-run",
+        ],
+        "session-memory" => vec!["/usr/local/bin/furros-session-report", "memory"],
+        "session-previous" => vec!["/usr/local/bin/furros-session-report", "previous"],
+        "session-catalog" => vec!["/usr/local/bin/furros-session-report", "catalog"],
         "diagnose" => vec![
             "/usr/bin/journalctl",
             "-b",
@@ -439,18 +482,112 @@ fn section(q: &str) -> Option<usize> {
         })
     })
 }
+type Summary = (String, Vec<(&'static str, String)>);
+type InventoryResult = (catalog::Inventory, Vec<String>, Vec<String>);
+
+struct Probe<T> {
+    pending: Option<std::sync::mpsc::Receiver<T>>,
+    repeat: Option<fn() -> T>,
+}
+impl<T: Send + 'static> Probe<T> {
+    fn new() -> Self {
+        Self {
+            pending: None,
+            repeat: None,
+        }
+    }
+    fn start(&mut self, work: fn() -> T) {
+        if self.pending.is_some() {
+            self.repeat = Some(work);
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.pending = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(work());
+        });
+    }
+    fn poll(&mut self, ctx: &egui::Context) -> Option<T> {
+        let result = self.pending.as_ref()?.try_recv();
+        if matches!(result, Err(std::sync::mpsc::TryRecvError::Empty)) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            return None;
+        }
+        self.pending = None;
+        if let Some(work) = self.repeat.take() {
+            self.start(work);
+            ctx.request_repaint();
+            return None;
+        }
+        result.ok()
+    }
+}
+
+#[derive(Default)]
+struct Power {
+    current: String,
+    profiles: Vec<String>,
+}
+const POWER_CTL: &str = "/usr/bin/powerprofilesctl";
+impl Power {
+    fn parse(list: &str, current: String) -> Self {
+        let profiles = list
+            .lines()
+            .filter_map(|line| {
+                let id = line
+                    .trim()
+                    .trim_start_matches('*')
+                    .trim()
+                    .strip_suffix(':')?;
+                matches!(id, "power-saver" | "balanced" | "performance").then(|| id.to_owned())
+            })
+            .collect();
+        Self { profiles, current }
+    }
+    fn load() -> Self {
+        Self::parse(&output(POWER_CTL, &["list"]), output(POWER_CTL, &["get"]))
+    }
+    fn confirm(requested: &str, actual: &str) -> io::Result<()> {
+        if actual == requested {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "{} {requested} · {}",
+                tr("Не удалось подтвердить профиль питания"),
+                if actual.is_empty() {
+                    tr("Недоступно")
+                } else {
+                    actual
+                }
+            )))
+        }
+    }
+    fn supports(&self, id: &str) -> bool {
+        !self.current.is_empty() && self.profiles.iter().any(|mode| mode == id)
+    }
+}
+
 struct Center {
+    language_job: Probe<language::Languages>,
+    languages: language::Languages,
+    summary_job: Probe<Summary>,
+    firmware_job: Probe<firmware::Settings>,
+    boot_loaded: bool,
+    power_job: Probe<Power>,
+    power_checked: Option<std::time::Instant>,
+    inventory_dirty: bool,
     community: community::Panel,
     personal: personal::Panel,
     pets: pets::Panel,
     startup_window: skin::StartupWindow,
     updates: Check,
+    reminders: updates::Reminders,
     report: reports::Panel,
     page: usize,
     query: String,
     note: String,
     installed: Option<catalog::Inventory>,
-    inventory: Option<std::sync::mpsc::Receiver<catalog::Inventory>>,
+    inventory: Option<std::sync::mpsc::Receiver<InventoryResult>>,
     focused: bool,
     only_installed: bool,
     boot_state: firmware::Settings,
@@ -459,7 +596,7 @@ struct Center {
     transaction: transaction::Panel,
     desktop_tab: usize,
     version: String,
-    power: String,
+    power: Power,
     boot_entry: usize,
     timeout: usize,
     theme: usize,
@@ -476,6 +613,7 @@ impl Center {
             pets: Default::default(),
             startup_window: Default::default(),
             updates: Check::Idle,
+            reminders: Default::default(),
             report: reports::Panel::default(),
             page: 0,
             query: String::new(),
@@ -490,7 +628,15 @@ impl Center {
             transaction: Default::default(),
             desktop_tab: 0,
             version: String::new(),
-            power: String::new(),
+            power: Power::default(),
+            language_job: Probe::new(),
+            languages: Default::default(),
+            summary_job: Probe::new(),
+            firmware_job: Probe::new(),
+            boot_loaded: false,
+            power_job: Probe::new(),
+            power_checked: None,
+            inventory_dirty: false,
             boot_entry: 0,
             timeout: 0,
             theme: 0,
@@ -503,10 +649,11 @@ impl Center {
         c
     }
     fn refresh(&mut self) {
-        self.community.tray = env::var_os("XDG_RUNTIME_DIR")
-            .map(|dir| Path::new(&dir).join("furros-lapa-ready"))
-            .filter(|p| p.exists());
-        self.version = read("/usr/share/furros/build-version").trim().to_owned();
+        self.language_job.start(language::Languages::load);
+        self.summary_job.start(Self::summary);
+    }
+    fn summary() -> Summary {
+        let build = read("/usr/share/furros/build-version").trim().to_owned();
         let os = read("/etc/os-release");
         let field = |key: &str| {
             os.lines()
@@ -530,7 +677,7 @@ impl Center {
         } else {
             String::new()
         };
-        self.info = vec![
+        let info = vec![
             (tr("Версия"), version),
             (tr("Загрузчик"), loader),
             (tr("Видеокарта"),output("/usr/bin/python3",&["-I","-B","-c","import sys; sys.path.insert(0,'/usr/lib/furros/drivers'); from furros_hw import gpus; print(', '.join(g['name'] for g in gpus()))"])),
@@ -571,23 +718,25 @@ impl Center {
                 root_space(&output("/usr/bin/df", &["-B1", "--output=avail,size", "/"])),
             ),
         ];
+        (build, info)
     }
     fn refresh_inventory(&mut self) {
         if self.inventory.is_some() {
+            self.inventory_dirty = true;
             return;
         }
+        self.inventory_dirty = false;
         let base = self.base;
-        self.sessions = sessions();
-        self.ready_desktops = catalog::items()
-            .1
-            .iter()
-            .filter(|item| personal::verified(&item.id, base).is_ok())
-            .map(|item| item.id.clone())
-            .collect();
         let (sender, receiver) = std::sync::mpsc::channel();
         self.inventory = Some(receiver);
         std::thread::spawn(move || {
-            let _ = sender.send(catalog::installed(base));
+            let ready = catalog::items()
+                .1
+                .iter()
+                .filter(|item| personal::verified(&item.id, base).is_ok())
+                .map(|item| item.id.clone())
+                .collect();
+            let _ = sender.send((catalog::installed(base), sessions(), ready));
         });
     }
     fn result(&mut self, r: io::Result<()>) {
@@ -615,17 +764,37 @@ impl Center {
         }
         if let Some(cmd) = action(id, self.base) {
             let report = reports::available(id);
-            let supported = if id.starts_with("default-") || id.starts_with("timeout-") {
+            let supported = if matches!(id, "power-saver" | "balanced" | "performance") {
+                self.power.supports(id) && self.power.current != id
+            } else if id.starts_with("default-") || id.starts_with("timeout-") {
                 !self.boot_state.entries.is_empty()
             } else {
                 firmware::check(id).is_ok()
             };
-            let enabled = (report || !self.live)
+            let ready = match cmd.as_slice() {
+                ["/usr/bin/sudo", helper, ..] => {
+                    self.base != Base::Unknown
+                        && executable("/usr/bin/pkexec")
+                        && executable(helper)
+                }
+                [program, ..] => executable(program),
+                _ => false,
+            };
+            let enabled = (id != "queue" || !self.transaction.queue_pending())
+                && (report || !self.live)
                 && (report || !self.transaction.busy())
                 && !(report && self.report.busy())
                 && supported
-                && Path::new(cmd[usize::from(cmd[0] == "/usr/bin/sudo")]).is_file()
-                && Path::new(cmd[0]).is_file();
+                && ready;
+            let unavailable = if self.live && !report {
+                tr("Изменения недоступны в Live и во временном снимке.")
+            } else if !ready {
+                tr("Инструмент недоступен в этой системе")
+            } else if !supported && firmware::action(id).is_some() {
+                tr("Действие недоступно для текущей системы или меню загрузки")
+            } else {
+                tr("Недоступно")
+            };
             if ui
                 .add_enabled(
                     enabled,
@@ -639,6 +808,7 @@ impl Center {
                     ),
                 )
                 .on_hover_text(cmd.join(" "))
+                .on_disabled_hover_text(unavailable)
                 .clicked()
             {
                 if report {
@@ -791,16 +961,7 @@ impl Center {
                         ui.label(tr("Проверяю пакеты…"));
                     });
                 }
-                Check::Ready(0) => {
-                    ui.colored_label(AQUA, tr("Доступных обновлений в списке пакетов нет."));
-                }
-                Check::Ready(n) => {
-                    ui.label(
-                        RichText::new(format!("{} · {n}", tr("Доступно обновлений")))
-                            .font(bold(20.))
-                            .color(AQUA),
-                    );
-                }
+                Check::Ready(report) => report.show(ui),
                 Check::Failed(e) => {
                     ui.colored_label(BAD, tr("Проверка не удалась"));
                     ui.label(e);
@@ -828,15 +989,30 @@ impl Center {
                     ui.ctx().request_repaint();
                 }
             });
-            ui.colored_label(DIM, if self.base == Base::Ubuntu {
-                tr("Проверка использует текущие списки APT. При запуске обновления APT скачает свежие списки.")
+            if enabled && self.base == Base::Arch && updates::separate_sources() {
+                ui.separator();
+                self.reminders.show(ui, &mut self.transaction, checking);
             } else {
-                tr("Счётчик учитывает пакеты pacman. При обновлении также проверяются установленные yay и Flatpak.")
-            });
+                let info = if self.base == Base::Ubuntu {
+                    tr("Проверка использует текущие списки APT. При запуске обновления APT скачает свежие списки.")
+                } else {
+                    tr("Счётчик учитывает пакеты pacman. При обновлении также проверяются установленные yay и Flatpak.")
+                };
+                ui.colored_label(DIM, info);
+            }
         });
         card(ui, |ui| {
             ui.label(RichText::new(tr("История и восстановление")).font(bold(18.)));
             ui.horizontal_wrapped(|ui| {
+                if self.base == Base::Arch && !self.live {
+                    self.task(ui, tr("План обновления"), "update-plan");
+                    self.task(ui, tr("История обновлений"), "update-history");
+                    if Path::new("/usr/lib/furros/update-center/update_keys.py").is_file() {
+                        ui.add_enabled_ui(!checking && !self.transaction.busy(), |ui| {
+                            self.task(ui, tr("Проверить ключи пакетов"), "update-keys");
+                        });
+                    }
+                }
                 self.task(ui, tr("История пакетов"), "history");
                 self.gui(ui, tr("Откат Btrfs"), &["/usr/bin/btrfs-assistant"]);
                 self.task(ui, tr("Снимки Snapper"), "snapshots");
@@ -920,7 +1096,7 @@ impl Center {
             0 => {
                 if !self.community.visited && !self.live && !cfg!(test) {
                     self.community.visited = true;
-                    let _=Command::new("/usr/bin/python3").args(["-I","-B","-c","import sys; sys.path.insert(0,'/usr/lib/furros/academy'); import furros_achievements as a; a.unlock('about')"]).spawn();
+                    let _ = launch("/usr/bin/python3", &["-I", "-B", "-c", "import sys; sys.path.insert(0,'/usr/lib/furros/academy'); import furros_achievements as a; a.unlock('about')"]);
                 }
                 let old = self.community.tab;
                 design::tabs(
@@ -940,6 +1116,12 @@ impl Center {
                     return;
                 }
                 self.welcome(ui);
+                if self.language_job.pending.is_none() {
+                    self.languages.show(ui, &mut self.transaction);
+                }
+                if self.summary_job.pending.is_some() {
+                    ui.spinner();
+                }
                 card(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.;
                     for (i, (label, value)) in self.info.iter().enumerate() {
@@ -971,7 +1153,13 @@ impl Center {
                         self.note.clear();
                         self.refresh();
                     }
-                    if ui.button(tr("Скопировать сведения")).clicked() {
+                    if ui
+                        .add_enabled(
+                            !self.info.is_empty(),
+                            egui::Button::new(tr("Скопировать сведения")),
+                        )
+                        .clicked()
+                    {
                         ui.ctx().copy_text(self.system_summary());
                         self.note = tr("Сведения о системе скопированы.").into();
                     }
@@ -988,6 +1176,10 @@ impl Center {
                 card(ui, |ui| {
                     design::title(ui, tr("Драйверы"), 20.);
                     self.task(ui, tr("Найти совместимые драйверы"), "drivers");
+                    self.task(ui, tr("Проверить модули ядра"), "driver-verify");
+                    ui.colored_label(DIM, tr(
+                        "Установка может заменить драйверы и пересобрать модули ядра. Сохрани работу перед перезагрузкой.",
+                    ));
                     self.task(
                         ui,
                         tr("Установить рекомендованные драйверы"),
@@ -1102,6 +1294,10 @@ impl Center {
                 }
             }
             5 => {
+                if self.firmware_job.pending.is_some() {
+                    ui.spinner();
+                    return;
+                }
                 card(ui, |ui| self.boot_settings(ui));
                 self.boot_themes(ui);
             }
@@ -1111,14 +1307,14 @@ impl Center {
                     ui.label(format!(
                         "{} · {}",
                         tr("Текущий профиль"),
-                        if self.power.is_empty() {
+                        if self.power.current.is_empty() {
                             "—"
                         } else {
-                            &self.power
+                            &self.power.current
                         }
                     ));
                     if ui.button(tr("Проверить профиль")).clicked() {
-                        self.power = output("/usr/bin/powerprofilesctl", &["get"]);
+                        self.power_job.start(Power::load);
                     }
                     ui.horizontal_wrapped(|ui| {
                         for (label, mode) in [
@@ -1155,10 +1351,18 @@ impl Center {
                 card(ui, |ui| {
                     design::title(ui, tr("Диагностика"), 20.);
                     self.task(ui, tr("Ошибки текущей загрузки"), "diagnose");
+                    if self.base == Base::Arch {
+                        self.task(ui, tr("События прошлой загрузки"), "session-previous");
+                        self.task(ui, tr("Память и подкачка"), "session-memory");
+                        self.task(ui, tr("Проверить ярлыки приложений"), "session-catalog");
+                    }
                     self.task(ui, tr("Диски и точки монтирования"), "disk-info");
                 });
                 card(ui, |ui| {
                     design::title(ui, "FurrBoot", 20.);
+                    ui.colored_label(DIM, tr(
+                        "Проверка покажет план без записи на диск. Пересборка обновит меню ядер и снимков.",
+                    ));
                     self.task(ui, tr("Проверить меню FurrBoot"), "boot-check");
                     self.task(ui, tr("Пересобрать меню FurrBoot"), "boot");
                     self.task(
@@ -1182,21 +1386,52 @@ impl eframe::App for Center {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.startup_window.apply(ctx, false);
         self.personal.poll(ctx);
+        self.report.poll(ctx);
         if self.transaction.poll(ctx) {
+            if let Some(current) = self.transaction.power_result() {
+                // Commit the readback in the same frame as the result banner. A probe that
+                // started before the command must never replace it with an older profile.
+                self.power.current = current.into();
+                self.power_checked = Some(std::time::Instant::now());
+                self.power_job.start(Power::load);
+            } else {
+                self.language_job.start(language::Languages::load);
+                self.boot_loaded = false;
+                self.power_checked = None;
+                self.refresh_inventory();
+            }
+        }
+        if let Some(languages) = self.language_job.poll(ctx) {
+            self.languages = languages;
+        }
+        if let Some((version, info)) = self.summary_job.poll(ctx) {
+            self.version = version;
+            self.info = info;
+        }
+        if let Some(settings) = self.firmware_job.poll(ctx) {
+            self.background.loader = settings.loader.clone();
             self.background.refresh();
-            self.boot_state = firmware::Settings::load();
+            self.boot_state = settings;
             (self.boot_entry, self.timeout, self.theme) = self.boot_state.selected();
-            self.power = output("/usr/bin/powerprofilesctl", &["get"]);
-            self.refresh_inventory();
+        }
+        if let Some(power) = self.power_job.poll(ctx) {
+            self.power = power;
+            self.power_checked = Some(std::time::Instant::now());
         }
         let focused = ctx.input(|state| state.focused);
         let regained = focused && !self.focused;
         self.focused = focused;
         if let Some(receiver) = &self.inventory {
             match receiver.try_recv() {
-                Ok(data) => {
-                    self.installed = Some(data);
+                Ok((data, sessions, ready)) => {
                     self.inventory = None;
+                    if self.inventory_dirty {
+                        self.refresh_inventory();
+                    } else {
+                        self.installed = Some(data);
+                        self.sessions = sessions;
+                        self.ready_desktops = ready;
+                    }
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.installed = Some(Default::default());
@@ -1241,17 +1476,7 @@ impl eframe::App for Center {
                     );
                     egui::ScrollArea::vertical()
                         .id_salt("section-scroll")
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 6.;
-                            for i in [0, 4, 6, 9, 3, 1, 2, 7, 5, 8] {
-                                if i == 0 || i == 3 || i == 5 {
-                                    ui.separator();
-                                }
-                                if navigation::row(ui, i, self.page == i) {
-                                    self.page = i;
-                                }
-                            }
-                        });
+                        .show(ui, |ui| navigation::sections(ui, &mut self.page));
                 });
         }
         egui::CentralPanel::default()
@@ -1264,39 +1489,40 @@ impl eframe::App for Center {
                 let pad = ((ui.available_width() - 1230.) / 2.).max(0.);
 
                 if !wide {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("FurrOS").font(bold(21.)).color(PINK));
-                        egui::ComboBox::from_id_salt("section")
-                            .width(185.)
-                            .selected_text(tr(PAGES[self.page]))
-                            .show_ui(ui, |ui| {
-                                for (i, name) in PAGES.iter().enumerate() {
-                                    ui.selectable_value(&mut self.page, i, tr(name));
-                                }
-                            });
-                    });
+                    let logo = self.personal.texture(ui, "/usr/share/furros/furros-lockup.png");
+                    navigation::header(ui, &mut self.page, logo.as_ref());
+                    ui.separator();
                 }
                 if self.page != previous {
                     self.note.clear();
-                    self.report = reports::Panel::default();
+                    self.report.hide();
                 }
                 if matches!(self.page, 3 | 4) && (regained || self.page != previous) {
                     self.refresh_inventory();
                 }
-                if self.page == 5
-                    && (regained
-                        || self.page != previous
-                        || !self.boot_state.efi && Path::new("/sys/firmware/efi/efivars").is_dir())
-                {
-                    self.background.refresh();
-                    self.boot_state = firmware::Settings::load();
-                    (self.boot_entry, self.timeout, self.theme) = self.boot_state.selected();
+                if self.page == 5 && (regained || self.page != previous || !self.boot_loaded) {
+                    self.boot_loaded = true;
+                    self.firmware_job.start(firmware::Settings::load);
+                }
+                if self.page == 7 {
+                    let interval = std::time::Duration::from_secs(10);
+                    if regained || self.page != previous || self.power_checked.is_none() ||
+                        self.power_checked.is_some_and(|last| last.elapsed() >= interval)
+                    {
+                        self.power_checked = Some(std::time::Instant::now());
+                        self.power_job.start(Power::load);
+                    }
+                    ctx.request_repaint_after(interval);
                 }
                 self.transaction.show(ui);
                 if self.live {
                     ui.colored_label(
                         WARN,
-                        tr("Live · управление пакетами доступно после установки."),
+                        if volatile_root() {
+                            tr("Временный снимок. Сохрани файлы отдельно и выбери обычный пункт FurrOS в меню загрузки.")
+                        } else {
+                            tr("Live · управление пакетами доступно после установки.")
+                        },
                     );
                 }
                 if !self.note.is_empty() {
@@ -1350,9 +1576,33 @@ impl eframe::App for Center {
             });
     }
 }
+fn wayland_display() -> Option<String> {
+    env::var("WAYLAND_DISPLAY").ok().filter(|v| !v.is_empty())
+}
+
 fn main() -> eframe::Result {
     transaction::admin::entry();
     let args: Vec<_> = env::args().collect();
+    if let Some(words) = desktop_cli::select(&args) {
+        if let Err(e) = desktop_cli::run(words) {
+            eprintln!("furros-de · {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if args.len() == 2 && args[1] == "--tray" {
+        use std::os::unix::process::CommandExt;
+        let err = Command::new("/usr/bin/python3")
+            .args([
+                "-I",
+                "-B",
+                "/usr/lib/furros/academy/furros_lapa.py",
+                "--center-tray",
+            ])
+            .exec();
+        eprintln!("Cannot start Lapa: {err}");
+        std::process::exit(1);
+    }
     if args.get(1).is_some_and(|s| s == "--companion") {
         if let Err(e) = pets::run(&args[2..]) {
             eprintln!("{e}");
@@ -1365,8 +1615,8 @@ fn main() -> eframe::Result {
     // RandR guesses DPI from panel dimensions when the X11 session has no DPI setting.
     // Avoid a double-sized UI on small Full HD laptop panels. Respect explicit overrides.
     if env::var_os("WINIT_X11_SCALE_FACTOR").is_none()
-        && env::var_os("WAYLAND_DISPLAY").is_none()
-        && env::var_os("DISPLAY").is_some()
+        && wayland_display().is_none()
+        && env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
     {
         if let Ok((conn, screen)) = x11rb::connect(None) {
             use x11rb::{
@@ -1421,6 +1671,14 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn snapshot_flag_is_a_whole_boot_parameter() {
+        assert!(snapshot_boot("rw systemd.volatile=overlay\tquiet"));
+        assert!(!snapshot_boot("note=systemd.volatile=overlay"));
+        assert!(!snapshot_boot("systemd.volatile=overlay-test"));
+        assert!(!snapshot_boot("rootflags=subvol=@ rw"));
+    }
+
     #[test]
     fn session_labels_follow_the_login_screen_without_running_commands() {
         let file = "[Desktop Entry]\nName=Plasma (Wayland)\nName[de]=Plasma-Sitzung\nExec=startplasma-wayland\n";
@@ -1526,6 +1784,42 @@ mod tests {
         ] {
             assert_eq!(section(word), Some(i));
         }
+    }
+    #[test]
+    fn superseded_probe_never_publishes_old_data() {
+        let ctx = egui::Context::default();
+        let mut probe = Probe::new();
+        let (tx, rx) = std::sync::mpsc::channel();
+        probe.pending = Some(rx);
+        probe.start(|| 2);
+        probe.start(|| 3);
+        tx.send(1).unwrap();
+        assert_eq!(probe.poll(&ctx), None);
+        assert_eq!(
+            probe
+                .pending
+                .take()
+                .unwrap()
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap(),
+            3
+        );
+    }
+    #[test]
+    fn power_change_requires_readback() {
+        assert!(Power::confirm("balanced", "balanced").is_ok());
+        assert!(Power::confirm("performance", "balanced").is_err());
+        assert!(Power::confirm("power-saver", "").is_err());
+    }
+    #[test]
+    fn power_profiles_follow_service_capabilities() {
+        let state = Power::parse(
+            "* balanced:\n  Driver: placeholder\n  power-saver:\n",
+            "balanced".into(),
+        );
+        assert!(state.supports("balanced") && state.supports("power-saver"));
+        assert!(!state.supports("performance"));
+        assert!(!Power::parse("balanced:", String::new()).supports("balanced"));
     }
     #[test]
     fn render_pages() {

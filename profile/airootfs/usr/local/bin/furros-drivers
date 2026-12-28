@@ -1,3 +1,11 @@
 #!/bin/sh
 # Check / install graphics drivers for this machine (see /usr/lib/furros/drivers/furros_hw.py)
-exec python3 /usr/lib/furros/drivers/furros_hw.py "$@"
+if [ "$1" = "--repair-x11" ]; then
+    shift
+    exec /usr/bin/python3 -I -B /usr/lib/furros/drivers/repair_x11.py "$@"
+fi
+if [ "$1" = "--display-report" ]; then
+    shift
+    exec python3 -I -B /usr/lib/furros/drivers/display_report.py "$@"
+fi
+exec python3 -I -B /usr/lib/furros/drivers/furros_hw.py "$@"

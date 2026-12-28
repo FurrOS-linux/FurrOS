@@ -20,6 +20,7 @@ window.CONTENT.pl = {
     reset: "Zacznij od nowa", resetConfirm: "Kliknij jeszcze raz, aby wymazać postęp",
   },
   keydesc: {
+    clipboardHistory: "Historia schowka (Clippy Land lub CopyQ, bez własnych skrótów)",
     copy: "Kopiuj", paste: "Wklej", undo: "Cofnij", save: "Zapisz",
     termCopy: "Kopiuj w terminalu", termPaste: "Wklej w terminalu", complete: "Dokończ polecenie lub ścieżkę (terminal)",
     tty: "Awaryjna konsola tekstowa (powrót: Ctrl+Alt+F1 lub F2)", layout: "Zmień układ klawiatury (domyślnie)",
@@ -44,7 +45,7 @@ window.CONTENT.pl = {
     noNano: "W piaskownicy nie ma edytora. W prawdziwym FurrOS spróbuj nano plik.txt (wyjście: Ctrl+X).",
     man: "man {0}: w prawdziwym systemie byłaby tu instrukcja. Wyjście z man: klawisz q.",
     bark: "Hau! Hau! 🐶", needRoot: "error: you cannot perform this operation unless you are root. (Potrzebne sudo!)",
-    upgraded: "System zaktualizowany! Wszystkie pakiety świeże ✨", installed: "Gotowe! {0} zainstalowany. Spróbuj go uruchomić.", ynHint: "🐾 pacman zapytał «Proceed with installation? [Y/n]» (po polsku: «Kontynuować instalację?»). W prawdziwym terminalu po prostu wciśnij Enter: wielkie Y znaczy, że «tak» to odpowiedź domyślna. Jeśli jest [y/N], Enter znaczy «nie».",
+    previewOnly: "Ćwiczenie. Sprawdzono tylko pakiety systemowe.", upgraded: "System zaktualizowany! Wszystkie pakiety świeże ✨", installed: "Gotowe! {0} zainstalowany. Spróbuj go uruchomić.", ynHint: "🐾 pacman zapytał «Proceed with installation? [Y/n]» (po polsku: «Kontynuować instalację?»). W prawdziwym terminalu po prostu wciśnij Enter: wielkie Y znaczy, że «tak» to odpowiedź domyślna. Jeśli jest [y/N], Enter znaczy «nie».",
     pacmanHelp: "Użyj: pacman -Ss (szukaj), sudo pacman -S (instaluj), sudo pacman -R (usuń), sudo pacman -Syu (aktualizuj)",
     yaySandbox: "yay działa jak pacman, ale także z pakietami z AUR. W piaskownicy nie ma AUR.",
     sudoPrompt: "[sudo] Wpisz dowolne słowo zamiast prawdziwego hasła:", sudoEmpty: "sudo: nie podano hasła", noExit: "Z piaskownicy nie wyjdziesz, ale możesz po prostu przewinąć dalej 😉",
@@ -266,7 +267,7 @@ window.CONTENT.pl = {
             ["Do jakiego pakietu należy plik", "<code>pacman -Qo /ścieżka/do/pliku</code>"],
           ] } },
           { cmd: "sudo pacman -S gimp", note: "Przykład: instalacja edytora grafiki GIMP." },
-          { cmd: "furros-control-center --section apps", note: "W FurrOS 4.6 sekcja Aplikacje pokazuje zainstalowane programy. Wyszukaj aplikację i sprawdź jej źródło przed instalacją." },
+          { cmd: "furros-control-center --section apps", note: "W FurrOS 4.7 sekcja Aplikacje pokazuje zainstalowane programy. Wyszukaj aplikację i sprawdź jej źródło przed instalacją." },
           { cmd: "furros-control-center --section desktops", note: "Aby wypróbować inny pulpit, zainstaluj go tutaj, wyloguj się i wybierz nową sesję na ekranie logowania. Poprzednia sesja nadal będzie dostępna." },
         ] },
         { title: "Trening", blocks: [
@@ -296,8 +297,19 @@ window.CONTENT.pl = {
         { title: "Regularne aktualizacje", blocks: [
           { p: "FurrOS to „rolling release”: nie ma wielkich wersji raz na rok, system aktualizuje się po trochu każdego dnia. Najlepszy rytm: aktualizacja <b>raz w tygodniu</b>." },
           { p: "Na bazie Arch polecenie furros-update aktualizuje system przez pacman, a następnie sprawdza AUR przez yay i aplikacje Flatpak, jeśli te narzędzia są zainstalowane." },
+          { p: "W FurrOS 4.7 na bazie Arch pakiet furros-core zawiera wspólne pliki oraz ustawienia dziennika i zarządzania pamięcią, a furros-update działa też bez środowiska graficznego. Pakiet furros-control-center zawiera Łapkę i FurrFX. Kliknij łapkę w zasobniku, aby otworzyć sekcję System." },
+          { cmd: "systemd-analyze cat-config systemd/journald.conf && journalctl --disk-usage", note: "Wyświetl ustawienia dziennika i sprawdź, ile miejsca zajmuje. Aktualizacja pakietu zachowa ustawienia w /etc/systemd." },
+          { cmd: "furros-update --plan", note: "Pokaż plan aktualizacji pakietów systemowych bez ich instalowania. Lista nie obejmuje AUR ani Flatpak." },
+          { cmd: "furros-update --sources", note: "Sprawdź pacman, AUR przez yay oraz obie instalacje Flatpak. Niedostępne źródło pozostaje niesprawdzone." },
+          { cmd: "furros-update --schedule", note: "Sprawdź częstotliwość przypomnień o pacman. Wybierz ustawienia w Centrum sterowania albo użyj --schedule=daily, --schedule=weekly lub --schedule=off. Możesz zawsze sprawdzić aktualizacje ręcznie." },
           { cmd: "furros-update" },
-          { cmd: "furros-control-center --section updates", note: "W FurrOS 4.6 możesz też otworzyć sekcję aktualizacji w centrum sterowania. Przejrzyj listę pakietów przed potwierdzeniem instalacji." },
+          { cmd: "furros-session-report login", note: "Po uruchomieniu widać tylko terminal? Sprawdź wybór w instalatorze, dostępne środowiska i stan menedżera logowania. To polecenie niczego nie zmienia." },
+          { cmd: "furros-de xfce", note: "Jeśli brakuje środowiska graficznego, uruchom polecenie jako zwykły użytkownik. Pobierze Xfce i doda brakujące pliki profilu. W Arch możesz włączyć menedżer logowania, jeśli żaden nie jest skonfigurowany. Polecenie furros-de --list pokaże listę środowisk, a furros-de --plan xfce wyświetli plan bez instalowania." },
+          { cmd: "furros-drivers --display-report", note: "Usługa logowania działa, ale nie ma ekranu logowania? Sprawdź błędy Xorg. Oznaczenie nvidia-xorg-abi wskazuje na niezgodność sterownika NVIDIA z Xorg. Porównaj wersje pakietów." },
+          { cmd: "furros-drivers --repair-x11 --check", note: "Sprawdzenie bez zmian w systemie Arch. Jeśli findmnt -no FSTYPE / pokazuje overlay, zapisz pliki w innym miejscu i uruchom zwykłą pozycję FurrOS. Dla NVIDIA 580.196.11 z Xorg 26.1.0-4 jest dostępne tymczasowe rozwiązanie. Tylko przy dokładnej zgodności pakietów wykonaj furros-drivers --repair-x11 jako zwykły użytkownik w konsoli tekstowej." },
+          { cmd: "furros-update --verify-keys", note: "Sprawdź klucze pacmana i pliki .pacnew z ustawieniami repozytoriów. Stary klucz nie jest wymagany, jeśli bieżący klucz jest zaufany." },
+          { cmd: "furros-update --history", note: "Zobacz historię aktualizacji i ostatni etap. Jeśli widzisz recovery-required, usuń przyczynę błędu i przed ponownym uruchomieniem wykonaj furros-update --verify-boot." },
+          { cmd: "furros-control-center --section updates", note: "W FurrOS 4.7 możesz też otworzyć sekcję aktualizacji w centrum sterowania. Przejrzyj listę pakietów przed potwierdzeniem instalacji." },
           { p: "Pod spodem to zwykły pacman:" },
           { cmd: "sudo pacman -Syu" },
           { ul: [
@@ -391,6 +403,7 @@ window.CONTENT.pl = {
       intro: "Motywy, ikony, czcionki i fastfetch.",
       lessons: [
         { title: "Motywy, ikony, czcionki", blocks: [
+          { cmd: "furros-control-center --section wallpapers", note: "Tapety statyczne i animowane znajdziesz w Centrum sterowania. Zakończenie gry nie anuluje ręcznej pauzy." },
           { ul: [
             "<b>KDE</b>: Ustawienia systemowe → Wygląd. „Pobierz nowe…” otwiera katalog motywów.",
             "<b>GNOME</b>: aplikacja Dostrajanie (gnome-tweaks) i <a href='https://extensions.gnome.org'>extensions.gnome.org</a>.",
@@ -411,7 +424,7 @@ window.CONTENT.pl = {
         ] },
       ],
       quiz: [
-        { q: "Gdzie zmienić tapetę w FurrOS?", a: ["W programie «Tapety FurrOS»", "W BIOS-ie", "Tylko w terminalu"], ok: 0 },
+        { q: "Gdzie zmienić tapetę w FurrOS?", a: ["W Centrum sterowania", "W BIOS-ie", "Tylko w terminalu"], ok: 0 },
         { q: "Które polecenie FurrOS aktualizuje system po psiemu?", a: ["treat", "bark", "pet"], ok: 0 },
       ],
     },

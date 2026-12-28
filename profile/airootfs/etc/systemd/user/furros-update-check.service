@@ -1,7 +1,12 @@
 [Unit]
 Description=FurrOS: remind about waiting updates
 After=graphical-session.target
+StartLimitIntervalSec=3h
+StartLimitBurst=3
 
 [Service]
 Type=oneshot
+TimeoutStartSec=4min
+Restart=on-failure
+RestartSec=20min
 ExecStart=/usr/local/bin/furros-update --notify

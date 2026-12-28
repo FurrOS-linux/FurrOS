@@ -4,7 +4,10 @@ set -euo pipefail
 export TEXTDOMAIN=furros-update
 export TEXTDOMAINDIR=/usr/share/locale
 arch_mirrorlist=/etc/pacman.d/mirrorlist
+source_helper=/usr/lib/furros/update-center/update_sources.py
 release_channel=/usr/lib/furros/update-center/release_channel.py
+# shellcheck source=src/update-center/update_safety.sh
+source /usr/lib/furros/update-center/update_safety.sh
 
 error() {
     gettext "$1" >&2
@@ -22,16 +25,42 @@ read_configuration() {
     fi
 }
 
+verify_public_key() (
+    local home primary key=/usr/share/pacman/keyrings/furros.gpg
+    [[ -s $key && -f $key && ! -L $key ]] || exit 1
+    home=$(mktemp -d) || exit 1
+    trap 'rm -rf -- "$home"' EXIT
+    primary=$(gpg --no-options --batch --quiet --homedir "$home" --with-colons --show-keys -- "$key" |
+        awk -F: '$1=="pub" {if ($2 ~ /^[erdi]$/) exit 2; pub=1}
+            pub && $1=="fpr" {print toupper($10); pub=0}') || exit 1
+    [[ -n $primary && $primary == "${1^^}" ]]
+)
+
 require_current_key() {
     local revoked=/usr/share/furros/revoked-signers trusted=/usr/share/pacman/keyrings/furros-trusted
-    if [[ -r $trusted && -s $trusted ]]; then
-        # The keyring has fingerprint:trust: records. Compare only full fingerprints.
-        if [[ ! -s $revoked ]] || ! awk -F: 'length($1) == 40 && $1 ~ /^[[:xdigit:]]+$/ {print $1}' "$trusted" |
-                grep -Fxi -f "$revoked" >/dev/null; then
-            return
-        fi
-    elif ! has_furros_repo; then
-        return
+    local fingerprints blocked match_status=0
+    if [[ ! -e $trusted && ! -L $trusted ]] && ! has_furros_repo; then return; fi
+    if ! fingerprints=$(awk -F: '
+        /^[[:space:]]*($|#)/ {next}
+        length($1)==40 && $1 ~ /^[[:xdigit:]]+$/ && NF==3 && $2 ~ /^[0-9]+$/ && $3=="" {print $1; next}
+        {exit 2}' "$trusted") || [[ -z $fingerprints ]] ||
+        ! blocked=$(awk '
+        /^[[:space:]]*($|#)/ {next}
+        length($0)==40 && $0 ~ /^[[:xdigit:]]+$/ {print; next}
+        {exit 2}' "$revoked"); then
+        error "Could not read the FurrOS signing-key configuration. Migrate from a separately trusted release before updating."
+        exit 1
+    fi
+    if ! verify_public_key "$fingerprints"; then
+        error "FurrOS public key and trusted fingerprints do not match. Migrate from a separately trusted release."
+        exit 1
+    fi
+    if [[ -z $blocked ]]; then return; fi
+    grep -Fxi -f <(printf '%s\n' "$blocked") <<< "$fingerprints" >/dev/null || match_status=$?
+    if (( match_status == 1 )); then return; fi
+    if (( match_status != 0 )); then
+        error "Could not check the revoked FurrOS signing keys."
+        exit 1
     fi
     error "A retired FurrOS signing key is still configured. Migrate from a separately trusted release before updating."
     exit 1
@@ -185,24 +214,70 @@ repair_arch_mirrors() (
     mv -fT -- "$stage" "$arch_mirrorlist"
 )
 
-center=0
+show_count() {
+    local mode=$1 count=$2
+    if [[ $mode == --check ]]; then
+        printf '%s\n' "$count"
+        return
+    fi
+    if (( count > 0 )); then
+        notify-send -a FurrOS -i furros "$(gettext "System updates are available.")" \
+            "$(gettext "Open a terminal and run furros-update.")" || return 1
+    fi
+    if [[ -f $source_helper && $EUID -ne 0 ]]; then
+        /usr/bin/python3 -I "$source_helper" record
+    fi
+}
+
+(( $# <= 1 )) || exit 2
+# Snapshot entries in FurrBoot use a writable layer that disappears at reboot.
 case ${1:-} in
+    ""|--center-full-v2|--center-system|--repair-arch-mirrors|--schedule=*|--acknowledge-interrupted)
+        if [[ -r /proc/cmdline ]] && grep -Eq '(^|[[:space:]])systemd\.volatile=overlay([[:space:]]|$)' /proc/cmdline; then
+            error "Temporary snapshot. Save files elsewhere and boot the regular FurrOS entry before updating."
+            exit 1
+        fi ;;
+esac
+center=0
+center_full=0
+case ${1:-} in
+    --center-full-v2)
+        [[ $EUID == 0 && $# == 1 && ${PKEXEC_UID:-} =~ ^[1-9][0-9]*$ ]] || exit 2
+        center=1
+        center_full=1 ;;
     --center-system)
         [[ $EUID == 0 && $# == 1 ]] || exit 2
         center=1 ;;
-    --check|--notify)
+    --history) python3 -I "$update_journal" history; exit ;;
+    --sources|--sources-json) exec /usr/bin/python3 -I "$source_helper" "$1" ;;
+    --schedule) exec /usr/bin/python3 -I "$source_helper" schedule ;;
+    --schedule=daily|--schedule=weekly|--schedule=off)
+        exec /usr/bin/python3 -I "$source_helper" "${1#*=}" ;;
+    --check|--notify|--plan|--list)
+        [[ $# == 1 ]] || exit 2
+        if [[ $1 == --notify && -f $source_helper && $EUID -ne 0 ]]; then
+            due=$(/usr/bin/python3 -I "$source_helper" due) || exit 1
+            if [[ $due == skip ]]; then exit 0; fi
+            [[ $due == check ]] || exit 1
+        fi
+        query=check
+        if [[ $1 == --plan || $1 == --list ]]; then
+            query=plan
+            printf '%s\n' 'System packages only. Run furros-update --sources for AUR and Flatpak.'
+        fi
         read_configuration
         require_current_key
         require_repo_signatures
         if has_furros_repo && [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]]; then
-            if count=$(/usr/bin/python3 -I "$release_channel" arch check); then
-                if [[ ${1:-} == --check ]]; then
-                    printf '%s\n' "$count"
-                elif (( count > 0 )); then
-                    notify-send -a FurrOS -i furros "$(gettext "System updates are available.")" \
-                        "$(gettext "Open a terminal and run furros-update.")"
-                fi
+            if count=$(/usr/bin/python3 -I "$release_channel" arch "$query"); then
+                if [[ $query == plan ]]; then printf '%s\n' "$count"; exit 0; fi
+                show_count "$1" "$count"
                 exit 0
+            else
+                channel_status=$?
+                # Only a user-managed source or an unchanged verified channel
+                # can delegate the count to the installed checkupdates.
+                if (( channel_status != 3 )); then exit "$channel_status"; fi
             fi
         fi
         status=0
@@ -216,21 +291,42 @@ case ${1:-} in
             error "Could not check pacman updates."
             exit "$status"
         fi
-        if [[ ${1:-} == --check ]]; then
-            if [[ -z $updates ]]; then printf "0\n"; else printf "%s\n" "$updates" | wc -l; fi
-        elif [[ -n $updates ]]; then
-            notify-send -a FurrOS -i furros "$(gettext "System updates are available.")" \
-                "$(gettext "Open a terminal and run furros-update.")"
+        if [[ $query == plan ]]; then
+            printf '%s\n' "${updates:-No pending pacman updates.}"
+        else
+            count=0
+            if [[ -n $updates ]]; then count=$(printf '%s\n' "$updates" | wc -l); fi
+            show_count "$1" "$count"
         fi
         exit 0 ;;
     -h|--help)
-        printf "%s\n" "furros-update [--check | --notify | --help]"
+        printf "%s\n" "furros-update [--check | --plan | --list | --sources | --schedule[=daily|weekly|off] | --status | --history | --verify-keys | --verify-boot | --acknowledge-interrupted | --notify | --help]"
+        printf '%s\n' '--sources checks pacman, yay and both Flatpak installations separately.' \
+            '--verify-keys checks local pacman signing trust and reports pending repository configuration files.' \
+            '--schedule controls pacman reminders for this user. Manual checks always run.'
         gettext -- "--check counts pacman updates only. A full update also runs yay and Flatpak when installed."
         printf "\n"
         exit 0 ;;
     --repair-arch-mirrors) repair_arch_mirrors; exit ;;
-    "") ;;
-    *) printf "%s\n" "furros-update [--check | --notify | --help]" >&2; exit 2 ;;
+    --status) update_status; exit ;;
+    --verify-keys)
+        read_configuration
+        require_current_key
+        require_repo_signatures
+        exec /usr/bin/python3 -I /usr/lib/furros/update-center/update_keys.py ;;
+    --verify-boot|--acknowledge-interrupted)
+        [[ $# == 1 ]] || exit 2
+        update_acquire
+        [[ ! -e /var/lib/pacman/db.lck ]] || { error "Wait for pacman to finish."; exit 1; }
+        pacman -Dk
+        require_boot_mounts
+        update_postflight arch "" "" verify || { error "Boot verification failed. Check the update journal before rebooting."; exit 1; }
+        if [[ $1 == --acknowledge-interrupted ]]; then
+            update_root python3 -I "$update_journal" acknowledge
+        fi
+        exit 0 ;;
+    "") (( $# == 0 )) || exit 2 ;;
+    *) printf "%s\n" "furros-update [--check | --plan | --list | --sources | --schedule[=daily|weekly|off] | --status | --history | --verify-keys | --verify-boot | --acknowledge-interrupted | --notify | --help]" >&2; exit 2 ;;
 esac
 
 if [[ -d /run/archiso ]]; then
@@ -238,12 +334,18 @@ if [[ -d /run/archiso ]]; then
     exit 1
 fi
 
+update_start arch
+update_stage preparation
 read_configuration
 require_current_key
 require_repo_signatures
 require_boot_mounts
+update_space
+kernel_before=$(update_kernel_state arch)
+[[ -n $kernel_before ]] || { error "No installed kernel found. Check pacman and /usr/lib/modules."; exit 1; }
+boot_tools_before=$(update_boot_tools_state arch)
 
-if ! has_furros_repo && pacman -Qq furros-branding >/dev/null 2>&1; then
+if ! has_furros_repo && { pacman -Qq furros-core >/dev/null 2>&1 || pacman -Qq furros-branding >/dev/null 2>&1; }; then
     error "No FurrOS repository is configured. This run can only update packages from other configured repositories."
 fi
 
@@ -255,6 +357,7 @@ if has_furros_repo && pacman -Qq furros-wallpapers >/dev/null 2>&1; then
     players=()
     case ${desk,,} in
         *kde*|*plasma*) players=(furros/plasma6-wallpapers-smart-video-wallpaper-reborn) ;;
+        *cinnamon*) if [[ ${XDG_SESSION_TYPE:-} == wayland ]]; then players=(furros/mpvpaper); fi ;;
         hyprland*|sway*|niri*|cosmic*) players=(furros/mpvpaper) ;;
         i3*|bspwm*|awesome*|qtile*)
             if [[ ${XDG_SESSION_TYPE:-} != wayland ]]; then
@@ -299,39 +402,73 @@ fi
 if has_furros_repo && [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]]; then
     channel_cmd=(/usr/bin/python3 -I "$release_channel" arch apply)
     if (( uid != 0 )); then channel_cmd=(sudo "${channel_cmd[@]}"); fi
-    "${channel_cmd[@]}" || post_failure "$?" "Could not refresh the FurrOS release channel."
+    channel_status=0
+    "${channel_cmd[@]}" <&"$update_channel_fd" || channel_status=$?
+    update_stage channel "$channel_status"
+    if (( channel_status != 0 && channel_status != 4 )); then
+        post_failure "$channel_status" "Could not refresh the FurrOS release channel. Using the current sources."
+    fi
+fi
+
+# Only this managed transaction gets the compatibility check. Manual recovery
+# with pacman -U and local IgnorePkg settings remain under the user's control.
+if pacman -Qq nvidia-580xx-utils >/dev/null 2>&1; then
+    guard=/usr/lib/furros/update-center/xorg_guard.py
+    hook_args=$(/usr/bin/python3 -I "$guard" --hook-dirs) || exit 1
+    mapfile -t xorg_hooks <<<"$hook_args"
+    repair+=("${xorg_hooks[@]}")
 fi
 
 printf "%s\n" "$(gettext "Updating system packages…")"
+update_stage pacman
+update_root rm -f -- "$update_lock/snapshot"
 system_status=0
 "${pacman_cmd[@]}" -Syu "${repair[@]}" || system_status=$?
+snapshot=unavailable
+if [[ -r $update_lock/snapshot ]]; then snapshot=$(<"$update_lock/snapshot"); fi
+update_stage snapshot "$snapshot"
 if (( system_status != 0 )); then
-    post_failure "$system_status" "System update failed. Read the pacman output before retrying."
+    error "System update failed. Read the pacman output before retrying."
+    exit "$system_status"
 fi
+update_stage boot-mounts
+require_boot_mounts
+update_postflight arch "$kernel_before" "$boot_tools_before" || { error "Boot verification failed. Check the update journal before rebooting."; exit 1; }
 
-# Refresh a pre-Control-Center tray only after a successful package transaction.
-if (( system_status == 0 )) && [[ -f /usr/lib/furros/academy/refresh_tray.py ]]; then
-    /usr/bin/python3 -I -B /usr/lib/furros/academy/refresh_tray.py || echo "FurrOS: tray refresh deferred until next login" >&2
-fi
-
-# The desktop process updates AUR packages and user Flatpaks without root.
-if (( center )); then
-    (( system_status == 0 )) || exit "$system_status"
+if (( center && !center_full )); then
     exit "$post_status"
 fi
-if (( system_status == 0 )) && command -v yay >/dev/null; then
-    if (( uid == 0 )); then
+if command -v yay >/dev/null; then
+    if (( uid == 0 && !center_full )); then
         printf '%s\n' "$(gettext "AUR updates require an ordinary user. Run yay -Sua as that user.")"
     else
         printf "%s\n" "$(gettext "Updating AUR packages…")"
-        yay -Sua || post_failure "$?" "AUR update failed. Read the yay output before retrying."
+        kernel_before=$(update_kernel_state arch)
+        boot_tools_before=$(update_boot_tools_state arch)
+        update_stage aur
+        if (( center_full )); then
+            update_center_user /usr/bin/yay -Sua --noconfirm --sudo /usr/bin/pkexec \
+                --sudoflags=--disable-internal-agent ||
+                post_failure "$?" "AUR update failed. Read the yay output before retrying."
+        else
+            yay -Sua || post_failure "$?" "AUR update failed. Read the yay output before retrying."
+        fi
+        update_stage boot-mounts
+        require_boot_mounts
+        update_postflight arch "$kernel_before" "$boot_tools_before" || { error "Boot verification failed after AUR. Check the update journal before rebooting."; exit 1; }
     fi
 fi
 if command -v flatpak >/dev/null; then
+    update_stage flatpak
     printf "%s\n" "$(gettext "Updating Flatpak applications…")"
-    flatpak_args=(update)
-    if (( uid == 0 )); then flatpak_args+=(--system); fi
-    flatpak "${flatpak_args[@]}" || post_failure "$?" "Flatpak update failed. Read the Flatpak output before retrying."
+    if (( center_full )); then
+        update_center_user /usr/bin/flatpak update --noninteractive --assumeyes ||
+            post_failure "$?" "Flatpak update failed. Read the Flatpak output before retrying."
+    else
+        flatpak_args=(update)
+        if (( uid == 0 )); then flatpak_args+=(--system); fi
+        flatpak "${flatpak_args[@]}" || post_failure "$?" "Flatpak update failed. Read the Flatpak output before retrying."
+    fi
 fi
 if command -v pacdiff >/dev/null; then
     if pacnew=$(pacdiff -o); then
@@ -342,10 +479,8 @@ if command -v pacdiff >/dev/null; then
         post_failure "$?" "Could not check for new configuration files."
     fi
 fi
-if (( system_status != 0 )); then
-    exit "$system_status"
-elif (( post_status != 0 )); then
-    error "System packages were updated. One or more later steps failed."
+if (( post_status != 0 )); then
+    error "System packages were updated. One or more update stages failed."
     exit "$post_status"
 fi
 printf "%s\n" "$(gettext "Update finished.")"

@@ -1,18 +1,37 @@
 # Пакеты FurrOS из staged airootfs
 
-У семи пакетов проекта свои `pkgver` и `pkgrel` в `packages/staged/<имя>.json`. Начальная версия каждого пакета `1.0.r202612150306-2` следует за пакетами `1.0.r202612150306-1` из RC2. Изменение одного пакета требует поднять версию только в его файле. `SOURCE_DATE_EPOCH` задаёт время сборки и не меняет номер пакета.
+В 4.7 для Arch сборщик распределяет файлы по двенадцати пакетам. Каждый путь из `files.list` должен иметь ровно одного владельца. Список владельцев, зависимостей и версий задают файлы `packages/staged/<имя>.json`. Номер пакета меняют через `pkgver` или `pkgrel`. Переменная `SOURCE_DATE_EPOCH` задаёт только время сборки.
 
 | Пакет | Содержимое |
 | --- | --- |
-| `furros-branding` | Оформление системы, обновлятор, переводы, службы и другие общие файлы. |
-| `furros-academy` | Школа Лапы, приветствие, помощник SSH и сведения о системе. |
-| `furros-drivers` | Обнаружение и установка драйверов. |
+| `furros-core` | Версия системы, общие настройки и служебные файлы. |
+| `furros-update` | Консольное обновление, проверка ключей и загрузки, журнал. Графический сеанс не нужен. |
+| `furros-control-center` | Центр управления, Лапа, FurrFX, ярлыки и запуск трея. |
+| `furros-desktop` | Метапакет стандартного рабочего стола без собственных файлов. |
+| `furros-branding` | Оформление системы и зависимости для перехода с 4.6. |
+| `furros-academy` | Школа Лапы, приветствие и помощник SSH. |
+| `furros-drivers` | Установка драйверов и проверка модулей ядра. |
+| `furros-report` | Сбор диагностических отчётов. |
 | `furros-staya` | Сведения о тех, кто поддерживает FurrOS. |
-| `furros-wallpapers` | Обои и приложение для настройки оформления. |
+| `furros-wallpapers` | Обои, превью и управление воспроизведением в сеансе. |
 | `furros-keyring` | Открытый сертификат подписи пакетов и списки доверия. |
 | `furros-mirrorlist` | Адреса репозитория. |
 
-FurrBoot сохраняет версию в `bootloader/furros/PKGBUILD`. Архивы NVIDIA, проигрыватели обоев и Deepin KWin собираются собственными процедурами. Список `python3 tools/staged_packages.py --list` выводит версии семи пакетов staged airootfs.
+В Arch пакет `furros-core` устанавливает настройки журнала и контроля памяти из `packages/core/usr/lib/systemd/`. При чистой установке и обновлении действуют одни и те же файлы. Локальные настройки хранятся в `/etc/systemd/`. Файлы с более поздним номером, включая старые `80-furros*.conf`, могут изменять значения по умолчанию. Проверьте результат после перезагрузки.
+
+```sh
+systemd-analyze cat-config systemd/journald.conf
+systemctl show "user@$(id -u).service" -p ManagedOOMMemoryPressure -p ManagedOOMMemoryPressureLimit
+systemctl --user show app.slice -p ManagedOOMMemoryPressure -p ManagedOOMMemoryPressureLimit
+systemctl --user show session.slice -p ManagedOOMPreference
+oomctl --no-pager
+```
+
+Оба менеджера задают одинаковый порог давления памяти для корневой группы пользователя из-за [systemd #43174](https://github.com/systemd/systemd/issues/43174). Приложения дополнительно наблюдаются через `app.slice`. Значение `avoid` [снижает приоритет группы при выборе жертвы](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html) и не наследуется дочерними группами. [Лимиты журнала](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html) ограничивают дальнейшее использование места без обещания немедленно освободить диск.
+
+Проверьте версии командой `python3 tools/staged_packages.py --list`. При переходе с 4.6 обновляйте все пакеты одной транзакцией. Старая версия `furros-branding` владеет файлами, которые в 4.7 переходят другим пакетам. Не применяйте глобальный `--overwrite`. Перед откатом убедитесь, что вместе с корнем будут восстановлены база pacman, ядра, initramfs и меню загрузки. Отдельно сохраните пользовательские данные и содержимое ESP.
+
+Версия FurrBoot задаётся в `bootloader/furros/PKGBUILD`. Архивы NVIDIA, проигрыватели обоев и Deepin KWin собираются отдельно.
 
 ## Подготовка airootfs
 

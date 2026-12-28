@@ -20,6 +20,7 @@ window.CONTENT.es = {
     reset: "Empezar de nuevo", resetConfirm: "Pulsa otra vez para borrar tu progreso",
   },
   keydesc: {
+    clipboardHistory: "Historial del portapapeles (Clippy Land o CopyQ, sin atajos personalizados)",
     copy: "Copiar", paste: "Pegar", undo: "Deshacer", save: "Guardar",
     termCopy: "Copiar en la terminal", termPaste: "Pegar en la terminal", complete: "Completar comando o ruta (terminal)",
     tty: "Consola de texto de emergencia (volver: Ctrl+Alt+F1 o F2)", layout: "Cambiar distribución de teclado (por defecto)",
@@ -44,7 +45,7 @@ window.CONTENT.es = {
     noNano: "En el arenero no hay editor. En el FurrOS real prueba nano archivo.txt (salir: Ctrl+X).",
     man: "man {0}: en un sistema real verías aquí el manual. Sal de man con la tecla q.",
     bark: "¡Guau! ¡Guau! 🐶", needRoot: "error: you cannot perform this operation unless you are root. (¡Necesitas sudo!)",
-    upgraded: "¡Sistema actualizado! Todos los paquetes están al día ✨", installed: "¡Listo! {0} instalado. Prueba a ejecutarlo.", ynHint: "🐾 pacman preguntó «Proceed with installation? [Y/n]» (en español: «¿Continuar con la instalación?»). En una terminal de verdad pulsa Enter sin más: la Y mayúscula significa que «sí» es la respuesta por defecto. Si pone [y/N], Enter significa «no».",
+    previewOnly: "Ejercicio. Solo se han comprobado los paquetes del sistema.", upgraded: "¡Sistema actualizado! Todos los paquetes están al día ✨", installed: "¡Listo! {0} instalado. Prueba a ejecutarlo.", ynHint: "🐾 pacman preguntó «Proceed with installation? [Y/n]» (en español: «¿Continuar con la instalación?»). En una terminal de verdad pulsa Enter sin más: la Y mayúscula significa que «sí» es la respuesta por defecto. Si pone [y/N], Enter significa «no».",
     pacmanHelp: "Usa: pacman -Ss (buscar), sudo pacman -S (instalar), sudo pacman -R (quitar), sudo pacman -Syu (actualizar)",
     yaySandbox: "yay funciona igual que pacman, pero también con paquetes de AUR. En el arenero no hay AUR.",
     sudoPrompt: "[sudo] Escribe una palabra de prueba, nunca tu contraseña:", sudoEmpty: "sudo: no se introdujo contraseña", noExit: "No puedes salir del arenero, pero puedes seguir bajando 😉",
@@ -266,7 +267,7 @@ window.CONTENT.es = {
             ["Qué paquete contiene un archivo", "<code>pacman -Qo /ruta/al/archivo</code>"],
           ] } },
           { cmd: "sudo pacman -S gimp", note: "Ejemplo: instalar el editor de imágenes GIMP." },
-          { cmd: "furros-control-center --section apps", note: "En FurrOS 4.6, el apartado Aplicaciones muestra los programas instalados. Busca una aplicación y comprueba su origen antes de instalarla." },
+          { cmd: "furros-control-center --section apps", note: "En FurrOS 4.7, el apartado Aplicaciones muestra los programas instalados. Busca una aplicación y comprueba su origen antes de instalarla." },
           { cmd: "furros-control-center --section desktops", note: "Para probar otro escritorio, instálalo aquí, cierra la sesión y elige la nueva en la pantalla de inicio de sesión. La anterior seguirá disponible." },
         ] },
         { title: "Práctica", blocks: [
@@ -296,8 +297,19 @@ window.CONTENT.es = {
         { title: "Actualizaciones regulares", blocks: [
           { p: "FurrOS es «rolling release»: no hay grandes versiones anuales, el sistema se actualiza un poco cada día. El mejor ritmo es actualizar <b>una vez por semana</b>." },
           { p: "En la edición Arch, furros-update actualiza el sistema con pacman y luego comprueba AUR mediante yay y las aplicaciones Flatpak si están instaladas esas herramientas." },
+          { p: "En FurrOS 4.7 con Arch, furros-core incluye los archivos comunes y la configuración del registro y del control de memoria. El comando furros-update funciona incluso sin escritorio. El paquete furros-control-center incluye a Lapa y FurrFX. Pulsa la huella en la bandeja para abrir Sistema." },
+          { cmd: "systemd-analyze cat-config systemd/journald.conf && journalctl --disk-usage", note: "Muestra la configuración del registro y cuánto espacio ocupa. Al actualizar el paquete se conservan los ajustes de /etc/systemd." },
+          { cmd: "furros-update --plan", note: "Consulta los paquetes del sistema que se actualizarían sin instalar nada. Esta lista no incluye AUR ni Flatpak." },
+          { cmd: "furros-update --sources", note: "Comprueba pacman, AUR mediante yay y las dos instalaciones de Flatpak. Una fuente no disponible queda sin comprobar." },
+          { cmd: "furros-update --schedule", note: "Consulta la frecuencia de los avisos de pacman. Elige en el Centro de control o usa --schedule=daily, --schedule=weekly o --schedule=off. Siempre puedes buscar actualizaciones a mano." },
           { cmd: "furros-update" },
-          { cmd: "furros-control-center --section updates", note: "En FurrOS 4.6 también puedes abrir Actualizaciones en el centro de control. Revisa la lista de paquetes antes de confirmar la instalación." },
+          { cmd: "furros-session-report login", note: "¿Solo ves la terminal al arrancar? Comprueba la selección del instalador, los escritorios disponibles y el gestor de acceso. El comando no cambia nada." },
+          { cmd: "furros-de xfce", note: "Si no tienes escritorio, ejecuta el comando con tu usuario habitual. Descargará Xfce y añadirá los archivos de perfil que falten. En Arch puedes activar el gestor de inicio de sesión si no hay ninguno configurado. Usa furros-de --list para ver los escritorios y furros-de --plan xfce para ver el plan sin instalar." },
+          { cmd: "furros-drivers --display-report", note: "Si el servicio está activo pero no aparece la pantalla de acceso, revisa los errores de Xorg. La marca nvidia-xorg-abi indica que el controlador NVIDIA y Xorg usan interfaces incompatibles. Compara las versiones de los paquetes." },
+          { cmd: "furros-drivers --repair-x11 --check", note: "Comprobación sin cambios para Arch. Si findmnt -no FSTYPE / muestra overlay, guarda los archivos en otro lugar y elige la opción normal de FurrOS al arrancar. Hay una solución temporal para NVIDIA 580.196.11 con Xorg 26.1.0-4. Solo si los paquetes coinciden exactamente, ejecuta furros-drivers --repair-x11 como usuario normal en una consola de texto." },
+          { cmd: "furros-update --verify-keys", note: "Comprueba las claves de pacman y busca ajustes de repositorios pendientes en archivos .pacnew. La clave retirada puede faltar si la actual es de confianza." },
+          { cmd: "furros-update --history", note: "Consulta las últimas actualizaciones y la etapa alcanzada. Si aparece recovery-required, corrige el problema indicado y ejecuta furros-update --verify-boot antes de reiniciar." },
+          { cmd: "furros-control-center --section updates", note: "En FurrOS 4.7 también puedes abrir Actualizaciones en el centro de control. Revisa la lista de paquetes antes de confirmar la instalación." },
           { p: "Por dentro es pacman de siempre:" },
           { cmd: "sudo pacman -Syu" },
           { ul: [
@@ -391,6 +403,7 @@ window.CONTENT.es = {
       intro: "Temas, iconos, fuentes y fastfetch.",
       lessons: [
         { title: "Temas, iconos, fuentes", blocks: [
+          { cmd: "furros-control-center --section wallpapers", note: "Elige fondos estáticos o animados en el Centro de control. Al cerrar un juego se respeta la pausa manual." },
           { ul: [
             "<b>KDE</b>: Preferencias del sistema → Apariencia. «Obtener nuevos…» abre el catálogo de temas.",
             "<b>GNOME</b>: la app Retoques (gnome-tweaks) y <a href='https://extensions.gnome.org'>extensions.gnome.org</a>.",
@@ -411,7 +424,7 @@ window.CONTENT.es = {
         ] },
       ],
       quiz: [
-        { q: "¿Dónde se cambia el fondo en FurrOS?", a: ["En la app «Fondos de FurrOS»", "En la BIOS", "Solo en la terminal"], ok: 0 },
+        { q: "¿Dónde se cambia el fondo en FurrOS?", a: ["En el Centro de control", "En la BIOS", "Solo en la terminal"], ok: 0 },
         { q: "¿Qué comando de FurrOS actualiza el sistema al estilo perruno?", a: ["treat", "bark", "pet"], ok: 0 },
       ],
     },

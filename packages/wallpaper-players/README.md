@@ -1,6 +1,6 @@
 # Проигрыватели живых обоев
 
-Рецепты собирают `mpvpaper` для Hyprland, Sway, Niri и COSMIC, `xwinwrap-git` для X11 и Smart Video Wallpaper Reborn для KDE Plasma. Загружаются архивы исходников по полному SHA коммита, а `makepkg` проверяет SHA-256 каждого архива. Ревизия пакетов `pkgrel=2` обновляет прежние сборки с той же версией.
+Рецепты собирают `mpvpaper` для Hyprland, Sway, Niri и COSMIC, `xwinwrap-git` для X11 и Smart Video Wallpaper Reborn для KDE Plasma. Загружаются архивы исходников по полному SHA коммита, а `makepkg` проверяет SHA-256 каждого архива. Ревизия пакетов `pkgrel=3` обновляет прежние сборки с той же версией.
 
 | Пакет | Исходники |
 |---|---|

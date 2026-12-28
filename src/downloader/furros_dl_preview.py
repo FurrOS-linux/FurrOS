@@ -1,4 +1,4 @@
-"""Resolve the pinned R4b and preview ISO assets from GitHub Releases."""
+"""Resolve pinned ISO assets from the published GitHub release."""
 import json
 import re
 import urllib.error
@@ -20,6 +20,8 @@ R4_LITE_SHA256 = "7ed94e02d4dedc3606e3ae39fe07ef763f790ec19bd9d2f835081ff107455f
 # is rate-limited. Never infer a different build from a similar filename.
 PART_BYTES = 700 * 1024**2
 PREVIEW_PARTS = {}
+ARCH_PREVIEW_VERSION = "1.0-beta.4.7"
+ARCH_PREVIEW_PARTS = {}
 R4_PARTS = {
     f"furros-{R4_VERSION}-x86_64.iso": (2445475840, (
         "ca58788a74b8f6f5c309b8f13a28272cf06a530b6bfbf18ec22025635277978c",
@@ -45,10 +47,25 @@ def preview_tag(version):
     return "v" + version + ("-r4" if version == R4_VERSION else "")
 
 
+def is_promoted(version):
+    return preview_tag(version) == core.PROMOTED_TAG
+
+
+def bundled_channels():
+    # Keep the selected release fixed when a local manifest is missing or incomplete.
+    return {"stable": ARCH_PREVIEW_VERSION}
+
+
+def _has_arch_pair():
+    expected = {f"{prefix}-{ARCH_PREVIEW_VERSION}-x86_64.iso" for prefix in ("furros", "furros-offline")}
+    return (set(ARCH_PREVIEW_PARTS) == expected
+            and all(core.SHA256.fullmatch(core.BUNDLED_HASHES.get(name, "")) for name in expected))
+
+
 PINNED_VERSION = None
 BRANCH = "main"
 VERSION_URL = f"https://raw.githubusercontent.com/{core.REPO}/{BRANCH}/VERSION"
-VERSION_PATTERN = re.compile(r"1\.0-beta\.4\.(?:3\.2\.[1-9][0-9]{0,5}|[56])")
+VERSION_PATTERN = re.compile(r"1\.0-beta\.4\.(?:3\.2\.[1-9][0-9]{0,5}|[567])")
 
 
 def unavailable():
@@ -61,6 +78,8 @@ def _parts(version):
         return R4_PARTS
     if version == PREVIEW_VERSION:
         return PREVIEW_PARTS
+    if version == ARCH_PREVIEW_VERSION:
+        return ARCH_PREVIEW_PARTS
     return {}
 
 
@@ -85,9 +104,10 @@ def _check_pieces(version, image):
 def select_release(version, release):
     if (not VERSION_PATTERN.fullmatch(version) or not isinstance(release, dict)
             or release.get("tag_name") != preview_tag(version) or release.get("draft") is not False
-            or type(release.get("prerelease")) is not bool
-            or (version != R4_VERSION and release["prerelease"] is not True)
+            or not core.matches_channel(release["tag_name"], release.get("prerelease"))
             or not isinstance(release.get("assets"), list)):
+        raise unavailable()
+    if version == ARCH_PREVIEW_VERSION and not _has_arch_pair():
         raise unavailable()
     assets = {}
     for entry in release["assets"]:
@@ -103,10 +123,14 @@ def select_release(version, release):
             if not match:
                 continue
             name = f"{match[1]}-{version}-x86_64.iso" + match[2].replace(".r4b.part", ".part")
+        elif version == ARCH_PREVIEW_VERSION:
+            name = entry["name"]
+            if not re.fullmatch(rf"furros(?:-offline)?-{re.escape(version)}-x86_64[.]iso[.](?:sha256|part[1-9][0-9]*)", name):
+                continue
         else:
             name = entry["name"].replace(".iso.preview", ".iso", 1)
-        if name == entry["name"] and not name.endswith(".iso.sha256"):
-            continue
+            if name == entry["name"] and not name.endswith(".iso.sha256"):
+                continue
         if entry.get("state") != "uploaded" or name in assets:
             raise unavailable()
         assets[name] = dict(entry, name=name)
@@ -130,6 +154,10 @@ def select_release(version, release):
         for file in [*variant.pieces, iso+".sha256"]:
             if not isinstance(assets[file].get("browser_download_url"), str):
                 raise unavailable()
+        if version == ARCH_PREVIEW_VERSION:
+            root = f"https://github.com/{core.REPO}/releases/download/{preview_tag(version)}/"
+            if any(assets[k]["browser_download_url"] != root + k for k in [*variant.pieces, iso + ".sha256"]):
+                raise unavailable()
         _check_pieces(version, variant)
     if version in DUAL_BASE_VERSIONS:
         # RC tags have their own mirror directory but retain canonical ISO names.
@@ -137,9 +165,12 @@ def select_release(version, release):
         if build.ubuntu is None:
             raise unavailable()
         _check_pieces(version, build.ubuntu)
+    if version in DUAL_BASE_VERSIONS or version == ARCH_PREVIEW_VERSION:
         import furros_dl_live as live
         if live.PINS:
             for image in (build, build.select_variant(True), build.ubuntu):
+                if image is None:
+                    continue
                 if image.size not in live.PINS or live.PINS[image.size][1] != image.base:
                     raise unavailable()
                 image._sha = live.pinned(image.size)
@@ -159,21 +190,21 @@ def _confirmed_index(version):
         return None
     tag = preview_tag(version)
     github = f"https://github.com/{core.REPO}/releases/download/{tag}/"
-    stable = version == R4_VERSION
+    r4 = version == R4_VERSION
     assets = []
     checksums = []
     for image, (size, hashes) in catalog.items():
         ubuntu = image.startswith("furros-ubuntu-")
-        filename = image.replace("-x86_64", "-r4b-x86_64") if stable else image
-        part = ".ubuntu" if ubuntu else ".r4b" if stable else ".preview"
+        filename = image.replace("-x86_64", "-r4b-x86_64") if r4 else image
+        part = "" if version == ARCH_PREVIEW_VERSION else ".ubuntu" if ubuntu else ".r4b" if r4 else ".preview"
         for i, digest in enumerate(hashes):
             name = filename + part + f".part{i + 1}" + (f"-of-{len(hashes)}" if ubuntu else "")
             assets.append(dict(name=name, state="uploaded", browser_download_url=github + name,
                                size=min(PART_BYTES, size - i * PART_BYTES), digest="sha256:" + digest))
         name = filename + (".ubuntu.sha256" if ubuntu else ".sha256")
         assets.append(dict(name=name, state="uploaded", browser_download_url=github + name))
-        checksums.append((name, filename + ".sha256"))
-    build = select_release(version, dict(tag_name=tag, draft=False, prerelease=not stable,
+        checksums.append((name, filename, ubuntu))
+    build = select_release(version, dict(tag_name=tag, draft=False, prerelease=not (r4 or is_promoted(version)),
                                          assets=assets, bundled_index=True))
     expected = dict(build._iso_hashes)
     expected.update(core.BUNDLED_HASHES)
@@ -182,11 +213,13 @@ def _confirmed_index(version):
 
     def published(base):
         try:
-            for name, pair in zip(catalog, checksums):
-                url = base + pair[0 if base == github else 1]
-                with core._request(url, timeout=3) as stream:
-                    if stream.read(4096).split()[:1] != [expected[name].encode("ascii")]:
-                        return False
+            for name, (sidecar, filename, ubuntu) in zip(catalog, checksums):
+                if base == github:
+                    with core._request(base + sidecar, timeout=3) as stream:
+                        if stream.read(4096).split()[:1] != [expected[name].encode("ascii")]:
+                            return False
+                elif not core.mirror_checksum_matches(base + filename, expected[name], ubuntu=ubuntu, timeout=3):
+                    return False
             return True
         except core.TRANSFER_ERRORS:
             return False

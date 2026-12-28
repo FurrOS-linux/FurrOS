@@ -2,7 +2,7 @@
 
 <img src="brand/furros-logo.png" alt="FurrOS" width="120" />
 
-# FurrOS 1.0 Beta 4.6
+# FurrOS 1.0 Beta 4.7
 
 [Русский](README.md) · **English** · [Deutsch](README.de.md) · [Polski](README.pl.md) · [Español](README.es.md)
 
@@ -10,34 +10,39 @@
 
 FurrOS is a Linux distribution for x86_64 PCs. Boot the Live session to try the system, check your hardware and choose a desktop in the installer.
 
-**Current release: FurrOS 1.0 Beta 4.6.** The number 4.6 identifies a release in the FurrOS 1.0 beta series, not a separate major version called FurrOS 4.6. RC4 has been promoted to the stable beta channel and marked Latest; FurrOS 1.0 is still in beta. If you already run RC4, there is no need to reinstall.
 
-**[What’s new in FurrOS 1.0 Beta 4.6](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.6-rc4)** · [Test results](docs/4.6-checks.md)
+**Stable release of the FurrOS 1.0 beta series** · [What's new in 4.7](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.7) · [Installation and signature verification](INSTALL.md)
 
-## Downloads
+## Download FurrOS 1.0 Beta 4.7
 
-| Channel | Editions | Internet access |
-| --- | --- | --- |
-| [Latest · 1.0 Beta 4.6](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.6-rc4) | Ubuntu 26.04 LTS for a first install, or Arch Linux for users who prefer rolling updates | Ubuntu and Arch Offline can install Xfce offline. Arch Lite and additional online packages need a connection |
-| [Previous · 1.0 Beta 4.3.2.1 R4b](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3.2.1-r4) | Arch Offline or the smaller Arch Lite | Offline includes Xfce and Firefox. Lite downloads packages during installation |
+[furros.xyz](https://furros.xyz/download.html?lang=en) · [furros.ru](https://furros.ru/download.html?lang=en) · [furros.online](https://furros.online/download.html?lang=en) · [status.furros.ru](https://status.furros.ru/)
 
-[Mirror status](https://status.furros.ru/) · [Build guide](BUILD.md)
+- **[Arch Lite](https://furros.xyz/download.html?lang=en)** — choose a desktop and apps during an online install. Use a USB drive of at least 4 GB.
+- **[Arch Offline](https://furros.xyz/download.html?lang=en)** — install Xfce and Firefox without an internet connection. Use a USB drive of at least 8 GB.
 
-## Install from Windows
+New installations include Linux, Zen, LTS and CachyOS. Choose the default during installation. The others remain available in the boot menu.
 
-1. Download [FurrOS Downloader for Windows](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.6-rc4/FurrOS-Downloader-4.3.2.1-4.6.exe). Choose the current 1.0 Beta 4.6 release, your preferred base (Ubuntu or Arch), and a save location.
-2. Wait for SHA-256 verification. Write a USB drive or try the experimental Live boot from an internal drive on compatible UEFI computers.
-3. Back up your files before partitioning. To keep Windows, choose free space or a supported NTFS shrink and review the proposed layout before confirming.
+### [FurrOS Downloader · Windows](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.7/FurrOS-Downloader-4.7-1.2.0.exe)
 
-The linked FurrOS 1.0 Beta 4.6 EXE uses a SignPath test certificate. Windows may show an untrusted publisher warning. Checksums and signatures are on the release page. [Dual boot checks](docs/windows-live-qa.md) use virtual NTFS volumes. A running Windows installation, BitLocker and booting back into Windows still need separate testing. [Code signing policy](https://furros.xyz/code-signing.html).
+Choose an image and a destination. Wait for the SHA-256 check before writing the ISO to a USB drive. Compatible UEFI systems also support experimental Live boot from an internal drive.
 
-## What’s new in FurrOS 1.0 Beta 4.6
+[SHA-256](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.7/FurrOS-Downloader-4.7-1.2.0.exe.sha256) · [OpenPGP](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.7/FurrOS-Downloader-4.7-1.2.0.exe.sig) · [SignPath](https://furros.xyz/code-signing.html)
 
-Both Live editions start Xfce and the same Rust installer, now available in German as well. FurrOS Control Center brings together system updates, drivers and desktop selection. After adding a desktop, save your work, sign out and select the new session at login. COSMIC and Niri are optional on Ubuntu. Deepin DDE is available on Arch.
+This EXE uses a SignPath test certificate. Windows may flag the publisher as untrusted. Check the digest and the OpenPGP signature before running it.
 
-## Updates
+## Upgrading an existing FurrOS Arch system
 
-Run `furros-update` to update from your configured repositories. A pinned channel can keep you on an older version. See the [1.0 Beta 4.6 upgrade guide](docs/4.6.md#обновление), [legacy recovery](tools/migration/README.md) or [R4b migration instructions](tools/migration/R4.md). Switching between Ubuntu and Arch requires an installation from ISO.
+Back up your files, boot the regular system and [verify the script](INSTALL.md) before running the check. This migration is for Arch only.
+
+[FurrOS-Migrate-to-4.7.sh](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.7/FurrOS-Migrate-to-4.7.sh) · [SHA-256](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.7/FurrOS-Migrate-to-4.7.sh.sha256) · [OpenPGP](https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.7/FurrOS-Migrate-to-4.7.sh.sig)
+
+~~~bash
+sudo bash ./FurrOS-Migrate-to-4.7.sh --check
+~~~
+
+If the check succeeds, repeat the command without `--check`. Existing installations keep their kernels. Use `furros-update` for routine updates on 4.7.
+
+---
 
 Original Zapret2 and TG WS Proxy installer contribution by [@lastzwein](https://github.com/lastzwein) ([PR #46](https://github.com/FurrOS-linux/FurrOS/pull/46)).
 

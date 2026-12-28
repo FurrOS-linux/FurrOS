@@ -35,7 +35,7 @@ jobs:
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" |
             jq -er --arg digest "sha256:$BUNDLE_SHA256" '
               select(.draft) | .assets |
-              map(select(.name == "rc3-index-and-migration-to-sign.tar.gz" and
+              map(select(.name == "4.7-index-and-migration-to-sign.tar.gz" and
                          .digest == $digest and .size <= 1048576)) |
               if length == 1 then .[0].id else error("Expected one matching draft archive") end'
           )
@@ -48,9 +48,9 @@ jobs:
           import sys
           import tarfile
 
-          manifest = "rc3-index-and-migration-signing-request.json"
-          files = {"furros.db", "furros.files", "FurrOS-Migrate-to-4.6-hotfix4.sh"}
-          expected = files | {manifest, "FurrOS-Migrate-to-4.6-hotfix4.sh.sha256"}
+          manifest = "4.7-index-and-migration-signing-request.json"
+          files = {"furros.db", "furros.files", "FurrOS-Migrate-to-4.7.sh"}
+          expected = files | {manifest, "FurrOS-Migrate-to-4.7.sh.sha256"}
           output = Path(sys.argv[2])
           output.mkdir()
           with tarfile.open(sys.argv[1], "r:gz") as archive:
@@ -66,6 +66,9 @@ jobs:
           for item in artifacts:
               if hashlib.sha256(entries[item["name"]]).hexdigest() != item["sha256"]:
                   raise SystemExit("Signing request hash mismatch")
+          script = "FurrOS-Migrate-to-4.7.sh"
+          if entries[script + ".sha256"].split() != [hashlib.sha256(entries[script]).hexdigest().encode(), script.encode()]:
+              raise SystemExit("Incorrect migration checksum file")
           for name in files | {manifest}:
               (output / name).write_bytes(entries[name])
           PY

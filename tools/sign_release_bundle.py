@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify an approved RC3 request and collect its detached signatures."""
+"""Verify an approved 4.7 request and collect its detached signatures."""
 
 import argparse
 import hashlib
@@ -14,13 +14,13 @@ import tempfile
 FILES = {
     "furros.db": "repo",
     "furros.files": "repo",
-    "FurrOS-Migrate-to-4.6-hotfix4.sh": "iso",
+    "FurrOS-Migrate-to-4.7.sh": "iso",
 }
 KEYS = {
     "repo": ("furros-package-signing-public.asc", "5F0751FABFB70AB57362FFB4B72F620D0762C85A"),
     "iso": ("furros-iso-signing-public.asc", "37B416746728B351E93F41265FFA17E1067D5A38"),
 }
-MANIFEST = "rc3-index-and-migration-signing-request.json"
+MANIFEST = "4.7-index-and-migration-signing-request.json"
 
 
 def sha256(path):
@@ -30,15 +30,16 @@ def sha256(path):
 
 def load_request(directory, expected):
     manifest = directory / MANIFEST
-    if not re.fullmatch(r"[a-f0-9]{64}", expected) or sha256(manifest) != expected:
+    if (manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size > 64 * 1024
+            or not re.fullmatch(r"[a-f0-9]{64}", expected) or sha256(manifest) != expected):
         raise ValueError("Approval manifest SHA-256 mismatch")
     request = json.loads(manifest.read_bytes())
     items = request["artifacts"]
     if len(items) != len(FILES) or {item["name"] for item in items} != set(FILES):
-        raise ValueError("Expected the two indexes and Hotfix 4")
+        raise ValueError("Expected both 4.7 indexes and the 4.7 migration script")
     for item in items:
         path = directory / item["name"]
-        if (path.is_symlink() or not path.is_file() or path.stat().st_size > 16 * 1024 * 1024
+        if (path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= 16 * 1024 * 1024
                 or item.get("role", FILES[path.name]) != FILES[path.name] or sha256(path) != item["sha256"]):
             raise ValueError(f"Unapproved content: {path.name}")
     return items
@@ -57,6 +58,8 @@ def sign(directory, items, commit, identity, known_hosts, output):
             role = FILES[path.name]
             approved = {"name": path.name, "role": role, "sha256": item["sha256"]}
             data = path.read_bytes()
+            if hashlib.sha256(data).hexdigest() != item["sha256"]:
+                raise ValueError(f"Approved input changed before signing: {path.name}")
             request = {"commit": commit, "size": len(data), "artifacts": [approved]}
             signature = subprocess.check_output(
                 ["ssh", "-T", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",

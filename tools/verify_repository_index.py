@@ -40,6 +40,7 @@ def main(paths):
         "furros-academy", "furros-branding", "furros-drivers", "furros-keyring",
         "furros-mirrorlist", "furros-staya", "furros-wallpapers",
     }
+    split = {"furros-core", "furros-update", "furros-control-center", "furros-report", "furros-desktop"}
     expected = {}
     for name in paths:
         with Path(name).open("rb") as package:
@@ -49,6 +50,8 @@ def main(paths):
 
     databases = [describe_index(name) for name in ("furros.db", "furros.files")]
     for packages, names in databases:
+        if names & split and not split <= names:
+            raise ValueError("incomplete FurrOS 4.7 package set")
         if not required <= names or packages.keys() != expected.keys():
             raise ValueError("the index package set does not match the signed release packages")
         for name, (checksum, signature) in expected.items():

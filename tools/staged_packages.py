@@ -14,8 +14,10 @@ import sys
 MANIFEST_DIR = Path(__file__).resolve().parents[1] / "packages/staged"
 FILE_LIST = "usr/share/furros/files.list"
 GENERATED = {"furros-keyring", "furros-mirrorlist"}
+METAPACKAGES = {"furros-desktop"}
 BRANDING = "furros-branding"
-REQUIRED = GENERATED | {
+REQUIRED = GENERATED | METAPACKAGES | {
+    "furros-core", "furros-update", "furros-control-center", "furros-report",
     BRANDING, "furros-academy", "furros-drivers", "furros-staya", "furros-wallpapers",
 }
 REPO_INPUTS = ("usr/share/furros/pkgs", "usr/share/furros/repo", FILE_LIST)
@@ -69,12 +71,45 @@ def manifests(folder=MANIFEST_DIR):
             relative_path(value)
             if any(char in value for char in "?[]") or ("*" in value and (value.count("*") != 1 or not value.endswith("*"))):
                 raise ValueError(f"Unsupported staged path pattern {value!r}")
-        if len(set(selectors)) != len(selectors) or (selectors and name in GENERATED | {BRANDING}):
+        if len(set(selectors)) != len(selectors) or (bool(selectors) == (name in GENERATED | METAPACKAGES)):
             raise ValueError(f"Unexpected staged paths in {path.name}")
         result[name] = Package(name, version, release, description, tuple(depends), tuple(selectors))
     if missing := REQUIRED - result.keys():
         raise ValueError("Missing staged package manifests: " + ", ".join(sorted(missing)))
+    check_dependencies(result)
     return result
+
+
+def check_dependencies(definitions):
+    """Ensure both the desktop set and a minimal terminal update have a closed graph."""
+    checked = set()
+    visiting = set()
+
+    def visit(name):
+        if name in visiting:
+            raise ValueError(f"Circular staged dependency through {name}")
+        if name in checked:
+            return
+        visiting.add(name)
+        for spec in definitions[name].dependencies:
+            dep = re.split("[<>=]", spec)[0]
+            if dep.startswith("furros-"):
+                if dep not in definitions or dep in METAPACKAGES:
+                    raise ValueError(f"Invalid staged dependency {name} -> {dep}")
+                visit(dep)
+        checked.add(name)
+        visiting.remove(name)
+
+    visit("furros-update")
+    if checked != {"furros-core", "furros-update", *GENERATED}:
+        raise ValueError("The terminal updater must depend only on the FurrOS base packages")
+    for name in definitions:
+        visit(name)
+
+
+def owners_for(path, definitions):
+    return [(pkg.name, selector) for pkg in definitions.values() for selector in pkg.paths
+            if fnmatch.fnmatchcase(path, selector)]
 
 
 def split_files(root, definitions):
@@ -98,30 +133,30 @@ def split_files(root, definitions):
             raise ValueError(f"Staged package path is outside airootfs: {path}")
         if not (source.exists() or source.is_symlink()):
             raise ValueError(f"Missing staged package path {path}")
-        owners = [
-            (pkg.name, selector) for pkg in definitions.values() for selector in pkg.paths
-            if fnmatch.fnmatchcase(path.as_posix(), selector)
-        ]
+        owners = owners_for(path.as_posix(), definitions)
         if len(owners) > 1:
             raise ValueError(f"Multiple staged package rules claim {path}: {owners!r}")
-        owner = owners[0][0] if owners else BRANDING
+        owner = owners[0][0] if owners else None
         matches.update(owners)
         seen[path] = owner
-        allocated[owner].append(path.as_posix())
+        if owner is not None:
+            allocated[owner].append(path.as_posix())
     for path, owner in seen.items():
         for parent in path.parents:
             if parent in seen:
                 raise ValueError(f"Overlapping staged paths {parent} ({seen[parent]}) and {path} ({owner})")
+    if missing := [str(path) for path, owner in seen.items() if not owner]:
+        raise ValueError("Unowned staged paths: " + ", ".join(sorted(missing)))
     for pkg in definitions.values():
         for selector in pkg.paths:
-            if not selector.endswith("*") and (pkg.name, selector) not in matches:
-                raise ValueError(f"{pkg.name} requires {selector} in files.list")
+            if (pkg.name, selector) not in matches and not selector.endswith("*"):
+                raise ValueError(f"{pkg.name} requires {selector}: files.list must include it")
     if not allocated[BRANDING]:
         raise ValueError("The staged input has no furros-branding payload")
     for component in ("furros-control-center", "furros-update"):
         name = f"usr/local/bin/{component}"
-        if name not in allocated[BRANDING]:
-            raise ValueError(f"{BRANDING} must include {name}")
+        if name not in allocated[component]:
+            raise ValueError(f"{component} must include {name}")
         source = root / name
         marker = b"--center-system)" if component == "furros-update" else b"--center-system"
         if source.is_symlink() or not source.is_file() or marker not in source.read_bytes():

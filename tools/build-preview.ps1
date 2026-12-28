@@ -14,8 +14,11 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $src = Join-Path $root 'src/downloader'
 $local = $PSBoundParameters.ContainsKey('LocalIso')
-if ($CombinedChannels -and (-not $PublicChannel -or -not $LiveBundle -or -not $LiveEfiTemplate)) {
-    throw 'CombinedChannels requires PublicChannel, LiveBundle, and LiveEfiTemplate'
+$osVersion = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
+$archPreview = $osVersion -eq '1.0-beta.4.7'
+$series = if ($archPreview) { '4.7' } else { '4.3.2.1-4.6' }
+if ($CombinedChannels -and (-not $PublicChannel -or -not $LiveBundle -or (-not $archPreview -and -not $LiveEfiTemplate))) {
+    throw 'CombinedChannels requires PublicChannel, LiveBundle, and the required EFI templates'
 }
 if ($PSBoundParameters.ContainsKey('CombinedPublisherSha256') -and
     (-not $CombinedChannels -or $FolderBuild -or $CombinedPublisherSha256 -cnotmatch '^[0-9a-f]{64}$')) {
@@ -30,12 +33,14 @@ if ($PublicChannel) {
     }
     $numbers = @($version.Split('.') | ForEach-Object { [int]$_ }) + 0
     $flags = 0
-    $name = if ($CombinedPublisherSha256) { "FurrOS-Downloader-4.3.2.1-4.6-$version" }
-    elseif ($CombinedChannels) { 'FurrOS-Downloader-4.3.2.1-4.6' }
+    $name = if ($CombinedPublisherSha256 -or ($CombinedChannels -and $archPreview)) { "FurrOS-Downloader-$series-$version" }
+    elseif ($CombinedChannels) { "FurrOS-Downloader-$series" }
     else { "FurrOS-Downloader-$version" }
 } else {
     $version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
-    if ($version -eq '1.0-beta.4.6') {
+    if ($archPreview) {
+        $numbers = @(4, 7, 0, 0)
+    } elseif ($version -eq '1.0-beta.4.6') {
         $numbers = @(4, 6, 0, 0)
     } elseif ($version -cmatch '^1\.0-beta\.4\.3\.2\.[1-9][0-9]{0,5}$') {
         $numbers = @(4, 3, 2, [int]($version.Split('.')[-1]))
@@ -62,8 +67,19 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 if ($FolderBuild -and (Test-Path -LiteralPath (Join-Path $dist $name))) { throw 'Choose a new folder build directory' }
 if (Test-Path (Join-Path $dist "$name.exe")) { throw 'Choose a new output directory' }
 $entry = Join-Path $src 'preview_entry.py'
-$osVersion = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
-if ($CombinedChannels -and $osVersion -ne '1.0-beta.4.6') { throw 'CombinedChannels requires the 4.6 source tree' }
+if ($CombinedChannels -and -not $archPreview -and $osVersion -ne '1.0-beta.4.6') { throw 'Unsupported combined channels' }
+if ($archPreview -and -not $local -and (-not $PublicChannel -or $LiveBundle)) {
+    if (-not $LiveBundle) { throw '4.7 needs verified inputs in -LiveBundle' }
+    if ($PublicChannel -and -not $CombinedChannels) { throw 'Use -CombinedChannels for a public Live bundle' }
+    if ($LiveEfiTemplate) { throw 'The 4.7 build only accepts EFI templates from LiveBundle' }
+    $entry = Join-Path $work 'channels47.py'
+    $channelArgs = @()
+    if ($UseReleaseManifest) { $channelArgs += '--release-manifest' }
+    if ($CombinedChannels) { $channelArgs += '--combined' }
+    if ($CombinedPublisherSha256) { $channelArgs += @('--publisher', $CombinedPublisherSha256) }
+    python -B (Join-Path $PSScriptRoot 'downloader_bundle.py') $LiveBundle $entry @channelArgs
+    if ($LASTEXITCODE) { throw 'Invalid downloader inputs' }
+}
 if ($osVersion -eq '1.0-beta.4.6' -and -not $local -and (-not $PublicChannel -or $LiveBundle)) {
     if (-not $LiveBundle) { throw '4.6 needs verified ISO and EFI inputs in -LiveBundle' }
     $previewTag = (Get-Content -Raw -LiteralPath (Join-Path $root 'tools/migration/preview-tag')).Trim()
@@ -176,12 +192,13 @@ $arguments = @($bundle, '--windowed', '--noupx', '--name', $name, '--distpath', 
     '--version-file', $metadata,
     '--specpath', $work, '--workpath', $work, '--paths', $src, '--hidden-import', 'certifi',
     '--add-data', "$(Join-Path $src 'assets');assets")
-if ($version -ne '1.0-beta.4.6' -and -not $PublicChannel -and -not $local -and -not $LiveEfiTemplate) {
+if (-not $archPreview -and $version -ne '1.0-beta.4.6' -and -not $PublicChannel -and -not $local -and -not $LiveEfiTemplate) {
     throw 'Provide -LiveEfiTemplate for the combined R4 downloader'
 }
 if ($LiveBundle) {
-    if ($osVersion -ne '1.0-beta.4.6' -or $local) { throw 'Live bundle requires the 4.6 release or preview' }
-    foreach ($base in 'ubuntu','arch') {
+    if ((-not $archPreview -and $osVersion -ne '1.0-beta.4.6') -or $local) { throw 'Unsupported live bundle' }
+    $templates = if ($archPreview) { @('arch') } else { @('ubuntu', 'arch') }
+    foreach ($base in $templates) {
         $template = Join-Path $LiveBundle "$base.efi"
         $expected = python -c "import sys; sys.path.insert(0,sys.argv[1]); import furros_dl_live as live; print(live.TEMPLATES[sys.argv[2]])" $src $base
         if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $template).Hash -ne $expected) { throw "Invalid $base EFI template" }

@@ -5,6 +5,8 @@
 #   furros-update --notify  desktop notification if updates are waiting
 set -uo pipefail
 release_channel=/usr/lib/furros/update-center/release_channel.py
+# shellcheck source=src/update-center/update_safety.sh
+source /usr/lib/furros/update-center/update_safety.sh
 c() { printf '\e[38;2;127;240;240m🐾 %s\e[0m\n' "$*"; }
 kv() { sed -n "s/^$1=//p" "$2" 2>/dev/null | tail -n1 | sed -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'; }
 
@@ -14,7 +16,7 @@ L=${L:0:2}
 say() { case $L in ru) echo "$1" ;; pl) echo "${3:-$2}" ;; es) echo "${4:-$2}" ;; de) echo "${5:-$2}" ;; *) echo "$2" ;; esac; }
 
 count() {
-    local n=0 listed fn pending
+    local n=0 listed fn pending status
     listed=$(LC_ALL=C apt list --upgradable 2>/dev/null) || {
         say "Не удалось прочитать список обновлений APT." "Could not read the APT update list." \
             "Nie można odczytać listy aktualizacji APT." "No se pudo leer la lista de actualizaciones de APT." "Die APT-Aktualisierungsliste konnte nicht gelesen werden." >&2
@@ -24,7 +26,15 @@ count() {
     if [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]] &&
         ! grep -q '^furros-branding/' <<< "$listed"; then
         if pending=$(/usr/bin/python3 -I "$release_channel" ubuntu check); then
-            n=$((n + pending))
+            [[ $pending =~ ^[0-9]+$ ]] || return 1
+            n=$((n + 10#$pending))
+        else
+            status=$?
+            # A user-managed source has no FurrOS channel count.
+            if (( status != 3 && status != 4 )); then
+                say "Не удалось проверить канал FurrOS." "Could not check the FurrOS channel." >&2
+                return 1
+            fi
         fi
     fi
     if command -v flatpak >/dev/null 2>&1; then
@@ -45,8 +55,16 @@ if (( $# > 1 )); then
 fi
 
 center=0
+center_full=0
 apt_flags=()
 case ${1:-} in
+--center-full-v2)
+    [[ $EUID == 0 && ${PKEXEC_UID:-} =~ ^[1-9][0-9]*$ ]] || exit 2
+    center_full=1
+    center=1
+    export DEBIAN_FRONTEND=noninteractive
+    apt_flags=(-o APT::Status-Fd=1 --assume-yes --no-remove -o Dpkg::Options::=--force-confold)
+    ;;
 --center-system)
     [[ $EUID == 0 ]] || exit 2
     center=1
@@ -68,6 +86,8 @@ case ${1:-} in
                    "Öffne das Kontrollzentrum oder führe furros-update im Terminal aus.")"
     fi
     exit 0 ;;
+--status) update_status; exit ;;
+--acknowledge-interrupted) update_acknowledge; exit ;;
 -h|--help)
     sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'
     exit 0 ;;
@@ -84,54 +104,60 @@ if [[ -f /usr/share/furros/ubuntu-live ]]; then
     exit 1
 fi
 
+update_start ubuntu || exit "$?"
+update_stage preparation
 # Updating a kernel without its boot filesystem mounted can strand the old
 # loader and new modules on different filesystems.
-targets=$(findmnt --fstab --noheadings --raw --output TARGET) || {
-    say "Не удалось прочитать таблицу монтирования fstab." "Could not read the fstab mount table." \
-        "Nie można odczytać tablicy montowania fstab." "No se pudo leer la tabla de montaje fstab." "Die Einhängetabelle fstab konnte nicht gelesen werden." >&2
-    exit 1
-}
-for path in /boot /boot/efi /efi; do
-    [[ $'\n'$targets$'\n' == *$'\n'"$path"$'\n'* ]] || continue
-    expected=$(findmnt -rn --fstab --evaluate --mountpoint "$path" -o SOURCE) || expected=
-    # Enter the directory to wake systemd automount. Only count real mounts.
-    actual=
-    if stat -- "$path/." >/dev/null 2>&1; then
-        actual=$(findmnt -rn --nofsroot -t noautofs --mountpoint "$path" -o SOURCE,FSTYPE) || actual=
-    fi
-    source=${actual% *}
-    fstype=${actual##* }
-    if ! mountpoint -q "$path" || [[ $expected != /dev/* || $source != /dev/* ||
-            $expected == *$'\n'* || $actual == *$'\n'* || $actual != *" "* ]] ||
-        [[ $expected != "$source" && ! $expected -ef $source ]] ||
-        [[ $path != /boot && $fstype != vfat ]]; then
-        say "Перед обновлением подключи к $path раздел из fstab." "Mount the filesystem listed in fstab at $path before updating." \
-            "Zamontuj system plików z fstab w $path przed aktualizacją." "Monta en $path el sistema de archivos de fstab antes de actualizar." \
-            "Hänge vor der Aktualisierung das in fstab angegebene Dateisystem unter $path ein." >&2
+require_ubuntu_boot_mounts() {
+    targets=$(findmnt --fstab --noheadings --raw --output TARGET) || {
+        say "Не удалось прочитать таблицу монтирования fstab." "Could not read the fstab mount table." \
+            "Nie można odczytać tablicy montowania fstab." "No se pudo leer la tabla de montaje fstab." "Die Einhängetabelle fstab konnte nicht gelesen werden." >&2
         exit 1
-    fi
-done
+    }
+    for path in /boot /boot/efi /efi; do
+        [[ $'\n'$targets$'\n' == *$'\n'"$path"$'\n'* ]] || continue
+        expected=$(findmnt -rn --fstab --evaluate --mountpoint "$path" -o SOURCE) || expected=
+        # Enter the directory to wake systemd automount. Only count real mounts.
+        actual=
+        if stat -- "$path/." >/dev/null 2>&1; then
+            actual=$(findmnt -rn --nofsroot -t noautofs --mountpoint "$path" -o SOURCE,FSTYPE) || actual=
+        fi
+        source=${actual% *}
+        fstype=${actual##* }
+        if ! mountpoint -q "$path" || [[ $expected != /dev/* || $source != /dev/* ||
+                $expected == *$'\n'* || $actual == *$'\n'* || $actual != *" "* ]] ||
+            [[ $expected != "$source" && ! $expected -ef $source ]] ||
+            [[ $path != /boot && $fstype != vfat ]]; then
+            say "Перед обновлением подключи к $path раздел из fstab." "Mount the filesystem listed in fstab at $path before updating." \
+                "Zamontuj system plików z fstab w $path przed aktualizacją." "Monta en $path el sistema de archivos de fstab antes de actualizar." \
+                "Hänge vor der Aktualisierung das in fstab angegebene Dateisystem unter $path ein." >&2
+            exit 1
+        fi
+    done
+}
+require_ubuntu_boot_mounts
+update_space || exit "$?"
 c "$(say "Центр обновлений FurrOS (Ubuntu LTS)" "FurrOS update center (Ubuntu LTS)" "Centrum aktualizacji FurrOS (Ubuntu LTS)" "Centro de actualizaciones de FurrOS (Ubuntu LTS)" \
         "FurrOS-Aktualisierungszentrum (Ubuntu LTS)")"
 command -v furros-pacman-hint >/dev/null && furros-pacman-hint
 
-kernel_before=$(dpkg-query -W -f='${Package} ${Version}\n' 'linux-image-*' 2>/dev/null | sort || true)
-
-# Optional Btrfs snapshot before APT upgrade if snapper is configured on /
-if [[ -s /etc/snapper/configs/root ]] && command -v snapper >/dev/null; then
-    say "Создаю снимок системы перед обновлением." "Creating a system snapshot before updating." \
-        "Tworzę migawkę systemu przed aktualizacją." "Creando una instantánea del sistema." \
-        "Vor der Aktualisierung wird ein System-Snapshot erstellt."
-    sudo snapper -c root create -c number -d "furros-update $(date -u '+%Y-%m-%d %H:%M')" || exit 1
-fi
+kernel_before=$(update_kernel_state ubuntu) || exit 1
+boot_tools_before=$(update_boot_tools_state ubuntu)
+update_snapshot || exit "$?"
 
 c "$(say "Системные пакеты (APT)" "System packages (APT)" "Pakiety systemowe (APT)" "Paquetes del sistema (APT)" \
         "Systempakete (APT)")"
-sudo dpkg --configure -a || exit 1
+update_stage dpkg
+sudo dpkg --configure -a || exit "$?"
+channel_status=0
 if [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]]; then
-    sudo /usr/bin/python3 -I "$release_channel" ubuntu apply || \
+    sudo /usr/bin/python3 -I "$release_channel" ubuntu apply <&"$update_channel_fd" || channel_status=$?
+    update_stage channel "$channel_status"
+    if (( channel_status >= 128 )); then exit "$channel_status"; fi
+    if (( channel_status != 0 && channel_status != 4 )); then
         say "Не удалось обновить канал FurrOS. Использую текущие источники APT." \
             "Could not refresh the FurrOS release channel. Using the current APT sources." >&2
+    fi
 fi
 
 for try in 1 2 3; do
@@ -159,13 +185,15 @@ for try in 1 2 3; do
     sleep 3
 done
 
+update_stage apt
 sudo apt-get "${apt_flags[@]}" --no-download full-upgrade || {
+    result=$?
     say "APT завершился с ошибкой — дальше не иду." \
         "APT failed, stopping here." \
         "APT zakończył się błędem — dalej nie idę." \
         "APT falló, me detengo aquí." \
         "APT ist fehlgeschlagen. Die Aktualisierung wurde angehalten."
-    exit 1
+    exit "$result"
 }
 
 
@@ -187,22 +215,31 @@ if [[ -n $vid ]]; then
     esac
     missing=()
     for p in "${need[@]}"; do
-        dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || missing+=("$p")
+        if ! state=$(dpkg-query -W -f='${Status}' "$p" 2>/dev/null) || [[ $state != *" ok installed" ]]; then
+            missing+=("$p")
+        fi
     done
     if (( ${#missing[@]} )); then
         sudo apt-get "${apt_flags[@]}" --no-remove install "${missing[@]}" || exit 1
     fi
 fi
 
-if (( !center )) && command -v flatpak >/dev/null 2>&1; then
-    c "Flatpak"
-    flatpak update || exit 1
-fi
-
 # Refresh FurrOS branding & FurrBoot menu if installed
 if [[ -x /usr/local/bin/furros-brand ]]; then sudo /usr/local/bin/furros-brand || exit 1; fi
 if [[ -x /etc/kernel/postinst.d/zz-furrboot ]] && [[ -d /sys/firmware/efi ]]; then
     sudo /etc/kernel/postinst.d/zz-furrboot || exit 1
+fi
+require_ubuntu_boot_mounts
+update_postflight ubuntu "$kernel_before" "$boot_tools_before" || { printf '%s\n' 'FurrOS: boot verification failed. Check the update journal before rebooting.' >&2; exit 1; }
+
+if (( !center || center_full )) && command -v flatpak >/dev/null 2>&1; then
+    update_stage flatpak
+    c "Flatpak"
+    if (( center_full )); then
+        update_center_user /usr/bin/flatpak update --noninteractive --assumeyes || exit "$?"
+    else
+        flatpak update || exit "$?"
+    fi
 fi
 
 # Notify if dpkg left .dpkg-dist config files to review
@@ -216,13 +253,27 @@ if (( ${#dpkgnew[@]} )); then
     printf '  %s\n' "${dpkgnew[@]}"
 fi
 
-kernel_after=$(dpkg-query -W -f='${Package} ${Version}\n' 'linux-image-*' 2>/dev/null | sort || true)
+kernel_after=$(update_kernel_state ubuntu) || exit 1
 if [[ "$kernel_after" != "$kernel_before" ]] || [[ -f /var/run/reboot-required ]]; then
     c "$(say "Перезагрузись, чтобы завершить обновление." \
           "Restart the computer to complete the update." \
           "Uruchom ponownie komputer, aby zakończyć aktualizację." \
           "Reinicia el equipo para completar la actualización." \
         "Starte den Computer neu, um die Aktualisierungen abzuschließen.")"
+fi
+if (( channel_status != 0 && channel_status != 4 )); then
+    say "Пакеты APT обновлены из прежних источников. Не удалось переключить канал FurrOS." \
+        "APT completed with existing sources. FurrOS channel activation failed." \
+        "APT użył dotychczasowych źródeł. Nie udało się przełączyć kanału FurrOS." \
+        "APT usó las fuentes anteriores. No se pudo activar el canal de FurrOS." \
+        "APT hat die bisherigen Quellen verwendet. Der FurrOS-Kanal konnte nicht aktiviert werden." >&2
+    for list in /etc/apt/sources.list.d/furros-{local,46}.list; do
+        if [[ -s $list ]]; then printf '%s\n' "$list" >&2; fi
+    done
+    if version=$(dpkg-query -W -f='${Version}' furros-branding 2>/dev/null); then
+        printf 'furros-branding %s\n' "$version" >&2
+    fi
+    exit "$channel_status"
 fi
 c "$(say "Готово! Гав!" "Done! Woof!" "Gotowe! Hau!" "¡Listo! ¡Guau!" \
         "Fertig! Wuff!")"

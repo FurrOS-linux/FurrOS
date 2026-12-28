@@ -6,6 +6,19 @@ use crate::{
 use std::collections::BTreeSet;
 use std::path::Path;
 
+fn offline_packages(repo: &Path) -> Result<Vec<&'static str>> {
+    // All packages that may be installed on a new system, including optional hardware.
+    let mut names = signed::names_at(repo, true, true)?;
+    let drivers = ["nvidia-580xx-dkms", "nvidia-580xx-utils"];
+    for driver in drivers {
+        if !signed::entries(repo, driver, true)?.is_empty() {
+            names.extend(drivers);
+            break;
+        }
+    }
+    Ok(names)
+}
+
 fn offline(repo: Option<&Path>) -> Result<Value> {
     let choice = packages::selected(
         &json!({"plan":{"desktop":"xfce","offline":true,"encrypt":true},"bundles":[],"bios":true}),
@@ -22,17 +35,9 @@ fn offline(repo: Option<&Path>) -> Result<Value> {
     }
     let deps;
     if let Some(repo) = repo {
-        let mut names = vec![];
-        if !signed::entries(repo, "furrboot", true)?.is_empty() {
-            names.push("furrboot");
-        }
-        let drivers = ["nvidia-580xx-dkms", "nvidia-580xx-utils"];
-        for driver in drivers {
-            if !signed::entries(repo, driver, true)?.is_empty() {
-                names.extend(drivers);
-                list.insert("linux-headers");
-                break;
-            }
+        let names = offline_packages(repo)?;
+        if names.contains(&"nvidia-580xx-dkms") {
+            list.extend(crate::kernels::ARCH_HEADERS);
         }
         let trust = signed::Trust::at(repo)?;
         trust.verify(&repo.join("furros.db"))?;
@@ -53,7 +58,7 @@ pub fn run(args: &[String]) -> Result<()> {
             let repo = Path::new(root);
             let trust = signed::Trust::at(repo)?;
             trust.verify(&repo.join("furros.files"))?;
-            trust.install_dependencies(repo, true)?;
+            trust.install_dependencies(repo, true, true)?;
             Ok(())
         }
         ("--verify-desktop-templates", [root]) => {
@@ -88,10 +93,37 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 }
 #[test]
+fn offline_repository_includes_desktop_dependencies() {
+    // Exercise the real metadata selection without requiring signing keys.
+    let root = crate::bootstrap::Scratch::new(Path::new("/tmp")).unwrap();
+    let packages = offline_packages(&root.0).unwrap();
+    assert!(packages.contains(&"furros-wallpapers"));
+    assert!(packages.contains(&"furros-update"));
+    assert!(packages.contains(&crate::kernels::CACHY));
+    assert!(packages.contains(&crate::kernels::CACHY_HEADERS));
+    assert!(!packages.contains(&"furrboot"));
+    std::fs::write(root.0.join("furrboot-1-1-x86_64.pkg.tar.zst.sig"), b"").unwrap();
+    std::fs::write(root.0.join("nvidia-580xx-utils-1-1-x86_64.pkg.tar.zst.sig"), b"").unwrap();
+    let with_boot = offline_packages(&root.0).unwrap();
+    assert!(with_boot.contains(&"nvidia-580xx-dkms"));
+    assert!(with_boot.contains(&"nvidia-580xx-utils"));
+    assert!(with_boot.contains(&"furrboot"));
+    assert!(packages.iter().all(|package| with_boot.contains(package)));
+}
+
+#[test]
 fn offline_image_covers_all_input_methods() {
     let result = offline(None).unwrap();
     let names = strings(&result).unwrap();
-    for n in ["limine", "linux", "cryptsetup", "fcitx5", "firefox"] {
+    for n in [
+        "limine",
+        "linux",
+        "linux-lts",
+        "linux-zen",
+        "cryptsetup",
+        "fcitx5",
+        "firefox",
+    ] {
         assert!(names.contains(&n));
     }
     for method in CATALOG["inputs"].as_object().unwrap().values() {

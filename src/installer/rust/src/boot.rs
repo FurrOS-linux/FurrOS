@@ -14,11 +14,11 @@ pub fn config(p: &Value) -> Result<Value> {
     {
         return Err("invalid boot UUID");
     }
-    let kernel = match p["kernel"].as_str() {
-        Some("linux") => String::new(),
-        Some(k @ ("linux-zen" | "linux-lts")) => format!("GRUB_TOP_LEVEL=\"/boot/vmlinuz-{k}\"\n"),
-        _ => return Err("unsupported boot kernel"),
-    };
+    let kernel = p["kernel"]
+        .as_str()
+        .filter(|k| crate::kernels::ALL.contains(k))
+        .ok_or("unsupported boot kernel")?;
+    let kernel = format!("GRUB_TOP_LEVEL=\"/boot/vmlinuz-{kernel}\"\n");
     let encrypted = p["encrypt"].as_bool().ok_or("missing encryption mode")?;
     let linux = if encrypted {
         format!("rd.luks.name={uuid}=cryptroot root=/dev/mapper/cryptroot")
@@ -30,7 +30,11 @@ pub fn config(p: &Value) -> Result<Value> {
     } else {
         format!("root=UUID={uuid}")
     };
-    let cmd = "loglevel=3 quiet splash";
+    let cmd = if p["swap"] == "zram" {
+        "loglevel=3 quiet splash zswap.enabled=0"
+    } else {
+        "loglevel=3 quiet splash"
+    };
     let protected = p["keep_windows"] == true;
     let defaults = format!(
         r#"GRUB_DEFAULT=0
@@ -168,7 +172,32 @@ mod tests {
             "--efi-directory=/boot/efi"
         );
         assert_eq!(config(&p).unwrap()["efi"].as_array().unwrap().len(), 1);
+        for mode in ["file", "none", "zram"] {
+            p["swap"] = json!(mode);
+            let menu = config(&p).unwrap();
+            for key in ["defaults", "cmdline"] {
+                assert_eq!(
+                    menu[key].as_str().unwrap().contains("zswap.enabled=0"),
+                    mode == "zram"
+                );
+            }
+        }
         p["uuid"] = json!("");
         assert!(config(&p).is_err());
+    }
+}
+
+#[test]
+fn grub_prefers_the_requested_kernel_even_when_linux_sorts_last() {
+    for kernel in crate::kernels::ALL {
+        let cfg = config(
+            &json!({"uuid":"DRYRUN","kernel":kernel,"encrypt":false,"uefi":false,"shared":false}),
+        )
+        .unwrap();
+        assert!(cfg["defaults"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .any(|line| line == format!("GRUB_TOP_LEVEL=\"/boot/vmlinuz-{kernel}\"")));
     }
 }

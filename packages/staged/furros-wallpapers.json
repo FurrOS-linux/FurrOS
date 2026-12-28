@@ -1,20 +1,24 @@
 {
-  "pkgver": "1.0.r202612150306",
-  "pkgrel": 6,
-  "description": "FurrOS wallpapers and desktop customization",
+  "pkgver": "1.0.r202612260000",
+  "pkgrel": 3,
+  "description": "FurrOS wallpapers, previews and playback",
   "dependencies": [
+    "furros-core>=1.0.r202612260000-9",
     "python",
     "pyside6",
     "polkit",
-    "furros-branding>=1.0.r202612190000-14"
+    "xorg-xprop",
+    "xorg-xset",
+    "xorg-xrandr"
   ],
   "paths": [
-    "usr/share/backgrounds/furros",
+    "etc/xdg/autostart/furros-wallpaper-cosmic.desktop",
     "usr/lib/furros/wallpapers",
     "usr/local/bin/furros-set-wallpaper",
-    "usr/local/bin/furros-wallpapers-app",
-    "usr/local/bin/furros-customization",
-    "usr/share/applications/furros-customization.desktop",
+    "usr/local/bin/furros-wallpaper",
+    "usr/share/backgrounds/furros",
+    "usr/share/furros/previews",
+    "usr/share/furros/thumbs",
     "usr/share/wallpapers/FurrOS*"
   ]
 }

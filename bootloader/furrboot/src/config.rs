@@ -62,6 +62,15 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// The main card shows the OS title. In the kernel picker use its kernel subtitle.
+    pub fn kernel_title(&self) -> &str {
+        if self.kind == Kind::Main && self.title == "FurrOS" && !self.subtitle.is_empty() && !self.when.is_empty() {
+            &self.subtitle
+        } else {
+            &self.title
+        }
+    }
+
     /// Ran out of tries: it failed to boot several times in a row.
     pub fn bad(&self) -> bool { self.tries_left == Some(0) }
 }

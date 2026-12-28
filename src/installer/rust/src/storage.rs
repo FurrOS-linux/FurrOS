@@ -69,11 +69,18 @@ pub fn whole(input: &Value) -> Result<Value> {
         ""
     };
     let part = |n| format!("{disk}{separator}{n}");
-    let layout = if uefi {
-        "label: gpt\nsize=1G, type=uefi, name=EFI\ntype=linux, name=FurrOS\n"
+    let boot_bytes = crate::space::boot_bytes(crate::ubuntu::active());
+    let gib = boot_bytes >> 30;
+    let (bios, name) = if uefi {
+        ("", "EFI")
     } else {
-        "label: gpt\nsize=1M, type=21686148-6449-6E6F-744E-656564454649, name=BIOS\nsize=1G, type=uefi, name=FurrOS-boot\ntype=linux, name=FurrOS\n"
+        (
+            "size=1M, type=21686148-6449-6E6F-744E-656564454649, name=BIOS\n",
+            "FurrOS-boot",
+        )
     };
+    let layout =
+        format!("label: gpt\n{bios}size={gib}G, type=uefi, name={name}\ntype=linux, name=FurrOS\n");
     let boot = if uefi { 1 } else { 2 };
     if let Some(table) = input.get("table") {
         let unit = table["sectorsize"]
@@ -92,7 +99,7 @@ pub fn whole(input: &Value) -> Result<Value> {
         let mut end = 0;
         for (index, row) in rows.iter().enumerate() {
             let (guid, bytes) = if index + 1 == boot {
-                ("c12a7328-f81f-11d2-ba4b-00a0c93ec93b", 1 << 30)
+                ("c12a7328-f81f-11d2-ba4b-00a0c93ec93b", boot_bytes)
             } else if index == boot {
                 ("0fc63daf-8483-4772-8e79-3d69d8477de4", 0)
             } else {
@@ -220,10 +227,16 @@ mod tests {
     #[test]
     fn verify_whole_disk() {
         let mut p = json!({"disk":"/dev/vda","uefi":true,"table":{"label":"gpt","device":"/dev/vda","sectorsize":512,"partitions":[
-            {"node":"/dev/vda1","start":2048,"size":2097152,"type":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b"},
-            {"node":"/dev/vda2","start":2099200,"size":45000000,"type":"0fc63daf-8483-4772-8e79-3d69d8477de4"}
+            {"node":"/dev/vda1","start":2048,"size":4194304,"type":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b"},
+            {"node":"/dev/vda2","start":4196352,"size":45000000,"type":"0fc63daf-8483-4772-8e79-3d69d8477de4"}
         ]}});
-        assert!(whole(&p).is_ok());
+        assert!(whole(&p).unwrap()["layout"]
+            .as_str()
+            .unwrap()
+            .contains("size=2G, type=uefi"));
+        p["table"]["partitions"][0]["size"] = json!(2097152);
+        assert!(whole(&p).is_err());
+        p["table"]["partitions"][0]["size"] = json!(4194304);
         p["table"]["partitions"][1]["start"] = json!(4096);
         assert!(whole(&p).is_err());
     }
@@ -231,6 +244,7 @@ mod tests {
     fn gpt_names() {
         let r = whole(&json!({"disk":"/dev/nvme0n1","uefi":false})).unwrap();
         assert_eq!(r["bios"], "/dev/nvme0n1p1");
+        assert!(r["layout"].as_str().unwrap().contains("size=2G, type=uefi"));
         assert_eq!(r["root"], "/dev/nvme0n1p3");
         assert_eq!(
             whole(&json!({"disk":"/dev/vda","uefi":true})).unwrap()["root"],

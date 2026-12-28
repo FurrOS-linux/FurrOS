@@ -1,0 +1,12 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = deepin-session-shell
+Target = furros-core
+
+[Action]
+Description = Checking the desktop session launchers...
+When = PostTransaction
+Exec = /usr/bin/python3 -I -B /usr/lib/furros/deepin_lock.py
+Depends = furros-core

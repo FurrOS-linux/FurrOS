@@ -9,6 +9,9 @@ import subprocess
 import sys
 from urllib.parse import unquote, urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from furros_language import ui_lang  # noqa: E402
+
 UPDATER = "/usr/local/bin/furros-update"
 CENTER = "/usr/lib/furros/update-center/center.py"
 SNAPPER = "/usr/bin/snapper"
@@ -87,6 +90,8 @@ def readiness():
     if Path("/run/archiso").is_dir() or Path("/usr/share/furros/ubuntu-live").is_file():
         return "live"
     try:
+        if "systemd.volatile=overlay" in Path("/proc/cmdline").read_text().split():
+            return "snapshot"
         release = platform.freedesktop_os_release()
         if release.get("ID") != "furros":
             return "unknown"
@@ -155,6 +160,8 @@ COPY = {
     "checking": ("Checking available updates…", "Проверка доступных обновлений…"),
     "root": ("Open the update center from a regular desktop account.",
              "Откройте центр обновлений из обычной учётной записи."),
+    "snapshot": ("Temporary snapshot. Save files elsewhere and boot the regular FurrOS entry before updating.",
+                 "Временный снимок. Сохраните файлы отдельно и выберите обычный пункт FurrOS перед обновлением."),
     "live": ("Boot the installed system before checking or installing updates.",
              "Загрузите установленную систему для проверки или установки обновлений."),
     "unknown": ("Could not verify the installed FurrOS edition or configuration.",
@@ -216,12 +223,7 @@ COPY = {
 
 
 def tr(key):
-    try:
-        settings = Path("/etc/furros/settings.conf").read_text()
-    except OSError:
-        settings = ""
-    language = re.findall(r"^UI_LANG=['\"]?([a-z]{2})", settings, re.M)
-    return COPY[key][(language[-1] if language else os.environ.get("LANG", "")[:2]) == "ru"]
+    return COPY[key][ui_lang() == "ru"]
 
 
 def terminal_command(action="--terminal"):
@@ -579,4 +581,10 @@ if __name__ == "__main__":
         sys.exit(terminal_update())
     if sys.argv[1:] == ["--snapshots"]:
         sys.exit(terminal_snapshots())
+    native = "/usr/local/bin/furros-control-center"
+    if not sys.argv[1:] and os.access(native, os.X_OK):
+        try:
+            os.execv(native, [native, "--section", "updates"])
+        except OSError:
+            pass  # Keep the older GUI usable during a partial upgrade.
     sys.exit(gui())

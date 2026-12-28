@@ -1,6 +1,6 @@
 [package]
 name = "furros-installer"
-version = "1.0.0-beta.4.6"
+version = "1.0.0-beta.4.7"
 edition = "2021"
 publish = false
 default-run = "furros-installer"
@@ -13,10 +13,11 @@ eframe = { version = "0.31.1", default-features = false, features = ["default_fo
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png","jpeg","webp"] }
 wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 shlex = "2"
-x11rb = "0.13"
-rustix = { version = "1", features = ["fs","pty","termios"] }
+x11rb = { version = "0.13", features = ["randr"] }
+rustix = { version = "1", features = ["event","fs","pty","termios"] }
 
 [build-dependencies]
 serde_json = "1"

@@ -178,8 +178,8 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
             pk.append("lib32-vulkan-swrast")
 
     # laptops with a discrete NVIDIA card next to the built-in one: run apps on it with `prime-run`
-    # (also with the legacy 580 driver; with nouveau, prime-run's variables are simply ignored)
-    if res["nvidia"] in ("open", "legacy") and laptop and vendors & {AMD, INTEL}:
+    # nvidia-prime would pull in nvidia-utils and disable the nouveau fallback on Pascal.
+    if res["nvidia"] == "open" and laptop and vendors & {AMD, INTEL}:
         pk.append("nvidia-prime")
         res["notes"].append(("ok", "Две видеокарты: игры можно запускать на NVIDIA через prime-run", []))
 
@@ -219,15 +219,33 @@ def broadcom_packages(kernels):
     return ["broadcom-wl-dkms", *headers]
 
 
-def module_kernel_versions(root, kernels, module):
-    """Map installed kernel releases to their DKMS module status."""
-    versions = {}
-    for pkgbase in (root / "usr/lib/modules").glob("*/pkgbase"):
-        if pkgbase.read_text().strip() in kernels:
-            versions[pkgbase.parent.name] = any(
-                (pkgbase.parent / "updates/dkms").glob(f"{module}.ko*")
-            )
-    return versions
+CHECK_MODULES = "/usr/lib/furros/drivers/check-modules"
+
+
+def verify_modules(kernels, kind, repair=False, sudo=False):
+    """Retry DKMS for installed releases only, then verify every selected kernel."""
+    cmd = [CHECK_MODULES, kind, *kernels]
+    try:
+        if subprocess.run(cmd).returncode == 0:
+            return True
+        if not repair or kind == "nvidia":
+            return False
+        for base in sorted(Path("/usr/lib/modules").glob("*/pkgbase")):
+            if base.read_text().strip() in kernels and (base.parent / "vmlinuz").is_file():
+                subprocess.run([*(["sudo"] if sudo else []), "/usr/bin/dkms", "autoinstall", "-k", base.parent.name])
+        return subprocess.run(cmd).returncode == 0
+    except OSError as error:
+        print(f"Driver verification failed: {error}", file=sys.stderr)
+        return False
+
+
+def installed_modules():
+    if any(_installed(n) for n in ("nvidia-open-dkms", "nvidia-dkms", "nvidia-580xx-dkms")):
+        yield "nvidia-dkms"
+    elif _installed("nvidia-open") or _installed("nvidia"):
+        yield "nvidia"
+    if _installed("broadcom-wl-dkms"):
+        yield "wl"
 
 
 def for_kernels(res, kernels, dkms=False):
@@ -264,8 +282,27 @@ def multilib_enabled():
     return "multilib" in result.stdout.splitlines()
 
 
+XORG_GUARD = "/usr/lib/furros/update-center/xorg_guard.py"
+
+
+def xorg_hooks():
+    result = subprocess.run(["/usr/bin/python3", "-I", XORG_GUARD, "--hook-dirs"],
+                            stdout=subprocess.PIPE, text=True)
+    if result.returncode:
+        raise SystemExit(result.returncode)
+    return result.stdout.splitlines()
+
+
 def main(argv):
     kernels = installed_kernels()
+    if argv == ["--verify"]:
+        checks = [verify_modules(kernels, kind) for kind in installed_modules()]
+        if not checks:
+            print("No managed external kernel modules are installed.")
+        return 0 if all(checks) else 1
+    if argv not in ([], ["--install"], ["--install", "--noconfirm"], ["--noconfirm", "--install"]):
+        print("furros-drivers [--verify | --install [--noconfirm] | --nvidia-legacy | --display-report [--previous] | --repair-x11 [--check]]", file=sys.stderr)
+        return 2
     p = for_kernels(plan(multilib=multilib_enabled()), kernels)
     print("🐾 FurrOS: видеокарты / graphics cards\n")
     for level, text, args in p["notes"]:
@@ -292,18 +329,13 @@ def main(argv):
                 print("Для поддерживаемых карт: furros-drivers --nvidia-legacy")
         return 0
     if missing:
-        r = subprocess.run(["pacman", "-Syu", "--needed", *(["--noconfirm"] if "--noconfirm" in argv else []), *missing])
+        hooks = xorg_hooks() if _installed("nvidia-580xx-utils") else []
+        r = subprocess.run(["pacman", "-Syu", *hooks, "--needed", *(["--noconfirm"] if "--noconfirm" in argv else []), *missing])
         if r.returncode:
             return r.returncode
-    if p["broadcom"]:
-        versions = module_kernel_versions(Path("/"), kernels, "wl")
-        for release, built in versions.items():
-            if not built:
-                subprocess.run(["dkms", "autoinstall", "-k", release])
-        versions = module_kernel_versions(Path("/"), kernels, "wl")
-        if not versions or not all(versions.values()):
-            releases = ", ".join(release for release, built in versions.items() if not built)
-            print(f"! Broadcom: модуль wl не собран / module not built ({releases or ', '.join(kernels)}).")
+    for kind in installed_modules():
+        if not verify_modules(installed_kernels(), kind, repair=True):
+            print("Incomplete driver installation. Check the kernel headers and dkms status.", file=sys.stderr)
             return 1
     rebuild = bool(p["early_kms"])
     for name, text in (p.get("modprobe") or {}).items():
@@ -347,8 +379,10 @@ def legacy_nvidia(argv):
             pkgs.append("lib32-nvidia-580xx-utils")
         print("Ставлю nvidia-580xx из репозитория FurrOS (вместе с обновлением системы).")
         print("Если спросят про конфликт с nvidia-utils / lib32-nvidia-utils — отвечай y: они заменятся на nvidia-580xx.")
-        r = subprocess.run(["sudo", "pacman", "-Syu", "--needed", *pkgs]).returncode
+        r = subprocess.run(["sudo", "pacman", "-Syu", *xorg_hooks(), "--needed", *pkgs]).returncode
     else:
+        if subprocess.run(["/usr/bin/python3", "-I", XORG_GUARD, "--aur"]).returncode:
+            return 1
         helper = shutil.which("yay") or shutil.which("paru")
         if not helper:
             print("Нужен помощник AUR (yay). Поставь набор «AUR» или: https://aur.archlinux.org/packages/yay-bin")
@@ -360,6 +394,9 @@ def legacy_nvidia(argv):
         r = subprocess.run([helper, "-Syu", "--needed", *pkgs, "nvidia-580xx-settings"]).returncode
     if r:
         return r
+    if not verify_modules(installed_kernels(), "nvidia-dkms", repair=True, sudo=True):
+        print("Incomplete NVIDIA 580xx modules. Check dkms status before rebooting.", file=sys.stderr)
+        return 1
     # same as the open driver: load it from the initramfs and keep nouveau out of it
     conf = "/etc/mkinitcpio.conf.d/furros.conf"
     result = subprocess.run(["sudo", "sh", "-c",
@@ -373,7 +410,10 @@ def legacy_nvidia(argv):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if "--nvidia-legacy" in args:
+    if "--install" in args or args == ["--nvidia-legacy"]:
+        if "systemd.volatile=overlay" in Path("/proc/cmdline").read_text().split():
+            sys.exit("Временный снимок. Выбери обычный пункт FurrOS в меню загрузки перед установкой драйверов.")
+    if args == ["--nvidia-legacy"]:
         sys.exit(legacy_nvidia(args))
     if "--install" in args and subprocess.run(["id", "-u"], capture_output=True, text=True).stdout.strip() != "0":
         sys.exit("Запусти через sudo: sudo furros-drivers --install")

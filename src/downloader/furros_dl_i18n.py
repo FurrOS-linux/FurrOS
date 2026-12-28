@@ -456,8 +456,8 @@ TR_DE = {
         "Im FurrOS-Installer partitionieren",
     "Prepare Live":
         "Live-System vorbereiten",
-    "Preview · 4.6":
-        "Vorschau · 4.6",
+    "Preview · {0}":
+        "Vorschau · {0}",
     "Recovery did not complete after an error. Return to the ISO. Contact support and check UEFI boot order before preparing Live again.":
         "Die Wiederherstellung nach einem Fehler blieb unvollständig. Kehre zur ISO-Auswahl zurück. Kontaktiere den Support und prüfe vor dem nächsten Versuch die UEFI-Startreihenfolge.",
     "Release channel":
@@ -474,8 +474,8 @@ TR_DE = {
         "Fehlerhafte Blöcke werden erneut geschrieben",
     "Save your work. The wizard selects FurrOS for one UEFI boot.":
         "Speichere deine Arbeit. Der Assistent wählt FurrOS für den nächsten UEFI-Start aus.",
-    "Stable · 4.3.2.1 R4b":
-        "Stabil · 4.3.2.1 R4b",
+    "Stable · {0}":
+        "Stabil · {0}",
     "Start FurrOS Live":
         "FurrOS Live starten",
     "Start FurrOS Live without USB":

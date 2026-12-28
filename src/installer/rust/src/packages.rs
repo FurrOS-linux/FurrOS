@@ -49,13 +49,14 @@ pub fn resolve(input: &Value) -> Result<Value> {
     let desktop = p["desktop"].as_str().ok_or("missing desktop")?;
     let mut list = strings(&input["base"])?;
     list.extend(strings(&input["desktop_packages"])?);
-    if let Some(kernel @ ("linux-zen" | "linux-lts")) = p["kernel"].as_str() {
-        let index = list
-            .iter()
-            .position(|v| *v == "linux")
-            .ok_or("missing stock kernel")?;
-        list.insert(index + 1, kernel);
-    }
+    let index = list
+        .iter()
+        .position(|v| *v == crate::kernels::ARCH[0])
+        .ok_or("missing stock kernel")?;
+    list.splice(
+        index + 1..index + 1,
+        crate::kernels::ARCH[1..].iter().copied(),
+    );
     list.extend(strings(&input["x11"])?);
     for bundle in input["bundles"].as_array().ok_or("invalid bundles")? {
         extend_bundle(&mut list, bundle, p, desktop)?;
@@ -108,6 +109,7 @@ mod tests {
             resolve(&input).unwrap(),
             json!([
                 "linux",
+                "linux-zen",
                 "linux-lts",
                 "base",
                 "firefox",
@@ -164,6 +166,20 @@ pub fn selected(input: &Value) -> Result<Value> {
 #[cfg(test)]
 mod selected_tests {
     use super::*;
+    #[test]
+    fn every_default_has_the_same_arch_packages() {
+        for offline in [true, false] {
+            for kernel in crate::kernels::ALL {
+                let v = selected(&json!({"plan":{"desktop":"xfce","offline":offline,"kernel":kernel},"bundles":[],"gpu":[]})).unwrap();
+                let pkgs = strings(&v).unwrap();
+                for k in crate::kernels::ARCH {
+                    assert_eq!(pkgs.iter().filter(|&&id| id == k).count(), 1);
+                }
+                assert!(!pkgs.contains(&crate::kernels::CACHY));
+            }
+        }
+    }
+
     #[test]
     fn offline_installs_international_fonts_and_ignores_foreign_gpu() {
         let args = json!({"plan":{"desktop":"xfce","offline":true,"locale":"ja_JP.UTF-8"},"bundles":[],"bios":true,"gpu":["bogus-driver"]});

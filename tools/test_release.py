@@ -184,6 +184,21 @@ class GuestPlanTests(unittest.TestCase):
         subprocess.run(["bash", "-n"], input=script, text=True, check=True)
         return json.loads(script.split("<<'PLAN'\n")[1].split("\nPLAN")[0]), script
 
+    def test_arch_first_boot_matches_the_installer_selection(self):
+        for name in ("linux", "linux-zen", "linux-lts", "linux-cachyos"):
+            with self.subTest(kernel=name):
+                plan, _ = self.plan(True, kernel=name)
+                self.assertEqual(plan["kernel"], name)
+                check = qemu_smoke.boot_check(name)
+                subprocess.run(["bash", "-n"], input=check, text=True, check=True)
+                self.assertIn(f'pkgbase")" = {name}\n', check)
+                self.assertIn("pacman -Q linux linux-zen linux-lts linux-cachyos", check)
+        self.assertNotIn("linux-cachyos", qemu_smoke.boot_check("linux", migration=True))
+        with self.assertRaises(ValueError):
+            qemu_smoke.boot_check("unknown")
+        with self.assertRaises(ValueError):
+            qemu_smoke.install(True, ubuntu=True, kernel="linux-zen")
+
     def test_qa_units_fit_firmware_and_run_from_ram(self):
         for key, unit in qemu_smoke.TEST_UNITS:
             data = f"io.systemd.credential:{key}={unit}".encode()

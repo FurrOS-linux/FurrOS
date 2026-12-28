@@ -8,8 +8,31 @@ use std::{
     time::{Duration, Instant},
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+#[path = "pets/behavior.rs"]
+mod behavior;
 #[path = "pets/dialog.rs"]
 mod dialog;
+#[path = "pets/flight.rs"]
+mod flight;
+#[path = "pets/gestures.rs"]
+mod gestures;
+#[path = "pets/packs_ui.rs"]
+mod packs_ui;
+use behavior::Motion;
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Preferences {
+    float: bool,
+    roam: bool,
+}
+impl Preferences {
+    fn read(value: &serde_json::Value) -> Self {
+        Self {
+            float: value["float"].as_bool().unwrap_or(false),
+            roam: value["roam"].as_bool().unwrap_or(false),
+        }
+    }
+}
 #[path = "pets/release.rs"]
 mod release;
 #[path = "pets/wayland.rs"]
@@ -17,12 +40,37 @@ mod wayland;
 #[path = "pets/x11.rs"]
 mod x11;
 
+fn session_key(wayland: Option<String>, x11: Option<String>) -> io::Result<String> {
+    use std::hash::{Hash, Hasher};
+    let display = wayland
+        .filter(|s| !s.is_empty())
+        .map(|s| ("wayland", s))
+        .or_else(|| x11.filter(|s| !s.is_empty()).map(|s| ("x11", s)))
+        .ok_or(io::ErrorKind::NotFound)?;
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    display.hash(&mut hash);
+    Ok(format!("furros-companion-{:016x}", hash.finish()))
+}
+fn session() -> io::Result<String> {
+    session_key(crate::wayland_display(), env::var("DISPLAY").ok())
+}
+#[test]
+fn separate_companion_sessions() {
+    let key = |w: &str| session_key(Some(w.to_owned()), Some(":1".into())).unwrap();
+    assert_ne!(key("wayland-0"), key("wayland-1"));
+    assert_ne!(key(":1"), key(""));
+    assert!(!key("/tmp/example").contains('/'));
+    assert_eq!(key(""), session_key(None, Some(":1".into())).unwrap());
+    assert_ne!(key(""), session_key(None, Some(":2".into())).unwrap());
+    assert!(session_key(Some(String::new()), Some(String::new())).is_err());
+    assert!(session_key(None, None).is_err());
+}
 fn socket() -> io::Result<PathBuf> {
     let root = env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .ok_or(io::ErrorKind::NotFound)?;
-    Ok(root.join("furros-companion.sock"))
+    Ok(root.join(format!("{}.sock", session()?)))
 }
 fn send(data: &[u8]) -> io::Result<()> {
     let sender = UnixDatagram::unbound()?;
@@ -150,13 +198,27 @@ fn decode(path: &Path) -> Result<RgbaImage> {
     reader.limits(limits);
     Ok(reader.decode()?.into_rgba8())
 }
-type Clips = [(usize, usize); 6];
+// Six classic FurrFX clips, then optional hover and directional flight clips.
+type Clips = [(usize, usize); 9];
 #[cfg(test)]
 fn frames(dir: &Path, size: u32) -> Result<Vec<RgbaImage>> {
-    load_frames(dir, size, &mut [(0, 0); 6])
+    load_frames(dir, size, &mut [(0, 0); 9])
 }
 fn load_frames(dir: &Path, size: u32, clips: &mut Clips) -> Result<Vec<RgbaImage>> {
-    *clips = [(0, 4), (4, 4), (8, 1), (9, 1), (10, 1), (11, 1)];
+    pack_frames(dir, size, clips, false)
+}
+fn pack_frames(dir: &Path, size: u32, clips: &mut Clips, playback: bool) -> Result<Vec<RgbaImage>> {
+    *clips = [
+        (0, 4),
+        (4, 4),
+        (8, 1),
+        (9, 1),
+        (10, 1),
+        (11, 1),
+        (0, 0),
+        (0, 0),
+        (0, 0),
+    ];
     let mut images = vec![];
     let built_in = dir == Path::new("@kitten");
     if built_in {
@@ -196,10 +258,16 @@ fn load_frames(dir: &Path, size: u32, clips: &mut Clips) -> Result<Vec<RgbaImage
             "speaking",
             "drag",
             "fall",
+            "hover",
+            "fly-right",
+            "fly-left",
         ]
         .into_iter()
         .enumerate()
         {
+            if slot >= 6 && field(&conf, key).is_none() {
+                continue;
+            }
             let default_path = format!("assets/{key}.png");
             let fallback = if sheet.is_some() {
                 field(&conf, "nofile")
@@ -265,6 +333,9 @@ fn load_frames(dir: &Path, size: u32, clips: &mut Clips) -> Result<Vec<RgbaImage
                 images.push(canvas);
             }
         }
+        if playback {
+            flight::legacy_wings(dir, &conf, &mut images, clips);
+        }
     }
     Ok(images
         .into_iter()
@@ -290,11 +361,17 @@ pub(super) struct Panel {
     size: u32,
     speed: u32,
     thumbs: Vec<Option<egui::TextureHandle>>,
+    scan: Option<std::sync::mpsc::Receiver<io::Result<packs_ui::Catalog>>>,
+    decoding: Option<std::sync::mpsc::Receiver<packs_ui::Preview>>,
+    stamps: Vec<Option<packs_ui::Stamp>>,
+    waiting: Vec<bool>,
+    shipped: bool,
     message: String,
-    child: Option<std::process::Child>,
+    child: Option<std::sync::mpsc::Receiver<io::Result<std::process::Output>>>,
     running: bool,
     restart: Option<Instant>,
-    applied: Option<(usize, u32, u32)>,
+    prefs: Preferences,
+    applied: Option<(usize, u32, u32, Preferences)>,
     last: Instant,
 }
 impl Default for Panel {
@@ -307,10 +384,16 @@ impl Default for Panel {
             size: 96,
             speed: 70,
             thumbs: vec![],
+            decoding: None,
+            scan: None,
+            stamps: vec![],
+            waiting: vec![],
+            shipped: false,
             message: String::new(),
             child: None,
             running: false,
             restart: None,
+            prefs: Preferences::default(),
             applied: None,
             last: Instant::now() - Duration::from_secs(2),
         }
@@ -325,54 +408,13 @@ fn same_pack(path: &Path, candidate: &Path) -> bool {
         && path.to_str().and_then(|s| s.strip_suffix("-grid")) == candidate.to_str()
 }
 impl Panel {
-    fn reload(&mut self) {
-        self.list = vec![("FurrOS · Mint".into(), "@kitten".into())];
-        self.list.extend(packs(&directory()));
-        if directory() != release::path() {
-            let shipped = packs(&release::path());
-            self.list.extend(
-                shipped
-                    .iter()
-                    .filter(|(_, path)| {
-                        !path
-                            .file_name()
-                            .and_then(|v| v.to_str())
-                            .and_then(|s| s.strip_suffix("-grid"))
-                            .is_some_and(|stem| shipped.iter().any(|(_, p)| p.ends_with(stem)))
-                    })
-                    .cloned(),
-            );
-        }
-        self.selected = 0;
-        if let Ok(bytes) = fs::read(file().with_file_name("companion.json")) {
-            if let Ok(settings) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                self.selected = self
-                    .list
-                    .iter()
-                    .position(|(_, dir)| {
-                        settings["pack"]
-                            .as_str()
-                            .is_some_and(|p| same_pack(Path::new(p), dir))
-                    })
-                    .unwrap_or_default();
-                if let Some(size) = settings["size"].as_u64() {
-                    self.size = size.clamp(48, 240) as u32
-                }
-                if let Some(speed) = settings["speed"].as_u64() {
-                    self.speed = speed.clamp(10, 400) as u32
-                }
-            }
-        }
-        self.applied = Some((self.selected, self.size, self.speed));
-        self.thumbs.clear();
-    }
     fn start(&mut self) -> io::Result<()> {
         if send(b"ping").is_ok() {
             return Err(io::Error::other(tr("Сначала останови чибика.")));
         }
         let settings = file().with_file_name("companion.json");
         fs::create_dir_all(settings.parent().unwrap())?;
-        let data = serde_json::json!({"pack":self.list[self.selected].1,"size":self.size,"speed":self.speed});
+        let data = serde_json::json!({"pack":self.list[self.selected].1,"size":self.size,"speed":self.speed,"float":self.prefs.float,"roam":self.prefs.roam});
         fs::write(settings, data.to_string())?;
         let exe = env::current_exe()?;
         // A graphical launcher can stop the entire app cgroup on window close.
@@ -392,9 +434,9 @@ impl Panel {
                 "--description=FurrOS Companion",
                 "--expand-environment=no",
             ]);
+            runner.arg(format!("--unit={}.service", session()?));
             for key in [
                 "DISPLAY",
-                "WAYLAND_DISPLAY",
                 "XAUTHORITY",
                 "XDG_SESSION_TYPE",
                 "XDG_CURRENT_DESKTOP",
@@ -405,6 +447,11 @@ impl Panel {
                     runner.arg(format!("--setenv={key}"));
                 }
             }
+            if crate::wayland_display().is_some() {
+                runner.arg("--setenv=WAYLAND_DISPLAY");
+            } else {
+                runner.arg("--property=UnsetEnvironment=WAYLAND_DISPLAY");
+            }
             runner.arg("--").arg(exe);
             runner
         } else {
@@ -413,30 +460,29 @@ impl Panel {
             direct.process_group(0);
             direct
         };
-        self.child = Some(
-            cmd.arg("--companion")
-                .arg(&self.list[self.selected].1)
-                .arg(self.size.to_string())
-                .arg(self.speed.to_string())
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::piped())
-                .spawn()?,
-        );
-        self.applied = Some((self.selected, self.size, self.speed));
+        let child = cmd
+            .arg("--companion")
+            .arg(&self.list[self.selected].1)
+            .arg(self.size.to_string())
+            .arg(self.speed.to_string())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let _ = tx.send(child.wait_with_output());
+        });
+        self.child = Some(rx);
+        self.applied = Some((self.selected, self.size, self.speed, self.prefs));
         self.running = true;
         self.last = Instant::now();
         Ok(())
     }
     pub fn show(&mut self, ui: &mut egui::Ui) {
         if let Some(path) = self.picker.show(ui, true) {
-            match choose(path) {
-                Ok(()) => {
-                    self.reload();
-                    self.message.clear()
-                }
-                Err(e) => self.message = e.to_string(),
-            }
+            self.message.clear();
+            self.scan_packs(Some(path));
         }
         if self.download.as_ref().is_some_and(|job| job.is_finished()) {
             let result = self
@@ -453,24 +499,32 @@ impl Panel {
                 Err(e) => self.message = e.to_string(),
             }
         }
-        if self.list.is_empty() {
-            self.reload()
+        if self.list.is_empty() && self.scan.is_none() {
+            self.reload();
+        }
+        if !self.catalog_ready(ui.ctx()) {
+            ui.spinner();
+            return;
         }
         if self.last.elapsed() > Duration::from_millis(750) {
             self.running = send(b"ping").is_ok();
             self.last = Instant::now();
         }
-        if self
-            .child
-            .as_mut()
-            .is_some_and(|c| c.try_wait().ok().flatten().is_some())
-        {
-            if let Ok(o) = self.child.take().unwrap().wait_with_output() {
-                if !o.status.success() {
-                    self.message = String::from_utf8_lossy(&o.stderr).into_owned();
+        if let Some(rx) = &self.child {
+            match rx.try_recv() {
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                result => {
+                    self.child = None;
+                    self.running = send(b"ping").is_ok();
+                    match result {
+                        Ok(Ok(o)) if !o.status.success() => {
+                            self.message = String::from_utf8_lossy(&o.stderr).into_owned()
+                        }
+                        Ok(Err(e)) => self.message = e.to_string(),
+                        _ => {}
+                    }
                 }
             }
-            self.running = false;
         }
         if let Some(since) = self.restart {
             if send(b"ping").is_err() {
@@ -488,22 +542,6 @@ impl Panel {
             }
         }
         ui.ctx().request_repaint_after(Duration::from_millis(500));
-        if self.thumbs.is_empty() {
-            for (_, dir) in &self.list {
-                let mut clips = [(0, 0); 6];
-                let tex = load_frames(dir, 128, &mut clips).ok().map(|v| {
-                    ui.ctx().load_texture(
-                        dir.to_string_lossy(),
-                        egui::ColorImage::from_rgba_unmultiplied(
-                            [128, 128],
-                            v[clips[2].0].as_raw(),
-                        ),
-                        egui::TextureOptions::NEAREST,
-                    )
-                });
-                self.thumbs.push(tex);
-            }
-        }
         let count = (ui.available_width() / 174.).floor().clamp(1., 4.) as usize;
         let ids: Vec<_> = (0..self.list.len()).collect();
         for row in ids.chunks(count.min(ids.len())) {
@@ -523,7 +561,9 @@ impl Panel {
                         ui.vertical_centered(|ui| {
                             ui.spacing_mut().item_spacing.y = 5.;
                             let h = ui.available_width().min(112.);
-                            if let Some(t) = &self.thumbs[idx] {
+                            if self.waiting[idx] {
+                                ui.spinner();
+                            } else if let Some(t) = &self.thumbs[idx] {
                                 ui.image((t.id(), egui::vec2(h, h)));
                             } else {
                                 ui.colored_label(WARN, tr("Нет совместимых пакетов FurrFX."));
@@ -561,6 +601,15 @@ impl Panel {
                 }
             });
             ui.add_enabled_ui(self.restart.is_none(), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(
+                        &mut self.prefs.float,
+                        tr("Парить на месте после перетаскивания"),
+                    );
+                    if self.prefs.float {
+                        ui.checkbox(&mut self.prefs.roam, tr("Летать поблизости и возвращаться"));
+                    }
+                });
                 let cols = if ui.available_width() > 560. { 2 } else { 1 };
                 for group in [
                     ("Размер", &mut self.size, 48..=240),
@@ -581,7 +630,7 @@ impl Panel {
                 if self.restart.is_some() {
                     ui.spinner();
                 } else if self.running {
-                    if self.applied != Some((self.selected, self.size, self.speed))
+                    if self.applied != Some((self.selected, self.size, self.speed, self.prefs))
                         && ui
                             .add_enabled(
                                 self.thumbs[self.selected].is_some(),
@@ -612,7 +661,7 @@ impl Panel {
             });
             ui.colored_label(
                 DIM,
-                tr("Перетаскивай чибика мышкой. Клик — разговор или прыжок, правая кнопка — закрыть."),
+                tr("Чибик живёт на одном экране. Перетаскивай его мышкой. Клик — разговор или прыжок, правая кнопка — закрыть."),
             );
         });
         if !self.message.is_empty() {
@@ -624,7 +673,7 @@ impl Panel {
         ui.horizontal_wrapped(|ui| {
             if self.download.is_some() {
                 ui.label("GitHub · FurrFX");
-            } else if !release::path().is_dir()
+            } else if !self.shipped
                 && ui
                     .add(design::button(tr("Загрузить наборы FurrFX · 3,9 МБ"), PINK))
                     .clicked()
@@ -632,7 +681,10 @@ impl Panel {
                 self.download = Some(std::thread::spawn(release::fetch));
             }
             if ui
-                .add_enabled(!self.running, egui::Button::new(tr("Выбрать папку")))
+                .add_enabled(
+                    !self.running && self.download.is_none(),
+                    egui::Button::new(tr("Выбрать папку")),
+                )
                 .on_hover_text(tr(
                     "Выбери папку chibis из FurrFX. Поддерживаются PNG и сетка sheet.png.",
                 ))
@@ -641,7 +693,10 @@ impl Panel {
                 self.picker.open(personal::home("HOME", ""));
             }
             if ui
-                .add_enabled(!self.running, egui::Button::new(tr("Обновить список")))
+                .add_enabled(
+                    !self.running && self.download.is_none(),
+                    egui::Button::new(tr("Обновить список")),
+                )
                 .clicked()
             {
                 self.reload();
@@ -653,97 +708,6 @@ impl Panel {
         });
     }
 }
-struct Motion {
-    clips: Clips,
-    action: usize,
-    talk: dialog::Talk,
-    x: f32,
-    right: bool,
-    speed: f32,
-    size: i32,
-    tick: Instant,
-    start: Instant,
-    jump: Option<Instant>,
-    stop: bool,
-    drag: Option<(f32, f32)>,
-    height: f32,
-    moved: bool,
-    velocity: f32,
-}
-impl Motion {
-    fn press(&mut self, x: f32, y: f32) {
-        self.drag = Some((x, y));
-        self.jump = None;
-        self.velocity = 0.;
-        self.moved = false;
-    }
-    fn motion(&mut self, x: f32, y: f32) {
-        if let Some((u, v)) = self.drag {
-            if (x - u).abs() + (y - v).abs() > 3. || self.moved {
-                self.x += x - u;
-                self.height = (self.height + v - y).clamp(0., 3000.);
-                self.talk.hide();
-                self.moved = true;
-            }
-        }
-    }
-    fn release(&mut self) {
-        if self.drag.take().is_some() && !self.moved && !self.talk.click() {
-            self.jump = Some(Instant::now())
-        }
-    }
-    fn step(&mut self, width: i32) -> (i32, i32, usize) {
-        let (x, y, action) = self.pose(width);
-        if self.action != action {
-            self.action = action;
-            self.start = Instant::now();
-        }
-        let (base, n) = self.clips[action];
-        (
-            x,
-            y,
-            base + (self.start.elapsed().as_millis() / self.talk.frame_ms % n as u128) as usize,
-        )
-    }
-    fn pose(&mut self, width: i32) -> (i32, i32, usize) {
-        let dt = self.tick.elapsed().as_secs_f32().min(0.1);
-        self.tick = Instant::now();
-        let edge = (width - self.size).max(0) as f32;
-        self.x = self.x.clamp(0., edge);
-        if self.drag.is_some() {
-            return (
-                self.x as i32,
-                self.height as i32,
-                if self.moved { 4 } else { 2 },
-            );
-        }
-        if self.height > 0. {
-            self.velocity += 1250. * dt;
-            self.height = (self.height - self.velocity * dt).max(0.);
-            return (self.x as i32, self.height as i32, 5);
-        }
-        if self.jump.is_none() {
-            let action = self.talk.tick(dt, &mut self.right);
-            if action != 0 {
-                return (self.x as i32, 0, action);
-            }
-        }
-        self.x = (self.x + dt * self.speed * if self.right { 1. } else { -1. }).clamp(0., edge);
-        if self.x >= edge {
-            self.right = false
-        } else if self.x <= 0. {
-            self.right = true
-        }
-        if let Some(t) = self.jump {
-            let u = t.elapsed().as_secs_f32() / 0.72;
-            if u < 1. {
-                return (self.x as i32, (4. * u * (1. - u) * 110.) as i32, 3);
-            }
-            self.jump = None
-        }
-        (self.x as i32, 0, if self.right { 0 } else { 1 })
-    }
-}
 fn pixels(img: &RgbaImage) -> Vec<u8> {
     img.pixels()
         .flat_map(|p| {
@@ -753,95 +717,50 @@ fn pixels(img: &RgbaImage) -> Vec<u8> {
         })
         .collect()
 }
-fn stopped(s: &UnixDatagram) -> bool {
+fn stopped(s: &UnixDatagram, m: &mut Motion) -> bool {
     let mut b = [0; 16];
-    while let Ok(n) = s.recv(&mut b) {
+    for _ in 0..32 {
+        let Ok(n) = s.recv(&mut b) else { break };
         if &b[..n] == b"stop" {
             return true;
         }
     }
-    false
+    m.stop
 }
 pub(super) fn run(args: &[String]) -> Result<()> {
     let [dir, size, speed] = args else {
         return Err("Invalid arguments".into());
     };
     let size = size.parse::<u32>()?.clamp(48, 240);
-    let mut clips = [(0, 0); 6];
-    let frames: Vec<_> = load_frames(Path::new(dir), size, &mut clips)?
-        .iter()
-        .map(pixels)
-        .collect();
-    let mut m = Motion {
-        clips,
-        action: 0,
-        talk: dialog::Talk::load(Path::new(dir)),
-        x: 24.,
-        right: true,
-        speed: speed.parse::<u32>()?.clamp(10, 400) as f32,
-        size: size as i32,
-        tick: Instant::now(),
-        start: Instant::now(),
-        jump: None,
-        stop: false,
-        drag: None,
-        height: 0.,
-        moved: false,
-        velocity: 0.,
-    };
+    let mut clips = [(0, 0); 9];
+    let sprites = pack_frames(Path::new(dir), size, &mut clips, true)?;
+    let frames: Vec<_> = sprites.iter().map(pixels).collect();
+    drop(sprites);
+    let prefs = fs::read(file().with_file_name("companion.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .map(|v| Preferences::read(&v))
+        .unwrap_or_default();
+    let mut m = Motion::new(clips, Path::new(dir), speed.parse()?, size, prefs);
     let path = socket()?;
     let lock = fs::File::create(path.with_extension("lock"))?;
     lock.try_lock()?;
-    if path.exists() {
+    if let Ok(meta) = path.symlink_metadata() {
+        use std::os::unix::fs::FileTypeExt;
+        if !meta.file_type().is_socket() {
+            return Err(io::Error::from(io::ErrorKind::AlreadyExists).into());
+        }
         fs::remove_file(&path)?
     }
     let socket = UnixDatagram::bind(&path)?;
     socket.set_nonblocking(true)?;
-    let result = if env::var_os("WAYLAND_DISPLAY").is_some() {
+    let result = if crate::wayland_display().is_some() {
         wayland::show(&socket, &mut m, &frames)
     } else {
         x11::show(&socket, &mut m, &frames)
     };
     let _ = fs::remove_file(path);
     result
-}
-
-#[test]
-fn companion_inputs_and_small_displays() {
-    let mut m = Motion {
-        clips: [(0, 4), (4, 4), (8, 1), (9, 1), (10, 1), (11, 1)],
-        action: 0,
-        talk: dialog::Talk::load(Path::new("@kitten")),
-        x: 10.,
-        right: true,
-        speed: 70.,
-        size: 96,
-        tick: Instant::now(),
-        start: Instant::now(),
-        jump: None,
-        stop: false,
-        drag: None,
-        height: 0.,
-        moved: false,
-        velocity: 0.,
-    };
-    assert_eq!(m.step(50).0, 0);
-    m.press(5., 6.);
-    m.motion(30., -60.);
-    assert_eq!(m.step(800), (25, 66, 10));
-    m.release();
-    assert_eq!(m.step(800).2, 11);
-    for _ in 0..8 {
-        m.tick = Instant::now() - Duration::from_millis(100);
-        m.step(800);
-    }
-    assert_eq!(m.height, 0.);
-    m.press(1., 1.);
-    m.release();
-    assert_eq!(m.step(800).2, 9);
-    let all = frames(Path::new("@kitten"), 64).unwrap();
-    assert_eq!(all.len(), 12);
-    assert_eq!(pixels(&all[0]).len(), 64 * 64 * 4);
 }
 
 #[test]

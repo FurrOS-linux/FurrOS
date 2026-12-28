@@ -249,7 +249,7 @@ mod linux {
             ])
             .args(&prepared.packages);
         run_with_progress(&mut setup, false, out, "Ubuntu configuration failed")?;
-        crate::branding::apply(p, d, out)?;
+        crate::branding::apply(p, d, false, out)?;
         crate::postinstall::account(p, d, false, out)?;
         transaction::check_mount(d)?;
         let login = match prepared.session {

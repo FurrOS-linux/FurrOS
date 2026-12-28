@@ -65,8 +65,14 @@ impl Targets {
                 .ok_or("missing disk identity")
         };
         let btrfs = p["filesystem"] == "btrfs";
+        let ubuntu = crate::ubuntu::active();
         let capacity = match p["mode"].as_str() {
-            Some("whole") => size("disk")?.saturating_sub((1 << 30) + (2 << 20)),
+            Some("whole") => crate::space::whole_root_bytes(
+                size("disk")?,
+                ubuntu,
+                std::path::Path::new("/sys/firmware/efi").is_dir(),
+            )
+            .ok_or("disk too small for the boot partition")?,
             Some("manual") => size("root_part")?,
             Some("alongside") => {
                 let allocation = if !p["shrink"].is_null() {
@@ -80,7 +86,7 @@ impl Targets {
                 allocation.saturating_sub(if btrfs && p["encrypt"] != true {
                     0
                 } else {
-                    1 << 30
+                    crate::space::boot_bytes(ubuntu)
                 })
             }
             _ => return Err("invalid installation mode"),
@@ -219,11 +225,17 @@ mod tests {
         let mut p = json!({"mode":"alongside","filesystem":"ext4","desktop":"xfce","allocation_bytes":20u64<<30});
         let t = Targets::default();
         assert!(t.check_space(&p, 0).is_ok());
-        assert!(t.check_space(&p, 13 << 30).is_err());
+        let estimate =
+            crate::space::estimate_mib(&crate::preflight::CATALOG, false, "xfce", &[], true, 0);
+        let remaining = (20 << 30) - (estimate << 20);
+        assert!(t.check_space(&p, remaining - (2 << 30)).is_ok());
+        assert!(t.check_space(&p, remaining - (2 << 30) + 1).is_err());
+        assert!(t.check_space(&p, remaining).is_err());
         p["filesystem"] = json!("btrfs");
-        assert!(t.check_space(&p, 13 << 30).is_ok());
+        assert!(t.check_space(&p, remaining).is_ok());
+        assert!(t.check_space(&p, remaining + 1).is_err());
         p["encrypt"] = json!(true);
-        assert!(t.check_space(&p, 13 << 30).is_err());
+        assert!(t.check_space(&p, remaining).is_err());
     }
     #[test]
     fn confirmation_matches_only_original_partition() {

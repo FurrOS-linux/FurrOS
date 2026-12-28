@@ -3,7 +3,8 @@ name: Build and test FurrOS Ubuntu ISO
 on:
   push:
     branches: ['**']
-    tags: ['v*']
+    # Ubuntu development images are separate from Arch release tags.
+    tags: ['ubuntu/v*']
     paths-ignore:
       - 'src/downloader/**'
       - '.github/workflows/downloader.yml'

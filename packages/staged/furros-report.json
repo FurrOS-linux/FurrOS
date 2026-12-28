@@ -1,0 +1,16 @@
+{
+  "pkgver": "1.0.r202612260000",
+  "pkgrel": 4,
+  "description": "Local FurrOS diagnostic reports and preview",
+  "dependencies": [
+    "furros-core>=1.0.r202612260000-7",
+    "python",
+    "pyside6"
+  ],
+  "paths": [
+    "usr/local/bin/furros-report",
+    "usr/local/bin/furros-session-report",
+    "usr/local/bin/furros-report-gui",
+    "usr/share/applications/furros-report.desktop"
+  ]
+}

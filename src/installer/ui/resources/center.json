@@ -1,4 +1,112 @@
 {
+  "Летать поблизости и возвращаться": {
+    "en": "Fly nearby and return",
+    "de": "In der Nähe fliegen und zurückkehren",
+    "pl": "Lataj w pobliżu i wracaj",
+    "es": "Volar cerca y volver"
+  },
+  "Мур-р-р!": {
+    "en": "Purr!",
+    "pl": "Mrrr!",
+    "es": "¡Ronroneo!",
+    "de": "Schnurr!"
+  },
+  "Голова кружится!": {
+    "en": "I'm dizzy!",
+    "pl": "Kręci mi się w głowie!",
+    "es": "¡Me mareo!",
+    "de": "Mir ist schwindlig!"
+  },
+  "Парить на месте после перетаскивания": {
+    "en": "Hover where dropped",
+    "pl": "Unoś się w miejscu upuszczenia",
+    "es": "Flotar donde se suelte",
+    "de": "Nach dem Ablegen dort schweben"
+  },
+  "Нет ответа. Операция может продолжаться. Проверь журнал перед повтором.": {
+    "en": "No response. The operation may still be running. Check the log before retrying.",
+    "de": "Keine Antwort. Der Vorgang läuft eventuell noch. Prüfe vor dem Wiederholen das Protokoll.",
+    "pl": "Brak odpowiedzi. Operacja może nadal trwać. Przed ponowieniem sprawdź dziennik.",
+    "es": "Sin respuesta. La operación podría seguir en curso. Revisa el registro antes de reintentar."
+  },
+  "Язык системы": {
+    "en": "System language",
+    "de": "Systemsprache",
+    "pl": "Język systemu",
+    "es": "Idioma del sistema"
+  },
+  "Нет доступных языков UTF-8.": {
+    "en": "No UTF-8 locales available.",
+    "de": "Keine UTF-8-Sprachumgebungen verfügbar.",
+    "pl": "Brak dostępnych ustawień regionalnych UTF-8.",
+    "es": "No hay configuraciones regionales UTF-8 disponibles."
+  },
+  "Для смены языка нужны права администратора. После применения выйди из сеанса и войди снова.": {
+    "en": "Changing the language requires administrator access. Sign out and back in after applying.",
+    "de": "Zum Ändern der Sprache sind Administratorrechte erforderlich. Melde dich danach ab und wieder an.",
+    "pl": "Zmiana języka wymaga uprawnień administratora. Po zmianie wyloguj się i zaloguj ponownie.",
+    "es": "Cambiar el idioma requiere permisos de administrador. Después, cierra la sesión y vuelve a entrar."
+  },
+  "Это язык Live до перезагрузки. Сохрани работу, выйди из сеанса и войди снова. Во время установки не выходи.": {
+    "en": "This changes the Live language until reboot. Save your work, sign out and sign back in. Stay signed in while installing.",
+    "de": "Die Sprache der Live-Sitzung gilt bis zum Neustart. Speichere deine Arbeit, melde dich ab und dann wieder an. Bleibe während der Installation angemeldet.",
+    "pl": "Zmiana języka sesji Live obowiązuje do ponownego uruchomienia. Zapisz pracę, wyloguj się i zaloguj ponownie. Nie wylogowuj się podczas instalacji.",
+    "es": "El idioma de la sesión Live se conserva hasta que reinicies. Guarda tu trabajo, cierra la sesión y vuelve a entrar. No cierres la sesión durante la instalación."
+  },
+  "В этом режиме смена языка недоступна.": {
+    "en": "Language changes are unavailable in this mode.",
+    "de": "In diesem Modus kann die Sprache nicht geändert werden.",
+    "pl": "W tym trybie nie można zmienić języka.",
+    "es": "No puedes cambiar el idioma en este modo."
+  },
+  "Смена языка не подтверждена.": {
+    "en": "Could not confirm the language change.",
+    "de": "Sprachänderung nicht bestätigt.",
+    "pl": "Nie potwierdzono zmiany języka.",
+    "es": "No se pudo confirmar el cambio de idioma."
+  },
+  "Не удалось подтвердить профиль питания": {
+    "en": "Could not confirm power profile",
+    "de": "Energieprofil nicht bestätigt",
+    "pl": "Nie potwierdzono profilu zasilania",
+    "es": "No se pudo confirmar el perfil de energía"
+  },
+  "Недоступно": {
+    "en": "Unavailable",
+    "de": "Nicht verfügbar",
+    "pl": "Niedostępne",
+    "es": "No disponible"
+  },
+  "Не удалось проверить пакеты Plasma.": {
+    "en": "Could not check Plasma packages.",
+    "de": "Plasma-Pakete konnten nicht geprüft werden.",
+    "pl": "Nie udało się sprawdzić pakietów Plasma.",
+    "es": "No se pudieron comprobar los paquetes de Plasma."
+  },
+  "Deepin требует замены KWin. Установка остановлена для сохранения Plasma.": {
+    "en": "Deepin requires replacing KWin. Installation stopped to preserve Plasma.",
+    "de": "Deepin erfordert den Austausch von KWin. Die Installation wurde zum Schutz von Plasma gestoppt.",
+    "pl": "Deepin wymaga zastąpienia KWin. Instalację zatrzymano, aby zachować Plasmę.",
+    "es": "Deepin requiere reemplazar KWin. Se detuvo la instalación para conservar Plasma."
+  },
+  "Связь с помощником прервана. Проверь журнал перед повтором.": {
+    "en": "Lost contact with the helper. Check the log before trying again.",
+    "de": "Die Verbindung zum Hilfsprogramm wurde unterbrochen. Prüfe vor einem erneuten Versuch das Protokoll.",
+    "pl": "Utracono połączenie z programem pomocniczym. Sprawdź dziennik przed ponowną próbą.",
+    "es": "Se perdió la conexión con el programa auxiliar. Revisa el registro antes de volver a intentarlo."
+  },
+  "Запрос авторизации отменён.": {
+    "en": "Authorization cancelled.",
+    "de": "Autorisierung abgebrochen.",
+    "pl": "Anulowano autoryzację.",
+    "es": "Autorización cancelada."
+  },
+  "Polkit не предоставил доступ или не смог запустить программу.": {
+    "en": "Polkit denied access or could not start the program.",
+    "de": "Polkit verweigerte den Zugriff oder konnte das Programm nicht starten.",
+    "pl": "Polkit odmówił dostępu lub nie mógł uruchomić programu.",
+    "es": "Polkit denegó el acceso o no pudo iniciar el programa."
+  },
   "Нет прав администратора. Действие отменено.": {
     "en": "Administrator access was not granted. Action cancelled.",
     "de": "Keine Administratorrechte. Aktion abgebrochen.",
@@ -173,6 +281,24 @@
     "pl": "Nie można otworzyć narzędzia.",
     "es": "No se pudo abrir la herramienta."
   },
+  "Изменения недоступны в Live и во временном снимке.": {
+    "en": "Changes are unavailable in a live session or a temporary snapshot.",
+    "de": "In einer Live-Sitzung oder einem temporären Snapshot sind keine Änderungen möglich.",
+    "pl": "W sesji Live i w tymczasowej migawce nie można wprowadzać zmian.",
+    "es": "No puedes hacer cambios en una sesión Live ni en una instantánea temporal."
+  },
+  "Установка может заменить драйверы и пересобрать модули ядра. Сохрани работу перед перезагрузкой.": {
+    "en": "Installation may replace drivers and rebuild kernel modules. Save your work before restarting.",
+    "de": "Die Installation kann Treiber ersetzen und Kernelmodule neu erstellen. Speichere deine Arbeit vor dem Neustart.",
+    "pl": "Instalacja może zastąpić sterowniki i przebudować moduły jądra. Zapisz pracę przed ponownym uruchomieniem.",
+    "es": "La instalación puede sustituir controladores y recompilar módulos del núcleo. Guarda tu trabajo antes de reiniciar."
+  },
+  "Проверка покажет план без записи на диск. Пересборка обновит меню ядер и снимков.": {
+    "en": "The check previews changes without writing to disk. Rebuilding updates the kernel and snapshot menu.",
+    "de": "Die Prüfung zeigt geplante Änderungen ohne Schreibzugriff an. Der Neuaufbau aktualisiert das Menü für Kernel und Snapshots.",
+    "pl": "Sprawdzenie pokaże plan bez zapisu na dysk. Przebudowa zaktualizuje menu jąder i migawek.",
+    "es": "La comprobación muestra los cambios previstos sin escribir en el disco. La regeneración actualiza el menú de núcleos e instantáneas."
+  },
   "Инструмент недоступен в этой системе": {
     "en": "This tool is unavailable on this system.",
     "de": "Dieses Werkzeug ist auf diesem System nicht verfügbar.",
@@ -250,6 +376,18 @@
     "de": "Prüfung fehlgeschlagen",
     "pl": "Sprawdzanie nie powiodło się",
     "es": "No se pudo completar la comprobación"
+  },
+  "Проверить ключи пакетов": {
+    "en": "Check package keys",
+    "de": "Paketschlüssel prüfen",
+    "pl": "Sprawdź klucze pakietów",
+    "es": "Comprobar claves de paquetes"
+  },
+  "Открой план обновления или посмотри подробности в терминале.": {
+    "en": "Open the update preview or check the details in a terminal.",
+    "de": "Öffne die Aktualisierungsvorschau oder sieh dir die Details im Terminal an.",
+    "pl": "Otwórz podgląd aktualizacji lub sprawdź szczegóły w terminalu.",
+    "es": "Abre la vista previa de la actualización o consulta los detalles en una terminal."
   },
   "Проверить обновления": {
     "en": "Check for updates",
@@ -701,11 +839,11 @@
     "pl": "Brak wpisów.",
     "es": "Sin entradas."
   },
-  "Проверка заняла больше 30 секунд. Повтори попытку.": {
-    "en": "The check took over 30 seconds. Try again.",
-    "de": "Die Prüfung dauerte länger als 30 Sekunden. Versuche es erneut.",
-    "pl": "Sprawdzanie trwało ponad 30 sekund. Spróbuj ponownie.",
-    "es": "La comprobación tardó más de 30 segundos. Vuelve a intentarlo."
+  "Проверка заняла больше {} секунд. Повтори попытку.": {
+    "en": "The check took over {} seconds. Try again.",
+    "de": "Die Prüfung dauerte länger als {} Sekunden. Versuche es erneut.",
+    "pl": "Sprawdzanie trwało ponad {} sekund. Spróbuj ponownie.",
+    "es": "La comprobación tardó más de {} segundos. Vuelve a intentarlo."
   },
   "Показано начало отчёта.": {
     "en": "Only the beginning of the report is shown.",
@@ -995,11 +1133,11 @@
     "pl": "Pobierz pakiety FurrFX · 3,9 MB",
     "es": "Descargar paquetes FurrFX · 3,9 MB"
   },
-  "Перетаскивай чибика мышкой. Клик — разговор или прыжок, правая кнопка — закрыть.": {
-    "en": "Drag to move. Click to talk or jump, right-click to dismiss.",
-    "de": "Ziehen zum Bewegen. Klick zum Reden oder Springen, Rechtsklick zum Schließen.",
-    "pl": "Przeciągnij, aby przenieść. Kliknij, aby porozmawiać lub skoczyć. Prawy przycisk zamyka.",
-    "es": "Arrastra para mover. Clic para hablar o saltar y clic derecho para cerrar."
+  "Чибик живёт на одном экране. Перетаскивай его мышкой. Клик — разговор или прыжок, правая кнопка — закрыть.": {
+    "en": "Your companion stays on one screen. Drag to move. Click to talk or jump, right-click to dismiss.",
+    "de": "Dein Begleiter bleibt auf einem Bildschirm. Ziehe ihn mit der Maus. Klick zum Reden oder Springen, Rechtsklick zum Schließen.",
+    "pl": "Towarzysz zostaje na jednym ekranie. Przeciągnij go myszą. Kliknij, aby porozmawiać lub skoczyć. Prawy przycisk zamyka.",
+    "es": "Tu compañero se queda en una sola pantalla. Arrástralo con el ratón. Clic para hablar o saltar y clic derecho para cerrar."
   },
   "Привет! Я Лапа": {
     "en": "Hi, I’m Lapa!",
@@ -1415,6 +1553,48 @@
     "pl": "Dziękujemy za wsparcie FurrOS na Boosty!",
     "es": "¡Gracias por apoyar a FurrOS en Boosty!"
   },
+  "Сплошной цвет": {
+    "en": "Solid color",
+    "pl": "Jednolity kolor",
+    "es": "Color sólido",
+    "de": "Einfarbig"
+  },
+  "Применить цвет": {
+    "en": "Apply color",
+    "pl": "Zastosuj kolor",
+    "es": "Aplicar color",
+    "de": "Farbe anwenden"
+  },
+  "Введите цвет в формате #RRGGBB.": {
+    "en": "Enter a color in #RRGGBB format.",
+    "pl": "Wpisz kolor w formacie #RRGGBB.",
+    "es": "Introduce un color en formato #RRGGBB.",
+    "de": "Farbe im Format #RRGGBB eingeben."
+  },
+  "Показать Лапу в трее": {
+    "en": "Show Lapa in the tray",
+    "pl": "Pokaż Łapę w zasobniku",
+    "es": "Mostrar a Lapa en la bandeja",
+    "de": "Lapa im Infobereich anzeigen"
+  },
+  "Лапа ждёт доступного трея.": {
+    "en": "Lapa is waiting for a system tray.",
+    "pl": "Łapa czeka na zasobnik systemowy.",
+    "es": "Lapa espera la bandeja del sistema.",
+    "de": "Lapa wartet auf den Infobereich."
+  },
+  "Лапа не отвечает.": {
+    "en": "Lapa is not responding.",
+    "pl": "Łapa nie odpowiada.",
+    "es": "Lapa no responde.",
+    "de": "Lapa reagiert nicht."
+  },
+  "Не удалось изменить состояние Лапы.": {
+    "en": "Could not change Lapa’s status.",
+    "pl": "Nie udało się zmienić stanu Łapy.",
+    "es": "No se pudo cambiar el estado de Lapa.",
+    "de": "Lapas Status konnte nicht geändert werden."
+  },
   "Спрятать Лапу до следующего входа": {
     "en": "Hide Lapa until next login",
     "pl": "Schowaj Łapę do następnego logowania",
@@ -1432,5 +1612,233 @@
     "de": "Rudelmitglieder",
     "pl": "Członkowie stada",
     "es": "Miembros de la manada"
+  },
+  "История обновлений": {
+    "en": "Update history",
+    "de": "Aktualisierungsverlauf",
+    "pl": "Historia aktualizacji",
+    "es": "Historial de actualizaciones"
+  },
+  "План обновления": {
+    "en": "Preview updates",
+    "de": "Aktualisierungen anzeigen",
+    "pl": "Podgląd aktualizacji",
+    "es": "Vista previa de actualizaciones"
+  },
+  "Проверить модули ядра": {
+    "en": "Verify kernel modules",
+    "de": "Kernelmodule prüfen",
+    "pl": "Sprawdź moduły jądra",
+    "es": "Comprobar módulos del kernel"
+  },
+  "События прошлой загрузки": {
+    "en": "Previous boot events",
+    "de": "Ereignisse des letzten Systemstarts",
+    "pl": "Zdarzenia poprzedniego rozruchu",
+    "es": "Eventos del arranque anterior"
+  },
+  "Память и подкачка": {
+    "en": "Memory and swap",
+    "de": "Arbeitsspeicher und Swap",
+    "pl": "Pamięć i wymiana",
+    "es": "Memoria e intercambio"
+  },
+  "Проверить ярлыки приложений": {
+    "en": "Check application launchers",
+    "de": "Anwendungsstarter prüfen",
+    "pl": "Sprawdź skróty aplikacji",
+    "es": "Comprobar lanzadores de aplicaciones"
+  },
+  "Plasma требует замены deepin-kwin. Установка остановлена для сохранения Deepin.": {
+    "en": "Plasma would replace deepin-kwin. Installation stopped to keep Deepin working.",
+    "de": "Plasma würde deepin-kwin ersetzen. Die Installation wurde zum Schutz von Deepin gestoppt.",
+    "pl": "Plasma wymaga zastąpienia deepin-kwin. Instalację zatrzymano, aby zachować Deepin.",
+    "es": "Plasma reemplazaría deepin-kwin. La instalación se detuvo para conservar Deepin."
+  },
+  "Снять мою паузу": {
+    "en": "Resume manually",
+    "de": "Manuelle Pause beenden",
+    "pl": "Cofnij ręczną pauzę",
+    "es": "Quitar mi pausa"
+  },
+  "Поставить на паузу": {
+    "en": "Pause",
+    "de": "Pausieren",
+    "pl": "Wstrzymaj",
+    "es": "Pausar"
+  },
+  "Профиль видео": {
+    "en": "Video profile",
+    "de": "Videoprofil",
+    "pl": "Profil wideo",
+    "es": "Perfil de vídeo"
+  },
+  "Авто": {
+    "en": "Auto",
+    "de": "Automatisch",
+    "pl": "Automatycznie",
+    "es": "Automático"
+  },
+  "Экономия до 24 кадр/с": {
+    "en": "Save power (up to 24 fps)",
+    "de": "Sparmodus (bis 24 FPS)",
+    "pl": "Oszczędny (do 24 kl./s)",
+    "es": "Ahorro (hasta 24 fps)"
+  },
+  "Качество": {
+    "en": "Quality",
+    "de": "Qualität",
+    "pl": "Jakość",
+    "es": "Calidad"
+  },
+  "На паузе": {
+    "en": "Paused",
+    "de": "Pausiert",
+    "pl": "Wstrzymano",
+    "es": "En pausa"
+  },
+  "Видео запущено": {
+    "en": "Video running",
+    "de": "Video läuft",
+    "pl": "Odtwarzanie wideo",
+    "es": "Vídeo en marcha"
+  },
+  "Видео не запущено": {
+    "en": "Video stopped",
+    "de": "Video gestoppt",
+    "pl": "Wideo zatrzymane",
+    "es": "Vídeo detenido"
+  },
+  "Игра": {
+    "en": "Game",
+    "de": "Spiel",
+    "pl": "Gra",
+    "es": "Juego"
+  },
+  "Окно закрывает фон": {
+    "en": "Wallpaper covered",
+    "de": "Hintergrund verdeckt",
+    "pl": "Tapeta zakryta",
+    "es": "Fondo oculto"
+  },
+  "Экран выключен": {
+    "en": "Display off",
+    "de": "Bildschirm aus",
+    "pl": "Ekran wyłączony",
+    "es": "Pantalla apagada"
+  },
+  "Сеанс неактивен": {
+    "en": "Session inactive",
+    "de": "Sitzung inaktiv",
+    "pl": "Sesja nieaktywna",
+    "es": "Sesión inactiva"
+  },
+  "Не установлено": {
+    "en": "Not installed",
+    "de": "Nicht installiert",
+    "pl": "Nie zainstalowano",
+    "es": "Sin instalar"
+  },
+  "Источники не настроены": {
+    "en": "No sources configured",
+    "de": "Keine Quellen eingerichtet",
+    "pl": "Brak skonfigurowanych źródeł",
+    "es": "Sin fuentes configuradas"
+  },
+  "Отключено": {
+    "en": "Off",
+    "de": "Aus",
+    "pl": "Wyłączone",
+    "es": "Desactivado"
+  },
+  "Проверка пропущена": {
+    "en": "Check skipped",
+    "de": "Prüfung übersprungen",
+    "pl": "Pominięto sprawdzanie",
+    "es": "Comprobación omitida"
+  },
+  "Напоминания об обновлениях pacman": {
+    "en": "pacman update reminders",
+    "de": "Erinnerungen an pacman-Updates",
+    "pl": "Przypomnienia o aktualizacjach pacman",
+    "es": "Avisos de actualizaciones de pacman"
+  },
+  "Ежедневно": {
+    "en": "Daily",
+    "de": "Täglich",
+    "pl": "Codziennie",
+    "es": "A diario"
+  },
+  "Раз в неделю": {
+    "en": "Weekly",
+    "de": "Wöchentlich",
+    "pl": "Co tydzień",
+    "es": "Semanalmente"
+  },
+  "Статичные обои": {
+    "en": "Still wallpaper",
+    "de": "Statisches Hintergrundbild",
+    "pl": "Tapeta statyczna",
+    "es": "Fondo estático"
+  },
+  "Запустить видео снова": {
+    "en": "Restart video",
+    "de": "Video neu starten",
+    "pl": "Uruchom wideo ponownie",
+    "es": "Reiniciar vídeo"
+  },
+  "Файл видео не найден": {
+    "en": "Video file missing",
+    "de": "Videodatei nicht gefunden",
+    "pl": "Nie znaleziono pliku wideo",
+    "es": "No se encuentra el archivo de vídeo"
+  },
+  "Нет такого окружения для этой системы. Проверь furros-de --list.": {
+    "en": "Desktop unavailable for this system. Check furros-de --list.",
+    "de": "Dieser Desktop ist hier nicht verfügbar. Siehe furros-de --list.",
+    "pl": "To środowisko jest niedostępne w tym systemie. Sprawdź furros-de --list.",
+    "es": "Escritorio no disponible para este sistema. Consulta furros-de --list."
+  },
+  "Экран входа по желанию": {
+    "en": "Optional login manager",
+    "de": "Optionaler Anmeldemanager",
+    "pl": "Opcjonalny menedżer logowania",
+    "es": "Gestor de inicio de sesión opcional"
+  },
+  "Запусти furros-de из терминала установленной системы от обычного пользователя.": {
+    "en": "Run furros-de in a terminal as a regular user on the installed system.",
+    "de": "Starte furros-de als normaler Benutzer in einem Terminal des installierten Systems.",
+    "pl": "Uruchom furros-de w terminalu zainstalowanego systemu jako zwykły użytkownik.",
+    "es": "Ejecuta furros-de en una terminal del sistema instalado con un usuario normal."
+  },
+  "Установить {} и включить графический вход со следующей загрузки?": {
+    "en": "Install {} and enable graphical login on the next boot?",
+    "de": "{} installieren und die grafische Anmeldung ab dem nächsten Start aktivieren?",
+    "pl": "Zainstalować {} i włączyć logowanie graficzne od następnego uruchomienia?",
+    "es": "¿Instalar {} y activar el inicio de sesión gráfico a partir del próximo arranque?"
+  },
+  "Установить окружение и добавить недостающие файлы профиля?": {
+    "en": "Install the desktop and add missing profile files?",
+    "de": "Desktop installieren und fehlende Profildateien hinzufügen?",
+    "pl": "Zainstalować środowisko i dodać brakujące pliki profilu?",
+    "es": "¿Instalar el escritorio y añadir los archivos de perfil que falten?"
+  },
+  "Экран входа не включён. Проверь furros-session-report login.": {
+    "en": "No login manager enabled. Check furros-session-report login.",
+    "de": "Kein Anmeldemanager aktiviert. Siehe furros-session-report login.",
+    "pl": "Menedżer logowania nie jest włączony. Sprawdź furros-session-report login.",
+    "es": "No hay un gestor de inicio de sesión activado. Consulta furros-session-report login."
+  },
+  "Система загружается в консоль. Проверь furros-session-report login.": {
+    "en": "The system boots to a console. Check furros-session-report login.",
+    "de": "Das System startet in die Konsole. Siehe furros-session-report login.",
+    "pl": "System uruchamia się w trybie konsoli. Sprawdź furros-session-report login.",
+    "es": "El sistema arranca en modo consola. Consulta furros-session-report login."
+  },
+  "Временный снимок. Сохрани файлы отдельно и выбери обычный пункт FurrOS в меню загрузки.": {
+    "en": "Temporary snapshot. Save files elsewhere and select the regular FurrOS entry in the boot menu.",
+    "de": "Temporärer Schnappschuss. Sichere deine Dateien separat und wähle im Startmenü den normalen FurrOS-Eintrag.",
+    "pl": "Tymczasowa migawka. Zapisz pliki w innym miejscu i wybierz zwykłą pozycję FurrOS w menu rozruchowym.",
+    "es": "Instantánea temporal. Guarda los archivos en otro lugar y elige la opción normal de FurrOS en el menú de arranque."
   }
 }

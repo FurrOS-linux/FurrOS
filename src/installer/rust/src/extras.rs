@@ -201,7 +201,7 @@ pub fn setup(p: &Value, devices: &Value, report: &mut impl Write) -> Result<bool
             &[
                 (
                     "etc/gamemode.ini",
-                    "[general]\nrenice=10\nsoftrealtime=auto\nioprio=0\ninhibit_screensaver=1\n"
+                    "[general]\nrenice=10\nsoftrealtime=auto\nioprio=0\ninhibit_screensaver=1\n\n[custom]\nstart=/usr/local/bin/furros-wallpaper --game-start\nend=/usr/local/bin/furros-wallpaper --game-end\n"
                         .into(),
                 ),
                 (&format!("{hud}/MangoHud.conf"), HUD.into()),

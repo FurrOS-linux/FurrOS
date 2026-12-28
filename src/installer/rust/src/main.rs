@@ -21,6 +21,8 @@ mod identity;
 mod image;
 mod inventory;
 mod keep_windows;
+mod kernel_modules;
+mod kernels;
 #[cfg(any(test, target_os = "linux"))]
 mod loader;
 mod locale;

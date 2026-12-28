@@ -400,5 +400,41 @@
         "pl": "Sprawdź stan instalacji",
         "es": "Comprobar el estado de la instalación",
         "de": "Installationsstatus prüfen"
+    },
+    "Продолжить с Nouveau": {
+        "en": "Continue with Nouveau",
+        "es": "Continuar con Nouveau",
+        "de": "Mit Nouveau fortfahren",
+        "pl": "Kontynuuj z Nouveau"
+    },
+    "Эта версия Xorg несовместима с NVIDIA 580xx. Экран входа X11 может не запуститься. Можно продолжить с открытым драйвером Nouveau. В играх производительность может быть ниже.": {
+        "en": "This version of Xorg is incompatible with NVIDIA 580xx. The X11 login screen may fail to start. You can continue with the open-source Nouveau driver. Games may run more slowly.",
+        "es": "Esta versión de Xorg es incompatible con NVIDIA 580xx. Es posible que no aparezca la pantalla de inicio de sesión de X11. Puedes continuar con el controlador libre Nouveau. El rendimiento en juegos puede ser menor.",
+        "de": "Diese Xorg-Version ist mit NVIDIA 580xx inkompatibel. Der X11-Anmeldebildschirm startet möglicherweise nicht. Du kannst mit dem freien Treiber Nouveau fortfahren. Spiele können langsamer laufen.",
+        "pl": "Ta wersja Xorg jest niezgodna ze sterownikiem NVIDIA 580xx. Ekran logowania X11 może się nie uruchomić. Możesz kontynuować z otwartym sterownikiem Nouveau. Gry mogą działać wolniej."
+    },
+    "Не удалось подготовить драйвер NVIDIA 580xx. Можно продолжить с открытым драйвером Nouveau. Подробности есть в журнале установки.": {
+        "en": "Could not set up NVIDIA 580xx. You can continue with the open-source Nouveau driver. See the installation log for details.",
+        "es": "No se pudo configurar NVIDIA 580xx. Puedes continuar con el controlador libre Nouveau. Consulta el registro de instalación para obtener más información.",
+        "de": "NVIDIA 580xx konnte nicht eingerichtet werden. Du kannst mit dem freien Treiber Nouveau fortfahren. Details findest du im Installationsprotokoll.",
+        "pl": "Nie udało się skonfigurować sterownika NVIDIA 580xx. Możesz kontynuować z otwartym sterownikiem Nouveau. Szczegóły znajdziesz w dzienniku instalacji."
+    },
+    "Для видеокарты NVIDIA выбран драйвер Nouveau.": {
+        "en": "Nouveau was selected for the NVIDIA graphics card.",
+        "es": "Se ha seleccionado Nouveau para la tarjeta NVIDIA.",
+        "de": "Für die NVIDIA-Grafikkarte wurde Nouveau ausgewählt.",
+        "pl": "Dla karty graficznej NVIDIA wybrano sterownik Nouveau."
+    },
+    "Сжатие данных. Для снимков перед обновлениями выбери «Снимки системы». Для установки этой функции нужен интернет.": {
+        "en": "Data compression. Select “System snapshots” to take snapshots before updates. Installing this feature requires internet access.",
+        "es": "Compresión de datos. Elige «Instantáneas del sistema» para crear una antes de cada actualización. Necesitas internet para instalar esta función.",
+        "de": "Datenkomprimierung. Wähle „System-Schnappschüsse“ für Schnappschüsse vor Updates. Zur Installation dieser Funktion brauchst du Internet.",
+        "pl": "Kompresja danych. Wybierz „Migawki systemu”, aby tworzyć migawki przed aktualizacjami. Instalacja tej funkcji wymaga dostępu do internetu."
+    },
+    "Репозиторий FurrOS не подключён. Перед обновлением проверь список зеркал.": {
+        "en": "The FurrOS repository is disabled. Check the mirror list before updating.",
+        "es": "El repositorio de FurrOS está desactivado. Revisa la lista de servidores antes de actualizar.",
+        "de": "Das FurrOS-Paketarchiv ist deaktiviert. Prüfe vor dem Update die Liste der Spiegelserver.",
+        "pl": "Repozytorium FurrOS jest wyłączone. Przed aktualizacją sprawdź listę serwerów lustrzanych."
     }
 }

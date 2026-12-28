@@ -79,6 +79,7 @@ impl Volumes {
                     std::thread::sleep(std::time::Duration::from_secs(1));
                     super::transaction::check_mount(&self.state)?;
                     run(&["umount", "-R", "/mnt/furros"], None)?;
+                    eprintln!("Installer: /mnt/furros unmounted successfully on retry.");
                 }
                 self.mounted = false;
             }

@@ -10,16 +10,28 @@ enum Output {
     Saved,
     Reset,
 }
+#[derive(Clone)]
+pub(super) struct Loader {
+    pub dir: std::path::PathBuf,
+    capable: bool,
+    editable: bool,
+}
+
+type ActiveSprite = io::Result<Option<Vec<u8>>>;
+
 #[derive(Default)]
 pub(super) struct Background {
     slot: usize,
+    loading: Option<Receiver<ActiveSprite>>,
+    pub loader: Option<Loader>,
+    stale: bool,
     current: Option<egui::TextureHandle>,
     saved: Option<Vec<u8>>,
     unknown: bool,
-    sprite_capable: bool,
     scale: u32,
     choice: Option<usize>,
     presets: Vec<egui::TextureHandle>,
+    previews: Option<Receiver<egui::ColorImage>>,
     picker: picker::Picker,
     frame: Option<(Vec<u8>, egui::TextureHandle)>,
     job: Option<Receiver<io::Result<Output>>>,
@@ -107,9 +119,11 @@ fn original(i: usize) -> image::DynamicImage {
         image::RgbaImage::from_raw(img.w as _, img.h as _, data).unwrap(),
     )
 }
-pub(super) fn loader_dir() -> io::Result<std::path::PathBuf> {
+// Called by the firmware probe. Recheck both the installed loader and the
+// local helper on focus or after a transaction, never from a paint callback.
+pub(super) fn loader_dir() -> io::Result<Loader> {
     let uuid = firmware::loader_var("LoaderDevicePartUUID");
-    if uuid.is_empty() || !firmware::loader_var("LoaderInfo").starts_with("FurrBoot ") {
+    if uuid.is_empty() {
         return Err(io::ErrorKind::NotFound.into());
     }
     // Wake a systemd automount before querying mounted FAT partitions. Still
@@ -117,10 +131,11 @@ pub(super) fn loader_dir() -> io::Result<std::path::PathBuf> {
     for mount in ["/boot/efi/.", "/efi/.", "/boot/."] {
         let _ = fs::metadata(mount);
     }
-    let mounts = Command::new("/usr/bin/findmnt")
-        .args(["-rn", "-t", "vfat", "-o", "PARTUUID,TARGET"])
-        .output()?;
-    for row in String::from_utf8_lossy(&mounts.stdout).lines() {
+    let mounts = output(
+        "/usr/bin/findmnt",
+        &["-rn", "-t", "vfat", "-o", "PARTUUID,TARGET"],
+    );
+    for row in mounts.lines() {
         let Some((id, mount)) = row.split_once(' ') else {
             continue;
         };
@@ -131,7 +146,12 @@ pub(super) fn loader_dir() -> io::Result<std::path::PathBuf> {
         if !dir.join("furrboot.conf").is_file() {
             continue;
         }
-        return Ok(dir);
+        let capable = supports_sprites(&dir);
+        return Ok(Loader {
+            dir,
+            capable,
+            editable: capable && read(HELPER).contains("--hide-sprite"),
+        });
     }
     Err(io::ErrorKind::NotFound.into())
 }
@@ -149,7 +169,7 @@ fn supports_sprites(dir: &Path) -> bool {
         && bytes.windows(marker.len()).any(|part| part == marker)
 }
 
-fn active(dir: &Path, slot: usize) -> io::Result<Option<Vec<u8>>> {
+fn active(dir: &Path, slot: usize) -> ActiveSprite {
     let file = dir.join(format!("sprite-{}.rgba", SLOTS[slot].0));
     if !file.try_exists()? {
         let conf = fs::read_to_string(dir.join("furrboot.conf"))?;
@@ -236,8 +256,57 @@ fn save(slot: usize, data: Option<Vec<u8>>) -> io::Result<Output> {
     })
 }
 impl Background {
+    fn prepare_presets(&mut self, ui: &mut egui::Ui) -> bool {
+        if self.presets.len() == PRESETS.len() {
+            return true;
+        }
+        let rx = self.previews.get_or_insert_with(|| {
+            let (tx, rx) = std::sync::mpsc::sync_channel(2);
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                for i in 0..PRESETS.len() {
+                    let img = original(i).thumbnail(340, 340).into_rgba8();
+                    let preview = egui::ColorImage::from_rgba_unmultiplied(
+                        [img.width() as _, img.height() as _],
+                        &img,
+                    );
+                    if tx.send(preview).is_err() {
+                        return;
+                    }
+                    ctx.request_repaint();
+                }
+            });
+            rx
+        });
+        match rx.try_recv() {
+            Ok(image) => {
+                let name = PRESETS[self.presets.len()].0;
+                self.presets
+                    .push(ui.ctx().load_texture(name, image, ARTWORK));
+                if self.presets.len() == PRESETS.len() {
+                    self.previews = None;
+                    return true;
+                }
+                ui.ctx().request_repaint();
+            }
+            Err(TryRecvError::Disconnected) => {
+                ui.colored_label(BAD, tr("Проверка прервалась."));
+                return false;
+            }
+            Err(TryRecvError::Empty) => {}
+        }
+        ui.spinner();
+        false
+    }
+    fn select_preset(&mut self, index: usize, scale: u32) {
+        self.choice = Some(index);
+        self.frame = None;
+        self.scale = scale;
+        self.run(move || sprite(original(index)));
+    }
     pub fn refresh(&mut self) {
         self.current = None;
+        self.stale = self.loading.is_some();
     }
 
     fn run(&mut self, f: impl FnOnce() -> io::Result<Output> + Send + 'static) {
@@ -258,19 +327,17 @@ impl Background {
                 }
                 Ok(Ok(Output::Frame(bytes))) => {
                     let img = egui::ColorImage::from_rgba_unmultiplied([512, 512], &bytes);
-                    self.choice = None;
-                    self.scale = 100;
                     self.frame = Some((bytes, ui.ctx().load_texture("boot-preview", img, ARTWORK)));
                 }
                 Ok(Ok(Output::Reset)) => {
-                    self.current = None;
+                    self.refresh();
                     self.choice = None;
                     self.scale = 100;
                     self.frame = None;
                     self.message = tr("Возвращён стандартный персонаж.").into();
                 }
                 Ok(Ok(Output::Saved)) => {
-                    self.current = None;
+                    self.refresh();
                     self.choice = None;
                     self.frame = None;
                     self.scale = 100;
@@ -295,32 +362,42 @@ impl Background {
                 });
         });
         if before != self.slot {
-            self.current = None;
+            self.refresh();
             self.frame = None;
             self.choice = None;
             self.message.clear();
             self.scale = 100
         }
         let slot = self.slot;
-        if self.presets.is_empty() {
-            for (i, (name, _)) in PRESETS.iter().enumerate() {
-                let img = original(i).thumbnail(340, 340).into_rgba8();
-                self.presets.push(ui.ctx().load_texture(
-                    *name,
-                    egui::ColorImage::from_rgba_unmultiplied(
-                        [img.width() as _, img.height() as _],
-                        &img,
-                    ),
-                    ARTWORK,
-                ));
-            }
+        if !self.prepare_presets(ui) {
+            return;
         }
         if self.current.is_none() {
-            let dir = loader_dir();
-            self.sprite_capable = dir.as_deref().is_ok_and(supports_sprites);
-            let result = dir.and_then(|path| active(&path, slot));
-            self.unknown = result.is_err();
-            self.saved = result.ok().flatten();
+            let loader = self.loader.clone();
+            let rx = self.loading.get_or_insert_with(|| {
+                let (tx, rx) = channel();
+                std::thread::spawn(move || {
+                    let dir = loader.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound));
+                    let _ = tx.send(dir.and_then(|loader| active(&loader.dir, slot)));
+                });
+                rx
+            });
+            let state = match rx.try_recv() {
+                Err(TryRecvError::Empty) => {
+                    ui.spinner();
+                    ui.ctx().request_repaint_after(Duration::from_millis(100));
+                    return;
+                }
+                Err(TryRecvError::Disconnected) => Err(io::ErrorKind::BrokenPipe.into()),
+                Ok(state) => state,
+            };
+            self.loading = None;
+            if std::mem::take(&mut self.stale) {
+                ui.ctx().request_repaint();
+                return;
+            }
+            self.unknown = state.is_err();
+            self.saved = state.ok().flatten();
             self.current = Some(if self.saved.as_deref() == Some(HIDDEN) {
                 self.presets[0].clone()
             } else if let Some(bytes) = &self.saved {
@@ -365,7 +442,8 @@ impl Background {
                 ui.colored_label(AQUA, label);
             });
         };
-        let label = if self.saved.is_some() && !self.sprite_capable {
+        let capable = self.loader.as_ref().is_some_and(|loader| loader.capable);
+        let label = if self.saved.is_some() && !capable {
             tr("Не применено")
         } else if self.unknown {
             tr("По умолчанию")
@@ -375,6 +453,7 @@ impl Background {
         let layout = |ui: &mut egui::Ui, this: &mut Self| {
             let width =
                 ((ui.available_width() - 3. * ui.spacing().item_spacing.x) / 4.).clamp(34., 115.);
+            let mut selected_preset = None;
             ui.horizontal_wrapped(|ui| {
                 for (i, t) in this.presets.iter().enumerate() {
                     let selected = this.choice == Some(i)
@@ -406,21 +485,13 @@ impl Background {
                         .on_hover_text(PRESETS[i].0)
                         .clicked()
                     {
-                        let Ok(Output::Frame(bytes)) = sprite(original(i)) else {
-                            continue;
-                        };
-                        let texture = ui.ctx().load_texture(
-                            "candidate",
-                            egui::ColorImage::from_rgba_unmultiplied([512, 512], &bytes),
-                            ARTWORK,
-                        );
-                        this.frame = Some((bytes, texture));
-                        this.choice = Some(i);
-                        this.scale = 100;
-                        this.message.clear();
+                        selected_preset = Some(i);
                     }
                 }
             });
+            if let Some(i) = selected_preset {
+                this.select_preset(i, 100);
+            }
             let hidden = this
                 .frame
                 .as_ref()
@@ -447,15 +518,11 @@ impl Background {
                     .changed()
                     && this.frame.is_none()
                 {
-                    let bytes = if let Some(v) = &this.saved {
-                        v.clone()
+                    if let Some(bytes) = &this.saved {
+                        this.frame = Some((bytes.clone(), current.clone()));
                     } else {
-                        let Ok(Output::Frame(v)) = sprite(original(DEFAULTS[slot])) else {
-                            return;
-                        };
-                        v
-                    };
-                    this.frame = Some((bytes, current.clone()));
+                        this.select_preset(DEFAULTS[slot], this.scale);
+                    }
                 }
                 if this.frame.is_some() && ui.button(tr("Отмена")).clicked() {
                     this.frame = None;
@@ -493,7 +560,7 @@ impl Background {
                 layout(&mut cells[1], self);
             });
         }
-        let supported = enabled && self.sprite_capable && read(HELPER).contains("--hide-sprite");
+        let supported = enabled && self.loader.as_ref().is_some_and(|loader| loader.editable);
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
@@ -525,6 +592,8 @@ impl Background {
         if self.job.is_none() {
             if let Some(path) = self.picker.show(ui, false) {
                 self.frame = None;
+                self.choice = None;
+                self.scale = 100;
                 self.run(move || convert(&path));
             }
         }
@@ -539,6 +608,46 @@ impl Background {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn changing_the_slot_keeps_previews_and_discards_an_in_flight_result() {
+        let ctx = egui::Context::default();
+        crate::skin::fonts(&ctx);
+        let (tx, rx) = channel();
+        let texture = ctx.load_texture("fixture", egui::ColorImage::new([1, 1], AQUA), ARTWORK);
+        let mut panel = Background {
+            slot: 1,
+            loading: Some(rx),
+            current: Some(texture.clone()),
+            presets: vec![texture.clone(); PRESETS.len()],
+            ..Default::default()
+        };
+        panel.refresh();
+        tx.send(Ok(Some(HIDDEN.to_vec()))).unwrap();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| panel.show(ui, false));
+        });
+        assert!(panel.current.is_none() && panel.saved.is_none());
+        assert!(panel.loading.is_none() && !panel.stale);
+        assert!(panel.presets.iter().all(|t| t.id() == texture.id()));
+    }
+
+    #[test]
+    fn selecting_a_builtin_keeps_the_requested_scale() {
+        let mut panel = Background::default();
+        panel.select_preset(2, 55);
+        let result = panel
+            .job
+            .take()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(30));
+        let Ok(Ok(Output::Frame(bytes))) = result else {
+            panic!()
+        };
+        assert_eq!(bytes.len(), 512 * 512 * 4);
+        assert_eq!(panel.scale, 55);
+        assert_eq!(panel.choice, Some(2));
+    }
+
     #[test]
     fn builtins_and_scale() {
         assert_eq!(scaled(HIDDEN, 65), HIDDEN);

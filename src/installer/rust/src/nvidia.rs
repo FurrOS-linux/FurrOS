@@ -48,6 +48,12 @@ pub struct Set {
     pub dependencies: Value,
 }
 impl Set {
+    pub fn check_xorg(&self, plan: &str) -> Result<()> {
+        let name = "nvidia-580xx-utils";
+        let archive = signed::archive(self.path(), name)?;
+        check_xorg(plan, package_version(&archive, name)?)
+    }
+
     pub fn path(&self) -> &Path {
         self.tmp
             .as_ref()
@@ -55,18 +61,70 @@ impl Set {
             .unwrap_or(Path::new(REPO))
     }
 }
+fn package_version<'a>(file: &'a Path, name: &str) -> Result<&'a str> {
+    file.file_name()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.strip_prefix(&format!("{name}-")))
+        .and_then(|s| s.strip_suffix("-x86_64.pkg.tar.zst"))
+        .filter(|v| version(v))
+        .ok_or("invalid NVIDIA archive version")
+}
+
+// DKMS success says nothing about the Xorg DDX. Check the target transaction,
+// including implicit dependencies of SDDM, before touching the destination disk.
+fn check_xorg(plan: &str, package: &str) -> Result<()> {
+    let release = package.split('-').next().unwrap_or_default();
+    let mut fields = release.split('.').map(|s| s.parse::<u32>());
+    let (Some(Ok(580)), Some(Ok(minor)), patch) = (fields.next(), fields.next(), fields.next())
+    else {
+        return Err("invalid NVIDIA package version");
+    };
+    let patch = patch
+        .unwrap_or(Ok(0))
+        .map_err(|_| "invalid NVIDIA patch version")?;
+    if (minor, patch) > (196, 11) {
+        return Ok(());
+    }
+    for line in plan.lines() {
+        let mut fields = line.split_whitespace();
+        if fields.next() != Some("xorg-server") {
+            continue;
+        }
+        let major = fields
+            .find_map(|s| s.strip_prefix("X-ABI-VIDEODRV_VERSION="))
+            .and_then(|v| v.split('.').next()?.parse::<u32>().ok())
+            .ok_or("cannot determine Xorg video driver ABI")?;
+        if major >= 28 {
+            return Err(
+                "Xorg video ABI 28 or newer is incompatible with NVIDIA 580 through 580.196.11",
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn legacy_xorg_abi_is_checked_against_the_planned_server() {
+    let plan =
+        "sddm \nxorg-server X-ABI-VIDEODRV_VERSION=28.0 X-ABI-XINPUT_VERSION=26.0 x-server\n";
+    assert!(check_xorg(plan, "580.196.11-1").is_err());
+    assert!(check_xorg(plan, "580.99-2").is_err());
+    assert!(check_xorg(plan, "580.196.12-1").is_ok());
+    assert!(check_xorg("xorg-server x-server", "580.196.11-1").is_err());
+    assert!(check_xorg("xorg-server X-ABI-VIDEODRV_VERSION=25.2", "580.196.11-1").is_ok());
+    assert!(check_xorg(
+        "xorg-server-common \nxorg-xwayland x-server",
+        "580.196.11-1"
+    )
+    .is_ok());
+}
+
 fn inspect(names: &[&str], path: &Path, trust: &Trust) -> Result<Value> {
     let mut revision = None;
     let mut info = Vec::new();
     for name in names {
         let file = signed::archive(path, name)?;
-        let ver = file
-            .file_name()
-            .and_then(|s| s.to_str())
-            .and_then(|s| s.strip_prefix(&format!("{name}-")))
-            .and_then(|s| s.strip_suffix("-x86_64.pkg.tar.zst"))
-            .filter(|v| version(v))
-            .ok_or("invalid NVIDIA archive version")?;
+        let ver = package_version(&file, name)?;
         if revision
             .replace(ver.to_owned())
             .is_some_and(|old| old != ver)

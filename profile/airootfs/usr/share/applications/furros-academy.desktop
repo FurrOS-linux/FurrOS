@@ -2,10 +2,12 @@
 Type=Application
 Name=Lapa's School
 Name[ru]=Школа Лапы
+Name[de]=Lapas Schule
 Name[pl]=Szkoła Łapy
 Name[es]=Escuela de Lapa
 Comment=Learn how to use FurrOS
 Comment[ru]=Учимся пользоваться FurrOS
+Comment[de]=Lerne den Umgang mit FurrOS
 Comment[pl]=Naucz się korzystać z FurrOS
 Comment[es]=Aprende a usar FurrOS
 Exec=furros-academy

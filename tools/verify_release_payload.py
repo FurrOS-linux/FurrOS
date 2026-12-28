@@ -7,17 +7,25 @@ from gettext import GNUTranslations
 import hashlib
 from io import BytesIO
 import json
-from pathlib import Path
+import os
+from pathlib import Path, PurePosixPath
 import re
+import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
+import cachyos_packages as cachy
 from verify_repository_index import describe_index
 
 CHECKOUT = Path(__file__).resolve().parents[1]
+# The 512 MiB default exceeds the cache limit on small verification guests.
+# Queue sizes in MiB work with both the Arch and Ubuntu versions of squashfs-tools.
+UNSQUASHFS = ("unsquashfs", "-no-progress", "-processors", "2", "-data-queue", "64", "-frag-queue", "64")
 sys.path.insert(0, str(CHECKOUT / "tools/furros_data"))
 from repo_urls import read_mirrorlist  # noqa: E402
 
@@ -46,19 +54,79 @@ LIVE_PROGRAMS = (
 )
 
 
-def verify_live_modes(root):
-    for name in LIVE_PROGRAMS:
+def verify_live_modes(root, *, split=False):
+    programs = LIVE_PROGRAMS + SPLIT_PROGRAMS if split else LIVE_PROGRAMS
+    for name in programs:
         path = root / name
         if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o111 != 0o111:
             raise ValueError(f"Missing executable mode on {name}")
 
 
+def release_series(version):
+    # The RC and metadata suffixes do not change the required set of files.
+    series = re.split(r"[-+]", version.removeprefix("1.0-beta."), maxsplit=1)[0].split(".")
+    if len(series) < 2 or not all(n.isdigit() for n in series[:2]):
+        return ()
+    return tuple(map(int, series[:2]))
+
+
 def managed_center(version):
     """Release 4.6 is the first with the native center in the signed package."""
-    numbers = version.removeprefix("1.0-beta.").split(".")
-    return len(numbers) >= 2 and all(n.isdigit() for n in numbers[:2]) and tuple(map(int, numbers[:2])) >= (4, 6)
+    return release_series(version) >= (4, 6)
 
 
+def split_packages(version):
+    return release_series(version) >= (4, 7)
+
+
+CORE_DEFAULTS = (
+    "usr/lib/systemd/journald.conf.d/20-furros.conf",
+    "usr/lib/systemd/system/-.slice.d/20-furros-oomd.conf",
+    "usr/lib/systemd/system/user@.service.d/20-furros-oomd.conf",
+    "usr/lib/systemd/user/-.slice.d/20-furros-oomd.conf",
+    "usr/lib/systemd/user/app.slice.d/20-furros-oomd.conf",
+    "usr/lib/systemd/user/session.slice.d/20-furros-oomd.conf",
+)
+SPLIT_SOURCES = {
+    **{f"usr/lib/furros/{name}": f"src/{name}" for name in (
+        "academy/furros_achievements.py", "academy/furros_ssh_setup.py", "academy/refresh_tray.py",
+        "academy/furros_academy.py", "academy/furros_lapa.py", "furros_language.py",
+        "wallpapers/furros_wallpaper_guard.py",
+    )},
+    **{f"usr/lib/furros/update-center/{name}": f"src/update-center/{name}"
+       for name in ("update_safety.sh", "update_journal.py", "update_keys.py", "xorg_guard.py",
+                    "03-furros-xorg.hook", "update_sources.py")},
+    **{name: f"profile/airootfs/{name}" for name in (
+        "usr/local/bin/furros-clipboard", "usr/local/bin/furros-drivers", "usr/local/bin/furros-lapa",
+        "usr/local/bin/furros-session-report", "usr/share/libalpm/hooks/98-furros-lapa.hook",
+        "usr/lib/furros/deepin_lock.py", "usr/share/libalpm/hooks/62-furros-deepin-lock.hook",
+        "usr/local/bin/furros-report-gui", "usr/local/bin/furros-pacman-hint",
+    )},
+    "usr/lib/furros/update-center/furros-update-v1": "profile/airootfs/usr/local/bin/furros-update",
+    "usr/lib/furros/drivers/display_report.py": "tools/display_report.py",
+    "usr/lib/furros/drivers/furros_hw.py": "src/drivers/furros_hw.py",
+    "usr/lib/furros/drivers/repair_x11.py": "src/drivers/repair_x11.py",
+}
+SPLIT_FILES = (*CORE_DEFAULTS, *SPLIT_SOURCES)
+SPLIT_PROGRAMS = (
+    "usr/local/bin/furros-clipboard", "usr/local/bin/furros-lapa", "usr/local/bin/furros-session-report",
+    "usr/local/bin/furros-report-gui", "usr/local/bin/furros-pacman-hint",
+    "usr/lib/furros/academy/furros_academy.py", "usr/lib/furros/academy/furros_lapa.py",
+    "usr/lib/furros/academy/furros_achievements.py",
+    "usr/lib/furros/academy/furros_ssh_setup.py",
+    "usr/lib/furros/academy/refresh_tray.py",
+    "usr/lib/furros/drivers/display_report.py",
+    "usr/lib/furros/drivers/repair_x11.py",
+    "usr/lib/furros/update-center/furros-update-v1",
+    "usr/lib/furros/update-center/update_journal.py",
+    "usr/lib/furros/update-center/update_keys.py",
+    "usr/lib/furros/update-center/update_sources.py",
+    "usr/lib/furros/wallpapers/furros_wallpaper_guard.py",
+)
+CENTER_ALIASES = {
+    f"usr/local/bin/furros-{name}": Path(CENTER_EXE).name
+    for name in ("about", "customization", "de", "wallpapers-app")
+}
 BRANDING_FILES = (
     "usr/local/bin/furros-brand",
     "usr/local/bin/furros-update",
@@ -88,7 +156,7 @@ PROJECT_HOSTS = {"furros.xyz", "furros.online", "furros.ru"}
 UPDATE_INDEX = ("furros.db", "furros.db.sig")
 PACKAGE_INPUTS = ("furros-branding", "furros-mirrorlist", "furrboot")
 REPO_METADATA = ("furros.fingerprint", "furros.gpg", *UPDATE_INDEX, "furros.files", "furros.files.sig")
-INSTALL_ARCHIVES = ("furros-*.pkg.tar.zst*", "furrboot-*.pkg.tar.zst*")
+INSTALL_ARCHIVES = ("furros-*.pkg.tar.zst*", "furrboot-*.pkg.tar.zst*", "linux-cachyos-*.pkg.tar.zst*")
 
 
 def digest(path, algorithm="sha256"):
@@ -112,6 +180,25 @@ def package_file(archive, member, optional=False):
             return None
         raise ValueError(f"{archive.name} has no readable {member}")
     return process.stdout
+
+
+def payload_owner(path, definitions):
+    from staged_packages import owners_for
+    # files.list can assign a directory such as usr/lib/furros/drivers as one entry.
+    member = PurePosixPath(path)
+    matches = {rule for item in (member, *member.parents) if item.parts
+               for rule in owners_for(item.as_posix(), definitions)}
+    if len(matches) != 1:
+        raise ValueError(f"Expected one staged owner for {path}")
+    return next(iter(matches))[0]
+
+
+def package_link_matches(archive, member, target):
+    # Streaming the file contents with -xO cannot distinguish a symlink from an empty file.
+    result = subprocess.run(["bsdtar", "-tvf", str(archive), member], capture_output=True, check=False)
+    rows = result.stdout.splitlines()
+    return (result.returncode == 0 and len(rows) == 1 and rows[0].startswith(b"l")
+            and rows[0].endswith(f" {member} -> {target}".encode("ascii")))
 
 
 def package(repo, name, optional=False):
@@ -183,21 +270,46 @@ class HTTPSOnly(HTTPRedirectHandler):
         return super().redirect_request(request, fp, code, message, headers, newurl)
 
 
-def check_published(repo, mirrors):
+def published_index_pins(repo, manifest):
+    # Installed systems share the full repository. The Lite ISO omits the
+    # offline drivers, so its signed database has a different hash.
+    import arch_release
+
+    release = arch_release.validate(json.loads(manifest.read_bytes()))
+    embedded = {name: digest(repo / name) for name in REPO_METADATA}
+    if not any(all(release[edition]["files"][name] == value for name, value in embedded.items())
+               for edition in arch_release.EDITIONS):
+        raise ValueError("Embedded repository metadata differs from both signed release inputs")
+    return {name: release["offline"]["files"][name] for name in UPDATE_INDEX}
+
+
+def published_bytes(opener, url):
+    # A reset during a TLS handshake can affect a single request. Keep the
+    # same URL and certificate policy on each connection. Check the bytes once.
+    for attempt in range(3):
+        try:
+            with opener.open(url, timeout=15) as response:
+                return response.read(16 * 1024**2 + 1)
+        except OSError as error:
+            if isinstance(error, HTTPError):
+                error.close()
+            reason = getattr(error, "reason", error)
+            if attempt == 2 or not isinstance(reason, (TimeoutError, ConnectionError, ssl.SSLEOFError)):
+                raise ValueError(f"Published repository unavailable at {url}: {error}") from error
+
+
+def check_published(repo, mirrors, *, pins=None):
     if not mirrors:
         raise ValueError("The embedded mirrorlist has no published HTTPS repositories")
     opener = build_opener(HTTPSOnly())
+    opener.addheaders = [("User-Agent", "FurrOS/4.7 mirror check"), ("Accept-Encoding", "identity")]
     for mirror in mirrors:
         for index in UPDATE_INDEX:
             url = f"{mirror}/{index}"
-            reference = read_nonempty(repo / index)
-            try:
-                with opener.open(url, timeout=15) as response:
-                    actual = response.read(len(reference) + 1)
-            except OSError as error:
-                raise ValueError(f"Published repository unavailable at {url}: {error}") from error
-            if actual != reference:
-                raise ValueError(f"Published {url} differs from the signed index inside the ISO")
+            expected = pins[index] if pins is not None else digest(repo / index)
+            actual = published_bytes(opener, url)
+            if not actual or len(actual) > 16 * 1024**2 or hashlib.sha256(actual).hexdigest() != expected:
+                raise ValueError(f"Published {url} differs from the signed index for this release")
 
 
 def arch_mirror_counts(conf, mirrorlist):
@@ -231,6 +343,12 @@ def arch_mirror_counts(conf, mirrorlist):
 
 
 def verify_checkout(live, checkout):
+    for name, source in SPLIT_SOURCES.items():
+        if name in live and live[name] != read_nonempty(checkout / source).replace(b"\r\n", b"\n"):
+            raise ValueError(f"Live helper {name} differs from the release checkout")
+    for name in CORE_DEFAULTS:
+        if name in live and live[name] != read_nonempty(checkout / "packages/core" / name).replace(b"\r\n", b"\n"):
+            raise ValueError(f"System default {name} differs from the release checkout")
     if CENTER_EXE in live:
         for name, source in CENTER_SOURCES.items():
             if live[name] != read_nonempty(checkout / source).replace(b"\r\n", b"\n"):
@@ -268,7 +386,13 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
         (root / RELEASE_CHANNEL).exists()
         or against_checkout and (checkout / "src/update-center/release_channel.py").is_file()
     ) else ()
-    live_paths = (*BRANDING_FILES, *LOCALES, *added, *channel)
+    extra = SPLIT_FILES if split_packages(version) else ()
+    aliases = CENTER_ALIASES if split_packages(version) else {}
+    for name, target in aliases.items():
+        path = root / name
+        if not path.is_symlink() or str(path.readlink()) != target:
+            raise ValueError(f"Expected {name} to point to {target}")
+    live_paths = (*BRANDING_FILES, *LOCALES, *added, *channel, *extra)
     live = {name: read_nonempty(root / name) for name in live_paths}
     if CENTER_EXE in live:
         if not live[CENTER_EXE].startswith(b"\x7fELF\x02\x01") or live[CENTER_EXE][18:20] != b"\x3e\x00":
@@ -292,6 +416,7 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
         raise ValueError("The Live updater channel selector is not executable")
     report = {
         "live_version": image_version,
+        "live_symlinks": dict(aliases),
         "repository_version": declared_version,
         "live_sha256": {name: hashlib.sha256(data).hexdigest() for name, data in live.items()},
     }
@@ -321,7 +446,13 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
     if indexes[0] != indexes[1]:
         raise ValueError("Embedded repository indexes disagree")
 
-    selected = {name: package(repo, name, optional=name == "furrboot") for name in PACKAGE_INPUTS}
+    split = split_packages(expected_repository)
+    inputs = PACKAGE_INPUTS
+    if split:
+        from staged_packages import manifests
+        definitions = manifests()
+        inputs = (*definitions, "furrboot", *cachy.PACKAGES)
+    selected = {name: package(repo, name, optional=name == "furrboot") for name in inputs}
     packages = {}
     for name, archive in selected.items():
         if archive is None:
@@ -332,21 +463,34 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
         check_index_package(indexes[0][0], archive, name, checksum)
         packages[name] = {"artifact": archive.name, "sha256": checksum}
 
-    branding = selected["furros-branding"]
+    def owner(path):
+        if not split:
+            return selected["furros-branding"]
+        return selected[payload_owner(path, definitions)]
+
+    branding = owner(CENTER_EXE)
     if managed_center(expected_repository) and not branding.name.endswith("-x86_64.pkg.tar.zst"):
         raise ValueError("The package containing Control Center must target x86_64")
-    packaged_version = package_file(branding, VERSION).decode("utf-8").strip()
+    packaged_version = package_file(owner(VERSION), VERSION).decode("utf-8").strip()
     if packaged_version != expected_repository:
         raise ValueError(f"Stale branding package installs {packaged_version}. Expected {expected_repository}")
     compatibility = expected_repository != image_version
     changes = [name for name, data in live.items()
-               if package_file(branding, name, optional=compatibility) != data]
+               if package_file(owner(name), name, optional=compatibility) != data]
+    changes.extend(name for name, target in aliases.items()
+                   if not package_link_matches(owner(name), name, target))
     if changes and expected_repository == image_version:
-        raise ValueError("Live payload and furros-branding differ in " + ", ".join(changes))
+        label = "installed packages" if split else "furros-branding"
+        raise ValueError(f"Live payload and {label} differ in " + ", ".join(changes))
     if changes and published:
         raise ValueError("Publishing requires the installed branding and updater to match the Live files")
     report.update(repository="signed", installed_version=packaged_version, packages=packages,
                   compatibility_differences=changes)
+
+    if split:
+        cachy.validate(repo, checkout)
+        for name in cachy.PACKAGES:
+            packages[name]["version"] = cachy.version(checkout)
 
     furrboot = selected["furrboot"]
     if furrboot is not None:
@@ -373,7 +517,10 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
     if published:
         if expected_repository != image_version:
             raise ValueError("The ISO explicitly uses an older repository version for compatibility testing")
-        check_published(repo, mirrors)
+        pins = None
+        if expected_repository == "1.0-beta.4.7":
+            pins = published_index_pins(repo, checkout / "tools/arch-inputs-1.0-beta.4.7.json")
+        check_published(repo, mirrors, pins=pins)
         report["published_indexes_match"] = True
     return report
 
@@ -391,6 +538,31 @@ def compare_staged_repository(root, staging):
             raise ValueError(f"Embedded packages or signatures differ from staging: {pattern}")
 
 
+def verify_squashfs_data(sfs):
+    # Stream all file contents without materializing another copy of the root filesystem.
+    # A SHA-512 recorded after packing also matches an image with unreadable compressed blocks.
+    result = subprocess.run(
+        [*UNSQUASHFS, "-strict-errors", "-pf", "-", str(sfs)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False,
+    )
+    if result.returncode:
+        reason = result.stderr.decode(errors="replace").strip()
+        raise ValueError(f"Cannot read complete SquashFS (status {result.returncode}): {reason}")
+
+
+def iso_workspace(iso):
+    # Arch commonly mounts /tmp on a small tmpfs. The image plus the selected files
+    # must fit simultaneously. Keep an explicit build workspace authoritative.
+    default = Path(tempfile.gettempdir())
+    if (default == Path("/tmp") and not any(os.environ.get(k) for k in ("TMPDIR", "TMP", "TEMP"))
+            and iso.is_file() and shutil.disk_usage(default).free < iso.stat().st_size + (512 << 20)):
+        disk = Path("/var/tmp")
+        if (disk.is_dir() and os.access(disk, os.W_OK | os.X_OK)
+                and shutil.disk_usage(disk).free > shutil.disk_usage(default).free):
+            return disk
+    return default
+
+
 def extract_iso(iso, temporary):
     sfs = temporary / "airootfs.sfs"
     checksum = temporary / "airootfs.sha512"
@@ -404,17 +576,19 @@ def extract_iso(iso, temporary):
     value, name = read_nonempty(checksum).decode("ascii").split()
     if name.lstrip("*") != sfs.name or digest(sfs, "sha512") != value.lower():
         raise ValueError("The ISO's SquashFS does not match its SHA-512 record")
+    verify_squashfs_data(sfs)
     paths = ["etc/os-release", "etc/pacman.conf", "etc/pacman.d/mirrorlist", VERSION, REPOSITORY_VERSION,
-             *BRANDING_FILES, *LOCALES, GERMAN, *CENTER_FILES, RELEASE_CHANNEL]
+             *BRANDING_FILES, *LOCALES, GERMAN, *CENTER_FILES, RELEASE_CHANNEL, *SPLIT_FILES, *CENTER_ALIASES]
     paths.extend(name for name in LIVE_PROGRAMS if name not in paths)
     paths.append(f"{SHARE}/revoked-signers")
     paths.extend(f"{REPO}/{name}" for name in (*REPO_METADATA, *INSTALL_ARCHIVES))
     subprocess.run(
-        ["unsquashfs", "-no-progress", "-no-xattrs", "-d", root.name, sfs.name, *paths],
+        [*UNSQUASHFS, "-no-xattrs", "-d", root.name, sfs.name, *paths],
         check=True, stdout=sys.stderr, cwd=temporary,
     )
-    if managed_center(read_nonempty(root / VERSION).decode("ascii").strip()):
-        verify_live_modes(root)
+    version = read_nonempty(root / VERSION).decode("ascii").strip()
+    if managed_center(version):
+        verify_live_modes(root, split=split_packages(version))
     return root
 
 
@@ -432,7 +606,7 @@ def main():
                         help="Default: signed for a finished ISO, any for a staging directory")
     parser.add_argument("--require-furrboot", action="store_true")
     parser.add_argument("--furrboot-efi", type=Path, help="EFI file from the tested FurrBoot build")
-    parser.add_argument("--check-published", action="store_true", help="compare embedded and published signed indexes")
+    parser.add_argument("--check-published", action="store_true", help="verify the embedded and published signed indexes for this release")
     args = parser.parse_args()
     if args.against_staging and not args.iso:
         parser.error("--against-staging requires --iso")
@@ -445,7 +619,7 @@ def main():
                              against_checkout=args.against_checkout)
             print(json.dumps(result, indent=2, ensure_ascii=False))
         if args.iso:
-            with tempfile.TemporaryDirectory(prefix="furros-iso-payload-") as temporary:
+            with tempfile.TemporaryDirectory(prefix="furros-iso-payload-", dir=iso_workspace(args.iso)) as temporary:
                 root = extract_iso(args.iso, Path(temporary))
                 if args.against_staging:
                     compare_staged_repository(root, args.against_staging)

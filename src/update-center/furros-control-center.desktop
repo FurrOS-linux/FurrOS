@@ -2,64 +2,100 @@
 Type=Application
 Name=FurrOS Control Center
 Name[ru]=Центр управления FurrOS
+Name[de]=FurrOS-Kontrollzentrum
+Name[pl]=Centrum sterowania FurrOS
+Name[es]=Centro de control de FurrOS
 Comment=Desktop sessions, wallpapers, chibis, updates and recovery
 Comment[ru]=Рабочие столы, обои, чибики, обновления и восстановление
+Comment[de]=Desktops, Hintergründe, Chibis, Updates und Wiederherstellung
+Comment[pl]=Pulpity, tapety, chibi, aktualizacje i odzyskiwanie
+Comment[es]=Escritorios, fondos, chibis, actualizaciones y recuperación
 Exec=/usr/local/bin/furros-control-center
 TryExec=/usr/local/bin/furros-control-center
 Icon=furros-control-center
 StartupWMClass=furros-control-center
 Terminal=false
 Categories=Settings;
-Keywords=FurrOS;Control Center;settings;настройки;центр управления;о системе;сведения;ядро;версия;железо;процессор;память;about;hardware;
+Keywords=FurrOS;Control Center;settings;настройки;центр управления;о системе;сведения;ядро;версия;железо;процессор;память;about;hardware;language;язык;Sprache;idioma;język;locale;
 StartupNotify=true
 Actions=system;updates;drivers;apps;desktops;boot;appearance;power;recovery;chibis;
 
 [Desktop Action system]
 Name=System
 Name[ru]=Система
+Name[de]=System
+Name[pl]=System
+Name[es]=Sistema
 Exec=/usr/local/bin/furros-control-center --section system
 
 [Desktop Action updates]
 Name=Updates
 Name[ru]=Обновления
+Name[de]=Aktualisierungen
+Name[pl]=Aktualizacje
+Name[es]=Actualizaciones
 Exec=/usr/local/bin/furros-control-center --section updates
 
 [Desktop Action drivers]
 Name=Drivers
 Name[ru]=Драйверы
+Name[de]=Treiber
+Name[pl]=Sterowniki
+Name[es]=Controladores
 Exec=/usr/local/bin/furros-control-center --section drivers
 
 [Desktop Action apps]
 Name=Applications
 Name[ru]=Приложения
+Name[de]=Anwendungen
+Name[pl]=Aplikacje
+Name[es]=Aplicaciones
 Exec=/usr/local/bin/furros-control-center --section apps
 
 [Desktop Action desktops]
-Name=Desktop sessions
+Name=Desktop environments
 Name[ru]=Рабочие столы
+Name[de]=Arbeitsumgebungen
+Name[pl]=Środowiska graficzne
+Name[es]=Entornos de escritorio
 Exec=/usr/local/bin/furros-control-center --section desktops
 
 [Desktop Action boot]
 Name=FurrBoot
-Name[ru]=FurrBoot
+Name[ru]=Загрузчик FurrBoot
+Name[de]=Bootloader FurrBoot
+Name[pl]=Rozruch FurrBoot
+Name[es]=Arranque FurrBoot
 Exec=/usr/local/bin/furros-control-center --section boot
 
 [Desktop Action appearance]
 Name=Wallpapers
 Name[ru]=Обои и оформление
+Name[de]=Hintergründe
+Name[pl]=Tapety
+Name[es]=Fondos
 Exec=/usr/local/bin/furros-control-center --section appearance
 
 [Desktop Action power]
 Name=Performance
 Name[ru]=Производительность
+Name[de]=Leistung
+Name[pl]=Wydajność
+Name[es]=Rendimiento
 Exec=/usr/local/bin/furros-control-center --section power
 
 [Desktop Action recovery]
 Name=Recovery
 Name[ru]=Восстановление
+Name[de]=Wiederherstellung
+Name[pl]=Odzyskiwanie
+Name[es]=Recuperación
 Exec=/usr/local/bin/furros-control-center --section recovery
 
 [Desktop Action chibis]
 Name=Chibis
 Name[ru]=Чибики
+Name[de]=Chibis
+Name[pl]=Chibi
+Name[es]=Chibis
 Exec=/usr/local/bin/furros-control-center --section chibis

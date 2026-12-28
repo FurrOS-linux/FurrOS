@@ -122,7 +122,12 @@ fn validate_linux(row: &Value, boot: bool, encrypted: bool) -> Result<()> {
     if inventory::windows_reserved(row) || matches!(fs.as_str(), "ntfs" | "ntfs3" | "bitlocker") {
         return Err("Windows partition cannot be formatted in manual mode");
     }
-    if row["size"].as_u64().unwrap_or(0) < if boot { 1 << 30 } else { disk::MIN } {
+    let minimum = if boot {
+        crate::space::boot_bytes(crate::ubuntu::active())
+    } else {
+        disk::MIN
+    };
+    if row["size"].as_u64().unwrap_or(0) < minimum {
         return Err("invalid or undersized Linux partition");
     }
     if encrypted
@@ -430,6 +435,11 @@ fn manual_protects_reserved_and_windows() {
     row["fstype"] = json!("btrfs");
     assert!(validate_linux(&row, false, true).is_ok());
     assert!(validate_linux(&row, true, true).is_err());
+    row["fstype"] = json!("ext4");
+    row["size"] = json!((2u64 << 30) - 1);
+    assert!(validate_linux(&row, true, true).is_err());
+    row["size"] = json!(2u64 << 30);
+    assert!(validate_linux(&row, true, true).is_ok());
 }
 #[test]
 fn free_space_preserves_shared_efi() {

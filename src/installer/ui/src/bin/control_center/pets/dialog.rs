@@ -3,6 +3,20 @@ use ab_glyph::{point, Font, FontRef, ScaleFont};
 use yaml_rust::{Yaml, YamlLoader};
 pub const W: i32 = 284;
 pub const H: i32 = 110;
+
+pub(super) fn position(size: i32, width: i32, height: i32, x: i32, top: i32) -> (i32, i32) {
+    let left = (x + (size - W) / 2).clamp(0, (width - W).max(0));
+    let y = if top >= H + 4 { top - H - 4 } else { top + size + 4 };
+    (left, y.clamp(0, (height - H).max(0)))
+}
+
+#[test]
+fn bubble_tracks_the_sprite_and_flips_at_the_top_edge() {
+    assert_eq!(position(96, 800, 600, 0, 0), (0, 100));
+    assert_eq!(position(96, 800, 600, 704, 504), (800 - W, 504 - H - 4));
+    assert_eq!(position(96, 800, 600, 352, 240), ((800 - W) / 2, 240 - H - 4));
+    assert_eq!(position(96, 200, 80, 0, 0), (0, 0));
+}
 #[derive(Default)]
 pub struct Talk {
     clicks: Vec<Vec<String>>,
@@ -15,10 +29,8 @@ pub struct Talk {
     left: f32,
     line: String,
     pub frame_ms: u128,
-    pub moving: f32,
-    pub resting: f32,
 }
-fn random() -> f32 {
+pub(super) fn random() -> f32 {
     let mut b = [0; 2];
     use std::io::Read;
     let _ = fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b));
@@ -94,7 +106,6 @@ impl Talk {
             random: lines(pick("random")),
             duration: doc["duration"].as_i64().unwrap_or(5).clamp(1, 60) as f32,
             interval: (lo as f32, hi as f32),
-            moving: 4.,
             frame_ms: 170,
             ..Default::default()
         };
@@ -129,7 +140,7 @@ impl Talk {
             ""
         }
     }
-    pub fn tick(&mut self, dt: f32, right: &mut bool) -> usize {
+    pub fn tick(&mut self, dt: f32) {
         self.left -= dt;
         self.wait -= dt;
         if self.wait <= 0. && self.left <= 0. && self.part == 0 && !self.random.is_empty() {
@@ -137,23 +148,7 @@ impl Talk {
             self.left = self.duration;
             self.schedule();
         }
-        if self.left > 0. {
-            return 3;
-        }
-        if self.resting > 0. {
-            self.resting -= dt;
-            return 2;
-        }
-        self.moving -= dt;
-        if self.moving <= 0. {
-            self.resting = 2. + 4. * random();
-            self.moving = 2. + 5. * random();
-            if random() < 0.5 {
-                *right = !*right
-            }
-            return 2;
-        }
-        0
+
     }
 }
 pub fn bubble(text: &str) -> Vec<u8> {
@@ -234,7 +229,7 @@ fn conversations() {
         assert!(t.click());
         assert_eq!(t.text(), expected)
     }
-    assert_eq!(t.tick(100., &mut true), 3);
+    t.tick(100.);
     assert_eq!(t.text(), "Hey");
     assert_eq!(bubble("Привет!").len(), (W * H * 4) as usize);
 }

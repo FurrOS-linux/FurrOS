@@ -1,0 +1,284 @@
+# shellcheck shell=bash
+# Shared by the Arch and Ubuntu update commands.
+
+update_journal=/usr/lib/furros/update-center/update_journal.py
+update_lock=/run/furros-update
+
+update_root() {
+    if (( $(id -u) == 0 )); then "$@"; else sudo "$@"; fi
+}
+
+update_center_user() {
+    local user=${PKEXEC_UID:-}
+    [[ $user =~ ^[1-9][0-9]*$ && -d /run/user/$user ]] || {
+        printf '%s\n' 'FurrOS: the desktop user session is unavailable.' >&2
+        return 1
+    }
+    local login
+    login=$(getent passwd "$user") || return
+    login=${login%%:*}
+    runuser -u "$login" -- env "XDG_RUNTIME_DIR=/run/user/$user" \
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$user/bus" "$@"
+}
+
+update_status() {
+    python3 -I "$update_journal" status
+}
+
+update_acquire() {
+    update_root python3 -I "$update_journal" init || return
+    if [[ -n ${FURROS_UPDATE_FD:-} ]]; then
+        # The migration launcher already owns this same directory lock. Verify
+        # the descriptor and take flock again, even for an inherited handle.
+        [[ $FURROS_UPDATE_FD =~ ^[0-9]{1,6}$ && /proc/self/fd/$FURROS_UPDATE_FD -ef $update_lock ]] || return 1
+        update_lock_fd=$FURROS_UPDATE_FD
+        unset FURROS_UPDATE_FD
+    else
+        exec {update_lock_fd}<"$update_lock" || return
+    fi
+    if ! flock -n "$update_lock_fd"; then
+        printf '%s\n' 'FurrOS: another system update is in progress.' >&2
+        return 1
+    fi
+}
+
+update_acknowledge() {
+    update_acquire && update_root python3 -I "$update_journal" acknowledge
+}
+
+update_start() {
+    update_acquire || return
+    # Keep the repository selection fixed through the last package transaction.
+    # Only the channel helper receives this read-only descriptor on stdin.
+    exec {update_channel_fd}</run/furros-release-channel.lock || return
+    if ! flock -n "$update_channel_fd"; then
+        printf '%s\n' 'FurrOS: a release channel change is in progress.' >&2
+        return 1
+    fi
+    update_id="$(date -u +%s)-$$"
+    update_root python3 -I "$update_journal" begin "$update_id" "$1" || return
+    trap 'update_finish "$?"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+}
+
+update_finish() {
+    local status=$1
+    trap - EXIT INT TERM
+    if ! update_root python3 -I "$update_journal" finish "$update_id" "$status"; then
+        printf '%s\n' 'FurrOS: could not finalize the update journal.' >&2
+        if (( status == 0 )); then status=1; fi
+    fi
+    exit "$status"
+}
+
+update_stage() {
+    update_root python3 -I "$update_journal" stage "$update_id" "$@" || exit 1
+}
+
+update_space() {
+    local path available minimum
+    for path in / /boot /boot/efi /efi; do
+        [[ -d $path ]] || continue
+        if [[ $path != / ]] && ! mountpoint -q "$path"; then continue; fi
+        available=$(df -B1 --output=avail -- "$path") || return
+        available=${available##*$'\n'}
+        # A small preflight floor. The package manager also checks transaction space.
+        minimum=$((64 * 1024 * 1024))
+        if [[ $path == / ]]; then minimum=$((256 * 1024 * 1024)); fi
+        if [[ ! $available =~ ^[[:space:]]*[0-9]+$ ]] || (( available < minimum )); then
+            printf 'FurrOS: insufficient free space on %s.\n' "$path" >&2
+            return 1
+        fi
+    done
+}
+
+update_snapshot() {
+    local snapshot
+    if [[ -s /etc/snapper/configs/root ]] && command -v snapper >/dev/null &&
+            [[ $(findmnt -rn -o FSTYPE --target /) == btrfs ]]; then
+        snapshot=$(update_root snapper --no-dbus -c root create --print-number -c number -d "FurrOS update $update_id") || return
+        if [[ ! $snapshot =~ ^[1-9][0-9]*$ ]] ||
+                ! update_root test -d "/.snapshots/$snapshot/snapshot"; then
+            printf '%s\n' 'FurrOS: could not verify the root snapshot.' >&2
+            return 1
+        fi
+        printf 'FurrOS: root snapshot %s. Separate boot filesystems are outside this snapshot.\n' "$snapshot"
+        update_stage snapshot "$snapshot"
+    else
+        printf '%s\n' 'FurrOS: no verified rollback snapshot is available.' >&2
+        update_stage snapshot unavailable
+    fi
+}
+
+update_kernel_state() {
+    local base=$1 dir marker package version initrd
+    for dir in /usr/lib/modules/*; do
+        [[ -d $dir ]] || continue
+        if [[ $base == arch ]]; then
+            [[ -f $dir/pkgbase ]] || continue
+            IFS= read -r package < "$dir/pkgbase" || continue
+            [[ $package =~ ^[a-zA-Z0-9@._+-]+$ ]] || return 1
+            version=$(pacman -Q "$package" 2>/dev/null) || continue
+            pacman -Ql "$package" | grep -Fx -- "$package $dir/pkgbase" >/dev/null || continue
+            marker="$dir/vmlinuz"
+            initrd="/boot/initramfs-$package.img"
+        else
+            package=${dir##*/}
+            version=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "linux-image-$package" 2>/dev/null) ||
+                version=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "linux-image-unsigned-$package" 2>/dev/null) || continue
+            [[ $version == 'installed '* ]] || continue
+            marker="/boot/vmlinuz-$package"
+            initrd="/boot/initrd.img-$package"
+        fi
+        printf '%s\t%s\t%s\t%s\n' "${dir##*/}" "$package" "$version" "$(stat -Lc '%s:%y:%i' -- "$marker" "$initrd" 2>/dev/null | paste -sd ',' -)"
+    done
+}
+
+# A missing modules tree vanishes from the filesystem scan. Check the package
+# database after the transaction so a repair can still start on a damaged tree.
+update_arch_kernel_inventory() {
+    local installed package found count
+    if ! installed=$(pacman -Qq) || [[ -z $installed ]]; then
+        printf '%s\n' 'FurrOS: cannot read the installed kernel package list.' >&2
+        return 1
+    fi
+    for package in linux linux-zen linux-lts linux-cachyos; do
+        [[ $'\n'$installed$'\n' == *$'\n'"$package"$'\n'* ]] || continue
+        count=0
+        while IFS=$'\t' read -r _ found _; do
+            if [[ $found == "$package" ]]; then (( count += 1 )); fi
+        done <<< "$1"
+        if (( count != 1 )); then
+            printf 'FurrOS: expected one kernel modules tree for %s, found %d. Check pacman -Qk %s.\n' \
+                "$package" "$count" "$package" >&2
+            return 1
+        fi
+    done
+    return 0
+}
+
+update_boot_tools_state() {
+    local base=$1 package
+    if [[ $base == arch ]]; then
+        for package in furrboot limine grub mkinitcpio dracut dkms nvidia nvidia-open \
+                nvidia-dkms nvidia-open-dkms nvidia-580xx-dkms; do
+            pacman -Q "$package" 2>/dev/null || true
+        done
+    else
+        { dpkg-query -W -f='${db:Status-Status} ${Package} ${Version}\n' \
+            furrboot 'grub-*' 'initramfs-tools*' dkms 'nvidia-dkms-*' 2>/dev/null || true; } |
+            awk '$1=="installed" {print}'
+    fi
+}
+
+update_postflight() {
+    local base=$1 before=$2 tools_before=$3 after row kernel package image initrd listing changed=0 force=0
+    local mode=${4:-upgrade} tools_after dkms_expected=0
+    if [[ $mode == upgrade ]]; then update_stage boot-check-start || return; fi
+    after=$(update_kernel_state "$base") || return
+    if [[ $base == arch ]]; then update_arch_kernel_inventory "$after" || return; fi
+    tools_after=$(update_boot_tools_state "$base") || return
+    if [[ $tools_after != "$tools_before" ]]; then force=1; fi
+    if [[ $base == arch ]] && grep -Eq '^nvidia(-open|-580xx)?-dkms ' <<< "$tools_after"; then
+        dkms_expected=1
+        if ! command -v dkms >/dev/null; then
+            printf '%s\n' 'FurrOS: NVIDIA DKMS is installed but the DKMS command is missing.' >&2
+            return 1
+        fi
+    fi
+    if [[ -z $after ]]; then
+        printf '%s\n' 'FurrOS: no installed bootable kernel could be found after updating.' >&2
+        return 1
+    fi
+    while IFS= read -r row; do
+        [[ -n $row ]] || continue
+        IFS=$'\t' read -r kernel package _ <<< "$row"
+        image="/boot/vmlinuz-$package"
+        initrd="/boot/initramfs-$package.img"
+        if [[ $base == ubuntu ]]; then initrd="/boot/initrd.img-$kernel"; fi
+        if [[ ! -s $image || ! -s $initrd ]] ||
+                { [[ $base == arch ]] && ! cmp -s "/usr/lib/modules/$kernel/vmlinuz" "$image"; }; then
+            printf 'FurrOS: boot image or initramfs for %s is missing or inconsistent.\n' "$kernel" >&2
+            return 1
+        fi
+        # A failed post-transaction hook can leave the old image and timestamps intact.
+        if (( force )) || [[ $'\n'$before$'\n' != *$'\n'"$row"$'\n'* ]]; then
+            changed=1
+        elif [[ $base != arch && $mode != verify ]]; then
+            continue
+        fi
+        if [[ $mode == upgrade ]]; then update_stage initramfs "$kernel" || return; fi
+        if [[ $base == arch ]]; then
+            listing=$(update_root lsinitcpio -l "$initrd") || return
+        else
+            listing=$(update_root lsinitramfs "$initrd") || return
+        fi
+        if ! grep -F -- "lib/modules/$kernel/" <<< "$listing" >/dev/null; then
+            printf 'FurrOS: initramfs %s has no modules for %s.\n' "$initrd" "$kernel" >&2
+            return 1
+        fi
+        if command -v dkms >/dev/null; then
+            if [[ $mode == upgrade ]]; then update_stage dkms "$kernel" || return; fi
+            update_dkms "$kernel" "$dkms_expected" || return
+        fi
+    done <<< "$after"
+    if [[ $base == arch || $changed == 1 || $force == 1 ]] && command -v furrboot-update >/dev/null; then
+        if [[ $mode == upgrade ]]; then update_stage furrboot || return; fi
+        if [[ $mode == verify || $changed == 0 ]]; then
+            update_root furrboot-update --dry-run >/dev/null || return
+        else
+            update_root furrboot-update || return
+        fi
+    fi
+    if [[ $mode == upgrade ]]; then update_stage boot-check "$changed" || return; fi
+    return 0
+}
+
+update_dkms() {
+    local kernel=$1 current all module entry status vermagic driver expected
+    all=$(dkms status) || return
+    if [[ ${2:-0} == 1 ]] && ! grep -Eq '^nvidia/[^,]+, .*: installed' <<< "$all"; then
+        printf 'FurrOS: NVIDIA DKMS did not install a module for %s.\n' "$kernel" >&2
+        return 1
+    fi
+    if [[ $all != *": installed"* ]]; then
+        if [[ $all == *": built"* || $all == *": added"* || $all == *": broken"* ]]; then
+            printf 'FurrOS: no registered DKMS module is installed for %s.\n' "$kernel" >&2
+            return 1
+        fi
+        return 0
+    fi
+    if [[ ! -s /usr/lib/modules/$kernel/build/Makefile ]]; then
+        printf 'FurrOS: missing kernel headers for %s.\n' "$kernel" >&2
+        return 1
+    fi
+    current=$(dkms status -k "$kernel") || return
+    while IFS= read -r entry; do
+        [[ $entry == *": installed"* ]] || continue
+        module=${entry%%,*}
+        module=${module%%/*}
+        [[ $module =~ ^[a-zA-Z0-9_.+-]+$ ]] || return 1
+        # Only require modules which were installed for at least one kernel.
+        status=$(awk -v prefix="$module/" 'index($0,prefix)==1 && /: installed/ {print}' <<< "$current")
+        if [[ $status != *": installed"* ]]; then
+            printf 'FurrOS: DKMS module %s is missing for %s.\n' "$module" "$kernel" >&2
+            return 1
+        fi
+        if [[ $module == nvidia* ]]; then
+            local component
+            expected=${status%%,*}
+            expected=${expected#*/}
+            for component in nvidia nvidia_modeset nvidia_uvm nvidia_drm; do
+                vermagic=$(modinfo -k "$kernel" -F vermagic "$component") || return
+                driver=$(modinfo -k "$kernel" -F version "$component") || return
+                if [[ ${vermagic%% *} != "$kernel" ||
+                      ( $component == nvidia && -z $driver ) ||
+                      ( -n $driver && $driver != "$expected" ) ]]; then
+                    printf 'FurrOS: %s could not be verified for %s.\n' "$component" "$kernel" >&2
+                    return 1
+                fi
+            done
+        fi
+    done <<< "$all"
+}

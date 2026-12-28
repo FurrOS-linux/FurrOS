@@ -69,7 +69,7 @@ def verify_key(path):
             "The repository signing certificate does not match the release key")
 
 
-def verify_arch(root):
+def verify_arch(root, *, target=channel.TARGET):
     key = root / "furros.gpg"
     verify_key(key)
     require((root / "furros.fingerprint").read_text().strip() == channel.SIGNER, "Wrong pacman key")
@@ -79,12 +79,13 @@ def verify_arch(root):
     subprocess.run([sys.executable, "-I", str(HERE / "verify_repository_index.py"), *packages],
                    check=True, cwd=root)
     index, _ = describe_index(root / "furros.db")
-    branding, = [name for name, metadata in index.items() if metadata["%NAME%"] == "furros-branding"]
+    owner = "furros-core" if target == "1.0-beta.4.7" else "furros-branding"
+    archive, = [name for name, metadata in index.items() if metadata["%NAME%"] == owner]
     marker = subprocess.check_output(
-        ["bsdtar", "-xOf", str(root / branding), "usr/share/furros/build-version"],
+        ["bsdtar", "-xOf", str(root / archive), "usr/share/furros/build-version"],
         text=True, timeout=30,
     )
-    require(marker.strip() == channel.TARGET, "The Arch branding package is for a different release")
+    require(marker.strip() == target, f"The {owner} package is for a different release")
 
 
 def check_release_text(detached, inline):

@@ -15,9 +15,13 @@ from PySide6.QtCore import QTimer, QSocketNotifier
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent)]
+from furros_language import ui_lang  # noqa: E402
 import furros_achievements as ach  # noqa: E402
-from furros_academy import SHARE, ui_lang  # noqa: E402
+from refresh_tray import session_dir  # noqa: E402
+
+SHARE = Path("/usr/share/furros")
 
 T = {
     "ru": {"tip": "Лапа · FurrOS", "about": "О системе", "ach": "Достижения", "school": "Школа Лапы",
@@ -69,36 +73,55 @@ class Lapa:
         self.app, self.t, self.lang = app, T.get(lang, T["en"]), lang
         self.last_disk = 0
         self.tray = None
-        if QSystemTrayIcon.isSystemTrayAvailable():
-            self.tray = QSystemTrayIcon(QIcon(str(SHARE / "lapa" / "lapa-wave-small.png")))
-            self.tray.setToolTip(self.t["tip"])
-            menu = QMenu()
-            menu.setStyleSheet(MENU_CSS)
-            for key, cmd in [("about", [CENTER, "--section", "system"]), ("ach", [CENTER, "--section", "achievements"]),
-                             ("school", ["furros-academy"]), ("walls", [CENTER, "--section", "appearance"])]:
-                a = QAction(self.t[key], menu)
-                a.triggered.connect(lambda _=False, c=cmd: launch(*c))
-                menu.addAction(a)
-            pack = QAction({"ru":"Стая", "pl":"Stado", "es":"Manada", "de":"Rudel"}.get(lang,"The Pack"), menu)
-            pack.triggered.connect(lambda: launch(CENTER, "--section", "pack"))
-            menu.addAction(pack)
-            up = QAction(self.t["update"], menu)
-            up.triggered.connect(lambda: launch(CENTER, "--section", "updates"))
-            menu.addAction(up)
-            menu.addSeparator()
-            hide = QAction(self.t["hide"], menu)
-            hide.triggered.connect(app.quit)
-            menu.addAction(hide)
-            self.menu = menu
-            self.tray.setContextMenu(menu)
-            self.tray.activated.connect(
-                lambda r: launch(CENTER, "--section", "system") if r == QSystemTrayIcon.ActivationReason.Trigger else None)
-            self.tray.messageClicked.connect(lambda: launch(CENTER, "--section", "achievements"))
-            self.tray.show()
+        self.tray_retry = QTimer(app)
+        self.tray_retry.timeout.connect(self.ensure_tray)
+        self.ensure_tray()
         self.timer = QTimer()
         self.timer.timeout.connect(self.check)
         self.timer.start(CHECK_MS)
         QTimer.singleShot(20 * 1000, self.check)   # not right at login: let the desktop settle
+
+    def ensure_tray(self):
+        if self.tray is not None:
+            return
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray_retry.start(3000)
+            return
+        self.tray_retry.stop()
+        lang = self.lang
+        self.tray = QSystemTrayIcon(QIcon(str(SHARE / "lapa" / "lapa-wave-small.png")))
+        self.tray.setToolTip(self.t["tip"])
+        menu = QMenu()
+        menu.setStyleSheet(MENU_CSS)
+        for key, cmd in [("about", [CENTER, "--section", "system"]), ("ach", [CENTER, "--section", "achievements"]),
+                         ("school", ["furros-academy"]), ("walls", [CENTER, "--section", "appearance"])]:
+            if key == "school" and not shutil.which(cmd[0]):
+                continue
+            a = QAction(self.t[key], menu)
+            a.triggered.connect(lambda _=False, c=cmd: launch(*c))
+            menu.addAction(a)
+        pack = QAction({"ru":"Стая", "pl":"Stado", "es":"Manada", "de":"Rudel"}.get(lang,"The Pack"), menu)
+        pack.triggered.connect(lambda: launch(CENTER, "--section", "pack"))
+        menu.addAction(pack)
+        up = QAction(self.t["update"], menu)
+        up.triggered.connect(lambda: launch(CENTER, "--section", "updates"))
+        menu.addAction(up)
+        menu.addSeparator()
+        hide = QAction(self.t["hide"], menu)
+        hide.triggered.connect(self.hide)
+        menu.addAction(hide)
+        self.menu = menu
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(
+            lambda r: launch(CENTER, "--section", "system") if r == QSystemTrayIcon.ActivationReason.Trigger else None)
+        self.tray.messageClicked.connect(lambda: launch(CENTER, "--section", "achievements"))
+        self.tray.show()
+
+    def hide(self):
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        if runtime:
+            (session_dir(Path(runtime)) / "furros-lapa-hidden").touch(mode=0o600)
+        self.app.quit()
 
     def say(self, title, text):
         if self.tray and self.tray.supportsMessages():
@@ -127,10 +150,11 @@ def main():
     app.setApplicationName("furros-lapa")
     app.setDesktopFileName("furros-lapa")
     app.setQuitOnLastWindowClosed(False)
-    lapa = Lapa(app, ui_lang())  # noqa: F841  (keeps the tray icon alive)
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if runtime:
-        path = str(Path(runtime) / "furros-lapa-ready")
+        directory = session_dir(Path(runtime))
+        directory.mkdir(mode=0o700, exist_ok=True)
+        path = str(directory / "furros-lapa-ready")
         channel = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         try:
             channel.bind(path)
@@ -143,16 +167,17 @@ def main():
                 channel.bind(path)
         watcher = QSocketNotifier(channel.fileno(), QSocketNotifier.Type.Read)
         def control(*_):
-            data, peer = channel.recvfrom(16)
+            data, peer = channel.recvfrom(32)
             if data == b"ping" and peer:
                 try:
-                    channel.sendto(b"ready", peer)
+                    channel.sendto(b"ready" if lapa.tray and QSystemTrayIcon.isSystemTrayAvailable() else b"waiting", peer)
                 except OSError:
                     pass
             elif data == b"hide":
-                app.quit()
+                lapa.hide()
         watcher.activated.connect(control)
         app.aboutToQuit.connect(lambda: Path(path).unlink(missing_ok=True))
+    lapa = Lapa(app, ui_lang())
     return app.exec()
 
 

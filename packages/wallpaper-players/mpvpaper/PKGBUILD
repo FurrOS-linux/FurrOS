@@ -1,6 +1,6 @@
 pkgname=mpvpaper
 pkgver=1.9
-pkgrel=2
+pkgrel=3
 pkgdesc='Video wallpaper player for Wayland compositors with layer-shell support'
 arch=('x86_64')
 url='https://github.com/GhostNaN/mpvpaper'

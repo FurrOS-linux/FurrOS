@@ -36,7 +36,7 @@ fn main() {
         }
     }
     let profiles = catalog["desktops"].as_array().unwrap().iter().map(|d|
-        json!({"id":d["id"], "session":d["session"],"x11":d["x11"],"blurb":d["blurb"],"level":d["level"],"ram":d["ram"],"tag":d["tag"]})
+        json!({"id":d["id"],"dm":d["dm"], "session":d["session"],"x11":d["x11"],"blurb":d["blurb"],"level":d["level"],"ram":d["ram"],"tag":d["tag"]})
     ).collect::<Vec<_>>();
     let data = json!({"profiles":profiles,"templates":catalog["tiling_configs"],"translations":translations,"tiling":catalog["tiling"],"video":catalog["video"],"animated":catalog["animated"],"x11":catalog["x11"],"wallpapers":catalog["wallpapers"]});
     fs::write(
