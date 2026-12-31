@@ -345,6 +345,8 @@ pub(super) fn free(
     }
     if p["shrink"].is_null() {
         super::super::recovery::begin(false)?;
+    } else {
+        super::super::recovery::layout_after_resize()?;
     }
     run(&strings(&recipe["cmd"])?, None)?;
     settle(disk, targets)?;

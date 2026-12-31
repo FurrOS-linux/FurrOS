@@ -118,7 +118,7 @@ pub(super) fn resize(
             "Сжимаю раздел Windows. Не выключай компьютер."
         }
     );
-    super::super::recovery::begin(source.is_some())?;
+    super::super::recovery::begin(true)?;
     run(&["ntfsresize", "--force", "--size", &bytes, path], None)?;
     targets.verify()?;
     unused(path)?;

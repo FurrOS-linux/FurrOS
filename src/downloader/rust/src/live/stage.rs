@@ -122,6 +122,15 @@ pub(super) struct Verified {
     _image: File,
     _loader: File,
     size: u64,
+    current: bool,
+}
+
+// Only the isolated Beta 5 kit may replace its original, already staged Lite
+// image. A previous digest never authorizes selecting it or scheduling a boot.
+#[cfg(feature = "full-kit")]
+fn previous_lite(size: u64, sha: &str) -> bool {
+    size == 2_747_891_712
+        && sha == "4818383b186cf4c1f179be95aa6d24d898cf2afa65163b47d0a94553de6768f0"
 }
 
 pub(super) fn verify(dest: &Destination, pins: &Bundle, required: Option<u64>) -> Result<Verified> {
@@ -139,14 +148,19 @@ pub(super) fn verify(dest: &Destination, pins: &Bundle, required: Option<u64>) -
     );
     let mut bytes = vec![0; want.len()];
     loader.read_exact(&mut bytes)?;
-    ensure!(
-        bytes == want && digest(&mut image, size)? == expected,
-        "Unverified existing Live files"
-    );
+    ensure!(bytes == want, "Unverified existing Live loader");
+    let sha = digest(&mut image, size)?;
+    let current = sha == expected;
+    #[cfg(feature = "full-kit")]
+    let replaceable = required.is_none() && previous_lite(size, &sha);
+    #[cfg(not(feature = "full-kit"))]
+    let replaceable = false;
+    ensure!(current || replaceable, "Unverified existing Live files");
     Ok(Verified {
         _image: image,
         _loader: loader,
         size,
+        current,
     })
 }
 
@@ -261,7 +275,7 @@ pub(super) fn prepare(
     );
     if previous {
         let old = verify(dest, pins, None)?;
-        if old.size == size {
+        if old.current && old.size == size {
             recheck()?;
             return Ok(Staged::Ready);
         }

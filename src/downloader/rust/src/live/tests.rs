@@ -468,3 +468,38 @@ fn full_kit_temp_staging_preserves_previous_installation() -> Result<()> {
     dir.close()?;
     Ok(())
 }
+
+/// The fixed Lite image can have exactly the old length. Only the new
+/// digest may pass the final verification used by the restart action.
+#[test]
+#[cfg(feature = "full-kit")]
+#[ignore = "requires the original and updated local Beta 5 images"]
+fn full_kit_replaces_only_the_verified_previous_lite() -> Result<()> {
+    let bundle = isolated_pair()?;
+    let previous = PathBuf::from(std::env::var_os("FURROS_DL_PREVIOUS_ISO").context("old Lite")?);
+    let next = PathBuf::from(std::env::var_os("FURROS_DL_TEST_ISO").context("updated Lite")?);
+    let len = next.metadata()?.len();
+    assert_eq!(previous.metadata()?.len(), len);
+    let dir = tempfile::tempdir()?;
+    let dest = temp_dest(dir.path());
+    fs::create_dir_all(&dest.images)?;
+    fs::create_dir_all(&dest.loaders)?;
+    let image = dest.images.join(ISO_NAME);
+    fs::copy(&previous, &image)?;
+    let loader = bundle.loader(dest.boot.windows)?;
+    fs::write(dest.loaders.join(EFI_NAME), &loader)?;
+    assert!(stage::available(&dest.images, &bundle)?);
+    assert!(stage::verify(&dest, &bundle, Some(len)).is_err());
+    assert!(stage::prepare(&previous, len, &dest, &bundle, || Ok(())).is_err());
+    let probes = Cell::new(0);
+    let result = stage::prepare(&next, len, &dest, &bundle, || {
+        probes.set(probes.get() + 1);
+        Ok(())
+    })?;
+    assert_eq!(result, stage::Staged::Ready);
+    assert_eq!(probes.get(), 2);
+    drop(stage::verify(&dest, &bundle, Some(len))?);
+    assert_eq!(fs::read(dest.loaders.join(EFI_NAME))?, loader);
+    dir.close()?;
+    Ok(())
+}

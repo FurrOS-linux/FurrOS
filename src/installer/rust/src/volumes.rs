@@ -124,7 +124,7 @@ fn check_disk(path: &str) -> Result<()> {
 fn settle(path: &str, targets: &Targets) -> Result<()> {
     run(&["partprobe", path], None)?;
     run(&["udevadm", "settle"], None)?;
-    targets.verify()
+    targets.verify_after_reread()
 }
 fn child(part: &Value, disk: &str) -> Result<()> {
     let name = disk.strip_prefix("/dev/").ok_or("invalid disk path")?;

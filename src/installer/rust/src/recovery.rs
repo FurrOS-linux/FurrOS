@@ -118,6 +118,13 @@ pub fn downloading() -> Result<()> {
     checkpoint(DOWNLOADING)
 }
 
+pub fn layout_after_resize() -> Result<()> {
+    if status()? != Some("windows-resize") {
+        return Err("missing Windows resize transaction");
+    }
+    checkpoint(b"installation\n")
+}
+
 pub fn completed(step: Step) -> Result<()> {
     checkpoint(format!("completed={}\n", step.code()).as_bytes())
 }

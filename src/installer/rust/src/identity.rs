@@ -2,6 +2,8 @@
 use super::{json, probe, strings, Result, Value};
 use std::collections::BTreeMap;
 
+const CHANGED: &str = "target changed before partitioning";
+
 #[derive(Debug, PartialEq, Clone)]
 struct Identity {
     sequence: u64,
@@ -136,6 +138,9 @@ impl Targets {
             if item.kind != if disk { "disk" } else { "part" } {
                 return Err("unexpected target type");
             }
+            if p["mode"] == "alongside" && !disk && item.uuid.as_str().is_none_or(str::is_empty) {
+                return Err("missing partition identity");
+            }
             targets.0.insert(path.to_owned(), item);
         }
         if let Some(expected) = p.get("confirmed_devices") {
@@ -157,19 +162,144 @@ impl Targets {
     pub fn verify(&self) -> Result<()> {
         self.verify_with(read)
     }
-    fn verify_with(&self, mut inspect: impl FnMut(&str) -> Result<Identity>) -> Result<()> {
-        for (path, d) in &self.0 {
-            if &inspect(path)? != d {
-                return Err("target changed before partitioning");
-            }
+    fn verify_with(&self, inspect: impl FnMut(&str) -> Result<Identity>) -> Result<()> {
+        if !self.matches_with(inspect)? {
+            return Err(CHANGED);
         }
         Ok(())
+    }
+
+    // A partition reread can briefly leave lsblk without udev's PARTUUID,
+    // even after settle. Only a missing, previously confirmed UUID may wait.
+    // Never accept the incomplete row, recapture targets or replay a write.
+    fn matches_with(&self, mut inspect: impl FnMut(&str) -> Result<Identity>) -> Result<bool> {
+        let mut complete = true;
+        for (path, d) in &self.0 {
+            let actual = inspect(path)?;
+            if &actual == d {
+                continue;
+            }
+            if d.kind == "part"
+                && d.uuid.as_str().is_some_and(|s| !s.is_empty())
+                && (actual.uuid.is_null() || actual.uuid == "")
+                && actual.sequence == d.sequence
+                && actual.number == d.number
+                && actual.kind == d.kind
+                && actual.size == d.size
+            {
+                complete = false;
+            } else {
+                return Err(CHANGED);
+            }
+        }
+        Ok(complete)
+    }
+
+    pub fn verify_after_reread(&self) -> Result<()> {
+        self.wait_with(read, || {
+            std::thread::sleep(std::time::Duration::from_millis(200))
+        })
+    }
+
+    fn wait_with(
+        &self,
+        mut inspect: impl FnMut(&str) -> Result<Identity>,
+        mut pause: impl FnMut(),
+    ) -> Result<()> {
+        let mut previous_match = false;
+        for attempt in 0..=25 {
+            if attempt != 0 {
+                pause();
+            }
+            let matched = self.matches_with(&mut inspect).map_err(|error| match error {
+                CHANGED => "partition identity changed after GPT update",
+                other => other,
+            })?;
+            if matched && previous_match {
+                return Ok(());
+            }
+            previous_match = matched;
+        }
+        Err("partition identity did not settle after GPT update")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn nvme_esp() -> (Targets, Identity) {
+        let esp = Identity {
+            sequence: 3,
+            number: "259:1".into(),
+            uuid: json!("85da4e9f-6991-4458-9caf-b200631c20b1"),
+            size: 100 << 20,
+            kind: "part".into(),
+        };
+        let targets = Targets(BTreeMap::from([("/dev/nvme0n1p1".into(), esp.clone())]));
+        (targets, esp)
+    }
+
+    #[test]
+    fn after_gpt_waits_for_two_complete_reads_and_never_adopts_an_empty_uuid() {
+        let (targets, esp) = nvme_esp();
+        let mut pending = esp.clone();
+        pending.uuid = Value::Null;
+        assert!(targets.verify_with(|_| Ok(pending.clone())).is_err());
+        let mut samples = [pending.clone(), esp.clone(), pending, esp.clone(), esp.clone()]
+            .into_iter();
+        let mut pauses = 0;
+        targets
+            .wait_with(|_| Ok(samples.next().unwrap()), || pauses += 1)
+            .unwrap();
+        assert_eq!(pauses, 4);
+        assert!(targets.verify_with(|_| Ok(esp.clone())).is_ok());
+        for uuid in [Value::Null, json!("")] {
+            let mut pauses = 0;
+            let row = Identity { uuid, ..esp.clone() };
+            assert_eq!(
+                targets.wait_with(|_| Ok(row.clone()), || pauses += 1),
+                Err("partition identity did not settle after GPT update")
+            );
+            assert_eq!(pauses, 25);
+        }
+    }
+
+    #[test]
+    fn a_real_change_stops_the_reread_even_if_another_partition_is_pending() {
+        let (mut targets, esp) = nvme_esp();
+        let ntfs = Identity {
+            number: "259:3".into(),
+            size: 900_606_197_760,
+            uuid: json!("cc5a85e0-c1aa-4e82-aa5c-1c483a9f3f45"),
+            ..esp.clone()
+        };
+        let path = "/dev/nvme0n1p3";
+        targets.0.insert(path.into(), ntfs.clone());
+        for field in 0..6 {
+            let result = targets.wait_with(
+                |p| {
+                    let mut row = targets.0[p].clone();
+                    row.uuid = Value::Null;
+                    if p == path {
+                        match field {
+                            0 => row.uuid = json!("replacement"),
+                            1 => row.number = "259:4".into(),
+                            2 => row.sequence += 1,
+                            3 => row.size += 512,
+                            4 => row.kind = "disk".into(),
+                            _ => return Err("device gone"),
+                        }
+                    }
+                    Ok(row)
+                },
+                || panic!("must stop on the first mismatched observation"),
+            );
+            assert!(result.is_err());
+        }
+        assert_eq!(targets.0[path], ntfs);
+    }
+
     #[test]
     fn only_expected_size_changes_after_shrink() {
         let mut original = Targets::default();
