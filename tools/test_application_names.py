@@ -32,6 +32,13 @@ class ApplicationNames(unittest.TestCase):
                                 for locale in LOCALES:
                                     self.assertTrue(row.get(f"{key}[{locale}]", "").strip(), (section, key, locale))
 
+    def test_lapa_autostart_entry_is_translated(self):
+        row = desktop(ROOT / "profile/airootfs/etc/xdg/autostart/furros-lapa.desktop")[PRIMARY]
+        for key in ("Name", "Comment"):
+            for locale in LOCALES:
+                with self.subTest(key=key, locale=locale):
+                    self.assertTrue(row.get(f"{key}[{locale}]", "").strip())
+
     def test_control_center_actions_open_matching_sections(self):
         folder = ROOT / "src/update-center"
         doc = desktop(folder / "furros-control-center.desktop")
