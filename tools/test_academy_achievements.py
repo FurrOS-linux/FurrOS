@@ -78,6 +78,15 @@ End-Date: 2026-03-02  09:01:00
         for language in ("ru", "en", "es", "pl"):
             self.assertIn("APT", self.ach.text("install", language)[2])
 
+    def test_advanced_chapters_do_not_complete_the_first_level(self):
+        import json
+        done = {f"extra-{n}": True for n in range(14)}
+        self.ach.SCHOOL.write_text(json.dumps({"done": done}))
+        self.assertEqual(self.ach._school_done(), 0)
+        done.update(dict.fromkeys(self.ach.LAPA_LESSONS, True))
+        self.ach.SCHOOL.write_text(json.dumps({"done": done}))
+        self.assertEqual(self.ach._school_done(), 14)
+
     def test_arch_keeps_pacman(self):
         self.ach.APT_BASE = False
         self.ach.check()

@@ -4,7 +4,7 @@ use std::os::unix::net::{SocketAddr, UnixDatagram};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-const HELPER: &str = "/usr/lib/furros/academy/refresh_tray.py";
+const HELPER: &str = "/usr/lib/furros/academy/furros-tray-refresh";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Status {
@@ -37,7 +37,9 @@ fn query(path: &Path) -> io::Result<Status> {
 
 fn tray_socket(runtime: &Path, session: &str) -> std::path::PathBuf {
     let dir = if (1..=24).contains(&session.len())
-        && session.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        && session
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
     {
         runtime.join(format!("furros-session-{session}"))
     } else {
@@ -48,7 +50,10 @@ fn tray_socket(runtime: &Path, session: &str) -> std::path::PathBuf {
 
 fn socket() -> io::Result<std::path::PathBuf> {
     let runtime = env::var_os("XDG_RUNTIME_DIR").ok_or(io::ErrorKind::NotFound)?;
-    Ok(tray_socket(Path::new(&runtime), &env::var("XDG_SESSION_ID").unwrap_or_default()))
+    Ok(tray_socket(
+        Path::new(&runtime),
+        &env::var("XDG_SESSION_ID").unwrap_or_default(),
+    ))
 }
 
 #[test]
@@ -143,7 +148,7 @@ impl Tray {
             .clicked()
         {
             let result = if show {
-                launch("/usr/bin/python3", &["-I", "-B", HELPER, "--show"])
+                launch(HELPER, &["--show"])
             } else {
                 UnixDatagram::unbound().and_then(|s| {
                     s.set_nonblocking(true)?;

@@ -166,12 +166,7 @@ mod linux {
         let session = verify(de)?;
         let id = de["id"].as_str().ok_or("missing desktop")?;
         if id == "deepin" && !crate::ubuntu::active() {
-            run(
-                "/usr/bin/python3",
-                &["-I", "-B", "/usr/lib/furros/deepin_lock.py"],
-                true,
-                true,
-            )?;
+            run("/usr/lib/furros/furros-deepin-lock", &[], true, true)?;
         }
         run(
             "/usr/bin/systemctl",

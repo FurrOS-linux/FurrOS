@@ -7,14 +7,22 @@ use std::{
     path::{Path, PathBuf},
     sync::{mpsc::Receiver, LazyLock},
 };
+#[path = "../../rust/account_name.rs"]
+mod account_name;
 mod classic;
 mod feedback;
+#[path = "../../rust/firmware.rs"]
+mod firmware;
 mod launch;
 mod live_tools;
 mod messages;
 mod model;
 mod motion;
+#[path = "../../rust/ram.rs"]
+mod ram;
 use motion::Ripple;
+#[path = "../../rust/installation_step.rs"]
+mod installation_step;
 mod pages;
 mod partition_map;
 mod process;
@@ -120,6 +128,7 @@ struct Wizard {
     filters: [String; 3],
     page: usize,
     inventory: Inventory,
+    report: recovery::Export,
     scan: Option<Receiver<Inventory>>,
     tool: Option<Receiver<bool>>,
     tool_failed: bool,
@@ -173,6 +182,7 @@ impl Wizard {
             page: 0,
             recheck: None,
             inventory: Inventory::default(),
+            report: recovery::Export::default(),
             scan: Some(process::scan(ctx.clone(), dry)),
             tool: None,
             tool_failed: false,
@@ -270,9 +280,9 @@ impl Wizard {
             2 => {
                 self.scan.is_none()
                     && self.inventory.recovery.is_empty()
-                    && self.inventory.ram >= 1536
+                    && self.inventory.ram >= ram::MIN_MIB
                     && self.inventory.suitable().next().is_some()
-                    && !self.inventory.secure
+                    && self.inventory.boot_allowed(f.keep_windows)
                     && (f.offline || self.inventory.network)
             }
             3 => !f.layouts.is_empty() && self.inventory.zones.contains(&f.timezone),
@@ -280,6 +290,7 @@ impl Wizard {
                 self.scan.is_none()
                     && self.tool.is_none()
                     && self.inventory.recovery.is_empty()
+                    && self.inventory.boot_allowed(f.mode != "whole")
                     && f.disk_valid(&self.inventory.disks, self.uefi)
             }
             5 | 6 => {
@@ -287,6 +298,7 @@ impl Wizard {
             }
             9 => {
                 self.inventory.recovery.is_empty()
+                    && self.inventory.boot_allowed(f.mode != "whole")
                     && (!f.requires_network(ubuntu())
                         || (self.recheck.is_none() && self.inventory.network))
                     && f.plan(&self.inventory.disks, self.uefi).is_some()
@@ -314,6 +326,10 @@ impl Wizard {
             }),
         }) {
             self.inventory = v;
+            if !matches!(self.report, recovery::Export::Saving(_)) {
+                self.report = recovery::Export::default();
+            }
+            self.f.suggest_light_desktop(self.inventory.ram);
             if self.f.keep_windows && self.f.disk.is_empty() && self.inventory.disks.len() == 1 {
                 let disk = &self.inventory.disks[0];
                 self.f.disk = s(&disk["path"]).into();
@@ -364,25 +380,39 @@ impl Wizard {
                         }
                     } else if let Some(p) = line.strip_prefix("@@P ") {
                         if let Some((n, msg)) = p.split_once(' ') {
-                            if let Some(value) = n
-                                .parse::<f32>()
-                                .ok()
-                                .filter(|v| (0.0..=100.0).contains(v) && *v / 100. >= self.progress)
+                            if let Some(value) =
+                                n.parse::<f32>().ok().filter(|v| (0.0..=100.0).contains(v))
                             {
-                                self.progress = value / 100.;
-                                self.status = msg.into();
+                                let fraction = value / 100.;
+                                if fraction >= self.progress
+                                    || (self.stages.last().is_some_and(|s| s == "download")
+                                        && feedback::transfer_sample(msg))
+                                {
+                                    self.progress = self.progress.max(fraction);
+                                    self.status = msg.into();
+                                }
                             }
                         }
                     } else if let Some(e) = line.strip_prefix("@@E ") {
                         self.error = e.into();
                     } else if let Some(w) = line.strip_prefix("@@W ") {
-                        self.warnings.push(w.into());
+                        if feedback::retry_attempt(w).is_some() {
+                            self.status = w.into();
+                        } else {
+                            self.warnings.push(w.into());
+                        }
                     } else if let Some(q) = line.strip_prefix("@@C ") {
                         self.question = serde_json::from_str(q)
                             .ok()
                             .filter(|v: &Value| v["title"].is_string() && v["detail"].is_string());
                         if self.question.is_none() {
                             let _ = self.job.as_ref().unwrap().reply.send(false);
+                        } else if self
+                            .question
+                            .as_ref()
+                            .is_some_and(|q| q["action"] == "retry")
+                        {
+                            self.status = "Загрузка приостановлена".into();
                         }
                     }
                     if self.log.len() >= 600 {
@@ -536,7 +566,7 @@ fn main() -> eframe::Result {
         || args.iter().any(|a| a == "--dry-run")
         || !cfg!(target_os = "linux")
         || (!Path::new("/run/archiso").is_dir() && !ubuntu());
-    let session = if dry { "ru" } else { messages::session("ru") };
+    let session = if dry { "ru" } else { recovery::live_language() };
     let lang = startup_language(&args, session);
     if !dry && !launch::ready(&args, lang) {
         std::process::exit(1);
@@ -599,6 +629,9 @@ fn main() -> eframe::Result {
         }),
     )
 }
+
+#[cfg(test)]
+mod progress_tests;
 
 #[cfg(test)]
 mod tests {
@@ -704,6 +737,46 @@ mod tests {
         wizard.inventory.disks.truncate(1);
         wizard.inventory.disks[0]["size"] = json!(19 * GIB);
         assert!(!wizard.valid());
+    }
+    #[test]
+    fn missing_efi_variables_never_switches_a_shared_install_to_whole_disk() {
+        let ctx = egui::Context::default();
+        let mut wizard = Wizard::new(&ctx, true, "ru");
+        wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+        wizard.page = 2;
+        wizard.inventory.no_efi_vars = true;
+        assert!(wizard.valid());
+        assert!(wizard.f.mode.is_empty());
+        wizard.f.keep_windows = true;
+        assert!(!wizard.valid());
+        let f = &mut wizard.f;
+        f.keep_windows = false;
+        f.edition(true);
+        f.disk = "/dev/vda".into();
+        f.esp = "/dev/vda1".into();
+        f.ntfs = "/dev/vda2".into();
+        f.give = 40;
+        f.root = "/dev/vda3".into();
+        f.accepted = true;
+        f.username = "tester".into();
+        f.password = "test-pass".into();
+        f.again = f.password.clone();
+        f.confirmed = true;
+        for mode in ["alongside", "manual", "whole"] {
+            wizard.f.mode = mode.into();
+            wizard.f.typed = wizard.f.target().into();
+            for page in [4, 9] {
+                wizard.page = page;
+                wizard.inventory.no_efi_vars = false;
+                assert!(wizard.valid(), "{mode} page {page}");
+                wizard.inventory.no_efi_vars = true;
+                assert_eq!(wizard.valid(), mode == "whole");
+                if page == 4 {
+                    assert!(wizard.navigation_tip().contains("efi=noruntime"));
+                }
+                assert_eq!(wizard.f.mode, mode);
+            }
+        }
     }
     #[test]
     fn summary_requires_a_current_mirror_check() {
@@ -865,6 +938,33 @@ mod tests {
     }
 
     #[test]
+    fn small_drive_and_memory_hints_follow_the_selected_target() {
+        let ctx = egui::Context::default();
+        let mut wizard = Wizard::new(&ctx, true, "ru");
+        wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+        wizard.page = 4;
+        wizard.f.mode = "whole".into();
+        wizard.f.disk = "/dev/nvme0n1".into();
+        wizard.inventory.disks[1]["size"] = json!(20 * GIB - 1);
+        assert!(wizard.inventory.suitable().next().is_some());
+        assert_eq!(wizard.navigation_tip(), DISK_TOO_SMALL);
+        assert!(!wizard.valid());
+        wizard.inventory.disks[1]["size"] = json!(20 * GIB);
+        assert_ne!(wizard.navigation_tip(), DISK_TOO_SMALL);
+        assert!(wizard.valid());
+        wizard.page = 5;
+        wizard.inventory.ram = 4095;
+        assert!(wizard.navigation_tip().contains("Xfce"));
+        wizard.inventory.ram = 4096;
+        assert_eq!(wizard.navigation_tip(), s(&cat()["tip"][5]));
+        wizard.f.edition(true);
+        if !ubuntu() {
+            assert!(wizard.navigation_tip().contains("Xfce"));
+            assert!(!wizard.navigation_tip().contains("KDE"));
+        }
+    }
+
+    #[test]
     fn localized_hints_fit_inside_navigation() {
         let ctx = egui::Context::default();
         let mut wizard = Wizard::new(&ctx, true, "ru");
@@ -878,14 +978,30 @@ mod tests {
         for size in sizes {
             for lang in ["ru", "en", "pl", "es", "de"] {
                 wizard.f.language(lang);
-                for page in 0..10 {
+                for variant in 0..13 {
+                    let page = match variant {
+                        10 => 4,
+                        11 | 12 => 5,
+                        p => p,
+                    };
+                    wizard.f.edition(variant == 12);
+                    wizard.inventory.ram = if variant == 11 { 2048 } else { 8192 };
+                    wizard.f.disk = if variant == 10 { "/dev/sdc" } else { "" }.into();
+                    if variant == 10 && wizard.f.disk_row(&wizard.inventory.disks).is_none() {
+                        wizard.inventory.disks.push(json!({
+                            "path":"/dev/sdc", "size":19 * GIB, "parts":[], "model":"HDD"
+                        }));
+                    }
                     wizard.page = page;
                     let input = egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                         ..Default::default()
                     };
                     let frame = ctx.run(input, |ctx| wizard.shell(ctx));
-                    let hint = tr(lang, s(&cat()["tip"][page]));
+                    let hint = tr(lang, wizard.navigation_tip());
+                    if variant >= 10 && lang != "ru" {
+                        assert_ne!(hint, wizard.navigation_tip());
+                    }
                     let (bounds, clip) = frame
                         .shapes
                         .iter()

@@ -1,5 +1,5 @@
 //! One live-session write barrier for installation and Windows resizing.
-use super::Result;
+use super::{installation_step::Step, Result};
 use std::{
     fs,
     io::{Read, Write},
@@ -21,7 +21,20 @@ fn classify(data: &[u8]) -> &'static str {
     }
 }
 
-fn read(path: &Path) -> Result<Option<&'static str>> {
+fn last_completed(bytes: &[u8]) -> Option<Step> {
+    match bytes {
+        DOWNLOADING => Some(Step::Mounted),
+        FINAL => Some(Step::Released),
+        AUDITED => Some(Step::Audited),
+        _ => {
+            let code = std::str::from_utf8(bytes.strip_prefix(b"completed=")?.strip_suffix(b"\n")?)
+                .ok()?;
+            Step::parse(code).filter(|s| !matches!(s, Step::Audited | Step::Released))
+        }
+    }
+}
+
+fn read(path: &Path) -> Result<Option<Vec<u8>>> {
     let meta = match path.symlink_metadata() {
         Ok(meta) if meta.is_file() => meta,
         Ok(_) => return Err("untrusted storage journal"),
@@ -42,11 +55,18 @@ fn read(path: &Path) -> Result<Option<&'static str>> {
     fs::File::open(path)
         .and_then(|file| file.take(129).read_to_end(&mut bytes))
         .map_err(|_| "cannot read storage journal")?;
-    Ok(Some(classify(&bytes)))
+    Ok(Some(bytes))
+}
+
+pub fn details() -> Result<(Option<&'static str>, Option<Step>)> {
+    Ok(match read(Path::new(PATH))? {
+        Some(bytes) => (Some(classify(&bytes)), last_completed(&bytes)),
+        None => (None, None),
+    })
 }
 
 pub fn status() -> Result<Option<&'static str>> {
-    read(Path::new(PATH))
+    Ok(details()?.0)
 }
 
 pub fn require_clear() -> Result<()> {
@@ -91,15 +111,15 @@ fn checkpoint(contents: &[u8]) -> Result<()> {
         .truncate(true)
         .open(PATH)
         .and_then(|mut file| file.write_all(contents).and_then(|_| file.sync_all()))
-        .map_err(|_| "cannot record verified installation")
+        .map_err(|_| "cannot record installation progress")
 }
 
 pub fn downloading() -> Result<()> {
     checkpoint(DOWNLOADING)
 }
 
-pub fn installing() -> Result<()> {
-    checkpoint(b"installation\n")
+pub fn completed(step: Step) -> Result<()> {
+    checkpoint(format!("completed={}\n", step.code()).as_bytes())
 }
 
 pub fn audited() -> Result<()> {
@@ -176,6 +196,44 @@ mod tests {
         assert!(create(&path, FINAL).is_err());
         assert_eq!(fs::read(&path).unwrap(), b"installation\n");
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn checkpoints_report_progress_but_never_allow_finish() {
+        for step in [
+            Step::Layout,
+            Step::Mounted,
+            Step::Downloaded,
+            Step::Base,
+            Step::Files,
+            Step::Configured,
+            Step::Account,
+            Step::Session,
+            Step::Loader,
+        ] {
+            let line = format!("completed={}\n", step.code());
+            assert_eq!(last_completed(line.as_bytes()), Some(step));
+            for i in 0..=line.len() {
+                let bytes = &line.as_bytes()[..i];
+                assert_eq!(classify(bytes), "interrupted");
+                if i < line.len() {
+                    assert_eq!(last_completed(bytes), None);
+                }
+            }
+        }
+        for line in [
+            "completed=audited\n",
+            "completed=released\n",
+            "completed=unexpected\n",
+            "completed=base\nsecond\n",
+            "installation\n",
+        ] {
+            assert_eq!(last_completed(line.as_bytes()), None);
+            assert_eq!(classify(line.as_bytes()), "interrupted");
+        }
+        assert_eq!(last_completed(DOWNLOADING), Some(Step::Mounted));
+        assert_eq!(last_completed(FINAL), Some(Step::Released));
+        assert_eq!(last_completed(AUDITED), Some(Step::Audited));
     }
 
     #[test]

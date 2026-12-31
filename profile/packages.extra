@@ -1,3 +1,6 @@
+# A second boot path for machines affected by a kernel regression.
+linux-lts
+
 # --- FurrOS live: Xfce desktop ---
 xfce4-session
 xfwm4
@@ -20,7 +23,10 @@ breeze-cursors
 # Live safe graphics uses a minimal X11 session with software rendering.
 openbox
 xorg-server
+libxcursor
+libxi
 xorg-xset
+xorg-xrandr
 xf86-video-fbdev
 firefox
 firefox-i18n-ru
@@ -49,7 +55,8 @@ virtualbox-guest-utils
 python
 gettext
 pacman-contrib
-pyside6
+qt6-base
+qt6-webchannel
 qt6-svg
 qt6-declarative
 qt6-webengine

@@ -12,6 +12,13 @@ import release_channel as channel
 
 
 class ReleaseChannelTests(unittest.TestCase):
+    def test_repository_path_accepts_release_tags_only(self):
+        for base, suffix in (("arch", "x86_64"), ("ubuntu", "apt/amd64")):
+            root = "https://furros.ru/repo/"
+            self.assertTrue(channel.official(root + "1.0-beta.4.7-rc2/" + suffix, base))
+            self.assertFalse(channel.official(root + "./" + suffix, base))
+            self.assertFalse(channel.official(root + "../" + suffix, base))
+
     @unittest.skipUnless(sys.platform == "linux", "Channel activation uses Linux locking")
     def test_failed_apt_source_switch_restores_the_original_mirror_file(self):
         with tempfile.TemporaryDirectory() as tmp:

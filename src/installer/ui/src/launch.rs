@@ -90,6 +90,19 @@ pub(super) fn ready(args: &[String], lang: &str) -> bool {
         }
         std::process::exit(if Path::new(DONE).exists() { 0 } else { 1 });
     }
+    if !["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|s| !s.is_empty()))
+    {
+        eprintln!(
+            "{}",
+            super::tr(
+                lang,
+                "Для установки нужен рабочий стол. В консоли выполни furros-live-report. Перезагрузись и выбери другой режим графики."
+            )
+        );
+        return false;
+    }
     if mode == Action::Start {
         return true;
     }

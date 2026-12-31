@@ -273,7 +273,52 @@ mod tests {
                             .count(),
                         usize::from(mode != "whole")
                     );
-                    assert_eq!(steps.last().unwrap()["cmd"][3], "vfat");
+                    let mounts: Vec<_> = steps
+                        .iter()
+                        .filter_map(|s| s["cmd"].as_array())
+                        .filter(|cmd| cmd[0] == "mount")
+                        .map(|cmd| {
+                            cmd.last()
+                                .unwrap()
+                                .as_str()
+                                .unwrap()
+                                .strip_prefix(MNT)
+                                .unwrap()
+                        })
+                        .collect();
+                    let separate = mode != "whole" && boot;
+                    let nested =
+                        mode != "whole" || (fs == "btrfs" && !enc) || crate::ubuntu::active();
+                    let expected = if nested { "/boot/efi" } else { "/boot" };
+                    assert_eq!(mounts.last(), Some(&expected));
+                    assert_eq!(mounts.contains(&"/home"), fs == "btrfs");
+                    let boot_mounts: Vec<_> = mounts
+                        .into_iter()
+                        .filter(|m| m.starts_with("/boot"))
+                        .collect();
+                    assert_eq!(
+                        boot_mounts,
+                        if separate {
+                            vec!["/boot", "/boot/efi"]
+                        } else {
+                            vec![expected]
+                        }
+                    );
+                    let efi = &steps.last().unwrap()["cmd"];
+                    assert_eq!(efi[3], "vfat");
+                    assert_eq!(
+                        efi[4],
+                        if mode == "whole" {
+                            "/dev/vda3"
+                        } else {
+                            "/dev/vda1"
+                        }
+                    );
+                    if mode != "whole" {
+                        assert!(steps.iter().all(|s| {
+                            s["cmd"][0] == "mount" || !s.to_string().contains("/dev/vda1")
+                        }));
+                    }
                     assert_eq!(r.to_string().contains("@swap"), fs == "btrfs");
                     assert_eq!(
                         steps.iter().filter(|s| s["input"] == "luks").count(),

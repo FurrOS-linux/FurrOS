@@ -11,11 +11,8 @@ from pathlib import Path
 
 import furros_dl_boot as boot
 
-# usr/lib/furrboot/furrboot.efi from the signed FurrOS packages.
-KNOWN = {
-    "97ec64b1a12b576b11b34fac36b7fc1c3356aa1f9b84ac02baeafb4864f3514c",  # 0.2.0-10
-    "2509be04a6ceaed7af59b59b3878ac29f5abc68975854a81cb3315a5b36fb1ea",  # 0.2.0-11
-}
+# Only reviewed usr/lib/furrboot/furrboot.efi files from signed packages.
+KNOWN = frozenset((Path(__file__).parent / "assets/furrboot.sha256").read_text(encoding="ascii").splitlines())
 WINDOWS = "{9dea862c-5cdd-4e70-acc1-f32b344d4795}"
 GUID = re.compile(r"\{[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\}")
 LOADER = r"\EFI\FurrOS\furrboot.efi"
@@ -132,16 +129,17 @@ def repair(confirm):
     return "done" if after == expected else "verify"
 
 
+def message(key, language):
+    table = json.loads((Path(__file__).parent / "assets/furrboot.json").read_text(encoding="utf-8"))
+    row = table.get(str(key), table["1"])
+    return row.get(language, row["en"])
+
+
 def worker(language):
     if sys.platform != "win32" or not getattr(sys, "frozen", False) or not ctypes.windll.shell32.IsUserAnAdmin():
         return 1
-    ru = language == "ru"
-
     def ask():
-        msg = ("Проверены запись UEFI и файл FurrBoot. Поставить FurrBoot первым вместо Windows Boot Manager?\n\n"
-               "Windows останется в меню UEFI. Чтобы вернуть прежний порядок, выбери Windows Boot Manager первым в настройках UEFI."
-               if ru else "FurrBoot entry and file verified. Move FurrBoot ahead of Windows Boot Manager?\n\n"
-               "Windows will remain available. To undo, move Windows Boot Manager to the top in UEFI settings.")
+        msg = message("confirm", language)
         return ctypes.windll.user32.MessageBoxW(None, msg, "FurrBoot", 0x104 | 0x20 | 0x10000) == 6
 
     try:
@@ -160,7 +158,7 @@ def launch(language):
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return 1
     from furros_dl_winusb import ELEVATE
-    args = "--repair-furrboot " + ("ru" if language == "ru" else "en")
+    args = "--repair-furrboot " + (language if language in ("ru", "pl", "es", "de") else "en")
     env = dict(os.environ, FURROS_USB_EXECUTABLE=sys.executable, FURROS_USB_ARGUMENTS=args,
                PYINSTALLER_RESET_ENVIRONMENT="1")
     return subprocess.run(boot.powershell(boot.system_directory(), ELEVATE), env=env,

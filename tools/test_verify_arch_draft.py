@@ -4,12 +4,16 @@ import hashlib
 import io
 import json
 import tarfile
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from test_arch_release import listing
 import verify_arch_draft as draft
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/update-center"))
+import release_channel as channel
 
 
 def digest(data):
@@ -33,7 +37,7 @@ class ArchDraftTest(unittest.TestCase):
                     item = tarfile.TarInfo(name)
                     item.size = len(data)
                     archive.addfile(item, io.BytesIO(data))
-                    if edition == "offline":
+                    if edition == "offline" and not draft.candidate.PRERELEASE:
                         (self.assets / name).write_bytes(data)
             self.meta[edition] = dict(files=files, size=path.stat().st_size, sha256=digest(path.read_bytes()))
         self.inputs.write_text(json.dumps(self.meta), encoding="utf-8")
@@ -54,8 +58,8 @@ class ArchDraftTest(unittest.TestCase):
         self.media = self.enterContext(patch.object(draft.downloads, "verify"))
         plan = draft.candidate.plan()
         self.exe = plan["downloader_name"]
-        self.migration = plan["migration"]
-        for name in (self.exe, self.migration):
+        self.assertIsNone(plan["migration"])
+        for name in (self.exe,):
             (self.assets / name).write_bytes(name.encode())
             (self.assets / (name + ".sha256")).write_text(f"{digest(name.encode())}  {name}\n", encoding="ascii")
             (self.assets / (name + ".sig")).write_bytes(b"test")
@@ -67,13 +71,18 @@ class ArchDraftTest(unittest.TestCase):
     def exported(self):
         return dict(id=765, url="https://api.github.com/repos/FurrOS-linux/FurrOS/releases/765",
                     target_commitish=self.commit, name="FurrOS 4.7", body="Проверка двух образов",
-                    draft=True, prerelease=False, tag_name=draft.arch.TAG,
+                    draft=True, prerelease=True, tag_name=draft.arch.TAG,
                     assets=[dict(name=p.name, state="uploaded", size=p.stat().st_size,
                                  digest="sha256:" + digest(p.read_bytes())) for p in self.assets.iterdir()])
 
+    def test_rc_must_not_include_a_stable_migrator(self):
+        (self.assets / "FurrOS-Migrate-to-4.7.sh").write_bytes(b"other channel")
+        with self.assertRaisesRegex(ValueError, "unexpected"):
+            self.check()
+
     def test_asset_set_and_signed_seal(self):
         files, initial = self.check()
-        self.assertEqual(self.pgp.call_count, 2)
+        self.pgp.assert_called_once_with(self.exe.encode(), b"test")
         self.assertEqual(self.feed.call_count, 2)
         self.assertEqual(self.media.call_count, 2)
         data = self.exported()
@@ -102,7 +111,7 @@ class ArchDraftTest(unittest.TestCase):
     def test_reject_wrong_repository_commit_or_state(self):
         files, initial = self.check()
         for key, value in (("id", True), ("url", "https://example.org/765"), ("draft", False),
-                           ("prerelease", True), ("name", ""), ("body", " "), ("tag_name", "v4.6"),
+                           ("prerelease", False), ("name", ""), ("body", " "), ("tag_name", "v4.6"),
                            ("target_commitish", "main"), ("target_commitish", "b" * 40)):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 data = self.exported()
@@ -122,18 +131,40 @@ class ArchDraftTest(unittest.TestCase):
     def test_approved_exe_and_program_sidecars(self):
         with self.assertRaisesRegex(ValueError, "checksum differs"):
             draft.verify(self.assets, self.inputs, "e" * 64)
-        (self.assets / (self.migration + ".sha256")).write_text(self.exe, encoding="ascii")
+        (self.assets / (self.exe + ".sha256")).write_text(self.exe, encoding="ascii")
         with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
             self.check()
 
-    def test_reject_stale_pins_and_substituted_package(self):
+    def test_reject_stale_pins_and_raw_database(self):
         name = draft.candidate.IMAGES[0]
         self.images[name]["samples"][1][1] = "f" * 64
         with self.assertRaisesRegex(ValueError, "disagree"):
             self.check()
         (self.assets / "furros.db").write_bytes(b"other")
-        with self.assertRaisesRegex(ValueError, "checksum differs"):
+        with self.assertRaisesRegex(ValueError, "unexpected"):
             self.check()
+
+    def test_published_candidate_is_not_an_update_for_stable(self):
+        files, _ = self.check()
+        archives = {draft.arch.archive_name(e) for e in draft.arch.EDITIONS}
+        self.assertEqual(set(draft.candidate.plan()["repository"]), archives)
+        self.assertTrue(archives <= files.keys())
+        self.assertFalse(set(self.meta["offline"]["files"]) & files.keys())
+        exported = dict(self.exported(), draft=False)
+        with patch.object(channel, "fetch", return_value=json.dumps([exported])):
+            self.assertEqual(channel.published_repositories("arch"), {})
+        for name in ("furros.db", "furros.db.sig"):
+            (self.assets / name).write_bytes((name + "offline").encode())
+        leaked = dict(self.exported(), draft=False)
+        with patch.object(channel, "fetch", return_value=json.dumps([leaked])):
+            self.assertIn(channel.GITHUB + draft.arch.TAG, channel.published_repositories("arch"))
+        with self.assertRaisesRegex(ValueError, "unexpected"):
+            self.check()
+
+    def test_stable_still_offers_loose_indexes(self):
+        with patch.object(draft.candidate, "PRERELEASE", False):
+            names = draft.assets_expected(self.meta, self.images, [self.exe])
+            self.assertTrue(set(self.meta["offline"]["files"]) <= names.keys())
 
     def test_both_repository_and_image_verification_errors_propagate(self):
         for api in (self.feed, self.pgp, self.media):

@@ -23,10 +23,11 @@ class CandidateTests(unittest.TestCase):
         self.assertFalse(report["publish"])
         self.assertNotIn("apt", report)
         self.assertEqual(report["version"], (candidate.HERE.parent / "VERSION").read_text().strip())
-        self.assertEqual(report["migration"], "FurrOS-Migrate-to-4.7.sh")
-        self.assertEqual(report["downloader_name"], f"FurrOS-Downloader-4.7-{report['downloader_component']}.exe")
+        self.assertTrue(report["prerelease"])
+        self.assertIsNone(report["migration"])
+        self.assertEqual(report["downloader_name"], f"FurrOS-Downloader-4.7-rc2-{report['downloader_component']}.exe")
         self.assertEqual(set(report["images"]), {
-            "furros-1.0-beta.4.7-x86_64.iso", "furros-offline-1.0-beta.4.7-x86_64.iso",
+            "furros-1.0-beta.4.7-rc2-x86_64.iso", "furros-offline-1.0-beta.4.7-rc2-x86_64.iso",
         })
 
     def test_old_or_extra_image(self):

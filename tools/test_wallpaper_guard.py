@@ -54,6 +54,20 @@ class WallpaperGuardTest(unittest.TestCase):
             (hdmi / "status").write_text("disconnected")
             self.assertEqual(guard.outputs(root), ())
 
+    def test_failed_pause_keeps_previous_hold_until_retry(self):
+        calls = []
+        prev = {"session": True}
+        desired = {"session": False, "display": True}
+
+        def send(*args):
+            calls.append(args)
+            return len(calls) != 1
+
+        guard.reconcile(prev, desired, send)
+        self.assertEqual(prev, {"session": True})
+        guard.reconcile(prev, desired, send)
+        self.assertEqual(calls, [("--pause", "display"), ("--pause", "display"), ("--resume", "session")])
+
     def test_no_intermediate_resume_or_retry_loss(self):
         calls = []
         prev = {"session": True}

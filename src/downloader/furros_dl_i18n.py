@@ -4,6 +4,135 @@ code next to each other (T(ru, en)). Anything missing here is shown in English."
 LANGS = [("ru", "Русский"), ("en", "English"), ("pl", "Polski"), ("es", "Español"), ("de", "Deutsch")]
 
 TR = {
+    "Choose your FurrOS base":
+        ("Wybierz bazę FurrOS",
+         "Elige la base de FurrOS"),
+    "Use an existing ISO…":
+        ("Użyj własnego ISO…",
+         "Usar una ISO existente…"),
+    "Checking release availability…":
+        ("Sprawdzanie dostępności wydania…",
+         "Comprobando la disponibilidad de la versión…"),
+    "Choose a FurrOS ISO":
+        ("Wybierz obraz ISO FurrOS",
+         "Elige una ISO de FurrOS"),
+    "Whole disk mode erases Windows and files on the selected disk. Back up your files.":
+        ("Tryb całego dysku usuwa system Windows i pliki na wybranym dysku. Zrób kopię zapasową.",
+         "El modo de disco completo borra Windows y los archivos del disco seleccionado. Haz una copia de seguridad."),
+    "Work saved, ready to restart":
+        ("Praca zapisana, można uruchomić ponownie",
+         "He guardado mi trabajo y puedo reiniciar"),
+    "Start FurrOS Live":
+        ("Uruchom FurrOS Live",
+         "Iniciar FurrOS Live"),
+    "The wizard verifies or copies the ISO in C:\\FurrOS and prepares the EFI loader. Windows partitions stay the same size.":
+        ("Kreator weryfikuje lub kopiuje obraz ISO w C:\\FurrOS i przygotowuje program rozruchowy EFI. Rozmiar partycji Windows się nie zmieni.",
+         "El asistente comprueba o copia la ISO en C:\\FurrOS y prepara el cargador EFI. Se mantiene el tamaño de las particiones de Windows."),
+    "Prepare Live":
+        ("Przygotuj Live",
+         "Preparar Live"),
+    "Checking boot files…":
+        ("Sprawdzanie plików rozruchowych…",
+         "Comprobando archivos de arranque…"),
+    "Start FurrOS Live without USB":
+        ("Uruchom FurrOS Live bez USB",
+         "Iniciar FurrOS Live sin USB"),
+    "Copy diagnostics":
+        ("Kopiuj diagnostykę",
+         "Copiar diagnóstico"),
+    "Diagnostics copied":
+        ("Skopiowano diagnostykę",
+         "Diagnóstico copiado"),
+    "Release channel":
+        ("Kanał wydań",
+         "Canal de versiones"),
+    "Beginner-friendly, with long-term support.":
+        ("Dla początkujących, z długim okresem wsparcia.",
+         "Fácil de usar y con soporte a largo plazo."),
+    "Latest packages and more control for hands-on users.":
+        ("Najnowsze pakiety i większa kontrola dla zaawansowanych.",
+         "Paquetes recientes y más control para usuarios avanzados."),
+    "Check for downloader updates":
+        ("Sprawdź aktualizacje programu",
+         "Buscar actualizaciones del asistente"),
+    "The downloader update failed.":
+        ("Aktualizacja programu nie powiodła się.",
+         "No se pudo actualizar el asistente."),
+    "Partition in the FurrOS installer":
+        ("Podział na partycje w instalatorze FurrOS",
+         "Particiones en el instalador de FurrOS"),
+    "The Live desktop starts the standard installer. Choose alongside Windows or manual partitioning. Check the disk and partitions before applying changes.":
+        ("Pulpit Live uruchomi standardowy instalator. Wybierz instalację obok Windows albo ręczny podział na partycje. Przed zastosowaniem zmian sprawdź dysk i partycje.",
+         "El escritorio Live abre el instalador habitual. Elige instalar junto a Windows o particionar de forma manual. Revisa el disco y las particiones antes de aplicar los cambios."),
+    "Live is ready":
+        ("Live jest gotowe",
+         "Live está listo"),
+    "Save your work. The wizard selects FurrOS for one UEFI boot.":
+        ("Zapisz swoją pracę. Kreator wybierze FurrOS na jeden rozruch UEFI.",
+         "Guarda tu trabajo. El asistente elegirá FurrOS para un solo arranque UEFI."),
+    "Restart into FurrOS":
+        ("Uruchom ponownie w FurrOS",
+         "Reiniciar en FurrOS"),
+    "Start Live on this PC or write a USB stick.":
+        ("Uruchom Live na tym komputerze lub zapisz obraz na USB.",
+         "Inicia Live en este equipo o graba la imagen en una memoria USB."),
+    "Stable · {0}":
+        ("Stabilny · {0}",
+         "Estable · {0}"),
+    "Preview · {0}":
+        ("Testowy · {0}",
+         "Preliminar · {0}"),
+    "If you selected a different build, preparation replaces the previous Live ISO and EFI loader after verifying both files.":
+        ("Po wybraniu innej kompilacji kreator zastąpi poprzedni obraz Live ISO i program rozruchowy EFI po zweryfikowaniu obu plików.",
+         "Si elegiste otra compilación, el asistente sustituirá la ISO de Live y el cargador EFI anteriores después de comprobar ambos archivos."),
+    "Restarting into FurrOS…":
+        ("Ponowne uruchamianie w FurrOS…",
+         "Reiniciando en FurrOS…"),
+    "FurrOS Downloader · Stopping…":
+        ("FurrOS Downloader · Zatrzymywanie…",
+         "FurrOS Downloader · Deteniendo…"),
+    "There is no newer downloader release.":
+        ("Masz najnowszą wersję programu.",
+         "Ya tienes la última versión del asistente."),
+    "Checking the ISO before writing":
+        ("Sprawdzanie obrazu ISO przed zapisem",
+         "Comprobando la ISO antes de grabarla"),
+    "For manual boot select ":
+        ("Aby uruchomić ręcznie, wybierz ",
+         "Para arrancar manualmente, elige "),
+    "The restart into FurrOS could not be verified. Check UEFI boot order before restarting. If needed, select Windows Boot Manager in the one-time boot menu.":
+        ("Nie udało się potwierdzić rozruchu FurrOS. Przed ponownym uruchomieniem sprawdź kolejność rozruchu UEFI. W razie potrzeby wybierz Windows Boot Manager w menu jednorazowego rozruchu.",
+         "No se pudo confirmar el arranque en FurrOS. Antes de reiniciar, comprueba el orden de arranque UEFI. Si hace falta, elige Windows Boot Manager en el menú de arranque único."),
+    "Cancelled.":
+        ("Anulowano.",
+         "Cancelado."),
+    "Boot conditions or staged files could not be confirmed. Check compatibility and the ISO SHA-256.":
+        ("Nie można potwierdzić wymagań rozruchu lub sprawdzić przygotowanych plików. Sprawdź zgodność i sumę SHA-256 obrazu ISO.",
+         "No se pudieron confirmar los requisitos de arranque o los archivos preparados. Revisa la compatibilidad y la suma SHA-256 de la ISO."),
+    "Recovery did not complete after an error. Return to the ISO. Contact support and check UEFI boot order before preparing Live again.":
+        ("Odzyskiwanie po błędzie nie zostało zakończone. Wróć do obrazu ISO. Skontaktuj się z pomocą i sprawdź kolejność rozruchu UEFI przed ponownym przygotowaniem Live.",
+         "La recuperación quedó incompleta tras un error. Vuelve a la ISO. Contacta con soporte y revisa el orden de arranque UEFI antes de volver a preparar Live."),
+    "Live preparation failed. Check compatibility and that the ISO is available. You can write a USB from the previous screen.":
+        ("Nie udało się przygotować Live. Sprawdź zgodność i dostępność ISO. Na poprzednim ekranie możesz zapisać obraz na USB.",
+         "No se pudo preparar Live. Comprueba la compatibilidad y que la ISO esté disponible. Puedes grabar un USB desde la pantalla anterior."),
+    "Waiting for administrator approval and preparing the USB drive":
+        ("Oczekiwanie na zgodę administratora i przygotowanie USB",
+         "Esperando la aprobación del administrador y preparando el USB"),
+    "Resetting the USB partition table and retrying":
+        ("Resetowanie tablicy partycji USB i ponawianie próby",
+         "Restableciendo la tabla de particiones del USB para volver a intentarlo"),
+    "Reopening the selected USB stick":
+        ("Ponowne otwieranie wybranego nośnika USB",
+         "Abriendo de nuevo el USB seleccionado"),
+    "Rewriting blocks that failed verification":
+        ("Ponowny zapis bloków, które nie przeszły weryfikacji",
+         "Volviendo a grabar los bloques que no superaron la comprobación"),
+    "Windows is waiting for the USB stick — don't unplug it":
+        ("Windows czeka na USB. Nie odłączaj nośnika",
+         "Windows espera al USB. No lo desconectes"),
+    "This ISO needs 512-byte logical sectors. Choose a different USB drive.":
+        ("Ten obraz ISO wymaga sektorów logicznych o rozmiarze 512 bajtów. Wybierz inny nośnik USB.",
+         "Esta ISO requiere sectores lógicos de 512 bytes. Elige otra unidad USB."),
     "Back up important files. You need Boot from File in UEFI. If unavailable, use USB. "
     "The wizard will check the disk and ISO again and ask before copying files. "
     "Installation requires a separate confirmation in the live installer. Continue?":
@@ -46,9 +175,9 @@ TR = {
         ("Pendrive jest zajęty. Zamknij jego pliki i okna Eksploratora, a następnie spróbuj ponownie.",
          "La memoria USB está ocupada. Cierra sus archivos y ventanas del Explorador y vuelve a intentarlo."),
     "The administrator prompt was cancelled": ("Anulowano żądanie uprawnień administratora", "Se canceló la solicitud de permisos de administrador"),
-    "What do I need for installation? Back up important files and have an internet connection ready.":
-        ("Co przygotować do instalacji? Zrób kopię ważnych plików i przygotuj połączenie z internetem.",
-         "¿Qué necesito para instalar? Haz una copia de los archivos importantes y ten a mano una conexión a Internet."),
+    "Back up your important files before installing. Have an internet connection ready for Lite.":
+        ("Przed instalacją zrób kopię ważnych plików. Wersja Lite wymaga połączenia z internetem.",
+         "Antes de instalar, haz una copia de tus archivos importantes. Para Lite necesitas conexión a internet."),
     "When should I plug in the USB stick? After downloading the ISO is fine. Writing erases the selected stick.":
         ("Kiedy podłączyć pendrive? Możesz po pobraniu ISO. Zapis usunie z niego wszystkie dane.",
          "¿Cuándo conecto el USB? Puedes hacerlo tras descargar la ISO. La grabación borra la memoria seleccionada."),
@@ -160,15 +289,15 @@ TR = {
     "Checking that everything arrived intact": ("Sprawdzam, czy wszystko dotarło bez błędów", "Comprobando que todo llegó intacto"),
     "Piece by piece… Lemon, don't let me down! 🍋": ("Kawałek po kawałku… Cytrynko, nie zawiedź! 🍋",
                                                     "Pieza a pieza… ¡Limón, no me falles! 🍋"),
-    "FurrOS has 17 desktops — from cosy KDE to tiling Hyprland. You pick one in the installer!":
-        ("FurrOS ma 17 pulpitów — od przytulnego KDE po kafelkowy Hyprland. Wybierzesz w instalatorze!",
-         "FurrOS tiene 17 escritorios — desde el acogedor KDE hasta el mosaico Hyprland. ¡Lo eliges en el instalador!"),
+    "Choose from 16 desktops or a text console. The options depend on the image.":
+        ("Wybierz jeden z 16 pulpitów lub konsolę tekstową. Wybór zależy od obrazu.",
+         "Elige uno de los 16 escritorios o una consola de texto. Las opciones dependen de la imagen."),
     "Lapa's School teaches Linux basics right after install. No boring lectures, promise.":
         ("Szkoła Łapy nauczy podstaw Linuksa zaraz po instalacji. Bez nudnych wykładów, obiecuję.",
          "La Escuela de Lapa enseña lo básico de Linux justo después de instalar. Sin clases aburridas, lo prometo."),
-    "System snapshots: if an update breaks something, pick a snapshot in the boot menu — and it's all back.":
-        ("Migawki systemu: jeśli aktualizacja coś zepsuje, wybierz migawkę w menu rozruchu — i wszystko wraca.",
-         "Instantáneas del sistema: si una actualización rompe algo, elige una en el menú de arranque — y todo vuelve."),
+    "If your boot menu offers Btrfs snapshots, you can start an earlier system temporarily. Your home files stay as they are.":
+        ("Jeśli w menu rozruchu są migawki Btrfs, możesz tymczasowo uruchomić starszy system. Pliki w katalogu domowym pozostaną bez zmian.",
+         "Si el menú de arranque ofrece instantáneas Btrfs, puedes iniciar un sistema anterior de forma temporal. Tu carpeta personal no cambia."),
     "Live wallpapers move right on your desktop. My favourites are the Lapa ones.":
         ("Żywe tapety ruszają się na pulpicie. Moje ulubione są te z Łapą.",
          "Los fondos animados se mueven en tu escritorio. Mis favoritos son los de Lapa."),
@@ -178,12 +307,12 @@ TR = {
     "Graphics drivers install themselves, even for older NVIDIA GTX 10xx cards.":
         ("Sterowniki grafiki instalują się same, nawet dla starszych NVIDIA GTX 10xx.",
          "Los drivers gráficos se instalan solos, incluso para las NVIDIA GTX 10xx más antiguas."),
-    "The installer speaks 4 languages, and the system itself comes in any of 51 — with phonetic layouts too.":
-        ("Instalator mówi w 4 językach, a sam system możesz zainstalować w jednym z 51 — także z układami fonetycznymi.",
-         "El instalador habla 4 idiomas, y el sistema en sí puede ir en cualquiera de 51, también con teclados fonéticos."),
-    "FurrOS has its own boot menu, FurrBoot: with a mouse, themes and system snapshots. And with me!":
-        ("FurrOS ma własne menu rozruchowe, FurrBoot: z myszką, motywami i migawkami systemu. I ze mną!",
-         "FurrOS tiene su propio menú de arranque, FurrBoot: con ratón, temas e instantáneas del sistema. ¡Y conmigo!"),
+    "The installer speaks five languages. You can choose your system language and keyboard layout separately.":
+        ("Instalator obsługuje pięć języków. Język systemu i układ klawiatury wybierzesz osobno.",
+         "El instalador ofrece cinco idiomas. Puedes elegir por separado el idioma del sistema y la distribución del teclado."),
+    "The boot menu depends on your firmware. On older PCs you may see GRUB instead of FurrBoot.":
+        ("Menu startowe zależy od oprogramowania układowego. Na starszych komputerach zamiast FurrBoot może pojawić się GRUB.",
+         "El menú de arranque depende del firmware. En equipos antiguos puede aparecer GRUB en lugar de FurrBoot."),
     "A handy way to write the stick: Rufus (DD mode) or Ventoy.":
         ("Pendrive wygodnie zapiszesz Rufusem (tryb DD) lub Ventoyem.", "Una forma cómoda de grabar el USB: Rufus (modo DD) o Ventoy."),
     "If the internet drops — no worries, the download resumes from the same point.":
@@ -210,6 +339,8 @@ TR = {
 
 # German. Keys are the same English texts as in TR; anything missing falls back to English.
 TR_DE = {
+    "This ISO needs 512-byte logical sectors. Choose a different USB drive.":
+        "Dieses ISO benötigt logische Sektoren mit 512 Byte. Wähle einen anderen USB-Datenträger.",
     "If you selected a different build, preparation replaces the previous Live ISO and EFI loader after verifying both files.":
         "Wenn du eine andere Version gewählt hast, ersetzt der Assistent die bisherige Live-ISO und ihren EFI-Bootloader nach Prüfung beider Dateien.",
     "Back up important files. You need Boot from File in UEFI. If unavailable, use USB. The wizard will check the disk and ISO again and ask before copying files. Installation requires a separate confirmation in the live installer. Continue?":
@@ -260,8 +391,8 @@ TR_DE = {
         "Der USB-Stick ist belegt. Schließe seine Dateien und Explorer-Fenster und versuche es erneut.",
     "The administrator prompt was cancelled":
         "Die Administratorabfrage wurde abgebrochen",
-    "What do I need for installation? Back up important files and have an internet connection ready.":
-        "Was brauche ich für die Installation? Sichere wichtige Dateien und halte eine Internetverbindung bereit.",
+    "Back up your important files before installing. Have an internet connection ready for Lite.":
+        "Sichere vor der Installation wichtige Dateien. Für Lite brauchst du eine Internetverbindung.",
     "When should I plug in the USB stick? After downloading the ISO is fine. Writing erases the selected stick.":
         "Wann stecke ich den USB-Stick ein? Nach dem Download der ISO ist in Ordnung. Das Schreiben löscht den gewählten Stick.",
     "How do I boot from USB? Reboot and open the boot menu, usually with F11, F12 or Esc.":
@@ -386,22 +517,22 @@ TR_DE = {
         "Prüfe, ob alles unversehrt angekommen ist",
     "Piece by piece… Lemon, don't let me down! 🍋":
         "Stück für Stück… Zitrone, lass mich nicht im Stich! 🍋",
-    "FurrOS has 17 desktops — from cosy KDE to tiling Hyprland. You pick one in the installer!":
-        "FurrOS hat 17 Desktops — vom gemütlichen KDE bis zum Tiling-Hyprland. Du wählst im Installer einen aus!",
+    "Choose from 16 desktops or a text console. The options depend on the image.":
+        "Wähle aus 16 Desktops oder einer Textkonsole. Die Auswahl hängt vom Abbild ab.",
     "Lapa's School teaches Linux basics right after install. No boring lectures, promise.":
         "Lapas Schule vermittelt Linux-Grundlagen gleich nach der Installation. Keine langweiligen Vorträge, versprochen.",
-    "System snapshots: if an update breaks something, pick a snapshot in the boot menu — and it's all back.":
-        "Systemschnappschüsse: Wenn ein Update etwas kaputt macht, wähle im Boot-Menü einen Schnappschuss — und alles ist wieder da.",
+    "If your boot menu offers Btrfs snapshots, you can start an earlier system temporarily. Your home files stay as they are.":
+        "Wenn das Startmenü Btrfs-Schnappschüsse anbietet, kannst du vorübergehend ein früheres System starten. Deine persönlichen Dateien bleiben dabei unverändert.",
     "Live wallpapers move right on your desktop. My favourites are the Lapa ones.":
         "Animierte Hintergrundbilder bewegen sich direkt auf deinem Desktop. Meine Favoriten sind die mit Lapa.",
     "FurrOS installs next to Windows: you choose the system when the computer starts.":
         "FurrOS wird neben Windows installiert: Du wählst das System beim Start des Computers.",
     "Graphics drivers install themselves, even for older NVIDIA GTX 10xx cards.":
         "Grafiktreiber installieren sich von selbst, sogar für ältere NVIDIA-GTX-10xx-Karten.",
-    "The installer speaks 4 languages, and the system itself comes in any of 51 — with phonetic layouts too.":
-        "Der Installer spricht 4 Sprachen, und das System selbst gibt es in jeder von 51 — auch mit phonetischen Layouts.",
-    "FurrOS has its own boot menu, FurrBoot: with a mouse, themes and system snapshots. And with me!":
-        "FurrOS hat ein eigenes Boot-Menü, FurrBoot: mit Maus, Themes und Systemschnappschüssen. Und mit mir!",
+    "The installer speaks five languages. You can choose your system language and keyboard layout separately.":
+        "Der Installer spricht fünf Sprachen. Systemsprache und Tastaturbelegung wählst du getrennt.",
+    "The boot menu depends on your firmware. On older PCs you may see GRUB instead of FurrBoot.":
+        "Das Startmenü hängt von der Firmware ab. Auf älteren PCs erscheint möglicherweise GRUB statt FurrBoot.",
     "A handy way to write the stick: Rufus (DD mode) or Ventoy.":
         "Ein bequemer Weg, den Stick zu beschreiben: Rufus (DD-Modus) oder Ventoy.",
     "If the internet drops — no worries, the download resumes from the same point.":

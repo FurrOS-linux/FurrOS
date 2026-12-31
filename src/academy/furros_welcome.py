@@ -8,9 +8,9 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QProcess, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
-                               QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+                               QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from furros_academy import SHARE, ui_lang  # noqa: E402
@@ -31,11 +31,11 @@ T = {
          "Привет, я <b>Данёк</b>! 🐾 Система установлена и готова к работе. Давай я быстро покажу, что тут есть."),
         (None, "Всё уже настроено",
          "⟳ &nbsp;<b>Обновления</b> одной командой <code>furros-update</code>. Снимок перед обновлением пакетов доступен на Btrfs с настроенным профилем root в Snapper.<br>"
-         "⏪ &nbsp;<b>Снимки системы</b>: если что-то сломалось, откатись прямо из меню загрузки<br>"
+         "⏪ &nbsp;Через меню можно <b>временно проверить снимок</b>, если он там есть. Отдельные разделы сохраняют изменения.<br>"
          "🎮 &nbsp;<b>Драйверы</b> видеокарты подскажет <code>furros-drivers</code><br>"
          "🛡 &nbsp;<b>Фаервол</b> уже включён"),
         ("slides/furrboot.png", "Твоё меню загрузки: FurrBoot",
-         "При включении встречает FurrBoot. Клавиша <b>T</b> меняет тему (или «Обои FurrOS» → «Меню загрузки»), а «Снимки системы» и «Другое ядро» выручат, если что-то пошло не так."),
+         "При запуске <b>T</b> меняет тему FurrBoot. Через «Другое ядро» можно выбрать ядро на один запуск. Если доступны «Снимки системы», там можно временно загрузить снимок."),
         ("lapa/lapa-wave-small.png", "Знакомься, это Лапа",
          "Лапа научит тебя Linux: 14 глав, тесты и песочница, где ничего не сломаешь. "
          "Её школа откроется сразу после этого окна."),
@@ -46,11 +46,11 @@ T = {
          "Hi, I'm <b>Danyok</b>! 🐾 The system is installed and ready. Let me quickly show you around."),
         (None, "Everything is already set up",
          "⟳ &nbsp;<b>Updates</b> with one command, <code>furros-update</code>. Pre-upgrade snapshots require Btrfs and the root profile in Snapper.<br>"
-         "⏪ &nbsp;<b>System snapshots</b>: if something breaks, roll back right from the boot menu<br>"
+         "⏪ &nbsp;If the menu offers a <b>snapshot</b>, boot it temporarily to test. Changes on separate volumes can persist.<br>"
          "🎮 &nbsp;<b>Graphics drivers</b>: <code>furros-drivers</code> tells you what you need<br>"
          "🛡 &nbsp;<b>Firewall</b> is already on"),
         ("slides/furrboot.png", "Your boot menu: FurrBoot",
-         "FurrBoot greets you when the PC starts. <b>T</b> changes its theme (or «FurrOS Wallpapers» → «Boot menu»), and «System snapshots» and «Other kernel» save the day if something goes wrong."),
+         "Press <b>T</b> in FurrBoot to change the theme. Choose Other kernel for one boot. When available, System snapshots starts a temporary session."),
         ("lapa/lapa-wave-small.png", "Meet Lapa",
          "Lapa will teach you Linux: 14 chapters, quizzes and a sandbox where you can't break anything. "
          "Her school opens right after this window."),
@@ -61,11 +61,11 @@ T = {
          "Cześć, jestem <b>Danyok</b>! 🐾 System jest zainstalowany i gotowy. Pokażę ci szybko, co tu jest."),
         (None, "Wszystko jest już ustawione",
          "⟳ &nbsp;<b>Aktualizacje</b> jednym poleceniem <code>furros-update</code>. Migawka przed aktualizacją wymaga Btrfs i profilu root w Snapperze.<br>"
-         "⏪ &nbsp;<b>Migawki systemu</b>: jeśli coś się zepsuje, wróć prosto z menu startowego<br>"
+         "⏪ &nbsp;Jeśli w menu jest <b>migawka</b>, uruchom ją tymczasowo. Zmiany na innych woluminach mogą pozostać.<br>"
          "🎮 &nbsp;<b>Sterowniki grafiki</b> podpowie <code>furros-drivers</code><br>"
          "🛡 &nbsp;<b>Zapora</b> jest już włączona"),
         ("slides/furrboot.png", "Twoje menu startowe: FurrBoot",
-         "Po włączeniu wita cię FurrBoot. Klawisz <b>T</b> zmienia motyw (albo «Tapety FurrOS» → «Menu startowe»), a «Migawki systemu» i «Inne jądro» pomogą, gdy coś pójdzie nie tak."),
+         "W FurrBoot klawisz <b>T</b> zmienia motyw. Opcja „Inne jądro” działa raz. Dostępne migawki uruchamiają sesję tymczasową."),
         ("lapa/lapa-wave-small.png", "Poznaj Łapę",
          "Łapa nauczy cię Linuksa: 14 rozdziałów, testy i piaskownica, w której nic nie zepsujesz. "
          "Jej szkoła otworzy się zaraz po tym oknie."),
@@ -76,11 +76,11 @@ T = {
          "¡Hola, soy <b>Danyok</b>! 🐾 El sistema está instalado y listo. Te enseño rápido lo que hay."),
         (None, "Todo está ya configurado",
          "⟳ &nbsp;<b>Actualizaciones</b> con un solo comando, <code>furros-update</code>. Las instantáneas previas requieren Btrfs y el perfil root de Snapper.<br>"
-         "⏪ &nbsp;<b>Instantáneas</b>: si algo se rompe, vuelve atrás desde el menú de arranque<br>"
+         "⏪ &nbsp;Si el menú ofrece una <b>instantánea</b>, puedes probarla temporalmente. Los cambios en otros volúmenes pueden conservarse.<br>"
          "🎮 &nbsp;<b>Drivers gráficos</b>: <code>furros-drivers</code> te dice cuál necesitas<br>"
          "🛡 &nbsp;El <b>cortafuegos</b> ya está activado"),
         ("slides/furrboot.png", "Tu menú de arranque: FurrBoot",
-         "Al encender te recibe FurrBoot. La tecla <b>T</b> cambia el tema (o «Fondos de FurrOS» → «Menú de arranque»), y «Instantáneas» y «Otro kernel» te salvan si algo sale mal."),
+         "En FurrBoot, <b>T</b> cambia el tema. Elige «Otro kernel» para un solo arranque. Las instantáneas disponibles inician una sesión temporal."),
         ("lapa/lapa-wave-small.png", "Conoce a Lapa",
          "Lapa te enseñará Linux: 14 capítulos, tests y un sandbox donde no puedes romper nada. "
          "Su escuela se abre justo después de esta ventana."),
@@ -91,11 +91,11 @@ T = {
          "Hallo, ich bin <b>Danyok</b>! 🐾 Das System ist installiert und startklar. Ich zeige dir kurz, was es hier gibt."),
         (None, "Alles ist schon eingerichtet",
          "⟳ &nbsp;<b>Updates</b> mit einem Befehl: <code>furros-update</code>. Snapshots vor Updates setzen Btrfs und das root-Profil in Snapper voraus.<br>"
-         "⏪ &nbsp;<b>System-Snapshots</b>: Wenn etwas kaputtgeht, kehre direkt aus dem Bootmenü zurück<br>"
+         "⏪ &nbsp;Falls vorhanden, kannst du einen <b>Schnappschuss</b> probeweise starten. Änderungen auf getrennten Partitionen können bleiben.<br>"
          "🎮 &nbsp;<b>Grafiktreiber</b>: <code>furros-drivers</code> sagt dir, was du brauchst<br>"
          "🛡 &nbsp;Die <b>Firewall</b> ist bereits aktiv"),
         ("slides/furrboot.png", "Dein Bootmenü: FurrBoot",
-         "Beim Einschalten begrüßt dich FurrBoot. Die Taste <b>T</b> wechselt das Thema (oder «FurrOS-Hintergründe» → «Bootmenü»), und «System-Snapshots» und «Anderer Kernel» helfen, wenn etwas schiefgeht."),
+         "Mit <b>T</b> änderst du das Design von FurrBoot. „Anderer Kernel“ gilt für einen Start. Vorhandene Schnappschüsse kannst du probeweise starten."),
         ("lapa/lapa-wave-small.png", "Lerne Lapa kennen",
          "Lapa bringt dir Linux bei: 14 Kapitel, Tests und eine Sandbox, in der du nichts kaputtmachen kannst. "
          "Ihre Schule öffnet sich direkt nach diesem Fenster."),
@@ -155,6 +155,9 @@ class Welcome(QDialog):
         # a borderless popup with rounded corners, not an app window
         self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
         comp = compositing()
+        self.comp = comp
+        self.monitor = None
+        self.pictures = []
         if comp:
             self.setAttribute(Qt.WA_TranslucentBackground)
             self.setStyleSheet(CSS)
@@ -197,7 +200,12 @@ class Welcome(QDialog):
                 setup = QPushButton(translate(lang, "title"), cursor=Qt.PointingHandCursor)
                 setup.clicked.connect(lambda: SshSetup(lang, self).exec())
                 page.layout().insertWidget(page.layout().count() - 1, setup, 0, Qt.AlignLeft)
-            self.stack.addWidget(page)
+            scroll = QScrollArea()
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setWidgetResizable(True)
+            scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+            scroll.setWidget(page)
+            self.stack.addWidget(scroll)
         lay.addWidget(self.stack, 1)
 
         self.help = QLabel(self.t["help"].format(d=DISCORD, t=TELEGRAM), objectName="help", alignment=Qt.AlignCenter)
@@ -221,8 +229,44 @@ class Welcome(QDialog):
         bottom.addWidget(self.next)
         lay.addLayout(bottom)
 
-        self.resize(780, 560)
+        self.next.setDefault(True)
+        self.next.setFocus()
+        self.previous_step = QShortcut(Qt.Key_Left, self, lambda: self.go(self.stack.currentIndex() - 1))
+        self.next_step = QShortcut(Qt.Key_Right, self, self.forward)
         self.go(0)
+        self.fit_screen(self.screen().availableGeometry())
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.monitor is None:
+            self.windowHandle().screenChanged.connect(self.track_screen)
+            self.track_screen(self.screen())
+
+    def track_screen(self, screen):
+        if screen is None or screen is self.monitor:
+            return
+        if self.monitor is not None:
+            try:
+                self.monitor.availableGeometryChanged.disconnect(self.fit_screen)
+            except RuntimeError:
+                pass  # The old monitor was unplugged.
+        self.monitor = screen
+        screen.availableGeometryChanged.connect(self.fit_screen)
+        self.fit_screen(screen.availableGeometry())
+
+    def fit_screen(self, available):
+        compact = available.width() < 780 or available.height() < 560
+        self.layout().setContentsMargins(*(4 * [24 if self.comp and not compact else 0]))
+        card = self.findChild(QFrame, "card").layout()
+        margins = (12, 6, 12, 8) if compact else (34, 18, 34, 24)
+        card.setContentsMargins(*margins)
+        for label, image in self.pictures:
+            height = min(230, max(80, available.height() - 304)) if compact else 230
+            width = max(80, min(520, available.width() - 70))
+            label.setPixmap(image.scaled(width, height, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.resize(min(780, available.width()), min(560, available.height()))
+        if not available.contains(self.frameGeometry()):
+            self.move(available.center() - self.rect().center())
 
     def page(self, img, title, text):
         w = QWidget()
@@ -232,9 +276,10 @@ class Welcome(QDialog):
         if img:
             pic = QLabel(alignment=Qt.AlignCenter)
             pm = QPixmap(str(SHARE / img))
-            pic.setPixmap(pm.scaled(520, 230, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            self.pictures.append((pic, pm))
             v.addWidget(pic)
         t = QLabel(title, objectName="title", alignment=Qt.AlignCenter)
+        t.setWordWrap(True)
         v.addWidget(t)
         x = QLabel(text, objectName="text", alignment=Qt.AlignLeft if not img else Qt.AlignCenter)
         x.setWordWrap(True)
@@ -249,6 +294,7 @@ class Welcome(QDialog):
         n = self.stack.count()
         i = max(0, min(i, n - 1))
         self.stack.setCurrentIndex(i)
+        self.stack.currentWidget().verticalScrollBar().setValue(0)
         self.back.setVisible(i > 0)
         self.help.setVisible(i == n - 1)
         self.next.setText(self.t["done"] if i == n - 1 else self.t["next"])
@@ -262,14 +308,6 @@ class Welcome(QDialog):
             self.accept()
         else:
             self.go(self.stack.currentIndex() + 1)
-
-    def keyPressEvent(self, e):
-        if e.key() in (Qt.Key_Right, Qt.Key_Return, Qt.Key_Enter):
-            self.forward()
-        elif e.key() == Qt.Key_Left:
-            self.go(self.stack.currentIndex() - 1)
-        else:
-            super().keyPressEvent(e)  # Esc closes, like skip
 
     # borderless: drag the popup by any empty spot
     def mousePressEvent(self, e):

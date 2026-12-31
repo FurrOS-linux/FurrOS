@@ -1,0 +1,212 @@
+{
+  "temporary": [
+    "Показаны пакеты временного сеанса. Повтори проверку после загрузки установленной системы.",
+    "This list covers the temporary session. Check again after booting the installed system.",
+    "Die Liste gilt für die temporäre Sitzung. Prüfe sie nach dem Start des installierten Systems erneut.",
+    "Lista dotyczy sesji tymczasowej. Powtórz sprawdzanie po uruchomieniu zainstalowanego systemu.",
+    "La lista corresponde a la sesión temporal. Repite la comprobación al arrancar el sistema instalado."
+  ],
+  "legacy_install": [
+    "Установить NVIDIA 580 после проверки совместимости",
+    "Install NVIDIA 580 after checking compatibility",
+    "NVIDIA 580 nach der Kompatibilitätsprüfung installieren",
+    "Zainstaluj NVIDIA 580 po sprawdzeniu zgodności",
+    "Instalar NVIDIA 580 tras comprobar la compatibilidad"
+  ],
+  "missing": [
+    "Из рекомендуемых не установлено",
+    "Missing recommended packages",
+    "Fehlende empfohlene Pakete",
+    "Brakujące zalecane pakiety",
+    "Recomendados sin instalar"
+  ],
+  "present": [
+    "Из рекомендуемых установлено",
+    "Already installed",
+    "Bereits installiert",
+    "Już zainstalowane",
+    "Ya instalados"
+  ],
+  "complete": [
+    "Все рекомендуемые пакеты установлены.",
+    "All recommended packages are installed.",
+    "Alle empfohlenen Pakete sind installiert.",
+    "Wszystkie zalecane pakiety są zainstalowane.",
+    "Todos los paquetes recomendados están instalados."
+  ],
+  "unreadable": [
+    "Не удалось проверить установленные пакеты.",
+    "Could not check installed packages.",
+    "Installierte Pakete konnten nicht geprüft werden.",
+    "Nie udało się sprawdzić zainstalowanych pakietów.",
+    "No se pudieron comprobar los paquetes instalados."
+  ],
+  "pci_unavailable": [
+    "Не удалось получить список устройств PCI.",
+    "Could not read the PCI device list.",
+    "Die PCI-Geräteliste konnte nicht gelesen werden.",
+    "Nie udało się odczytać listy urządzeń PCI.",
+    "No se pudo leer la lista de dispositivos PCI."
+  ],
+  "active": [
+    "Модуль ядра",
+    "Kernel driver in use",
+    "Aktiver Kerneltreiber",
+    "Używany sterownik jądra",
+    "Controlador del kernel en uso"
+  ],
+  "unknown": [
+    "нет данных",
+    "unknown",
+    "unbekannt",
+    "brak danych",
+    "sin datos"
+  ],
+  "plan": [
+    "Рекомендации по оборудованию",
+    "Hardware recommendations",
+    "Empfehlungen für die Hardware",
+    "Zalecenia sprzętowe",
+    "Recomendaciones de hardware"
+  ],
+  "wifi": [
+    "Для загрузки драйвера Wi-Fi может понадобиться кабель или USB-модем.",
+    "You may need Ethernet or USB tethering to download the Wi-Fi driver.",
+    "Zum Herunterladen des WLAN-Treibers sind eventuell Ethernet oder USB-Tethering erforderlich.",
+    "Pobranie sterownika Wi-Fi może wymagać połączenia Ethernet lub udostępnienia internetu przez USB.",
+    "Puede que necesites Ethernet o compartir internet por USB para descargar el controlador Wi-Fi."
+  ],
+  "conflict": [
+    "Пакет nvidia-utils отключает Nouveau. Проверь выбранный драйвер.",
+    "The nvidia-utils package disables Nouveau. Check the selected driver.",
+    "Das Paket nvidia-utils deaktiviert Nouveau. Prüfe den gewählten Treiber.",
+    "Pakiet nvidia-utils wyłącza Nouveau. Sprawdź wybrany sterownik.",
+    "El paquete nvidia-utils desactiva Nouveau. Comprueba el controlador seleccionado."
+  ],
+  "amd": [
+    "Перед сменой драйвера проверь, поддерживает ли твоя Radeon модуль amdgpu.",
+    "Check that your Radeon supports amdgpu before switching drivers.",
+    "Prüfe vor dem Treiberwechsel, ob deine Radeon amdgpu unterstützt.",
+    "Przed zmianą sterownika sprawdź, czy karta Radeon obsługuje amdgpu.",
+    "Comprueba que tu Radeon admita amdgpu antes de cambiar de controlador."
+  ],
+  "install": [
+    "Установить рекомендуемые пакеты",
+    "Install recommended packages",
+    "Empfohlene Pakete installieren",
+    "Zainstaluj zalecane pakiety",
+    "Instalar paquetes recomendados"
+  ],
+  "{0}: старая карта NVIDIA (Kepler/Fermi) — используется свободный драйвер nouveau": [
+    "{0} · для старых NVIDIA подходит Nouveau.",
+    "{0} · Nouveau for older NVIDIA cards.",
+    "{0} · Nouveau für ältere NVIDIA-Karten.",
+    "{0} · Nouveau dla starszych kart NVIDIA.",
+    "{0} · Nouveau para tarjetas NVIDIA antiguas."
+  ],
+  "{0}: нет доступного пакета NVIDIA. Проверь ubuntu-drivers devices.": [
+    "{0} · пакет NVIDIA недоступен. Проверь ubuntu-drivers devices.",
+    "{0} · no NVIDIA package available. Check ubuntu-drivers devices.",
+    "{0} · kein NVIDIA-Paket verfügbar. Prüfe ubuntu-drivers devices.",
+    "{0} · brak pakietu NVIDIA. Sprawdź ubuntu-drivers devices.",
+    "{0} · no hay paquete NVIDIA disponible. Consulta ubuntu-drivers devices."
+  ],
+  "Для установленных карт NVIDIA нужны разные ветки драйвера. Для установки использую nouveau.": [
+    "Для этих карт NVIDIA нужны разные ветки драйвера. Общий вариант — Nouveau.",
+    "These NVIDIA cards need different driver branches. Nouveau is the fallback.",
+    "Diese NVIDIA-Karten benötigen unterschiedliche Treiberversionen. Eine Alternative ist Nouveau.",
+    "Te karty NVIDIA wymagają różnych gałęzi sterownika. Rozwiązaniem awaryjnym jest Nouveau.",
+    "Estas tarjetas NVIDIA necesitan ramas de controlador distintas. La alternativa es Nouveau."
+  ],
+  "{0}: драйвер NVIDIA (открытые модули)": [
+    "{0} · открытые модули NVIDIA",
+    "{0} · NVIDIA open kernel modules",
+    "{0} · offene NVIDIA-Kernelmodule",
+    "{0} · otwarte moduły jądra NVIDIA",
+    "{0} · módulos abiertos del kernel de NVIDIA"
+  ],
+  "{0}: NVIDIA 580 требует проверки совместимости с Xorg. Запасной драйвер — Nouveau.": [
+    "{0} · проверь совместимость NVIDIA 580 с Xorg. Запасной вариант — Nouveau.",
+    "{0} · check NVIDIA 580 compatibility with Xorg. Nouveau is the fallback.",
+    "{0} · prüfe die Kompatibilität von NVIDIA 580 mit Xorg. Eine Alternative ist Nouveau.",
+    "{0} · sprawdź zgodność NVIDIA 580 z Xorg. Alternatywą jest Nouveau.",
+    "{0} · comprueba la compatibilidad de NVIDIA 580 con Xorg. La alternativa es Nouveau."
+  ],
+  "{0}: свободный драйвер nouveau для старой NVIDIA.": [
+    "{0} · Nouveau для старых NVIDIA",
+    "{0} · Nouveau for older NVIDIA cards",
+    "{0} · Nouveau für ältere NVIDIA-Karten",
+    "{0} · Nouveau dla starszych kart NVIDIA",
+    "{0} · Nouveau para tarjetas NVIDIA antiguas"
+  ],
+  "{0}: драйвер AMD зависит от поколения карты.": [
+    "{0} · драйвер зависит от поколения AMD.",
+    "{0} · driver support depends on the AMD GPU generation.",
+    "{0} · die Treiberunterstützung hängt von der AMD-GPU-Generation ab.",
+    "{0} · obsługa sterownika zależy od generacji karty AMD.",
+    "{0} · el controlador depende de la generación de la GPU AMD."
+  ],
+  "{0}: драйвер Intel": [
+    "{0} · драйвер Intel",
+    "{0} · Intel driver",
+    "{0} · Intel-Treiber",
+    "{0} · sterownik Intel",
+    "{0} · controlador Intel"
+  ],
+  "{0}: стандартный драйвер": [
+    "{0} · стандартный драйвер",
+    "{0} · default driver",
+    "{0} · Standardtreiber",
+    "{0} · sterownik domyślny",
+    "{0} · controlador predeterminado"
+  ],
+  "Две видеокарты: игры можно запускать на NVIDIA через prime-select / offload": [
+    "Для гибридной графики проверь поддержку prime-select или offload.",
+    "For hybrid graphics, check prime-select or offload support.",
+    "Prüfe bei Hybridgrafik die Unterstützung für prime-select oder Offload.",
+    "Dla grafiki hybrydowej sprawdź obsługę prime-select lub offload.",
+    "Para gráficos híbridos, comprueba la compatibilidad con prime-select u offload."
+  ],
+  "Две видеокарты: игры можно запускать на NVIDIA через prime-run": [
+    "Для гибридной графики проверь поддержку prime-run.",
+    "For hybrid graphics, check prime-run support.",
+    "Prüfe bei Hybridgrafik die Unterstützung für prime-run.",
+    "Dla grafiki hybrydowej sprawdź obsługę prime-run.",
+    "Para gráficos híbridos, comprueba la compatibilidad con prime-run."
+  ],
+  "Сканер отпечатков пальцев: вход по пальцу (fprintd)": [
+    "Для сканера отпечатков проверь поддержку в fprintd.",
+    "Check whether fprintd supports the fingerprint reader.",
+    "Prüfe, ob fprintd den Fingerabdruckleser unterstützt.",
+    "Sprawdź, czy fprintd obsługuje czytnik linii papilarnych.",
+    "Comprueba si fprintd admite el lector de huellas."
+  ],
+  "{0}: драйвер Wi-Fi Broadcom (bcmwl-kernel-source)": [
+    "{0} · драйвер Wi-Fi Broadcom (bcmwl-kernel-source)",
+    "{0} · Broadcom Wi-Fi driver (bcmwl-kernel-source)",
+    "{0} · Broadcom-WLAN-Treiber (bcmwl-kernel-source)",
+    "{0} · sterownik Wi-Fi Broadcom (bcmwl-kernel-source)",
+    "{0} · controlador Wi-Fi de Broadcom (bcmwl-kernel-source)"
+  ],
+  "{0}: драйвер Wi-Fi Broadcom (DKMS)": [
+    "{0} · драйвер Wi-Fi Broadcom (DKMS)",
+    "{0} · Broadcom Wi-Fi driver (DKMS)",
+    "{0} · Broadcom-WLAN-Treiber (DKMS)",
+    "{0} · sterownik Wi-Fi Broadcom (DKMS)",
+    "{0} · controlador Wi-Fi de Broadcom (DKMS)"
+  ],
+  "Видеокарту определить не удалось, поставлю универсальный драйвер": [
+    "Видеокарта не определена. Рекомендованы базовые пакеты.",
+    "No graphics card detected. Only basic graphics packages are suggested.",
+    "Keine Grafikkarte erkannt. Nur Basispakete werden empfohlen.",
+    "Nie wykryto karty graficznej. Zalecane są podstawowe pakiety graficzne.",
+    "No se detectó ninguna tarjeta gráfica. Se recomiendan paquetes gráficos básicos."
+  ],
+  "{0}: {1}": [
+    "{0} · {1}",
+    "{0} · {1}",
+    "{0} · {1}",
+    "{0} · {1}",
+    "{0} · {1}"
+  ]
+}

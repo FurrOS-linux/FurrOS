@@ -1,0 +1,13 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="300"><title>Зеркала FurrOS</title>
+<style>body{background:#21151e;color:#ffeef4;font:16px/1.6 system-ui;margin:7vh auto;padding:0 5%;max-width:950px}
+h1{font-size:clamp(28px,5vw,44px);margin:0}section{overflow:auto}table{width:100%;border-spacing:0;text-align:left;background:#30202b;border-radius:16px}
+td,th{padding:16px;border-bottom:1px solid #55384a;white-space:nowrap}p{color:#d7c3d0}.ok{color:#84f2df}.bad,.mismatch{color:#ff92aa}.full{color:#ffdb93}</style>
+<h1>Зеркала FurrOS</h1>
+<p id="time">Последняя проверка {{utc}} UTC · интервал 5 минут</p>
+<section><table><thead><tr><th>Образ</th>{{header}}</tr></thead><tbody>{{rows}}</tbody></table></section>
+<p>Сверяем размер ISO и SHA-256 трёх участков по 4 КиБ с эталонным образом.
+«Только целиком» означает, что зеркало проигнорировало запрос части файла.
+Полный SHA-256 сверяет загрузчик после скачивания.</p>
+<script>if(Date.now() - {{epoch}} > 720000) document.getElementById('time').prepend('Данные устарели · ')</script></html>

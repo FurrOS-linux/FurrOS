@@ -6,6 +6,7 @@ const vm = require("node:vm");
 const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const web = file => read("src/academy/web/" + file);
 const languages = ["ru", "en", "pl", "es", "de"];
+const fixtures = process.argv.includes("--course-json") ? [] : null;
 for (const apt of [false, true]) {
   const ctx = vm.createContext({ window: {} });
   for (const lang of languages) vm.runInContext(web("content/" + lang + ".js"), ctx);
@@ -40,6 +41,32 @@ for (const apt of [false, true]) {
         assert.ok(JSON.stringify(chapters).includes(token), lang + " " + token);
       }
     }
+    const rescue = course.chapters.find(ch => ch.id === "rescue");
+    const steps = rescue.lessons.flatMap(l => l.blocks);
+    const recovery = JSON.stringify(steps);
+    for (const token of ["initramfs", "overlay", "systemctl status display-manager"]) {
+      assert.ok(recovery.includes(token), lang + " " + token);
+    }
+    const advanced = id => course.levels.danyok.chapters.find(ch => ch.id === id);
+    for (const ch of [rescue, advanced("d-rescue")]) {
+      const blocks = ch.lessons.flatMap(l => l.blocks);
+      const text = JSON.stringify(ch);
+      const tag = [lang, apt ? "Ubuntu" : "Arch", ch.id].join(" ");
+      for (const token of ["UUID", "/etc/fstab", "/boot/efi", "ext4", "Btrfs"]) {
+        assert.ok(text.includes(token), tag + " " + token);
+      }
+      assert.equal(blocks.filter(b => b.cmd === "lsblk -f" && b.noRun).length, 1, tag);
+      assert.doesNotMatch(text,
+        /\/dev\/(?:sd[a-z]|nvme\d+n|mmcblk)|\/mnt\/boot|sudo (?:mount|systemctl restart sddm|mkinitcpio|furrboot-install|rm )|db\.lck/i,
+        tag);
+    }
+    const boot = JSON.stringify(advanced("d-boot"));
+    for (const token of ["UEFI x64", "UEFI IA32", "BIOS", "FurrBoot", "GRUB"]) {
+      assert.ok(boot.includes(token), lang + " " + token);
+    }
+    assert.equal(boot.includes("Limine"), !apt);
+    assert.match(JSON.stringify(advanced("d-btrfs")), /findmnt -T \/home/);
+    assert.match(JSON.stringify(advanced("d-rescue")), /LUKS/);
     const packages = chapters.find(ch => ch.id === "packages").lessons[0].blocks;
     for (const section of ["apps", "desktops"]) {
       const guide = packages.filter(b => b.cmd === "furros-control-center --section " + section);
@@ -102,6 +129,8 @@ for (const apt of [false, true]) {
       assert.match(printed.join("\n"), /Removing cowsay/);
       assert.doesNotMatch(printed.join("\n"), /pacman|AUR|\(1\/1\)|target not found/);
     }
-    console.log(lang, apt ? "Ubuntu" : "Arch", "OK");
+    if (!fixtures) console.log(lang, apt ? "Ubuntu" : "Arch", "OK");
   }
+  if (fixtures) fixtures.push({ apt, content: ctx.window.CONTENT, keys: ctx.window.FURROS_KEYS });
 }
+if (fixtures) process.stdout.write(JSON.stringify(fixtures));

@@ -23,14 +23,9 @@ def stage(root):
     for source, relative, mode in (
         *((p.name, "usr/share/applications/" + p.name, 0o644) for p in shortcuts),
         ("furros-control-center.desktop", "usr/share/applications/furros-control-center.desktop", 0o644),
-        ("center.py", "usr/lib/furros/update-center/center.py", 0o755),
-        ("release_channel.py", "usr/lib/furros/update-center/release_channel.py", 0o755),
         ("update_safety.sh", "usr/lib/furros/update-center/update_safety.sh", 0o644),
-        ("update_journal.py", "usr/lib/furros/update-center/update_journal.py", 0o755),
-        ("update_keys.py", "usr/lib/furros/update-center/update_keys.py", 0o644),
-        ("xorg_guard.py", "usr/lib/furros/update-center/xorg_guard.py", 0o644),
+        ("legacy_journal.py", "usr/lib/furros/update-center/update_journal.py", 0o755),
         ("03-furros-xorg.hook", "usr/lib/furros/update-center/03-furros-xorg.hook", 0o644),
-        ("update_sources.py", "usr/lib/furros/update-center/update_sources.py", 0o755),
         ("furros-update-center.desktop", "usr/share/applications/furros-update-center.desktop", 0o644),
     ):
         destination = root / relative

@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       source_run:
-        description: Optional successful 4.7 package workflow run to sign
+        description: Optional successful 4.7 RC2 package workflow run to sign
         type: string
       source_commit:
         description: Full commit SHA of the package from source_run
@@ -65,7 +65,7 @@ jobs:
           fi
           case "$name" in
             furros-academy|furros-staya|furros-wallpapers|furros-drivers|furros-branding|furros-core|furros-update|furros-desktop|furros-control-center|furros-report|furros-keyring|furros-mirrorlist)
-              version=$(python3 tools/staged_packages.py --list | awk -v n="$name" '$1==n {print $2}')
+              version=$(cargo run --quiet --locked --manifest-path tools/rust-tools/Cargo.toml --bin staged_packages -- --list | awk -v n="$name" '$1==n {print $2}')
               tag="packages/$name/v$version" ;;
             furrboot)
               recipe=bootloader/furros/PKGBUILD
@@ -109,8 +109,8 @@ jobs:
                   export FURROS_REPO_SIGNER=5F0751FABFB70AB57362FFB4B72F620D0762C85A
                   extra+=(/src/tools/furros-package-signing-public.asc) ;;
                 furros-mirrorlist)
-                  export FURROS_REPO_URL="https://furros.xyz/repo/1.0-beta.4.7/x86_64"
-                  export FURROS_REPO_MIRRORS="https://furros.online/repo/1.0-beta.4.7/x86_64 https://furros.ru/repo/1.0-beta.4.7/x86_64 https://github.com/FurrOS-linux/FurrOS/releases/download/v1.0-beta.4.7" ;;
+                  export FURROS_REPO_URL="https://furros.xyz/repo/1.0-beta.4.7-rc2/x86_64"
+                  export FURROS_REPO_MIRRORS="https://furros.online/repo/1.0-beta.4.7-rc2/x86_64 https://furros.ru/repo/1.0-beta.4.7-rc2/x86_64" ;;
               esac
               bash /src/tools/build_repo.sh --package "$PACKAGE" /stage/airootfs /out/pkg "${extra[@]}"
               cd /out/pkg
@@ -158,7 +158,7 @@ jobs:
             [[ "$SOURCE_RUN" =~ ^[0-9]+$ && "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" |
               jq -e --arg repo "$GITHUB_REPOSITORY" --arg commit "$SOURCE_COMMIT" '
-                .event == "workflow_dispatch" and .head_branch == "4.7" and
+                .event == "workflow_dispatch" and .head_branch == "4.7-rc2" and
                 .head_repository.full_name == $repo and .head_sha == $commit and
                 .path == ".github/workflows/package.yml" and .conclusion == "success"
               ' >/dev/null

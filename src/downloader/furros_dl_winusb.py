@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 
-from furros_dl_core import CHUNK, DLError, SHA256
+from furros_dl_core import CHUNK, DLError, SHA256, require_usb_sector
 
 
 USB_QUERY = r"""
@@ -390,6 +390,7 @@ def elevated_write(iso, selected, expected, progress):
     if not SHA256.fullmatch(expected):
         raise DLError("ISO не прошёл проверку", "The ISO has not been verified")
     disk = confirm_identity(selected)
+    require_usb_sector(disk)
     image = Path(iso).resolve(strict=True)
     if not image.is_file():
         raise OSError("ISO path is not a regular file")
@@ -472,6 +473,7 @@ def worker_main(iso, encoded_disk, expected, response):
 
 
 def run_elevated_writer(iso, selected, progress, expected):
+    require_usb_sector(selected)
     if not eligible(selected) or not SHA256.fullmatch(expected or ""):
         raise DLError("Выбери USB и проверь ISO перед записью", "Select a USB device and verify the ISO before writing")
     exe = sys.executable

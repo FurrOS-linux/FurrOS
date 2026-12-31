@@ -11,7 +11,7 @@ rm -rf "$W" && mkdir -p "$W" build-dl/out
 for module in src/downloader/furros_downloader_gui.py src/downloader/furros_dl_*.py; do
     [[ $module == */furros_dl_build.py ]] || cp "$module" "$W/"
 done
-cp -r src/downloader/assets "$W/assets"
+cp -R src/downloader/assets "$W/assets"
 if [[ ${1:-} == --testers ]]; then
     testers_repo=${FURROS_TESTERS_REPO:?Set FURROS_TESTERS_REPO to the private owner/repository}
     [[ $testers_repo =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9._-]+$ ]] || exit 1

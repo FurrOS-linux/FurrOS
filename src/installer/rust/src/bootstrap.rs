@@ -94,6 +94,39 @@ pub struct Base {
     pub(super) work: Option<Scratch>,
     pub(super) target_cache: Option<Scratch>,
 }
+// Pacman's package count stops before its post-transaction work. In
+// particular, building each kernel's initramfs can take minutes on an HDD.
+fn post_hook(text: &str) -> Option<(u32, u32)> {
+    let (progress, _) = text.trim_start().strip_prefix('(')?.split_once(") ")?;
+    let (index, total) = progress.split_once('/')?;
+    let index = index.trim().parse::<u32>().ok()?;
+    let total = total.trim().parse::<u32>().ok()?;
+    (index > 0 && index <= total).then_some((index, total))
+}
+
+fn preset(text: &str) -> Option<&'static str> {
+    let (name, _) = text
+        .trim_start()
+        .strip_prefix("==> Building image from preset: /etc/mkinitcpio.d/")?
+        .split_once(".preset:")?;
+    crate::kernels::ALL.into_iter().find(|k| *k == name)
+}
+
+#[test]
+fn post_hook_progress_uses_pacman_and_mkinitcpio_output() {
+    assert_eq!(
+        post_hook("( 1/30) Generating the configured locale..."),
+        Some((1, 30))
+    );
+    assert_eq!(post_hook("(30/30) Updating ..."), Some((30, 30)));
+    assert_eq!(post_hook("(0/0) Invalid"), None);
+    assert_eq!(post_hook("(31/30) Invalid"), None);
+    assert_eq!(post_hook("(foo)"), None);
+    let sample = "==> Building image from preset: /etc/mkinitcpio.d/linux-lts.preset: 'default'";
+    assert_eq!(preset(sample), Some("linux-lts"));
+    assert_eq!(preset(&sample.replace("linux-lts", "other")), None);
+}
+
 impl Base {
     pub fn from_selection(selection: &Value) -> Result<Self> {
         let targets = &selection["targets"];
@@ -205,7 +238,7 @@ impl Base {
         let title = if english {
             "Installing packages"
         } else {
-            "Устанавливаю пакеты"
+            "Установка пакетов"
         };
         let start = if self.target_cache.is_some() {
             55.0
@@ -222,9 +255,23 @@ impl Base {
             .map_err(|_| "cannot launch pacstrap")?;
         let reader = BufReader::new(proc.stdout.take().ok_or("missing pacstrap output")?);
         let mut count = 0usize;
+        let mut hooks = false;
+        let mut percent = 67.0;
         for line in reader.split(b'\n').map_while(|r| r.ok()) {
             let text = String::from_utf8_lossy(&line);
-            if text.trim_start().starts_with("installing ") {
+            if text.trim() == ":: Running post-transaction hooks..." {
+                hooks = true;
+            } else if hooks {
+                if let Some((index, total)) = post_hook(&text) {
+                    percent = 67.0 + 2.0 * f64::from(index) / f64::from(total);
+                    let _ = writeln!(
+                        report,
+                        "@@P {percent:.1} Package configuration · {index}/{total}"
+                    );
+                } else if let Some(name) = preset(&text) {
+                    let _ = writeln!(report, "@@P {percent:.1} Building initramfs · {name}");
+                }
+            } else if text.trim_start().starts_with("installing ") {
                 count += 1;
                 let pct = start
                     + (67.0 - start) * count.min(self.total) as f64 / self.total.max(1) as f64;

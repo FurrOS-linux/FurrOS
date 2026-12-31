@@ -60,7 +60,8 @@ class XorgGuardTests(unittest.TestCase):
         guard.check([guard.DRIVER])
         self.assertNotIn(("-Sp", "--print-format", "%n %v %P", "--noconfirm", guard.SERVER), self.queries)
         self.selected[guard.DRIVER] = ("580.196.12-2", None)
-        guard.check([guard.SERVER, guard.DRIVER])
+        with self.assertRaisesRegex(ValueError, "not been verified"):
+            guard.check([guard.SERVER, guard.DRIVER])
         with self.assertRaisesRegex(ValueError, "incompatible"):
             guard.check([guard.SERVER])
 
@@ -89,6 +90,26 @@ class XorgGuardTests(unittest.TestCase):
             guard.affected("unknown", 28)
         self.assertTrue(guard.affected("1:580.196.11-1.1", 28))
         self.assertFalse(guard.affected("580.196.11-1", 25))
+
+    def test_no_assumption_about_future_driver_patches(self):
+        self.selected[guard.DRIVER] = ("580.200-1", None)
+        self.current = dict(self.selected)
+        with self.assertRaisesRegex(ValueError, "not been verified"):
+            guard.main(["--check-x11"])
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            guard.check([guard.SERVER])
+        self.assertIn("not been verified", stderr.getvalue())
+        self.selected[guard.DRIVER] = ("580.196.11-1", None)
+        with self.assertRaisesRegex(ValueError, "incompatible"):
+            guard.check([guard.DRIVER])
+        self.selected[guard.SERVER] = ("21.1.26-1", "25.2")
+        guard.check([guard.SERVER])
+
+    def test_ambiguous_or_malformed_video_abi(self):
+        for value in ("0", "25.", "25.2.0", "25.x", "25.2 X-ABI-VIDEODRV_VERSION=28"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "ABI"):
+                guard.abi("X-ABI-VIDEODRV_VERSION=" + value)
 
     def test_pacman_default_and_custom_hook_dirs(self):
         for dirs, expect_default in [("/etc/pacman.d/hooks/\n", True), ("/srv/custom\n", False)]:

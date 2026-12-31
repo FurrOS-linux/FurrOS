@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Test the installer's download phase without a network or administrator access.
 set -euo pipefail
+# shellcheck source=ubuntu/target.sh
 source <(sed -n '/^fetch_with_fallback() {$/,/^}$/p' "$(dirname "$0")/target.sh")
 box=$(mktemp -d)
 trap 'rm -rf -- "$box"' EXIT
@@ -29,6 +30,7 @@ for fail in never index packages always; do
     apt_opts=()
     status=0
     fetch_with_fallback "$box/list" pkg1 pkg2 || status=$?
+    [[ ${apt_opts[*]} == "-o Dir::Etc::sourcelist=$box/list" ]]
     steps=$(paste -sd, "$box/log")
     case "$fail" in
         never) [[ $(<"$box/original") == "$(<"$box/list")" ]]; [[ $steps == index,packages ]] ;;
@@ -40,7 +42,7 @@ for fail in never index packages always; do
     if [[ $fail != never ]]; then
         [[ $(grep -c '^deb https://archive.ubuntu.com/ubuntu resolute' "$box/list") == 3 ]]
         grep -Fxq 'deb https://security.ubuntu.com/ubuntu resolute-security main' "$box/list"
-        tail -1 "$box/original" | grep -Fxqf - "$box/list"
+        grep -Fxq -- "$(tail -n 1 "$box/original")" "$box/list"
     fi
 done
 echo 'APT fallback tests passed'

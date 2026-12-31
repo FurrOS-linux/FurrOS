@@ -43,32 +43,65 @@ pub fn info(p: &Value) -> Result<Value> {
     Ok(rows[0].clone())
 }
 
-fn free_ranges(text: &str, unit: u64) -> Result<Value> {
-    let mut gaps = Vec::new();
-    let sector = |s: &str| {
-        s.strip_suffix('s')
-            .and_then(|v| v.parse::<u64>().ok())
-            .ok_or("invalid partition boundary")
-    };
-    let mut geometry = false;
-    for line in text.lines() {
-        let f: Vec<_> = line.trim_end_matches(';').split(':').collect();
-        if f.len() >= 6 && f[0].starts_with("/dev/") {
-            if f[3].parse::<u64>() != Ok(unit) || f[5] != "gpt" {
-                return Err("unexpected sector size or partition table");
-            }
-            geometry = true;
-        }
-        if f.get(4) == Some(&"free") {
-            let (a, b) = (sector(f[1])?, sector(f[2])?);
-            if b.checked_sub(a).and_then(|n| n.checked_add(1)) != Some(sector(f[3])?) {
-                return Err("inconsistent free range");
-            }
-            gaps.push([a, b]);
-        }
+pub(super) fn table(path: &str) -> Result<Value> {
+    let mut data: Value = serde_json::from_str(&read("/usr/bin/sfdisk", &["-J", path])?)
+        .map_err(|_| "invalid disk layout")?;
+    data.get_mut("partitiontable")
+        .filter(|table| table.is_object() && table["device"] == path)
+        .map(Value::take)
+        .ok_or("missing disk layout")
+}
+
+// A read-only listing with parted can still flush each partition. Use the same
+// GPT view as the transaction and count only complete MiB within usable LBAs.
+fn free_ranges(table: &Value, unit: u64, bytes: u64) -> Result<Value> {
+    if !matches!(unit, 512 | 1024 | 2048 | 4096)
+        || table["label"] != "gpt"
+        || table["unit"] != "sectors"
+        || table["sectorsize"].as_u64() != Some(unit)
+        || !bytes.is_multiple_of(unit)
+    {
+        return Err("unexpected sector size or partition table");
     }
-    if !geometry {
-        return Err("missing disk geometry");
+    let mut cursor = table["firstlba"]
+        .as_u64()
+        .filter(|&n| n >= 3)
+        .ok_or("missing first usable sector")?;
+    let limit = table["lastlba"]
+        .as_u64()
+        .and_then(|last| last.checked_add(1))
+        .filter(|&n| n > cursor && n < bytes / unit)
+        .ok_or("invalid last usable sector")?;
+    // util-linux omits the array on an empty GPT. Reusing an ESP always
+    // requires an actual partition list in the transaction checks.
+    let parts: &[Value] = match table.get("partitions") {
+        None => &[],
+        Some(Value::Array(rows)) => rows,
+        _ => return Err("invalid partition list"),
+    };
+    let mut occupied = Vec::with_capacity(parts.len());
+    for row in parts {
+        let start = row["start"].as_u64().ok_or("missing partition start")?;
+        let end = row["size"]
+            .as_u64()
+            .and_then(|length| start.checked_add(length))
+            .filter(|&n| n > start && n <= limit)
+            .ok_or("invalid partition boundary")?;
+        occupied.push((start, end));
+    }
+    occupied.sort_unstable();
+    let mut gaps = Vec::new();
+    for (start, end) in occupied {
+        if start < cursor {
+            return Err("overlapping or out-of-range partitions");
+        }
+        if start > cursor {
+            gaps.push([cursor, start - 1]);
+        }
+        cursor = end;
+    }
+    if cursor < limit {
+        gaps.push([cursor, limit - 1]);
     }
     let mut result = disk::largest_gap(&json!({"unit":unit,"gaps":gaps}))?;
     result["unit"] = json!(unit);
@@ -77,27 +110,16 @@ fn free_ranges(text: &str, unit: u64) -> Result<Value> {
 
 pub fn free(p: &Value) -> Result<Value> {
     let path = device(p)?;
-    let ss = read("/usr/bin/blockdev", &["--getss", path])?
-        .trim()
-        .parse::<u64>()
-        .map_err(|_| "invalid logical sector size")?;
-    let raw = read(
-        "/usr/bin/parted",
-        &["-sm", path, "unit", "s", "print", "free"],
-    )?;
-    free_ranges(&raw, ss)
+    let measure = |flag: &str| {
+        read("/usr/bin/blockdev", &[flag, path])?
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| "invalid disk geometry")
+    };
+    let unit = measure("--getss")?;
+    let bytes = measure("--getsize64")?;
+    free_ranges(&table(path)?, unit, bytes)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn verify_parted_units() {
-        let raw = "BYT;\n/dev/vda:99999s:virtblk:4096:4096:gpt:Virtio:;\n1:34s:1023s:990s:free;\n";
-        assert_eq!(free_ranges(raw, 4096).unwrap()["range"], json!([256, 1023]));
-        assert!(free_ranges(raw, 512).is_err());
-        assert!(free_ranges(&raw.replace("990s", "989s"), 4096).is_err());
-        assert!(free_ranges(&raw.replace("34s", "34B"), 4096).is_err());
-        assert!(free_ranges("", 4096).is_err());
-    }
-}
+mod gpt_tests;

@@ -419,8 +419,8 @@ window.CONTENT.pl.levels = {
       lessons: [
         { title: "Łańcuch rozruchu", blocks: [
           { ol: [
-            "<b>UEFI</b> (firmware płyty) znajduje partycję EFI i uruchamia z niej bootloader.",
-            "<b>FurrBoot</b> pokazuje menu FurrOS i ładuje do pamięci <b>jądro</b> (vmlinuz) oraz <b>initramfs</b>. Stare komputery bez UEFI dostają zamiast niego Limine, a zapasowy GRUB jest zawsze w menu rozruchu płyty (F11/F12/F8).",
+            "<b>UEFI</b> odczytuje program rozruchowy z partycji systemowej EFI. Starsze komputery z <b>BIOS</b> uruchamiają się inaczej.",
+            "Program rozruchowy uruchamia jądro z initramfs. UEFI x64 może używać FurrBoot lub GRUB. UEFI IA32 wymaga 32-bitowego GRUB. BIOS korzysta z Limine lub GRUB. Menu zależy od instalacji.",
             "<b>initramfs</b> to mały tymczasowy system: ma sterowniki, by znaleźć i zamontować prawdziwą partycję główną (Btrfs, szyfrowanie, NVMe).",
             "Jądro uruchamia <b>systemd</b> (PID 1), a ten — wszystkie usługi i ekran logowania.",
           ] },
@@ -428,19 +428,19 @@ window.CONTENT.pl.levels = {
           { cmd: "systemd-analyze blame | head", note: "Które usługi uruchamiają się najdłużej." },
         ] },
         { title: "Parametry jądra i initramfs", blocks: [
-          { p: "Parametry jądra ustawia się w pliku <code>/etc/kernel/cmdline</code>. Po zmianie odśwież menu startowe:" },
-          { cmd: "sudo furrboot-update" },
-          { p: "Zapasowy GRUB ma własne ustawienia: <code>/etc/default/grub</code>, potem <code>sudo grub-mkconfig -o /boot/grub/grub.cfg</code>." },
+          { p: "FurrBoot odczytuje parametry jądra z <code>/etc/kernel/cmdline</code>. Zachowaj kopię. Po zmianach odśwież menu w zainstalowanym systemie z zamontowaną partycją rozruchową." },
+          { cmd: "sudo furrboot-update", noRun: true },
+          { p: "Dla GRUB sprawdź <code>/etc/default/grub</code> i lokalizację <code>/boot/grub/grub.cfg</code>. W tym układzie po zmianach wykonaj <code>sudo grub-mkconfig -o /boot/grub/grub.cfg</code>." },
           { cmd: "cat /proc/cmdline", note: "Z jakimi parametrami jądro jest uruchomione teraz." },
           { p: "Skład initramfs ustawia się w <code>/etc/mkinitcpio.conf</code> (linie MODULES i HOOKS). Po zmianie przebuduj:" },
-          { cmd: "sudo mkinitcpio -P" },
-          { say: "Raz w menu FurrBoot wciśnij <kbd>E</kbd> — zobaczysz linię rozruchu i dodasz parametr tylko na ten raz. To ratuje, gdy system nie startuje z nowymi ustawieniami. A jeśli nowe jądro trzy razy z rzędu się nie uruchomi, FurrBoot sam włączy zapasowe. Cytryna zatwierdza 🍋" },
+          { cmd: "sudo mkinitcpio -P", noRun: true },
+          { say: "W FurrBoot klawisz <kbd>E</kbd> zmienia parametry na jeden rozruch. Gdy nowe jądro zawiedzie, poszukaj w menu sprawdzonego jądra. Wypróbuj je przed usunięciem starych plików." },
         ] },
       ],
       quiz: [
         { q: "Czym jest initramfs?", a: ["Małym tymczasowym systemem, który montuje prawdziwy korzeń", "Plikiem wymiany", "Menu startowe"], ok: 0 },
         { q: "Co uruchamia się jako pierwszy proces (PID 1)?", a: ["systemd", "GRUB", "bash"], ok: 0 },
-        { q: "Co zrobić po zmianie /etc/kernel/cmdline?", a: ["sudo furrboot-update", "Nic", "sudo pacman -Syu"], ok: 0 },
+        { q: "Jak odświeżyć menu FurrBoot po zmianie /etc/kernel/cmdline?", a: ["sudo furrboot-update", "Nic", "sudo pacman -Syu"], ok: 0 },
       ],
     },
     {
@@ -475,7 +475,7 @@ window.CONTENT.pl.levels = {
       intro: "Podwoluminy, migawki, kompresja, scrub i ile miejsca naprawdę zajęte.",
       lessons: [
         { title: "Podwoluminy i migawki", blocks: [
-          { p: "FurrOS na Btrfs tworzy <b>podwoluminy</b>: <code>@</code> (system), <code>@home</code>, <code>@log</code>, <code>@pkg</code>. Migawkę robi się dla podwoluminu, więc cofnięcie systemu nie rusza twoich plików w home." },
+          { p: "W typowym układzie Btrfs w FurrOS system jest w <code>@</code>, a katalogi domowe w <code>@home</code>. Migawka systemu nie obejmuje plików z innych podwoluminów. Sprawdź <code>findmnt -T /home</code>. Przy innym układzie migawka może zawierać pliki domowe. Przed przywracaniem zapisz ich osobną kopię." },
           { cmd: "sudo btrfs subvolume list /" },
           { cmd: "sudo snapper -c root list", note: "Migawki systemu. Działają na zasadzie kopiowania przy zapisie: prawie nie zajmują miejsca, dopóki pliki się nie zmieniają." },
           { cmd: "sudo snapper -c root create -d \"przed eksperymentem\"", note: "Ręczna migawka przed ryzykownymi zmianami." },
@@ -491,7 +491,7 @@ window.CONTENT.pl.levels = {
         ] },
       ],
       quiz: [
-        { q: "Dlaczego cofnięcie systemu nie rusza plików w home?", a: ["home to osobny podwolumin @home", "Snapper nie umie cofać", "Pliki w home są tylko do odczytu"], ok: 0 },
+        { q: "Dlaczego w typowym układzie Btrfs w FurrOS migawka @ nie zawiera /home?", a: ["home to osobny podwolumin @home", "Snapper nie umie cofać", "Pliki w home są tylko do odczytu"], ok: 0 },
         { q: "Czym sprawdzić dane Btrfs po sumach kontrolnych?", a: ["btrfs scrub", "fsck.vfat", "rm -rf"], ok: 0 },
         { q: "Czy migawki zastępują kopię zapasową?", a: ["Nie, migawki są na tym samym dysku", "Tak, całkowicie", "Tylko na SSD"], ok: 0 },
       ],
@@ -727,27 +727,27 @@ window.CONTENT.pl.levels = {
     },
     {
       id: "d-rescue", mood: "grr", badge: "🍋 Reanimator", title: "Hardkorowe naprawy",
-      intro: "Naprawa bootloadera, blokady pacmana, przerwanej aktualizacji i rescue.target.",
+      intro: "Sprawdź, gdzie zatrzymał się rozruch, co stało się podczas aktualizacji i z jakich partycji korzysta system.",
       lessons: [
         { title: "Typowe awarie", blocks: [
           { table: { head: ["Problem", "Leczenie"], rows: [
-            ["„unable to lock database”", "pacman nie działa? To <code>sudo rm /var/lib/pacman/db.lck</code>"],
-            ["Aktualizacja przerwana (prąd, bateria)", "Z konsoli albo chroota: <code>sudo pacman -Syu</code>, potem <code>sudo mkinitcpio -P</code>"],
+            ["„unable to lock database”", "Sprawdź, czy działa instalator lub menedżer pakietów. Poczekaj na zakończenie. Jeśli błąd powróci, zapisz dziennik i ustal, kto trzyma blokadę."],
+            ["Aktualizacja przerwana (prąd, bateria)", "W zainstalowanym systemie sprawdź <code>furros-update --history</code> i <code>/var/log/pacman.log</code>. Ustal przerwany etap i sprawdź partycje rozruchowe przed kolejną aktualizacją."],
             ["„invalid or corrupted package (PGP signature)”", "Zaktualizuj keyring (patrz poprzedni rozdział)"],
-            ["Zniknęło menu FurrBoot po Windowsie", "W menu rozruchu płyty (F11/F12/F8) wybierz «FurrOS» — to zapasowy GRUB. Potem w systemie: <code>sudo furrboot-install</code>"],
-            ["Grafika się nie uruchamia", "Ctrl+Alt+F3, log: <code>journalctl -b -1 -p 3</code> (błędy z poprzedniego rozruchu)"],
+            ["Zniknęło menu FurrBoot po Windowsie", "Sprawdź kolejność i wpisy rozruchowe w menu oprogramowania układowego. Zachowaj wpis Windows. Jeśli brakuje FurrOS, uruchom Live i sprawdź partycje przed naprawą."],
+            ["Grafika się nie uruchamia", "Ctrl+Alt+F3. Błędy bieżącego rozruchu pokaże <code>journalctl -b -p 3</code>, a poprzedniego <code>journalctl -b -1 -p 3</code>, jeśli zachował się dziennik."],
           ] } },
-          { p: "Jeśli nie da się wejść nawet do konsoli, w FurrBoot wciśnij <kbd>E</kbd> i dopisz na końcu parametrów: <code>systemd.unit=rescue.target</code>. System uruchomi się w trybie minimalnym z konsolą roota." },
+          { p: "Jeśli menu pozwala zmienić parametry na jeden rozruch, <code>systemd.unit=rescue.target</code> uruchamia tryb ratunkowy. Może być potrzebne hasło roota. Gdy tryb jest niedostępny, użyj Live i zapisz dziennik przed naprawą." },
         ] },
-        { title: "Pełny chroot", blocks: [
-          { p: "Z pendrive’a FurrOS. Dla FurrOS na Btrfs:" },
-          { cmd: "lsblk -f\nsudo mount -o subvol=@ /dev/nvme0n1p2 /mnt\nsudo mount /dev/nvme0n1p1 /mnt/boot/efi\nsudo arch-chroot /mnt", noRun: true, note: "Nazwy partycji weź z lsblk. Partycja EFI przy instalacji na Btrfs idzie do /boot/efi, przy ext4 i szyfrowanej do /boot. Zaszyfrowany dysk najpierw otwórz: cryptsetup open." },
-          { p: "W środku jesteś jak we własnym systemie: aktualizuj, przeinstaluj jądro (<code>pacman -S linux</code>), napraw menu startowe (<code>furrboot-install</code>), popraw fstab. Wyjście: <code>exit</code>, potem <code>sudo umount -R /mnt</code>." },
-          { say: "Jeśli dotarłeś(-aś) tutaj, zepsuty system już cię nie straszy. Wiesz, jak działa, więc wiesz, jak go podnieść. To jest właśnie mistrz 🍋" },
+        { title: "Przed wejściem do chroot", blocks: [
+          { p: "Uruchom Live. Sprawdź model i pojemność dysku. Kolejność urządzeń w Live może być inna. Najpierw odczytaj typy systemów plików i UUID." },
+          { cmd: "lsblk -f", noRun: true, note: "Porównaj UUID z <code>/etc/fstab</code> zainstalowanego systemu. Sprawdź podwolumin główny Btrfs, zwykle <code>@</code>. ext4 nie ma podwoluminów. Kontener LUKS i system plików wewnątrz mają różne UUID." },
+          { p: "Najpierw ustal korzeń, potem osobny <code>/boot</code>, jeśli jest na liście, a następnie zagnieżdżony <code>/boot/efi</code>. Czasem ESP jest montowana wprost w <code>/boot</code>. Windows może korzystać z tej samej partycji. Zachowaj jej zawartość." },
+          { warn: "Chroot wymaga właściwych punktów montowania. Sprawdź je przed zapisem. Jeśli układ jest niejasny, zatrzymaj się, skopiuj dane i poproś o pomoc. Formatowanie lub przebudowa initramfs może uniemożliwić rozruch." },
         ] },
       ],
       quiz: [
-        { q: "pacman pisze „unable to lock database”, a nie działa. Co robić?", a: ["Usunąć /var/lib/pacman/db.lck", "Przeinstalować system", "Usunąć pacmana"], ok: 0 },
+        { q: "Co zrobić najpierw, gdy baza pacmana jest zablokowana?", a: ["Sprawdzić, czy trwa instalacja lub aktualizacja", "Przeinstalować system", "Usunąć pacmana"], ok: 0 },
         { q: "Jak uruchomić tryb minimalny z menu startowego?", a: ["Dopisać systemd.unit=rescue.target", "Wcisnąć F12", "Dopisać quiet"], ok: 0 },
         { q: "Jak zobaczyć błędy z poprzedniego rozruchu?", a: ["journalctl -b -1 -p 3", "dmesg --future", "pacman -Qe"], ok: 0 },
       ],

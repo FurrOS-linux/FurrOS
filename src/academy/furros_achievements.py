@@ -40,21 +40,21 @@ ACH = [
                       "pl": ("Ogon w terminalu", "100 poleceń w historii terminala"),
                       "es": ("Cola en la terminal", "100 comandos en el historial de la terminal"),
                       "de": ("Schwanz im Terminal", "100 Befehle im Terminalverlauf")}),
-    ("school1", "🎓", {"ru": ("Первый урок", "Пройди первую главу в Школе Лапы"),
-                      "en": ("First lesson", "Finish the first chapter in Lapa's School"),
-                      "pl": ("Pierwsza lekcja", "Ukończ pierwszy rozdział w Szkole Łapy"),
-                      "es": ("Primera lección", "Termina el primer capítulo de la Escuela de Lapa"),
-                      "de": ("Erste Lektion", "Schließe das erste Kapitel in Lapas Schule ab")}),
-    ("school_half", "📚", {"ru": ("Отличница Лапы", "Половина глав Школы Лапы"),
-                          "en": ("Lapa's top student", "Half of the chapters of Lapa's School"),
-                          "pl": ("Prymus Łapy", "Połowa rozdziałów Szkoły Łapy"),
-                          "es": ("Alumno estrella de Lapa", "La mitad de los capítulos de la Escuela de Lapa"),
-                          "de": ("Lapas Klassenbeste", "Die Hälfte der Kapitel von Lapas Schule")}),
-    ("school_all", "🏆", {"ru": ("Хороший пёс", "Все главы Школы Лапы"),
-                         "en": ("Good dog", "All chapters of Lapa's School"),
-                         "pl": ("Dobry pies", "Wszystkie rozdziały Szkoły Łapy"),
-                         "es": ("Buen perro", "Todos los capítulos de la Escuela de Lapa"),
-                         "de": ("Braver Hund", "Alle Kapitel von Lapas Schule")}),
+    ("school1", "🎓", {"ru": ("Первый урок", "Пройди главу уровня «Лапа»"),
+                      "en": ("First lesson", "Finish a chapter in Lapa's level"),
+                      "pl": ("Pierwsza lekcja", "Ukończ rozdział poziomu Łapy"),
+                      "es": ("Primera lección", "Completa un capítulo del nivel de Lapa"),
+                      "de": ("Erste Lektion", "Schließe ein Kapitel von Lapas Stufe ab")}),
+    ("school_half", "📚", {"ru": ("Отличница Лапы", "Пройди половину глав уровня «Лапа»"),
+                          "en": ("Lapa's top student", "Finish half the chapters in Lapa's level"),
+                          "pl": ("Prymus Łapy", "Ukończ połowę rozdziałów poziomu Łapy"),
+                          "es": ("Alumno estrella de Lapa", "Completa la mitad de los capítulos del nivel de Lapa"),
+                          "de": ("Lapas Klassenbeste", "Schließe die Hälfte der Kapitel von Lapas Stufe ab")}),
+    ("school_all", "🏆", {"ru": ("Хороший пёс", "Пройди все главы уровня «Лапа»"),
+                         "en": ("Good dog", "Finish all chapters in Lapa's level"),
+                         "pl": ("Dobry pies", "Ukończ wszystkie rozdziały poziomu Łapy"),
+                         "es": ("Buen perro", "Completa todos los capítulos del nivel de Lapa"),
+                         "de": ("Braver Hund", "Schließe alle Kapitel von Lapas Stufe ab")}),
     ("about", "🔍", {"ru": ("Любопытный нос", "Загляни в «О системе»"),
                     "en": ("Curious nose", "Peek into «About FurrOS»"),
                     "pl": ("Ciekawski nos", "Zajrzyj do «O systemie»"),
@@ -71,7 +71,9 @@ ACH = [
                    "es": ("Una semana en la manada", "Una semana con FurrOS"),
                    "de": ("Eine Woche im Rudel", "Eine Woche mit FurrOS")}),
 ]
-LAPA_CHAPTERS = 14   # chapters of Lapa's own level in the school (see web/content/*.js)
+LAPA_LESSONS = {"hello", "desktop", "files", "terminal", "sudo", "packages", "updates", "devices",
+                "games", "look", "tiling", "security", "rescue", "final"}
+LAPA_CHAPTERS = len(LAPA_LESSONS)
 
 
 def load():
@@ -171,7 +173,8 @@ def _history_len():
 def _school_done():
     try:
         st = json.loads(SCHOOL.read_text())
-        return sum(1 for v in (st.get("done") or {}).values() if v)
+        done = st.get("done") or {}
+        return sum(1 for lesson in LAPA_LESSONS if done.get(lesson))
     except (OSError, ValueError, AttributeError):
         return 0
 

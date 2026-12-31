@@ -8,5 +8,5 @@ Target = furros-core
 [Action]
 Description = Refreshing Lapa in active desktop sessions...
 When = PostTransaction
-Exec = /usr/bin/python3 -I -B /usr/lib/furros/academy/refresh_tray.py
+Exec = /usr/lib/furros/academy/furros-tray-refresh
 Depends = furros-control-center

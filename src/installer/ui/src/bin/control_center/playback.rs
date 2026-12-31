@@ -28,7 +28,9 @@ fn action(text: &str) -> Option<(&'static str, &'static str)> {
         Some(("--resume", "Снять мою паузу"))
     } else if has_line(text, "Player=video") {
         Some(("--pause", "Поставить на паузу"))
-    } else if has_line(text, "Desired=video") && !text.lines().any(|s| s.starts_with("PauseReason=")) {
+    } else if has_line(text, "Desired=video")
+        && !text.lines().any(|s| s.starts_with("PauseReason="))
+    {
         Some(("--retry", "Запустить видео снова"))
     } else {
         None

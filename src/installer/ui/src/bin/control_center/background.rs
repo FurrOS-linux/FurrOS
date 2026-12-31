@@ -179,7 +179,7 @@ fn active(dir: &Path, slot: usize) -> ActiveSprite {
             .filter_map(|line| line.trim().split_once(char::is_whitespace))
             .filter(|(k, _)| *k == key)
             .map(|(_, v)| v.trim())
-            .last()
+            .next_back()
             .unwrap_or("");
         if art == "none" {
             return Ok(Some(HIDDEN.to_vec()));
@@ -210,9 +210,10 @@ fn active(dir: &Path, slot: usize) -> ActiveSprite {
         return Ok(None);
     }
     let bytes = fs::read(file)?;
-    return Ok(
-        (bytes.len() == 1048576 && bytes.chunks_exact(4).any(|p| p[3] != 0)).then_some(bytes),
-    );
+    Ok(
+        (bytes.len() == 1048576 && bytes.iter().skip(3).step_by(4).any(|alpha| *alpha != 0))
+            .then_some(bytes),
+    )
 }
 fn scaled(data: &[u8], scale: u32) -> Vec<u8> {
     if data == HIDDEN || scale == 100 {

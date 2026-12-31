@@ -103,7 +103,11 @@ fn offline_repository_includes_desktop_dependencies() {
     assert!(packages.contains(&crate::kernels::CACHY_HEADERS));
     assert!(!packages.contains(&"furrboot"));
     std::fs::write(root.0.join("furrboot-1-1-x86_64.pkg.tar.zst.sig"), b"").unwrap();
-    std::fs::write(root.0.join("nvidia-580xx-utils-1-1-x86_64.pkg.tar.zst.sig"), b"").unwrap();
+    std::fs::write(
+        root.0.join("nvidia-580xx-utils-1-1-x86_64.pkg.tar.zst.sig"),
+        b"",
+    )
+    .unwrap();
     let with_boot = offline_packages(&root.0).unwrap();
     assert!(with_boot.contains(&"nvidia-580xx-dkms"));
     assert!(with_boot.contains(&"nvidia-580xx-utils"));

@@ -39,9 +39,37 @@ fn copied_to_ram(cmdline: &str, fstype: &str, backing: &str) -> bool {
         })
 }
 
+// The root image stays attached to its loop device even after bootmnt
+// disappears. The file's device number distinguishes the boot medium from
+// loop aliases and hybrid partitions with the very same ISO identifier.
+fn live_backing(source: &str) -> Option<String> {
+    let n = source.strip_prefix("/dev/loop")?;
+    if n.is_empty() || !n.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    output("losetup", &["-lnO", "BACK-MAJ:MIN", source])
+}
+
+fn block_number(value: &str) -> bool {
+    value.split_once(':').is_some_and(|(major, minor)| {
+        major.parse::<u32>().is_ok_and(|n| n != 0)
+            && minor.parse::<u32>().is_ok()
+            && [major, minor]
+                .iter()
+                .all(|s| s.bytes().all(|c| c.is_ascii_digit()))
+    })
+}
+
 // Only recover a direct ISO boot with an identifier supplied by the
 // bootloader. Loop and mapped boots need their actual backing disk identified.
-fn direct_iso_source<'a>(cmdline: &str, devices: &'a Value) -> Option<&'a str> {
+fn direct_iso_source<'a>(
+    cmdline: &str,
+    devices: &'a Value,
+    backing: Option<&str>,
+) -> Option<&'a str> {
+    if backing.is_some_and(|id| !block_number(id)) {
+        return None;
+    }
     let mut hints = Vec::new();
     for arg in cmdline.split_ascii_whitespace() {
         let Some((key, value)) = arg.split_once('=') else {
@@ -78,6 +106,7 @@ fn direct_iso_source<'a>(cmdline: &str, devices: &'a Value) -> Option<&'a str> {
     }
     let mut matching = devices["blockdevices"].as_array()?.iter().filter(|row| {
         row["fstype"] == "iso9660"
+            && backing.is_none_or(|id| row["maj:min"] == id)
             && hints.iter().all(|&(key, expected)| row[key] == expected)
     });
     let row = matching.next()?;
@@ -111,28 +140,20 @@ pub(super) fn live_source() -> Option<String> {
     if in_ram {
         return Some("tmpfs".into());
     }
-    output("findmnt", &["-nro", "SOURCE", "--mountpoint", "/run/archiso/airootfs"])?;
-    let raw = output("lsblk", &["-Jlp", "-o", "PATH,TYPE,FSTYPE,LABEL,UUID"])?;
+    let root = output(
+        "findmnt",
+        &["-nro", "SOURCE", "--mountpoint", "/run/archiso/airootfs"],
+    )?;
+    let backing = live_backing(&root);
+    let raw = output(
+        "lsblk",
+        &["-Jlp", "-o", "PATH,TYPE,FSTYPE,LABEL,UUID,MAJ:MIN"],
+    )?;
     let devices = serde_json::from_str(&raw).ok()?;
-    direct_iso_source(&cmdline, &devices).map(str::to_owned)
+    direct_iso_source(&cmdline, &devices, backing.as_deref()).map(str::to_owned)
 }
 
-fn windows_boot_entry(entries: &str, partuuid: &str) -> bool {
-    if partuuid.is_empty() {
-        return false;
-    }
-    let marker = format!(",gpt,{},", partuuid.to_ascii_lowercase());
-    entries.lines().any(|entry| {
-        let entry = entry.to_ascii_lowercase();
-        entry.starts_with("boot")
-            && entry.split_once("hd(").is_some_and(|(_, device)| {
-                device.split_once(')').is_some_and(|(hd, loader)| {
-                    hd.contains(&marker)
-                        && loader.contains("file(\\efi\\microsoft\\boot\\bootmgfw.efi)")
-                })
-            })
-    })
-}
+use crate::efi::windows as windows_boot_entry;
 
 const ESP: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 const MSR: &str = "e3c9e316-0b5c-4db8-817d-f92df00215ae";
@@ -177,13 +198,7 @@ fn furros_signatures(disk: &Value) -> bool {
         .as_array()
         .into_iter()
         .flatten()
-        .any(|part| {
-            part["type"] == "part"
-                && (matches!(
-                    part["partlabel"].as_str(),
-                    Some("FurrOS" | "FurrOS-boot" | "FurrOS boot")
-                ) || matches!(part["label"].as_str(), Some("FurrOS" | "FurrOS-boot")))
-        })
+        .any(|part| part["type"] == "part" && crate::installation_step::labeled(part))
 }
 
 fn disk_path(row: &Value) -> Option<&str> {
@@ -210,7 +225,7 @@ fn analysis_is_opt_in_for_quick_inventory() {
 
 pub fn scan(request: &Value) -> Result<Value> {
     let diagnostics = request["diagnostics"] == true;
-    let recovery = super::recovery::status()?;
+    let (recovery, last_completed) = super::recovery::details()?;
     let keep_windows = super::keep_windows::detect()?;
     let source = if keep_windows.is_some() {
         "tmpfs".to_owned()
@@ -227,12 +242,16 @@ pub fn scan(request: &Value) -> Result<Value> {
     )
     .ok_or("lsblk failed")?;
     let data: Value = serde_json::from_str(&raw).map_err(|_| "invalid disk inventory")?;
-    let boot_entries =
-        if keep_windows.is_none() && std::path::Path::new("/sys/firmware/efi").exists() {
+    // Reading a variable invokes the firmware. Only ask for entries if an
+    // eligible disk actually contains an ESP we can match against them.
+    let boot_entries = std::cell::LazyCell::new(|| {
+        if !crate::firmware::runtime_failed() && std::path::Path::new("/sys/firmware/efi").exists()
+        {
             output("efibootmgr", &["-v"]).unwrap_or_default()
         } else {
             String::new()
-        };
+        }
+    });
     let mut disks = Vec::new();
     let (mut read_only, mut live_media, mut unavailable) = (false, false, false);
     for row in data["blockdevices"]
@@ -273,8 +292,11 @@ pub fn scan(request: &Value) -> Result<Value> {
             if part["type"] != "part" {
                 continue;
             }
-            windows |= part_type(part, ESP)
-                && windows_boot_entry(&boot_entries, part["partuuid"].as_str().unwrap_or(""));
+            if !windows && part_type(part, ESP) {
+                if let Some(id) = part["partuuid"].as_str().filter(|s| !s.is_empty()) {
+                    windows = windows_boot_entry(&boot_entries, id);
+                }
+            }
             if part["ro"] != false {
                 read_only_parts.push(part.clone());
                 continue;
@@ -335,7 +357,7 @@ pub fn scan(request: &Value) -> Result<Value> {
     if diagnostics {
         Ok(
             json!({"disks":disks,"read_only":read_only,"live_media":live_media,
-                  "recovery":recovery, "unavailable":unavailable || (keep_windows.is_some() && disks.is_empty())}),
+                  "recovery":recovery, "last_completed":last_completed.map(|s| s.code()), "unavailable":unavailable || (keep_windows.is_some() && disks.is_empty())}),
         )
     } else {
         Ok(json!(disks))
@@ -369,6 +391,12 @@ mod tests {
             r"Boot0001* Windows Boot Manager HD(1,GPT,{id},0x800,0x100000)/File(\EFI\Microsoft\Boot\bootmgfw.efi)"
         );
         assert!(windows_boot_entry(&entries, id));
+        let raw = entries
+            .replace("/File(", "/")
+            .trim_end_matches(')')
+            .to_owned();
+        assert!(windows_boot_entry(&raw, id));
+        assert!(!windows_boot_entry(&format!("{raw}.old"), id));
         assert!(!windows_boot_entry(&entries, ""));
         assert!(!windows_boot_entry(&entries, "198129d7"));
         assert!(!windows_boot_entry(
@@ -423,9 +451,12 @@ mod tests {
             "archisolabel=FURROS_10",
             "archisodevice=/dev/sdb1",
         ] {
-            assert_eq!(direct_iso_source(args, &inventory), Some("/dev/sdb1"));
+            assert_eq!(direct_iso_source(args, &inventory, None), Some("/dev/sdb1"));
         }
-        assert!(live(&json!({"path":"/dev/sdb","children":[iso]}), "/dev/sdb1"));
+        assert!(live(
+            &json!({"path":"/dev/sdb","children":[iso]}),
+            "/dev/sdb1"
+        ));
         for args in [
             "",
             "archisosearchuuid=wrong archisolabel=FURROS_10",
@@ -436,15 +467,94 @@ mod tests {
             "archisolabel=FURROS_10 toram",
             "archisolabel=FURROS_10 toram=y",
         ] {
-            assert_eq!(direct_iso_source(args, &inventory), None, "{args}");
+            assert_eq!(direct_iso_source(args, &inventory, None), None, "{args}");
         }
         inventory["blockdevices"][0]["type"] = json!("loop");
-        assert_eq!(direct_iso_source("archisolabel=FURROS_10", &inventory), None);
+        assert_eq!(
+            direct_iso_source("archisolabel=FURROS_10", &inventory, None),
+            None
+        );
         inventory["blockdevices"][0] = iso.clone();
         let mut duplicate = iso;
         duplicate["path"] = json!("/dev/sdc1");
-        inventory["blockdevices"].as_array_mut().unwrap().push(duplicate);
-        assert_eq!(direct_iso_source("archisolabel=FURROS_10", &inventory), None);
+        inventory["blockdevices"]
+            .as_array_mut()
+            .unwrap()
+            .push(duplicate);
+        assert_eq!(
+            direct_iso_source("archisolabel=FURROS_10", &inventory, None),
+            None
+        );
+    }
+
+    #[test]
+    fn missing_boot_mount_uses_the_root_loop_backing_device() {
+        let optical = json!({"path":"/dev/sr0","type":"rom","fstype":"iso9660","label":"FURROS_10","uuid":"live","maj:min":"11:0"});
+        let alias = json!({"path":"/dev/loop1","type":"loop","fstype":"iso9660","label":"FURROS_10","uuid":"live","maj:min":"7:1"});
+        let alias_part = json!({"path":"/dev/loop1p1","type":"part","fstype":"iso9660","label":"FURROS_10","uuid":"live","maj:min":"259:0"});
+        let inventory = json!({"blockdevices":[alias, alias_part, optical]});
+        for args in ["archisosearchuuid=live", "archisolabel=FURROS_10"] {
+            assert_eq!(
+                direct_iso_source(args, &inventory, Some("11:0")),
+                Some("/dev/sr0")
+            );
+            // No fallback to a label match when the kernel identity conflicts.
+            for id in [
+                None,
+                Some(""),
+                Some("7:1"),
+                Some("259:0"),
+                Some("11:1"),
+                Some("0:23"),
+                Some("11:0\n11:1"),
+            ] {
+                assert_eq!(direct_iso_source(args, &inventory, id), None);
+            }
+        }
+        let one = json!({"blockdevices":[optical]});
+        assert_eq!(
+            direct_iso_source("archisosearchuuid=other", &one, Some("11:0")),
+            None
+        );
+        assert_eq!(
+            direct_iso_source("archisosearchuuid=live", &one, Some("11:1")),
+            None
+        );
+        assert_eq!(
+            direct_iso_source(
+                "archisosearchuuid=live img_loop=image.iso",
+                &one,
+                Some("11:0")
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn hybrid_iso_recovers_the_actual_device_and_hides_its_disk() {
+        let disk = json!({"path":"/dev/sdb","type":"disk","fstype":"iso9660","label":"FURROS_10","uuid":"copy","maj:min":"8:16"});
+        let partition = json!({"path":"/dev/sdb1","type":"part","fstype":"iso9660","label":"FURROS_10","uuid":"copy","maj:min":"8:17"});
+        let source_tree = json!({"path":"/dev/sdb","children":[partition]});
+        let copy = json!({"path":"/dev/sdc","type":"disk","fstype":"iso9660","label":"FURROS_10","uuid":"copy","maj:min":"8:32"});
+        let inventory = json!({"blockdevices":[copy,partition,disk]});
+        for (number, path) in [("8:16", "/dev/sdb"), ("8:17", "/dev/sdb1")] {
+            let actual = direct_iso_source("archisosearchuuid=copy", &inventory, Some(number));
+            assert_eq!(actual, Some(path));
+            assert!(live(&source_tree, actual.unwrap()));
+            assert!(!live(
+                &json!({"path":"/dev/sda","fstype":"ext4"}),
+                actual.unwrap()
+            ));
+        }
+        assert_eq!(
+            direct_iso_source("archisosearchuuid=copy", &inventory, None),
+            None
+        );
+        let duplicate = json!({"blockdevices":[disk,disk]});
+        assert_eq!(
+            direct_iso_source("archisosearchuuid=copy", &duplicate, Some("8:16")),
+            None
+        );
     }
 
     #[test]

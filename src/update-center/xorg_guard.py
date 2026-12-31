@@ -8,6 +8,8 @@ import sys
 SERVER = "xorg-server"
 DRIVER = "nvidia-580xx-utils"
 HOOK = "03-furros-xorg.hook"
+INCOMPATIBLE = "is incompatible with"
+UNVERIFIED = "has not been verified with"
 
 
 def query(*args):
@@ -33,17 +35,28 @@ def package(name, installing):
 
 
 def abi(info):
-    match = re.search(r"\bX-ABI-VIDEODRV_VERSION=(\d+)(?:\.\d+)?\b", info)
-    if not match:
-        raise ValueError("Missing Xorg video driver ABI.")
-    return int(match[1])
+    tag = "X-ABI-VIDEODRV_VERSION="
+    values = [word[len(tag):].rstrip(",") for word in info.split() if word.startswith(tag)]
+    if len(values) == 1 and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", values[0]):
+        fields = [int(x) for x in values[0].split(".")]
+        if fields[0] and max(fields) < 2**32:
+            return fields[0]
+    raise ValueError("Missing Xorg video driver ABI.")
+
+
+def policy(version, major):
+    match = re.fullmatch(r"(?:([0-9]+):)?580\.([0-9]+)(?:\.([0-9]+))?-([0-9]+)(?:\.([0-9]+))?", version)
+    if not match or any(int(part or 0) >= 2**32 for part in match.groups()):
+        raise ValueError("Cannot determine NVIDIA 580xx package version.")
+    if major < 28:
+        return None
+    if (int(match[2]), int(match[3] or 0)) <= (196, 11):
+        return INCOMPATIBLE
+    return UNVERIFIED
 
 
 def affected(version, major):
-    match = re.fullmatch(r"(?:\d+:)?580\.(\d+)(?:\.(\d+))?-[\d.]+", version)
-    if not match:
-        raise ValueError("Cannot determine NVIDIA 580xx package version.")
-    return major >= 28 and (int(match[1]), int(match[2] or 0)) <= (196, 11)
+    return policy(version, major) is not None
 
 
 def check(changes):
@@ -56,14 +69,17 @@ def check(changes):
     driver = package(DRIVER, DRIVER in changes)[0]
     server, metadata = package(SERVER, SERVER in changes)
     major = abi(metadata)
-    if not affected(driver, major):
+    reason = policy(driver, major)
+    if not reason:
         return
-    message = (f"Xorg {server} (video ABI {major}) is incompatible with NVIDIA {driver}. "
+    message = (f"Xorg {server} (video ABI {major}) {reason} NVIDIA {driver}. "
                "The X11 login screen may fail. Check furros-drivers --display-report.")
     # An existing mismatch on a Wayland system must not lock out unrelated upgrades.
-    if {DRIVER, SERVER} <= installed and affected(package(DRIVER, False)[0], abi(package(SERVER, False)[1])):
-        print(message, file=sys.stderr)
-        return
+    if {DRIVER, SERVER} <= installed:
+        current = policy(package(DRIVER, False)[0], abi(package(SERVER, False)[1]))
+        if current == INCOMPATIBLE or current == reason:
+            print(message, file=sys.stderr)
+            return
     raise ValueError(message + " Upgrade stopped before replacing packages. Use a compatible driver and Xorg together.")
 
 
@@ -88,11 +104,12 @@ def main(args):
         if {DRIVER, SERVER} <= set(query("-Qq").splitlines()):
             driver = package(DRIVER, False)[0]
             server, info = package(SERVER, False)
-            if affected(driver, abi(info)):
+            reason = policy(driver, abi(info))
+            if reason:
                 hint = "Check furros-drivers --display-report before starting X11."
                 if server == "26.1.0-4" and driver == "580.196.11-1":
                     hint += " To check recovery options run furros-drivers --repair-x11 --check."
-                raise ValueError(f"Xorg {server} is incompatible with NVIDIA {driver}. {hint}")
+                raise ValueError(f"Xorg {server} {reason} NVIDIA {driver}. {hint}")
     elif args == ["--transaction"]:
         check(sys.stdin.read().splitlines())
     elif args == ["--aur"]:

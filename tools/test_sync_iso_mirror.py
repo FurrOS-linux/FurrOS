@@ -60,6 +60,14 @@ class MirrorTests(unittest.TestCase):
         self.release["assets"] = [dict(name=k, state="uploaded", size=len(v), digest=digest(v))
                                   for k, v in self.data.items()]
 
+    def test_stable_mirror_is_independent_of_candidate_checkout(self):
+        self.assertEqual(mirror.TAG, "v1.0-beta.4.7")
+        self.assertTrue(all(name.endswith("-1.0-beta.4.7-x86_64.iso") for name in mirror.IMAGES))
+        for tag in ("v1.0-beta.4.7-rc2", "v1.0-beta.4.7-rc1"):
+            with self.assertRaises(ValueError):
+                mirror.sync(self.root, {**self.release, "tag_name": tag}, direct=True)
+        self.assertFalse(any(self.root.iterdir()))
+
     def test_signed_stable_pair_and_programs(self):
         mirror.sync(self.root, self.release, direct=True)
         self.assertEqual(self.media.call_count, 2)
@@ -109,6 +117,23 @@ class MirrorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mirror.sync(self.root, self.release)
         self.assertEqual(pointer.read_bytes(), b"previous")
+
+    def test_same_size_damage_does_not_replace_the_pointer(self):
+        mirror.sync(self.root, self.release)
+        pointer = self.root / "iso-current.json"
+        index = json.loads(pointer.read_bytes())
+        media = self.root / "iso" / mirror.TAG / index["revision"]
+        pointer.write_bytes(b"previous")
+        for name in (mirror.IMAGES[0], mirror.IMAGES[1] + ".part2"):
+            with self.subTest(name=name):
+                path = media / name
+                original = path.read_bytes()
+                path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+                with self.assertRaises(ValueError):
+                    mirror.sync(self.root, self.release, direct=True)
+                self.assertEqual(pointer.read_bytes(), b"previous")
+                self.assertFalse((self.root / "releases/current.json").exists())
+                path.write_bytes(original)
 
     def test_invalid_program_signature_prevents_switch(self):
         self.program.side_effect = ValueError("Invalid signature")

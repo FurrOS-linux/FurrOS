@@ -1,0 +1,142 @@
+{
+  "hint": {
+    "ru": "После обновления Windows пропал выбор FurrOS? Проверь порядок загрузки UEFI.",
+    "en": "FurrOS missing after a Windows update? Check the UEFI boot order.",
+    "pl": "Po aktualizacji Windows zniknął FurrOS? Sprawdź kolejność rozruchu UEFI.",
+    "es": "¿Falta FurrOS tras actualizar Windows? Comprueba el orden de arranque UEFI.",
+    "de": "FurrOS nach einem Windows-Update verschwunden? Prüfe die UEFI-Bootreihenfolge."
+  },
+  "button": {
+    "ru": "Починить загрузчик FurrBoot",
+    "en": "Repair FurrBoot",
+    "pl": "Napraw FurrBoot",
+    "es": "Reparar FurrBoot",
+    "de": "FurrBoot reparieren"
+  },
+  "check": {
+    "ru": "Мастер запросит права администратора и проверит запись и файл FurrBoot. Если первым загружается Windows Boot Manager, мастер предложит вернуть FurrBoot на первое место. Изменение потребует отдельного подтверждения. Сохрани ключ восстановления BitLocker, если шифрование включено.",
+    "en": "Administrator access is required to check the FurrBoot entry and file. If Windows Boot Manager is first, you can confirm moving FurrBoot ahead of it. Keep your BitLocker recovery key available if encryption is enabled.",
+    "pl": "Do sprawdzenia wpisu i pliku FurrBoot potrzebne są uprawnienia administratora. Jeśli pierwszy jest Windows Boot Manager, możesz osobno potwierdzić przywrócenie FurrBoot na pierwsze miejsce. Przy włączonym szyfrowaniu zachowaj klucz odzyskiwania BitLocker.",
+    "es": "Se necesitan permisos de administrador para comprobar la entrada y el archivo de FurrBoot. Si Windows Boot Manager está primero, podrás confirmar por separado que FurrBoot vuelva a ocupar ese lugar. Si usas cifrado, ten a mano la clave de recuperación de BitLocker.",
+    "de": "Zur Prüfung des Eintrags und der Datei von FurrBoot sind Administratorrechte erforderlich. Falls Windows Boot Manager an erster Stelle steht, kannst du das Vorziehen von FurrBoot separat bestätigen. Halte bei aktiver Verschlüsselung den BitLocker-Wiederherstellungsschlüssel bereit."
+  },
+  "1": {
+    "ru": "Не удалось запустить или завершить проверку FurrBoot с правами администратора.",
+    "en": "The FurrBoot check could not start or finish with administrator access.",
+    "pl": "Nie udało się rozpocząć lub zakończyć sprawdzania FurrBoot z uprawnieniami administratora.",
+    "es": "No se pudo iniciar o completar la comprobación de FurrBoot con permisos de administrador.",
+    "de": "Die FurrBoot-Prüfung mit Administratorrechten konnte nicht gestartet oder abgeschlossen werden."
+  },
+  "0": {
+    "ru": "FurrBoot снова первый в UEFI. Сохрани работу и перезагрузи компьютер. Windows Boot Manager доступен через меню загрузки.",
+    "en": "FurrBoot is first in UEFI again. Save your work and restart. Windows Boot Manager remains available in the boot menu.",
+    "pl": "FurrBoot znów jest pierwszy w UEFI. Zapisz pracę i uruchom komputer ponownie. Windows Boot Manager pozostaje w menu rozruchowym.",
+    "es": "FurrBoot vuelve a ser la primera opción en UEFI. Guarda tu trabajo y reinicia. Windows Boot Manager sigue disponible en el menú de arranque.",
+    "de": "FurrBoot steht in UEFI wieder an erster Stelle. Speichere deine Arbeit und starte den PC neu. Windows Boot Manager bleibt im Startmenü verfügbar."
+  },
+  "11": {
+    "ru": "FurrBoot уже первый. Если система не запускается, проверь её с Live USB.",
+    "en": "FurrBoot is already first. If boot fails, check your installation from a live USB.",
+    "pl": "FurrBoot już jest pierwszy. Jeśli system się nie uruchamia, sprawdź instalację z nośnika Live USB.",
+    "es": "FurrBoot ya está primero. Si el arranque falla, revisa la instalación desde un USB Live.",
+    "de": "FurrBoot steht bereits an erster Stelle. Prüfe bei Startproblemen die Installation per Live-USB."
+  },
+  "12": {
+    "ru": "Системный диск Windows зашифрован. Порядок загрузки оставлен прежним.",
+    "en": "The Windows system drive is encrypted. The boot order was left as it was.",
+    "pl": "Dysk systemowy Windows jest zaszyfrowany. Kolejność rozruchu pozostała bez zmian.",
+    "es": "La unidad del sistema Windows está cifrada. El orden de arranque no ha cambiado.",
+    "de": "Das Windows-Systemlaufwerk ist verschlüsselt. Die Startreihenfolge bleibt unverändert."
+  },
+  "13": {
+    "ru": "Для этого способа нужен режим UEFI с отключённым Secure Boot. Настройки не изменены.",
+    "en": "This method requires UEFI with Secure Boot off. No settings were changed.",
+    "pl": "Ta metoda wymaga UEFI z wyłączonym Secure Boot. Ustawienia pozostały bez zmian.",
+    "es": "Este método necesita UEFI con Secure Boot desactivado. No se han cambiado los ajustes.",
+    "de": "Diese Methode erfordert UEFI mit deaktiviertem Secure Boot. Die Einstellungen bleiben unverändert."
+  },
+  "14": {
+    "ru": "Не удалось подтвердить результат записи. Проверь порядок загрузки в UEFI перед повторной попыткой.",
+    "en": "Could not verify the write. Check UEFI boot order before retrying.",
+    "pl": "Nie udało się potwierdzić zapisu. Sprawdź kolejność rozruchu w UEFI przed kolejną próbą.",
+    "es": "No se pudo confirmar el cambio. Comprueba el orden de arranque en UEFI antes de volver a intentarlo.",
+    "de": "Die Änderung konnte nicht bestätigt werden. Prüfe vor einem erneuten Versuch die Startreihenfolge in UEFI."
+  },
+  "15": {
+    "ru": "В порядке загрузки UEFI нет записи FurrBoot. Для восстановления записи нужен Live USB.",
+    "en": "FurrBoot is missing from the UEFI boot order. Use a live USB to restore the entry.",
+    "pl": "Brak wpisu FurrBoot w kolejności rozruchu UEFI. Przywróć go za pomocą Live USB.",
+    "es": "FurrBoot no aparece en el orden de arranque UEFI. Usa un USB Live para restaurar la entrada.",
+    "de": "FurrBoot fehlt in der UEFI-Startreihenfolge. Stelle den Eintrag mit einem Live-USB-Stick wieder her."
+  },
+  "16": {
+    "ru": "Файл FurrBoot не совпал с проверенной версией. Загрузка не изменена. Проверь установку с Live USB.",
+    "en": "FurrBoot file differs from the verified version. No changes made. Check it from a live USB.",
+    "pl": "Plik FurrBoot różni się od sprawdzonej wersji. Nic nie zmieniono. Sprawdź go z nośnika Live USB.",
+    "es": "El archivo de FurrBoot no coincide con la versión verificada. No se ha modificado el arranque. Compruébalo desde un USB Live.",
+    "de": "Die FurrBoot-Datei weicht von der geprüften Version ab. Es wurde nichts geändert. Prüfe die Datei per Live-USB."
+  },
+  "17": {
+    "ru": "Порядок загрузки изменился. Запусти проверку заново.",
+    "en": "Boot order changed. Run the check again.",
+    "pl": "Kolejność rozruchu się zmieniła. Uruchom sprawdzanie ponownie.",
+    "es": "Ha cambiado el orden de arranque. Vuelve a ejecutar la comprobación.",
+    "de": "Die Startreihenfolge hat sich geändert. Starte die Prüfung erneut."
+  },
+  "18": {
+    "ru": "Windows не смогла прочитать записи загрузки UEFI через BCD.",
+    "en": "Windows could not read the UEFI boot entries through BCD.",
+    "pl": "Windows nie mógł odczytać wpisów rozruchowych UEFI przez BCD.",
+    "es": "Windows no pudo leer las entradas de arranque UEFI mediante BCD.",
+    "de": "Windows konnte die UEFI-Starteinträge nicht über BCD lesen."
+  },
+  "19": {
+    "ru": "Текущий порядок UEFI не подходит для автоматического восстановления. Проверь его в настройках UEFI.",
+    "en": "Automatic repair cannot use the current boot order. Check it in UEFI settings.",
+    "pl": "Obecna kolejność startowa nie pozwala na automatyczną naprawę. Sprawdź ją w ustawieniach UEFI.",
+    "es": "El orden de arranque actual no admite la reparación automática. Revísalo en UEFI.",
+    "de": "Die aktuelle Startreihenfolge lässt keine automatische Reparatur zu. Prüfe sie in UEFI."
+  },
+  "20": {
+    "ru": "Windows не смогла определить EFI-раздел, указанный в записи FurrBoot.",
+    "en": "Windows could not identify the EFI partition referenced by the FurrBoot entry.",
+    "pl": "Windows nie mógł ustalić partycji EFI wskazanej we wpisie FurrBoot.",
+    "es": "Windows no pudo identificar la partición EFI indicada en la entrada de FurrBoot.",
+    "de": "Windows konnte die im FurrBoot-Eintrag angegebene EFI-Partition nicht ermitteln."
+  },
+  "21": {
+    "ru": "В UEFI несколько записей FurrBoot. Проверь, какая из них рабочая, в меню загрузки.",
+    "en": "UEFI has multiple FurrBoot entries. Use the boot menu to check which one works.",
+    "pl": "W UEFI jest kilka wpisów FurrBoot. Sprawdź w menu rozruchowym, który działa.",
+    "es": "Hay varias entradas de FurrBoot en UEFI. Comprueba cuál funciona en el menú de arranque.",
+    "de": "Es gibt mehrere FurrBoot-Einträge in UEFI. Prüfe im Startmenü, welcher funktioniert."
+  },
+  "22": {
+    "ru": "Запись FurrBoot есть, но на указанном EFI-разделе отсутствует файл FurrBoot.",
+    "en": "The FurrBoot entry exists, but its EFI file is missing from the referenced partition.",
+    "pl": "Wpis FurrBoot istnieje, ale na wskazanej partycji brakuje pliku EFI.",
+    "es": "La entrada de FurrBoot existe pero falta su archivo EFI en la partición indicada.",
+    "de": "Der FurrBoot-Eintrag existiert, aber die EFI-Datei fehlt auf der angegebenen Partition."
+  },
+  "23": {
+    "ru": "Запись FurrBoot есть, но Windows не смогла прочитать её EFI-файл.",
+    "en": "The FurrBoot entry exists, but Windows could not read its EFI file.",
+    "pl": "Wpis FurrBoot istnieje, ale Windows nie mógł odczytać jego pliku EFI.",
+    "es": "La entrada de FurrBoot existe pero Windows no pudo leer su archivo EFI.",
+    "de": "Der FurrBoot-Eintrag existiert, aber Windows konnte die EFI-Datei nicht lesen."
+  },
+  "24": {
+    "ru": "Windows не смогла проверить шифрование системного диска. Порядок загрузки оставлен прежним.",
+    "en": "Windows could not check system drive encryption. The boot order was left as it was.",
+    "pl": "Windows nie mógł sprawdzić szyfrowania dysku systemowego. Kolejność rozruchu pozostała bez zmian.",
+    "es": "Windows no pudo comprobar el cifrado de la unidad del sistema. El orden de arranque no ha cambiado.",
+    "de": "Windows konnte die Verschlüsselung des Systemlaufwerks nicht prüfen. Die Startreihenfolge bleibt unverändert."
+  },
+  "confirm": {
+    "ru": "Проверены запись UEFI и файл FurrBoot. Поставить FurrBoot первым вместо Windows Boot Manager?\n\nWindows останется в меню UEFI. Чтобы вернуть прежний порядок, выбери Windows Boot Manager первым в настройках UEFI.",
+    "en": "FurrBoot entry and file verified. Move FurrBoot ahead of Windows Boot Manager?\n\nWindows will remain available. To undo, move Windows Boot Manager to the top in UEFI settings.",
+    "pl": "Wpis UEFI i plik FurrBoot są sprawdzone. Umieścić FurrBoot przed Windows Boot Manager?\n\nWindows pozostanie w menu UEFI. Aby cofnąć zmianę, ustaw Windows Boot Manager jako pierwszy w UEFI.",
+    "es": "Se han verificado la entrada UEFI y el archivo de FurrBoot. ¿Quieres poner FurrBoot antes de Windows Boot Manager?\n\nWindows seguirá en el menú UEFI. Para volver al orden anterior pon Windows Boot Manager primero en UEFI.",
+    "de": "UEFI-Eintrag und FurrBoot-Datei sind geprüft. FurrBoot vor Windows Boot Manager setzen?\n\nWindows bleibt im UEFI-Menü. Um die Änderung rückgängig zu machen, setze Windows Boot Manager in UEFI wieder an die erste Stelle."
+  }
+}

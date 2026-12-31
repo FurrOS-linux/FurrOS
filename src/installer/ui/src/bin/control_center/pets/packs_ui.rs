@@ -44,78 +44,6 @@ fn stamp(dir: &Path) -> Option<Stamp> {
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn catalog() -> Catalog {
-        Catalog {
-            list: vec![("Mint".into(), "@kitten".into())],
-            stamps: vec![Some(vec![])],
-            shipped: false,
-            settings: None,
-        }
-    }
-
-    #[test]
-    fn refresh_reuses_only_complete_previews() {
-        let ctx = egui::Context::default();
-        let texture = ctx.load_texture(
-            "Mint",
-            egui::ColorImage::new([1, 1], egui::Color32::WHITE),
-            egui::TextureOptions::NEAREST,
-        );
-        let id = texture.id();
-        let mut panel = Panel {
-            list: catalog().list,
-            stamps: catalog().stamps,
-            thumbs: vec![Some(texture)],
-            ..Panel::default()
-        };
-        panel.set_catalog(catalog());
-        assert_eq!(panel.thumbs[0].as_ref().unwrap().id(), id);
-        assert!(panel.decoding.is_none());
-        assert!(!panel.waiting[0]);
-        panel.thumbs[0] = None;
-        panel.set_catalog(catalog());
-        assert!(panel.waiting[0]);
-        assert!(panel.decoding.is_some());
-    }
-
-    #[test]
-    fn refresh_drops_stale_receiver_and_preserves_selection() {
-        let (old, rx) = mpsc::sync_channel(2);
-        let mut panel = Panel {
-            decoding: Some(rx),
-            ..Panel::default()
-        };
-        let mut next = catalog();
-        next.list.push(("Two".into(), "@test".into()));
-        next.stamps.push(None);
-        next.settings = Some(serde_json::json!({"pack":"@test","size":300,"speed":7}));
-        panel.set_catalog(next);
-        assert!(old.send((0, None)).is_err());
-        assert_eq!(panel.selected, 1);
-        assert_eq!((panel.size, panel.speed), (240, 10));
-        assert_eq!(panel.waiting, vec![true, true]);
-    }
-
-    #[test]
-    fn scan_never_waits_for_a_slow_directory() {
-        let (tx, rx) = mpsc::sync_channel(1);
-        let mut panel = Panel {
-            scan: Some(rx),
-            ..Panel::default()
-        };
-        let ctx = egui::Context::default();
-        assert!(!panel.catalog_ready(&ctx));
-        assert!(panel.list.is_empty());
-        panel.reload();
-        tx.send(Ok(catalog())).unwrap();
-        assert!(panel.catalog_ready(&ctx));
-        assert_eq!(panel.list.len(), 1);
-    }
-}
-
 pub(super) struct Catalog {
     list: Vec<Entry>,
     stamps: Vec<Option<Stamp>>,
@@ -278,5 +206,77 @@ impl Panel {
             ctx.request_repaint_after(Duration::from_millis(32));
         }
         !self.list.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn catalog() -> Catalog {
+        Catalog {
+            list: vec![("Mint".into(), "@kitten".into())],
+            stamps: vec![Some(vec![])],
+            shipped: false,
+            settings: None,
+        }
+    }
+
+    #[test]
+    fn refresh_reuses_only_complete_previews() {
+        let ctx = egui::Context::default();
+        let texture = ctx.load_texture(
+            "Mint",
+            egui::ColorImage::new([1, 1], egui::Color32::WHITE),
+            egui::TextureOptions::NEAREST,
+        );
+        let id = texture.id();
+        let mut panel = Panel {
+            list: catalog().list,
+            stamps: catalog().stamps,
+            thumbs: vec![Some(texture)],
+            ..Panel::default()
+        };
+        panel.set_catalog(catalog());
+        assert_eq!(panel.thumbs[0].as_ref().unwrap().id(), id);
+        assert!(panel.decoding.is_none());
+        assert!(!panel.waiting[0]);
+        panel.thumbs[0] = None;
+        panel.set_catalog(catalog());
+        assert!(panel.waiting[0]);
+        assert!(panel.decoding.is_some());
+    }
+
+    #[test]
+    fn refresh_drops_stale_receiver_and_preserves_selection() {
+        let (old, rx) = mpsc::sync_channel(2);
+        let mut panel = Panel {
+            decoding: Some(rx),
+            ..Panel::default()
+        };
+        let mut next = catalog();
+        next.list.push(("Two".into(), "@test".into()));
+        next.stamps.push(None);
+        next.settings = Some(serde_json::json!({"pack":"@test","size":300,"speed":7}));
+        panel.set_catalog(next);
+        assert!(old.send((0, None)).is_err());
+        assert_eq!(panel.selected, 1);
+        assert_eq!((panel.size, panel.speed), (240, 10));
+        assert_eq!(panel.waiting, vec![true, true]);
+    }
+
+    #[test]
+    fn scan_never_waits_for_a_slow_directory() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut panel = Panel {
+            scan: Some(rx),
+            ..Panel::default()
+        };
+        let ctx = egui::Context::default();
+        assert!(!panel.catalog_ready(&ctx));
+        assert!(panel.list.is_empty());
+        panel.reload();
+        tx.send(Ok(catalog())).unwrap();
+        assert!(panel.catalog_ready(&ctx));
+        assert_eq!(panel.list.len(), 1);
     }
 }

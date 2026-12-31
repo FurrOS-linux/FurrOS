@@ -245,6 +245,10 @@ impl Snapshot {
             &[&["--dbpath", path][..], args, names].concat(),
         )
     }
+    pub fn checked_plan(&self, names: &[&str]) -> Result<String> {
+        let raw = self.pacman(&crate::package_plan::ARGS, names)?;
+        crate::package_plan::checked(&raw)
+    }
     fn manifest(&self, cache: &str, fmt: &str, names: &[&str]) -> Result<Value> {
         Ok(json!(self.pacman(
             &[

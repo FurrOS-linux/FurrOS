@@ -97,7 +97,11 @@ def virt():
 
 def _apt_has(pkg):
     try:
-        out = subprocess.run(["apt-cache", "policy", pkg], capture_output=True, text=True, check=False).stdout
+        query = subprocess.run(["apt-cache", "policy", pkg], env={**os.environ, "LC_ALL": "C"},
+                               capture_output=True, text=True, check=False)
+        if query.returncode:
+            return False
+        out = query.stdout
         m = re.search(r"Candidate:\s*(\S+)", out)
         return bool(m and m.group(1) != "(none)")
     except FileNotFoundError:
@@ -113,7 +117,7 @@ def _pick_nvidia_pkg(fam):
     for c in candidates:
         if _apt_has(c):
             return c
-    return candidates[0]
+    return None
 
 
 def plan(cards=None, multilib=False, laptop=None, vm=None):
@@ -132,16 +136,15 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
         chosen_fam = "nouveau" if "nouveau" in fams else ("legacy" if "legacy" in fams else "open")
         res["nvidia"] = chosen_fam
         names = ", ".join(c["name"] for c in nv_cards)
-        if chosen_fam == "open":
-            drv = _pick_nvidia_pkg("open")
-            pk += [drv, "nvidia-settings"]
-            res["early_kms"] = ["nvidia", "nvidia_modeset", "nvidia_uvm", "nvidia_drm"]
-            res["notes"].append(("ok", "{0}: драйвер NVIDIA (открытые модули)", [names]))
-        elif chosen_fam == "legacy":
-            drv = _pick_nvidia_pkg("legacy")
-            pk += [drv, "nvidia-settings"]
-            res["early_kms"] = ["nvidia", "nvidia_modeset", "nvidia_uvm", "nvidia_drm"]
-            res["notes"].append(("ok", "{0}: фирменный драйвер NVIDIA из репозитория Ubuntu", [names]))
+        if chosen_fam in ("open", "legacy"):
+            drv = _pick_nvidia_pkg(chosen_fam)
+            if drv:
+                pk += [drv, "nvidia-settings"]
+                res["early_kms"] = ["nvidia", "nvidia_modeset", "nvidia_uvm", "nvidia_drm"]
+                res["notes"].append(("ok", "{0}: {1}", [names, drv]))
+            else:
+                res["notes"].append(("warn", "{0}: нет доступного пакета NVIDIA. Проверь ubuntu-drivers devices.", [names]))
+                res["missing_driver"] = True
         else:
             pk.append("xserver-xorg-video-nouveau")
             res["notes"].append(("warn", "{0}: старая карта NVIDIA (Kepler/Fermi) — используется свободный драйвер nouveau", [names]))
@@ -151,7 +154,7 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
             continue
         elif c["vendor"] == AMD:
             pk += ["mesa-va-drivers"]
-            res["notes"].append(("ok", "{0}: драйвер AMD (amdgpu)", [c["name"]]))
+            res["notes"].append(("ok", "{0}: драйвер AMD зависит от поколения карты.", [c["name"]]))
         elif c["vendor"] == INTEL:
             pk += ["intel-media-va-driver"]
             if _apt_has("i965-va-driver"):
@@ -160,7 +163,7 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
         else:
             res["notes"].append(("ok", "{0}: стандартный драйвер", [c["name"]]))
 
-    if res["nvidia"] in ("open", "legacy") and laptop and vendors & {AMD, INTEL}:
+    if res["early_kms"] and laptop and vendors & {AMD, INTEL}:
         pk.append("nvidia-prime")
         res["notes"].append(("ok", "Две видеокарты: игры можно запускать на NVIDIA через prime-select / offload", []))
 
@@ -229,13 +232,30 @@ NVIDIA_SLEEP_FIX = (
 )
 
 
+def rebuild_initramfs(prefix):
+    result = subprocess.run([*prefix, "update-initramfs", "-u", "-k", "all"], check=False)
+    if result.returncode:
+        print("Ошибка сборки initramfs. Исправь её до перезагрузки. / Fix initramfs before rebooting.",
+              file=sys.stderr)
+        return result.returncode
+    print("✓ Готово. Перезагрузи компьютер / Done, please reboot")
+    return 0
+
+
 def main(argv):
+    env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
+    if "--install" in argv:
+        update = subprocess.run(["apt-get", "update", "--error-on=any"], env=env, check=False)
+        if update.returncode:
+            return update.returncode
     p = for_kernels(plan(multilib=multilib_enabled()), installed_kernels())
     print("🐾 FurrOS (Ubuntu LTS): видеокарты / graphics cards\n")
     for level, text, args in p["notes"]:
         print(("  ✓ " if level == "ok" else "  ! ") + text.format(*args))
     missing = [x for x in p["packages"] if not _installed(x)]
     print("\nНужные пакеты / packages:", " ".join(p["packages"]))
+    if p.get("missing_driver"):
+        return 1
     if not missing:
         print("✓ Всё уже установлено / everything is installed")
     else:
@@ -245,8 +265,6 @@ def main(argv):
             print("\nПоставить: sudo furros-drivers --install")
         return 0
     if missing:
-        env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
-        subprocess.run(["apt-get", "update"], env=env, check=False)
         r = subprocess.run(["apt-get", "install", "-y", *missing], env=env)
         if r.returncode:
             return r.returncode
@@ -256,9 +274,7 @@ def main(argv):
             f.write_text(text)
     if p["early_kms"]:
         subprocess.run(["sh", "-c", NVIDIA_SLEEP_FIX], check=False)
-    subprocess.run(["update-initramfs", "-u"], check=False)
-    print("✓ Готово. Перезагрузи компьютер / Done, please reboot")
-    return 0
+    return rebuild_initramfs([])
 
 
 def legacy_nvidia(_argv):
@@ -271,19 +287,24 @@ def legacy_nvidia(_argv):
         print("! Эта видеокарта NVIDIA слишком старая (Kepler/Fermi) для драйверов 535+/580+.")
         print("  Оставляю свободный драйвер nouveau, чтобы экран не погас после перезагрузки.")
         return 1
+    if not any(nvidia_family(c["device"]) == "legacy" for c in nv):
+        print("Для этой карты проверь рекомендации ubuntu-drivers devices.", file=sys.stderr)
+        return 1
+    prefix = ["sudo"] if os.geteuid() != 0 else []
+    update = subprocess.run([*prefix, "apt-get", "update", "--error-on=any"], check=False)
+    if update.returncode:
+        return update.returncode
     drv = _pick_nvidia_pkg("legacy")
+    if not drv:
+        print("Нет подходящего пакета NVIDIA. Проверь ubuntu-drivers devices.", file=sys.stderr)
+        return 1
     hdrs = [k.replace("linux-", "linux-headers-", 1) for k in installed_kernels()]
-    cmd = ["apt-get", "install", "-y", *hdrs, drv, "nvidia-settings"]
-    if os.geteuid() != 0:
-        cmd = ["sudo", *cmd]
-    subprocess.run(["sudo", "apt-get", "update"] if os.geteuid() != 0 else ["apt-get", "update"], check=False)
+    cmd = [*prefix, "apt-get", "install", "-y", *hdrs, drv, "nvidia-settings"]
     r = subprocess.run(cmd).returncode
     if r:
         return r
-    fix_cmd = ["sh", "-c", f"{NVIDIA_SLEEP_FIX} && update-initramfs -u"]
-    subprocess.run(["sudo", *fix_cmd] if os.geteuid() != 0 else fix_cmd, check=False)
-    print("✓ Готово. Перезагрузи компьютер / Done, please reboot")
-    return 0
+    subprocess.run([*prefix, "sh", "-c", NVIDIA_SLEEP_FIX], check=False)
+    return rebuild_initramfs(prefix)
 
 
 if __name__ == "__main__":

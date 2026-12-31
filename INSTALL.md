@@ -65,13 +65,22 @@ if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
 
 ## 4. Загрузись с флешки
 
-Вставь флешку, включи компьютер и сразу нажимай клавишу загрузочного меню — обычно **F12**, **F11**, **F8** или **Esc** (зависит от производителя). Выбери флешку. Если экран остался чёрным — перезагрузись и выбери в меню пункт **«безопасная графика»** (safe graphics). Если флешка не появилась в списке — проверь, что Secure Boot выключен, и попробуй другой USB-порт.
+Вставь флешку и сразу после включения нажимай клавишу загрузочного меню. Обычно это **F12**, **F11**, **F8** или **Esc**. Выбери флешку. Если её нет в списке, попробуй другой USB-порт и проверь параметры загрузки в прошивке.
+
+Начни с первого пункта. Если мастер не открылся и установка ещё не началась, перезагрузись и выбери другой вариант. Названия зависят от образа.
+
+- **Software graphics (KMS)** оставляет драйвер экрана и переносит отрисовку на процессор.
+- **Safe graphics** отключает настройку видеорежима драйвером. На старых ПК с BIOS вариант **800×600** запрашивает изображение у прошивки. Если такой режим недоступен, попробуй KMS или текстовую консоль.
+- **Recovery console** открывает консоль без графики. Выполни `furros-live-report`. Перед отправкой отчёта в поддержку проверь его содержимое.
+- **LTS kernel** меняет ядро только для текущего запуска Live. Ядро установленной системы выберешь в мастере.
+
+> **На компьютере с UEFI 32 бит остановись до разметки.** Выпущенные образы 4.7 загружают Live даже на части таких устройств, но устанавливают 64-битный загрузчик. В Live проверь `cat /sys/firmware/efi/fw_platform_size`. Если видишь `32`, продолжай только с образом, где проверка явно указывает GRUB IA32. Для обычного BIOS этого файла нет.
 
 ## 5. Установи
 
 На рабочем столе живой системы открой **«Установить FurrOS»**. Лапа проведёт по шагам и подскажет, если навести мышку на любой пункт:
 
-1. **Привет** — язык установщика (русский, English, polski, español) и язык самой системы (любой из 51).
+1. **Привет** — язык установщика (русский, English, polski, español, Deutsch) и язык самой системы (любой из 51).
 2. **Условия** — прочитай и прими.
 3. **Проверка готовности** — интернет, режим загрузки, память, диск. Красный пункт останавливает установку, жёлтый только предупреждает. Нет интернета — подключись через значок сети в углу экрана.
 4. **Регион** — часовой пояс и раскладки клавиатуры.
@@ -85,7 +94,9 @@ if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
 
 Если нет подключения к сети, запусти образ Offline и на шаге «Рабочий стол» выбери **«Установить без интернета (Xfce)»**. Можно выбрать любое из четырёх ядер. Дополнительные приложения и драйверы можно установить после первого входа.
 
-При онлайн-установке сначала скачиваются и проверяются базовые пакеты, затем начинается разметка диска. Когда Лапа скажет «Готово!», вытащи флешку и перезагрузись.
+При онлайн-установке мастер сначала пробует скачать и проверить базовые пакеты в Live. Если для них мало места, мастер предложит скачать их на целевой диск **после разметки**. При ненадёжной связи откажись до записи и загрузи Offline. После согласия оставь компьютер подключённым к питанию и сети. При обрыве связи восстанови её и повтори загрузку в том же окне. После перезагрузки продолжение с этого места не гарантируется.
+
+Дождись сообщения об успешном завершении и перезагрузи компьютер. Извлеки флешку перед следующей загрузкой.
 
 ## 6. После установки
 
@@ -97,7 +108,9 @@ if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
 
 ## Если что-то пошло не так
 
-- **Чёрный экран после установки** — в меню загрузки выбери «Безопасная графика», войди и выполни `sudo furros-drivers --install`.
+- **Приложения из Discover** — уточни источник приложения. Для Flatpak открой «Диагностика» → «Проверить приложения Flatpak» в Control Center или выполни `furros-report --apps` без sudo. Если видишь `temporary`, сохрани важные файлы на постоянном носителе и повтори проверку после обычной загрузки FurrOS. Старый снимок может содержать другой набор системных приложений и сред запуска.
+- **Проверка загрузки в 4.7 RC2** — выполни `furros-report --boot` в Live и ещё раз после установки. Сравни ядро и драйверы. `driver=unbound` означает, что к устройству сейчас не привязан драйвер. `wifi no-interface` означает, что система не видит интерфейс Wi-Fi. До разметки диска проверь кабель или USB-модем, если для установки нужен интернет. Команда работает без sudo и показывает результат только в терминале.
+- **Чёрный экран после установки** — попробуй «Безопасную графику» в меню установленной системы или переключись в консоль клавишами **Ctrl+Alt+F3**. Войди под своей учётной записью и выполни `furros-drivers --display-report`. Если в отчёте указана несовместимость Xorg и NVIDIA, на FurrOS Arch проверь доступные варианты командой `furros-drivers --repair-x11 --check`. Сохрани результат перед изменением пакетов.
 - **Windows просит ключ BitLocker**, когда выбираешь её в меню FurrOS — введи ключ или запускай Windows через загрузочное меню компьютера (F8, F11 или F12).
 - **Нет нужного пункта в меню загрузки / не грузится** — заходи в [Discord](https://discord.gg/ZA3GuBYKwG): там отвечают Лапа и команда.
 
@@ -168,13 +181,22 @@ Any of these works: **Rufus** (pick **DD** mode when asked), **Ventoy** or **bal
 
 ## 4. Boot from the USB stick
 
-Plug in the stick, turn the computer on and keep pressing the boot menu key — usually **F12**, **F11**, **F8** or **Esc** (depends on the maker). Pick the stick. If the screen stays black, reboot and pick the **safe graphics** entry in the menu. If the stick isn't in the list, check that Secure Boot is off and try another USB port.
+Plug in the stick and press the boot menu key when you switch the computer on. Usually this is **F12**, **F11**, **F8** or **Esc**. Select the stick. If it is missing, try another USB port and check the firmware boot settings.
+
+Try the first entry. If the wizard fails to appear and installation has not started, restart and try another entry. Available options depend on the image.
+
+- **Software graphics (KMS)** keeps the display driver and renders on the CPU.
+- **Safe graphics** disables kernel mode setting. On older BIOS machines, the **800×600** entry requests a display mode from the firmware. If the mode is unavailable, try KMS or the text console.
+- **Recovery console** opens a text console without a desktop. Run `furros-live-report` and review the output before sharing it with support.
+- **LTS kernel** changes the kernel for this Live session only. Choose the installed system's kernel in the wizard.
+
+> **Stop before partitioning on 32-bit UEFI.** The published 4.7 images can boot Live on some of these devices but install a 64-bit loader. Run `cat /sys/firmware/efi/fw_platform_size` in Live. If it prints `32`, only continue with an image whose readiness check explicitly lists GRUB IA32. On a legacy BIOS machine there is no such file.
 
 ## 5. Install
 
 On the live desktop open **«Install FurrOS»**. Lapa guides you through each step and explains any item you hover with the mouse:
 
-1. **Welcome** — the installer language (Русский, English, polski, español) and the system language (any of 51).
+1. **Welcome** — the installer language (Русский, English, polski, español, Deutsch) and the system language (any of 51).
 2. **Terms** — read and accept.
 3. **Readiness check** — internet, boot mode, memory, disk. A red item stops the install, a yellow one only warns. No internet? Connect with the network icon in the screen corner.
 4. **Region** — time zone and keyboard layouts.
@@ -188,7 +210,9 @@ On the live desktop open **«Install FurrOS»**. Lapa guides you through each st
 
 If you have no internet connection, boot the Offline image and select **Install without internet (Xfce)** on the Desktop page. All four kernels are available. You can add optional apps and vendor drivers after first boot.
 
-Online installation downloads and verifies the base packages before partitioning. When Lapa says «Done!», remove the stick and reboot.
+During online installation the wizard first tries to download and verify the base packages in Live. If space is tight it may ask to download them to the destination **after partitioning**. With an unreliable connection, decline before the write and boot Offline. If you accept, keep power and network connected. If the connection drops, reconnect and retry in the same window. You may lose the ability to resume if you reboot.
+
+Wait for the success message, restart and remove the stick before the next boot.
 
 ## 6. After installing
 
@@ -200,6 +224,8 @@ Online installation downloads and verifies the base packages before partitioning
 
 ## If something goes wrong
 
-- **Black screen after installing** — pick «Safe graphics» in the boot menu, log in and run `sudo furros-drivers --install`.
+- **Apps from Discover** — check the app source. For Flatpak, open Diagnostics → Check Flatpak apps in Control Center or run `furros-report --apps` without sudo. If the report says `temporary`, save your files to persistent storage and repeat the check after a normal FurrOS boot. An older snapshot can contain a different selection of system apps and runtimes.
+- **Boot check in 4.7 RC2** — run `furros-report --boot` in the live session and again after installation. Compare the kernel and drivers. `driver=unbound` means the device has no driver bound to it. `wifi no-interface` means no Wi-Fi interface was detected. If the install needs internet access, test a wired connection or USB tethering before partitioning. The command runs without sudo and prints only to the terminal.
+- **Black screen after installing** — try Safe graphics in the installed system's boot menu or press **Ctrl+Alt+F3** for a text console. Log in and run `furros-drivers --display-report`. If it reports an Xorg and NVIDIA mismatch on FurrOS Arch, run `furros-drivers --repair-x11 --check` to see the available options. Save the output before changing packages.
 - **Windows asks for the BitLocker key** when you pick it in the FurrOS menu — enter the key, or start Windows from the computer's boot menu (F8, F11 or F12).
 - **A boot menu entry is missing / it won't boot** — join our [Discord](https://discord.gg/ZA3GuBYKwG): Lapa and the team answer there.

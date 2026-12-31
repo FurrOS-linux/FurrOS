@@ -1,0 +1,909 @@
+{
+  "title": "Выбери язык · Choose language · Wybierz język · Elige idioma · Sprache wählen",
+  "languages": [
+    [
+      "ru",
+      "Русский"
+    ],
+    [
+      "en",
+      "English"
+    ],
+    [
+      "pl",
+      "Polski"
+    ],
+    [
+      "es",
+      "Español"
+    ],
+    [
+      "de",
+      "Deutsch"
+    ]
+  ],
+  "strings": {
+    "demo_build": {
+      "ru": "Демо {0} · Скачивание и запись имитируются",
+      "en": "Demo {0} · Downloads and writes are simulated",
+      "pl": "Demo {0} · Pobieranie i zapis są symulowane",
+      "es": "Demo {0} · Descarga y escritura simuladas",
+      "de": "Demo {0} · Download und Schreiben werden simuliert"
+    },
+    "check_updates": {
+      "ru": "Проверить обновления загрузчика",
+      "en": "Check for downloader updates",
+      "pl": "Sprawdź aktualizacje programu do pobierania",
+      "es": "Buscar actualizaciones del descargador",
+      "de": "Nach Updates für den Downloader suchen"
+    },
+    "update_failed": {
+      "ru": "Обновить загрузчик не удалось.",
+      "en": "The downloader update failed.",
+      "pl": "Nie udało się zaktualizować programu.",
+      "es": "No se pudo actualizar el descargador.",
+      "de": "Der Downloader konnte nicht aktualisiert werden."
+    },
+    "current": {
+      "ru": "Новых выпусков загрузчика нет.",
+      "en": "There is no newer downloader release.",
+      "pl": "Brak nowszych wersji programu.",
+      "es": "No hay versiones nuevas del descargador.",
+      "de": "Es gibt keine neuere Version des Downloaders."
+    },
+    "update_ask": {
+      "ru": "Скачать и запустить версию {0}? Предыдущая версия останется в той же папке.",
+      "en": "Download and launch version {0}? The previous version will remain in the same folder.",
+      "pl": "Pobrać i uruchomić wersję {0}? Poprzednia wersja pozostanie w tym samym folderze.",
+      "es": "¿Descargar y ejecutar la versión {0}? La versión anterior se conservará en la misma carpeta.",
+      "de": "Version {0} herunterladen und starten? Die bisherige Version bleibt im selben Ordner erhalten."
+    },
+    "updating": {
+      "ru": "Проверяю обновление…",
+      "en": "Checking the update…",
+      "pl": "Sprawdzam aktualizację…",
+      "es": "Comprobando la actualización…",
+      "de": "Update wird geprüft …"
+    },
+    "yes": {
+      "ru": "Да",
+      "en": "Yes",
+      "pl": "Tak",
+      "es": "Sí",
+      "de": "Ja"
+    },
+    "no": {
+      "ru": "Нет",
+      "en": "No",
+      "pl": "Nie",
+      "es": "No",
+      "de": "Nein"
+    },
+    "cancel": {
+      "ru": "Отмена",
+      "en": "Cancel",
+      "pl": "Anuluj",
+      "es": "Cancelar",
+      "de": "Abbrechen"
+    },
+    "skip": {
+      "ru": "Пропустить ›",
+      "en": "Skip ›",
+      "pl": "Pomiń ›",
+      "es": "Saltar ›",
+      "de": "Überspringen ›"
+    },
+    "continue": {
+      "ru": "нажми, чтобы продолжить",
+      "en": "click to continue",
+      "pl": "kliknij, aby kontynuować",
+      "es": "haz clic para continuar",
+      "de": "zum Fortfahren klicken"
+    },
+    "base": {
+      "ru": "Выбери основу FurrOS",
+      "en": "Choose your FurrOS base",
+      "pl": "Wybierz bazę FurrOS",
+      "es": "Elige la base de FurrOS",
+      "de": "Wähle die Basis für FurrOS"
+    },
+    "channel": {
+      "ru": "Канал выпуска",
+      "en": "Release channel",
+      "pl": "Kanał wydań",
+      "es": "Canal de versiones",
+      "de": "Veröffentlichungskanal"
+    },
+    "stable": {
+      "ru": "Стабильный · {0}",
+      "en": "Stable · {0}",
+      "pl": "Stabilny · {0}",
+      "es": "Estable · {0}",
+      "de": "Stabil · {0}"
+    },
+    "preview": {
+      "ru": "Предрелизный · {0}",
+      "en": "Preview · {0}",
+      "pl": "Testowy · {0}",
+      "es": "Preliminar · {0}",
+      "de": "Vorschau · {0}"
+    },
+    "retry": {
+      "ru": "Попробовать снова",
+      "en": "Try again",
+      "pl": "Spróbuj ponownie",
+      "es": "Intentar de nuevo",
+      "de": "Erneut versuchen"
+    },
+    "ubuntu_hint": {
+      "ru": "Проще для новичков. Стабильная база и долгий срок поддержки.",
+      "en": "Beginner-friendly, with long-term support.",
+      "pl": "Dla początkujących, z długim okresem wsparcia.",
+      "es": "Fácil de usar y con soporte a largo plazo.",
+      "de": "Für Einsteiger geeignet, mit Langzeitunterstützung."
+    },
+    "arch_hint": {
+      "ru": "Свежие пакеты и больше контроля для тех, кто любит настраивать систему.",
+      "en": "Latest packages and more control for hands-on users.",
+      "pl": "Najnowsze pakiety i większa kontrola dla zaawansowanych.",
+      "es": "Paquetes recientes y más control para usuarios avanzados.",
+      "de": "Aktuelle Pakete und mehr Kontrolle für erfahrene Nutzer."
+    },
+    "finding": {
+      "ru": "Ищу свежую сборку…",
+      "en": "Looking for the latest build…",
+      "pl": "Szukam najnowszej wersji…",
+      "es": "Buscando la última versión…",
+      "de": "Suche nach dem neuesten Build…"
+    },
+    "offline": {
+      "ru": "Offline · Установить без интернета",
+      "en": "Offline · Install without internet",
+      "pl": "Offline · Instalacja bez internetu",
+      "es": "Offline · Instalar sin internet",
+      "de": "Offline · Installation ohne Internet"
+    },
+    "offline_tooltip": {
+      "ru": "Офлайн-образ включает Xfce и Firefox. Обычный образ скачивает пакеты при установке.",
+      "en": "The offline image includes Xfce and Firefox. The standard image downloads packages during installation.",
+      "pl": "Obraz offline zawiera Xfce i Firefoksa. Standardowy obraz pobiera pakiety podczas instalacji.",
+      "es": "La imagen sin conexión incluye Xfce y Firefox. La imagen estándar descarga los paquetes durante la instalación.",
+      "de": "Das Offline-Abbild enthält Xfce und Firefox. Das Standard-Abbild lädt die Pakete während der Installation."
+    },
+    "where": {
+      "ru": "Куда сохранить ISO",
+      "en": "Where to save the ISO",
+      "pl": "Gdzie zapisać ISO",
+      "es": "Dónde guardar la ISO",
+      "de": "Wo soll die ISO gespeichert werden"
+    },
+    "browse": {
+      "ru": "Выбрать…",
+      "en": "Browse…",
+      "pl": "Wybierz…",
+      "es": "Elegir…",
+      "de": "Durchsuchen…"
+    },
+    "verify_kit": {
+      "ru": "Проверить ISO",
+      "en": "Verify ISO",
+      "pl": "Sprawdź ISO",
+      "es": "Verificar ISO",
+      "de": "ISO prüfen"
+    },
+    "local_folder": {
+      "ru": "Папка с образом ISO",
+      "en": "ISO folder",
+      "pl": "Folder z obrazem ISO",
+      "es": "Carpeta de la ISO",
+      "de": "ISO-Ordner"
+    },
+    "local_hint": {
+      "ru": "Перед записью сверю SHA-256 образа из комплекта.",
+      "en": "I’ll check the bundled ISO’s SHA-256 before writing.",
+      "pl": "Przed zapisem sprawdzę sumę SHA-256 obrazu z zestawu.",
+      "es": "Comprobaré el SHA-256 de la ISO incluida antes de grabarla.",
+      "de": "Vor dem Schreiben prüfe ich die SHA-256-Summe der mitgelieferten ISO."
+    },
+    "existing": {
+      "ru": "Выбрать скачанный ISO…",
+      "en": "Use an existing ISO…",
+      "pl": "Użyj własnego ISO…",
+      "es": "Usar una ISO existente…",
+      "de": "Vorhandene ISO-Datei verwenden…"
+    },
+    "update": {
+      "ru": "Проверить обновления загрузчика",
+      "en": "Check for downloader updates",
+      "pl": "Sprawdź aktualizacje programu",
+      "es": "Buscar actualizaciones del asistente",
+      "de": "Nach Updates für den Downloader suchen"
+    },
+    "update_fail": {
+      "ru": "Обновление загрузчика не удалось.",
+      "en": "The downloader update failed.",
+      "pl": "Aktualizacja programu nie powiodła się.",
+      "es": "No se pudo actualizar el asistente.",
+      "de": "Das Update des Downloaders ist fehlgeschlagen."
+    },
+    "no_update": {
+      "ru": "Новых выпусков загрузчика нет.",
+      "en": "There is no newer downloader release.",
+      "pl": "Masz najnowszą wersję programu.",
+      "es": "Ya tienes la última versión del asistente.",
+      "de": "Der Downloader ist auf dem neuesten Stand."
+    },
+    "checking_release": {
+      "ru": "Проверяю доступность выпуска…",
+      "en": "Checking release availability…",
+      "pl": "Sprawdzanie dostępności wydania…",
+      "es": "Comprobando la disponibilidad de la versión…",
+      "de": "Verfügbarkeit der Version wird geprüft…"
+    },
+    "lapa": {
+      "ru": "Лапа",
+      "en": "Lapa",
+      "pl": "Łapa",
+      "es": "Lapa",
+      "de": "Lapa"
+    },
+    "found": {
+      "ru": "Сборка нашлась! Выбери папку и жми кнопку.",
+      "en": "Found the build! Pick a folder and press the button.",
+      "pl": "Znalazłam wersję! Wybierz folder i naciśnij przycisk.",
+      "es": "¡Encontré la versión! Elige una carpeta y pulsa el botón.",
+      "de": "Build gefunden! Wähle einen Ordner und klicke auf die Schaltfläche."
+    },
+    "offline_only": {
+      "ru": "Offline · Xfce и Firefox уже в образе. Интернет при установке не нужен.",
+      "en": "Offline · Xfce and Firefox are included. No internet required for installation.",
+      "pl": "Offline · Obraz zawiera Xfce i Firefox. Internet nie jest wymagany.",
+      "es": "Offline · Incluye Xfce y Firefox. No se requiere internet.",
+      "de": "Offline · Xfce und Firefox sind enthalten. Für die Installation ist kein Internet nötig."
+    },
+    "space_lite": {
+      "ru": "Мало места на флешке? Сними галочку, чтобы скачать Lite без пакетов.",
+      "en": "Short on USB space? Uncheck for Lite. Packages download during installation.",
+      "pl": "Za mały pendrive? Odznacz, by pobrać Lite. Pakiety pobiorą się podczas instalacji.",
+      "es": "¿Falta espacio en el USB? Desmarca para Lite. Los paquetes se descargarán al instalar.",
+      "de": "Zu wenig Platz auf dem USB-Stick? Abwählen für Lite. Die Pakete werden bei der Installation geladen."
+    },
+    "lite": {
+      "ru": "Lite · Для загрузки пакетов при установке понадобится интернет.",
+      "en": "Lite · Internet required to download packages during installation.",
+      "pl": "Lite · Instalacja wymaga internetu do pobrania pakietów.",
+      "es": "Lite · Necesitas internet para descargar paquetes al instalar.",
+      "de": "Lite · Internet nötig, um Pakete bei der Installation herunterzuladen."
+    },
+    "download": {
+      "ru": "Скачать FurrOS",
+      "en": "Download FurrOS",
+      "pl": "Pobierz FurrOS",
+      "es": "Descargar FurrOS",
+      "de": "FurrOS herunterladen"
+    },
+    "search_saved": {
+      "ru": "Ищу сохранённую загрузку и сверяю SHA-256…",
+      "en": "Looking for saved downloads and checking SHA-256…",
+      "pl": "Szukam zapisanych plików i sprawdzam SHA-256…",
+      "es": "Buscando descargas guardadas y comprobando SHA-256…",
+      "de": "Suche nach gespeicherten Downloads und prüfe SHA-256…"
+    },
+    "reuse_found": {
+      "ru": "Найден готовый ISO. SHA-256 совпадает.",
+      "en": "Found the ISO. Its SHA-256 matches.",
+      "pl": "Znaleziono ISO. Suma SHA-256 jest zgodna.",
+      "es": "Se encontró la ISO. Su SHA-256 coincide.",
+      "de": "ISO gefunden. Ihre SHA-256-Prüfsumme stimmt."
+    },
+    "reuse": {
+      "ru": "Использовать скачанный ISO",
+      "en": "Use the downloaded ISO",
+      "pl": "Użyj pobranej ISO",
+      "es": "Usar la ISO descargada",
+      "de": "Heruntergeladene ISO verwenden"
+    },
+    "parts": {
+      "ru": "Части проверены по SHA-256: {0}",
+      "en": "Parts verified by SHA-256: {0}",
+      "pl": "Części sprawdzone przez SHA-256: {0}",
+      "es": "Partes verificadas mediante SHA-256: {0}",
+      "de": "Per SHA-256 geprüfte Teile: {0}"
+    },
+    "saved": {
+      "ru": "Сохранено для докачки: {0}",
+      "en": "Saved for resuming: {0}",
+      "pl": "Zapisano do wznowienia: {0}",
+      "es": "Guardado para reanudar: {0}",
+      "de": "Zum Fortsetzen gespeichert: {0}"
+    },
+    "resume": {
+      "ru": "Продолжить загрузку",
+      "en": "Resume download",
+      "pl": "Wznów pobieranie",
+      "es": "Reanudar descarga",
+      "de": "Download fortsetzen"
+    },
+    "folder": {
+      "ru": "Папка для ISO",
+      "en": "Folder for the ISO",
+      "pl": "Folder na ISO",
+      "es": "Carpeta para la ISO",
+      "de": "Ordner für die ISO"
+    },
+    "choose_iso": {
+      "ru": "Выбери ISO FurrOS",
+      "en": "Choose a FurrOS ISO",
+      "pl": "Wybierz obraz ISO FurrOS",
+      "es": "Elige una ISO de FurrOS",
+      "de": "FurrOS-ISO auswählen"
+    },
+    "pause": {
+      "ru": "Пауза",
+      "en": "Pause",
+      "pl": "Pauza",
+      "es": "Pausa",
+      "de": "Pause"
+    },
+    "downloading": {
+      "ru": "Скачиваю FurrOS",
+      "en": "Downloading FurrOS",
+      "pl": "Pobieram FurrOS",
+      "es": "Descargando FurrOS",
+      "de": "FurrOS wird heruntergeladen"
+    },
+    "connecting": {
+      "ru": "Подключаюсь…",
+      "en": "Connecting…",
+      "pl": "Łączę się…",
+      "es": "Conectando…",
+      "de": "Verbinde…"
+    },
+    "pixie": {
+      "ru": "Пикси",
+      "en": "Pixie",
+      "pl": "Pixie",
+      "es": "Pixie",
+      "de": "Pixie"
+    },
+    "joining": {
+      "ru": "Данёк склеивает части в один ISO",
+      "en": "Danyok is gluing the parts into one ISO",
+      "pl": "Danek skleja części w jedno ISO",
+      "es": "Danyok está pegando las partes en una ISO",
+      "de": "Danyok klebt die Teile zu einer ISO zusammen"
+    },
+    "danyok": {
+      "ru": "Данёк",
+      "en": "Danyok",
+      "pl": "Danek",
+      "es": "Danyok",
+      "de": "Danyok"
+    },
+    "join_tip": {
+      "ru": "Кусочек к кусочку… Лимон, не подведи! 🍋",
+      "en": "Piece by piece… Lemon, don't let me down! 🍋",
+      "pl": "Kawałek po kawałku… Cytrynko, nie zawiedź! 🍋",
+      "es": "Pieza a pieza… ¡Limón, no me falles! 🍋",
+      "de": "Stück für Stück… Zitrone, lass mich nicht im Stich! 🍋"
+    },
+    "check_write": {
+      "ru": "Проверяю ISO перед записью",
+      "en": "Checking the ISO before writing",
+      "pl": "Sprawdzanie obrazu ISO przed zapisem",
+      "es": "Comprobando la ISO antes de grabarla",
+      "de": "ISO-Datei wird vor dem Schreiben geprüft"
+    },
+    "checking": {
+      "ru": "Проверяю, что всё скачалось без ошибок",
+      "en": "Checking that everything arrived intact",
+      "pl": "Sprawdzam, czy wszystko dotarło bez błędów",
+      "es": "Comprobando que todo llegó intacto",
+      "de": "Prüfe, ob alles unversehrt angekommen ist"
+    },
+    "writing": {
+      "ru": "Записываю на флешку — не вынимай её",
+      "en": "Writing to the stick — don't unplug it",
+      "pl": "Zapisuję na pendrive — nie wyjmuj go",
+      "es": "Grabando en el USB — no lo desconectes",
+      "de": "Schreibe auf den Stick — nicht abziehen"
+    },
+    "verifying_usb": {
+      "ru": "Проверяю записанную флешку",
+      "en": "Verifying the written USB stick",
+      "pl": "Sprawdzam zapisany pendrive",
+      "es": "Verificando la memoria USB grabada",
+      "de": "Beschriebener USB-Stick wird überprüft"
+    },
+    "authorizing": {
+      "ru": "Ожидаю права администратора и готовлю флешку",
+      "en": "Waiting for administrator approval and preparing the USB drive",
+      "pl": "Oczekiwanie na zgodę administratora i przygotowanie USB",
+      "es": "Esperando la aprobación del administrador y preparando el USB",
+      "de": "Warte auf Administratorfreigabe und bereite den USB-Stick vor"
+    },
+    "reset_usb": {
+      "ru": "Сбрасываю разметку флешки и повторяю запись",
+      "en": "Resetting the USB partition table and retrying",
+      "pl": "Resetowanie tablicy partycji USB i ponawianie próby",
+      "es": "Restableciendo la tabla de particiones del USB para volver a intentarlo",
+      "de": "Die Partitionstabelle des USB-Sticks wird zurückgesetzt und der Vorgang wiederholt"
+    },
+    "reopen_usb": {
+      "ru": "Переподключаюсь к выбранной флешке",
+      "en": "Reopening the selected USB stick",
+      "pl": "Ponowne otwieranie wybranego nośnika USB",
+      "es": "Abriendo de nuevo el USB seleccionado",
+      "de": "Der ausgewählte USB-Stick wird erneut geöffnet"
+    },
+    "rewrite_usb": {
+      "ru": "Перезаписываю блоки, которые не прошли проверку",
+      "en": "Rewriting blocks that failed verification",
+      "pl": "Ponowny zapis bloków, które nie przeszły weryfikacji",
+      "es": "Volviendo a grabar los bloques que no superaron la comprobación",
+      "de": "Fehlerhafte Blöcke werden erneut geschrieben"
+    },
+    "wait_usb": {
+      "ru": "Windows ждёт ответа от флешки — не вынимай её",
+      "en": "Windows is waiting for the USB stick — don't unplug it",
+      "pl": "Windows czeka na USB. Nie odłączaj nośnika",
+      "es": "Windows espera al USB. No lo desconectes",
+      "de": "Windows wartet auf den USB-Stick. Zieh ihn nicht ab."
+    },
+    "partition": {
+      "ru": "Разметка в установщике FurrOS",
+      "en": "Partition in the FurrOS installer",
+      "pl": "Podział na partycje w instalatorze FurrOS",
+      "es": "Particiones en el instalador de FurrOS",
+      "de": "Im FurrOS-Installer partitionieren"
+    },
+    "layout": {
+      "ru": "После перезагрузки откроется рабочий стол Live со стандартным установщиком. Выбери «Рядом с Windows» или ручную разметку. Проверь диск и разделы перед применением.",
+      "en": "The Live desktop starts the standard installer. Choose alongside Windows or manual partitioning. Check the disk and partitions before applying changes.",
+      "pl": "Pulpit Live uruchomi standardowy instalator. Wybierz instalację obok Windows albo ręczny podział na partycje. Przed zastosowaniem zmian sprawdź dysk i partycje.",
+      "es": "El escritorio Live abre el instalador habitual. Elige instalar junto a Windows o particionar de forma manual. Revisa el disco y las particiones antes de aplicar los cambios.",
+      "de": "Auf dem Live-Desktop startet der normale Installer. Wähle die Installation neben Windows oder die manuelle Partitionierung. Prüfe vor dem Anwenden den Datenträger und die Partitionen."
+    },
+    "disk_warning": {
+      "ru": "Режим «Весь диск» удалит Windows и файлы на выбранном диске. Сделай резервную копию.",
+      "en": "Whole disk mode erases Windows and files on the selected disk. Back up your files.",
+      "pl": "Tryb całego dysku usuwa system Windows i pliki na wybranym dysku. Zrób kopię zapasową.",
+      "es": "El modo de disco completo borra Windows y los archivos del disco seleccionado. Haz una copia de seguridad.",
+      "de": "Die Option „Gesamter Datenträger“ löscht Windows und alle Dateien auf dem ausgewählten Datenträger. Sichere vorher deine Dateien."
+    },
+    "saved_work": {
+      "ru": "Работа сохранена, можно перезагрузить ПК",
+      "en": "Work saved, ready to restart",
+      "pl": "Praca zapisana, można uruchomić ponownie",
+      "es": "He guardado mi trabajo y puedo reiniciar",
+      "de": "Alles gespeichert, bereit zum Neustart"
+    },
+    "start_live": {
+      "ru": "Запуск FurrOS Live",
+      "en": "Start FurrOS Live",
+      "pl": "Uruchom FurrOS Live",
+      "es": "Iniciar FurrOS Live",
+      "de": "FurrOS Live starten"
+    },
+    "prepare_note": {
+      "ru": "Мастер проверит ISO в C:\\FurrOS или скопирует его туда и подготовит загрузчик в EFI. Размеры разделов Windows не изменятся.",
+      "en": "The wizard verifies or copies the ISO in C:\\FurrOS and prepares the EFI loader. Windows partitions stay the same size.",
+      "pl": "Kreator weryfikuje lub kopiuje obraz ISO w C:\\FurrOS i przygotowuje program rozruchowy EFI. Rozmiar partycji Windows się nie zmieni.",
+      "es": "El asistente comprueba o copia la ISO en C:\\FurrOS y prepara el cargador EFI. Se mantiene el tamaño de las particiones de Windows.",
+      "de": "Der Assistent prüft oder kopiert die ISO-Datei in C:\\FurrOS und bereitet den EFI-Bootloader vor. Die Größe der Windows-Partitionen bleibt unverändert."
+    },
+    "replace_note": {
+      "ru": "Если выбрана другая сборка, при подготовке мастер заменит старый образ Live и его EFI-загрузчик после проверки обоих файлов.",
+      "en": "If you selected a different build, preparation replaces the previous Live ISO and EFI loader after verifying both files.",
+      "pl": "Po wybraniu innej kompilacji kreator zastąpi poprzedni obraz Live ISO i program rozruchowy EFI po zweryfikowaniu obu plików.",
+      "es": "Si elegiste otra compilación, el asistente sustituirá la ISO de Live y el cargador EFI anteriores después de comprobar ambos archivos.",
+      "de": "Wenn du eine andere Version gewählt hast, ersetzt der Assistent die bisherige Live-ISO und ihren EFI-Bootloader nach Prüfung beider Dateien."
+    },
+    "prepare": {
+      "ru": "Подготовить Live",
+      "en": "Prepare Live",
+      "pl": "Przygotuj Live",
+      "es": "Preparar Live",
+      "de": "Live-System vorbereiten"
+    },
+    "checking_boot": {
+      "ru": "Проверяю файлы загрузки…",
+      "en": "Checking boot files…",
+      "pl": "Sprawdzanie plików rozruchowych…",
+      "es": "Comprobando archivos de arranque…",
+      "de": "Startdateien werden geprüft…"
+    },
+    "live_ready": {
+      "ru": "Live готов к запуску",
+      "en": "Live is ready",
+      "pl": "Live jest gotowe",
+      "es": "Live está listo",
+      "de": "Live-System bereit"
+    },
+    "reboot_note": {
+      "ru": "Сохрани работу. Мастер выберет FurrOS на одну перезагрузку через UEFI.",
+      "en": "Save your work. The wizard selects FurrOS for one UEFI boot.",
+      "pl": "Zapisz swoją pracę. Kreator wybierze FurrOS na jeden rozruch UEFI.",
+      "es": "Guarda tu trabajo. El asistente elegirá FurrOS para un solo arranque UEFI.",
+      "de": "Speichere deine Arbeit. Der Assistent wählt FurrOS für den nächsten UEFI-Start aus."
+    },
+    "reboot": {
+      "ru": "Перезагрузиться в FurrOS",
+      "en": "Restart into FurrOS",
+      "pl": "Uruchom ponownie w FurrOS",
+      "es": "Reiniciar en FurrOS",
+      "de": "Neu starten und FurrOS laden"
+    },
+    "rebooting": {
+      "ru": "Перезагрузка в FurrOS…",
+      "en": "Restarting into FurrOS…",
+      "pl": "Ponowne uruchamianie w FurrOS…",
+      "es": "Reiniciando en FurrOS…",
+      "de": "FurrOS wird neu gestartet…"
+    },
+    "manual": {
+      "ru": "Для ручного запуска выбери ",
+      "en": "For manual boot select ",
+      "pl": "Aby uruchomić ręcznie, wybierz ",
+      "es": "Para arrancar manualmente, elige ",
+      "de": "Für den manuellen Start wähle "
+    },
+    "not_verified": {
+      "ru": "Не удалось подтвердить перезагрузку в FurrOS. Перед перезагрузкой проверь порядок загрузки UEFI. При необходимости выбери Windows Boot Manager в разовом меню загрузки.",
+      "en": "The restart into FurrOS could not be verified. Check UEFI boot order before restarting. If needed, select Windows Boot Manager in the one-time boot menu.",
+      "pl": "Nie udało się potwierdzić rozruchu FurrOS. Przed ponownym uruchomieniem sprawdź kolejność rozruchu UEFI. W razie potrzeby wybierz Windows Boot Manager w menu jednorazowego rozruchu.",
+      "es": "No se pudo confirmar el arranque en FurrOS. Antes de reiniciar, comprueba el orden de arranque UEFI. Si hace falta, elige Windows Boot Manager en el menú de arranque único.",
+      "de": "Der Neustart in FurrOS konnte nicht bestätigt werden. Prüfe vor dem Neustart die UEFI-Startreihenfolge. Wähle bei Bedarf im einmaligen Startmenü den Windows Boot Manager."
+    },
+    "recovery_fail": {
+      "ru": "Не удалось завершить восстановление после ошибки. Вернись к образу. Перед повторной подготовкой Live обратись в поддержку и проверь порядок загрузки UEFI.",
+      "en": "Recovery did not complete after an error. Return to the ISO. Contact support and check UEFI boot order before preparing Live again.",
+      "pl": "Odzyskiwanie po błędzie nie zostało zakończone. Wróć do obrazu ISO. Skontaktuj się z pomocą i sprawdź kolejność rozruchu UEFI przed ponownym przygotowaniem Live.",
+      "es": "La recuperación quedó incompleta tras un error. Vuelve a la ISO. Contacta con soporte y revisa el orden de arranque UEFI antes de volver a preparar Live.",
+      "de": "Die Wiederherstellung nach einem Fehler blieb unvollständig. Kehre zur ISO-Auswahl zurück. Kontaktiere den Support und prüfe vor dem nächsten Versuch die UEFI-Startreihenfolge."
+    },
+    "cancelled": {
+      "ru": "Запуск отменён.",
+      "en": "Cancelled.",
+      "pl": "Anulowano.",
+      "es": "Cancelado.",
+      "de": "Abgebrochen."
+    },
+    "cannot_confirm": {
+      "ru": "Мастер не подтвердил условия запуска или подготовленные файлы. Проверь совместимость и SHA-256 образа.",
+      "en": "Boot conditions or staged files could not be confirmed. Check compatibility and the ISO SHA-256.",
+      "pl": "Nie można potwierdzić wymagań rozruchu lub sprawdzić przygotowanych plików. Sprawdź zgodność i sumę SHA-256 obrazu ISO.",
+      "es": "No se pudieron confirmar los requisitos de arranque o los archivos preparados. Revisa la compatibilidad y la suma SHA-256 de la ISO.",
+      "de": "Die Startvoraussetzungen oder die vorbereiteten Dateien konnten nicht bestätigt werden. Prüfe die Kompatibilität und die SHA-256-Prüfsumme der ISO-Datei."
+    },
+    "prepare_fail": {
+      "ru": "Ошибка подготовки Live. Проверь совместимость и доступность ISO. Флешку можно записать с предыдущего экрана.",
+      "en": "Live preparation failed. Check compatibility and that the ISO is available. You can write a USB from the previous screen.",
+      "pl": "Nie udało się przygotować Live. Sprawdź zgodność i dostępność ISO. Na poprzednim ekranie możesz zapisać obraz na USB.",
+      "es": "No se pudo preparar Live. Comprueba la compatibilidad y que la ISO esté disponible. Puedes grabar un USB desde la pantalla anterior.",
+      "de": "Vorbereitung fehlgeschlagen. Prüfe die Kompatibilität und die Verfügbarkeit der ISO-Datei. Im vorherigen Schritt kannst du einen USB-Stick erstellen."
+    },
+    "done": {
+      "ru": "Готово! 🎉",
+      "en": "Done! 🎉",
+      "pl": "Gotowe! 🎉",
+      "es": "¡Listo! 🎉",
+      "de": "Fertig! 🎉"
+    },
+    "open_folder": {
+      "ru": "Открыть папку",
+      "en": "Open folder",
+      "pl": "Otwórz folder",
+      "es": "Abrir carpeta",
+      "de": "Ordner öffnen"
+    },
+    "without_usb": {
+      "ru": "Запустить FurrOS Live без флешки",
+      "en": "Start FurrOS Live without USB",
+      "pl": "Uruchom FurrOS Live bez USB",
+      "es": "Iniciar FurrOS Live sin USB",
+      "de": "FurrOS Live ohne USB-Stick starten"
+    },
+    "boot_guide": {
+      "ru": "Как загрузиться с флешки",
+      "en": "USB boot instructions",
+      "pl": "Jak uruchomić komputer z USB",
+      "es": "Cómo arrancar desde USB",
+      "de": "Anleitung zum Booten vom USB-Stick"
+    },
+    "live_or_usb": {
+      "ru": "Запусти Live на этом ПК или запиши образ на флешку.",
+      "en": "Start Live on this PC or write a USB stick.",
+      "pl": "Uruchom Live na tym komputerze lub zapisz obraz na USB.",
+      "es": "Inicia Live en este equipo o graba la imagen en una memoria USB.",
+      "de": "Starte das Live-System auf diesem PC oder erstelle einen USB-Stick."
+    },
+    "usb_ready": {
+      "ru": "Флешка готова! 🎉",
+      "en": "The stick is ready! 🎉",
+      "pl": "Pendrive gotowy! 🎉",
+      "es": "¡El USB está listo! 🎉",
+      "de": "Der Stick ist bereit! 🎉"
+    },
+    "insert": {
+      "ru": "Вставь её в компьютер и выбери в меню загрузки (F8 / F11 / F12 / Esc).",
+      "en": "Plug it in and pick it in the boot menu (F8 / F11 / F12 / Esc).",
+      "pl": "Podłącz go i wybierz w menu rozruchu (F8 / F11 / F12 / Esc).",
+      "es": "Conéctalo y elígelo en el menú de arranque (F8 / F11 / F12 / Esc).",
+      "de": "Stecke ihn ein und wähle ihn im Boot-Menü (F8 / F11 / F12 / Esc)."
+    },
+    "guide_first": {
+      "ru": "Открой инструкцию перед перезагрузкой.",
+      "en": "Open the guide before restarting.",
+      "pl": "Przed restartem otwórz instrukcję.",
+      "es": "Abre la guía antes de reiniciar.",
+      "de": "Öffne die Anleitung vor dem Neustart."
+    },
+    "ready": {
+      "ru": "Образ готов!",
+      "en": "The image is ready!",
+      "pl": "Obraz jest gotowy!",
+      "es": "¡La imagen está lista!",
+      "de": "Das Abbild ist fertig!"
+    },
+    "install": {
+      "ru": "Для установки подключи флешку и нажми «Записать на флешку».",
+      "en": "To install, plug in a USB stick and select Write to a USB stick.",
+      "pl": "Aby zainstalować system, podłącz pendrive i wybierz opcję zapisu na USB.",
+      "es": "Para instalar, conecta una memoria USB y selecciona Grabar en un USB.",
+      "de": "Stecke zum Installieren einen USB-Stick ein und wähle „Auf USB-Stick schreiben“."
+    },
+    "write_usb": {
+      "ru": "Запись на флешку",
+      "en": "Write to a USB stick",
+      "pl": "Zapisz na pendrive",
+      "es": "Grabar en un USB",
+      "de": "Auf USB-Stick schreiben"
+    },
+    "only_usb": {
+      "ru": "Здесь только USB-диски — внутренние диски компьютера сюда не попадают.",
+      "en": "Only USB disks are shown here — the computer's internal disks never are.",
+      "pl": "Widać tu tylko dyski USB — wewnętrznych dysków komputera nigdy.",
+      "es": "Aquí solo aparecen discos USB — nunca los discos internos del equipo.",
+      "de": "Hier werden nur USB-Laufwerke angezeigt — nie die internen Laufwerke des Computers."
+    },
+    "refresh": {
+      "ru": "Обновить список",
+      "en": "Refresh",
+      "pl": "Odśwież",
+      "es": "Actualizar",
+      "de": "Aktualisieren"
+    },
+    "confirm": {
+      "ru": "Я понимаю, что ВСЁ на выбранной флешке будет удалено",
+      "en": "I understand that EVERYTHING on the chosen stick will be erased",
+      "pl": "Rozumiem, że WSZYSTKO na wybranym pendrivie zostanie usunięte",
+      "es": "Entiendo que se borrará TODO en el USB elegido",
+      "de": "Ich verstehe, dass ALLES auf dem gewählten Stick gelöscht wird"
+    },
+    "back": {
+      "ru": "Назад",
+      "en": "Back",
+      "pl": "Wstecz",
+      "es": "Atrás",
+      "de": "Zurück"
+    },
+    "write": {
+      "ru": "Записать",
+      "en": "Write",
+      "pl": "Zapisz",
+      "es": "Grabar",
+      "de": "Schreiben"
+    },
+    "empty": {
+      "ru": "Флешка не найдена — вставь её и нажми «Обновить список».",
+      "en": "No stick found — plug it in and press Refresh.",
+      "pl": "Nie znaleziono pendrive'a — podłącz go i naciśnij Odśwież.",
+      "es": "No se encontró ningún USB — conéctalo y pulsa Actualizar.",
+      "de": "Kein Stick gefunden — stecke ihn ein und klicke auf Aktualisieren."
+    },
+    "small": {
+      "ru": "На флешке недостаточно места для ISO",
+      "en": "The USB stick is too small for this ISO",
+      "pl": "Pendrive jest za mały na ten obraz ISO",
+      "es": "La memoria USB es demasiado pequeña para esta ISO",
+      "de": "Der USB-Stick ist für diese ISO zu klein"
+    },
+    "error": {
+      "ru": "Грр, что-то пошло не так",
+      "en": "Grr, something went wrong",
+      "pl": "Grr, coś poszło nie tak",
+      "es": "Grr, algo salió mal",
+      "de": "Grr, da ist etwas schiefgelaufen"
+    },
+    "private": {
+      "ru": "Закрытая сборка для тестеров: вставь свой токен GitHub. Создать его: github.com → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token, отметь «repo», срок — 7 дней. Токен не сохраняется.",
+      "en": "Private test build: paste your GitHub token. To make one: github.com → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token, tick “repo”, expiry 7 days. The token is not saved.",
+      "pl": "Prywatna wersja testowa: wklej swój token GitHub. Jak go utworzyć: github.com → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token, zaznacz „repo”, ważność 7 dni. Token nie jest zapisywany.",
+      "es": "Versión de prueba privada: pega tu token de GitHub. Para crearlo: github.com → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token, marca «repo», caducidad 7 días. El token no se guarda.",
+      "de": "Privater Test-Build: Füge dein GitHub-Token ein. So erstellst du eines: github.com → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token, „repo“ ankreuzen, Ablauf 7 Tage. Das Token wird nicht gespeichert."
+    },
+    "close": {
+      "ru": "Закрыть",
+      "en": "Close",
+      "pl": "Zamknij",
+      "es": "Cerrar",
+      "de": "Schließen"
+    },
+    "copied": {
+      "ru": "Диагностика скопирована",
+      "en": "Diagnostics copied",
+      "pl": "Skopiowano diagnostykę",
+      "es": "Diagnóstico copiado",
+      "de": "Diagnosedaten kopiert"
+    },
+    "copy": {
+      "ru": "Скопировать диагностику",
+      "en": "Copy diagnostics",
+      "pl": "Kopiuj diagnostykę",
+      "es": "Copiar diagnóstico",
+      "de": "Diagnosedaten kopieren"
+    },
+    "finish_write": {
+      "ru": "Дождись завершения записи и проверки флешки. Потом окно можно закрыть.",
+      "en": "Wait for the USB drive to be written and verified before closing this window.",
+      "pl": "Zaczekaj na zapis i sprawdzenie pamięci USB. Potem możesz zamknąć okno.",
+      "es": "Espera a que termine la escritura y la comprobación del USB antes de cerrar.",
+      "de": "Warte, bis der USB-Stick beschrieben und geprüft ist. Danach kannst du das Fenster schließen."
+    },
+    "closing": {
+      "ru": "FurrOS Downloader · Останавливаюсь…",
+      "en": "FurrOS Downloader · Stopping…",
+      "pl": "FurrOS Downloader · Zatrzymywanie…",
+      "es": "FurrOS Downloader · Deteniendo…",
+      "de": "FurrOS Downloader · Wird beendet…"
+    },
+    "tip_0": {
+      "ru": "16 рабочих столов или консоль без графики. Доступные варианты зависят от образа.",
+      "en": "Choose from 16 desktops or a text console. The options depend on the image.",
+      "pl": "Wybierz jeden z 16 pulpitów lub konsolę tekstową. Wybór zależy od obrazu.",
+      "es": "Elige uno de los 16 escritorios o una consola de texto. Las opciones dependen de la imagen.",
+      "de": "Wähle aus 16 Desktops oder einer Textkonsole. Die Auswahl hängt vom Abbild ab."
+    },
+    "tip_1": {
+      "ru": "Школа Лапы научит основам Linux прямо после установки. Без скучных лекций, обещаю.",
+      "en": "Lapa's School teaches Linux basics right after install. No boring lectures, promise.",
+      "pl": "Szkoła Łapy nauczy podstaw Linuksa zaraz po instalacji. Bez nudnych wykładów, obiecuję.",
+      "es": "La Escuela de Lapa enseña lo básico de Linux justo después de instalar. Sin clases aburridas, lo prometo.",
+      "de": "Lapas Schule vermittelt Linux-Grundlagen gleich nach der Installation. Keine langweiligen Vorträge, versprochen."
+    },
+    "tip_2": {
+      "ru": "Если в меню загрузки есть снимки Btrfs, можно временно загрузить прежнюю систему. Файлы в домашней папке не откатятся.",
+      "en": "If your boot menu offers Btrfs snapshots, you can start an earlier system temporarily. Your home files stay as they are.",
+      "pl": "Jeśli w menu rozruchu są migawki Btrfs, możesz tymczasowo uruchomić starszy system. Pliki w katalogu domowym pozostaną bez zmian.",
+      "es": "Si el menú de arranque ofrece instantáneas Btrfs, puedes iniciar un sistema anterior de forma temporal. Tu carpeta personal no cambia.",
+      "de": "Wenn das Startmenü Btrfs-Schnappschüsse anbietet, kannst du vorübergehend ein früheres System starten. Deine persönlichen Dateien bleiben dabei unverändert."
+    },
+    "tip_3": {
+      "ru": "Живые обои двигаются прямо на рабочем столе. Мои любимые — с Лапой.",
+      "en": "Live wallpapers move right on your desktop. My favourites are the Lapa ones.",
+      "pl": "Żywe tapety ruszają się na pulpicie. Moje ulubione są te z Łapą.",
+      "es": "Los fondos animados se mueven en tu escritorio. Mis favoritos son los de Lapa.",
+      "de": "Animierte Hintergrundbilder bewegen sich direkt auf deinem Desktop. Meine Favoriten sind die mit Lapa."
+    },
+    "tip_4": {
+      "ru": "FurrOS встаёт рядом с Windows: при включении выбираешь систему.",
+      "en": "FurrOS installs next to Windows: you choose the system when the computer starts.",
+      "pl": "FurrOS instaluje się obok Windowsa: system wybierasz przy włączaniu komputera.",
+      "es": "FurrOS se instala junto a Windows: eliges el sistema al encender el equipo.",
+      "de": "FurrOS wird neben Windows installiert: Du wählst das System beim Start des Computers."
+    },
+    "tip_5": {
+      "ru": "Перед установкой сделай резервную копию важных файлов. Для Lite подготовь интернет.",
+      "en": "Back up your important files before installing. Have an internet connection ready for Lite.",
+      "pl": "Przed instalacją zrób kopię ważnych plików. Wersja Lite wymaga połączenia z internetem.",
+      "es": "Antes de instalar, haz una copia de tus archivos importantes. Para Lite necesitas conexión a internet.",
+      "de": "Sichere vor der Installation wichtige Dateien. Für Lite brauchst du eine Internetverbindung."
+    },
+    "tip_6": {
+      "ru": "В установщике пять языков. Для системы можно отдельно выбрать язык и раскладку клавиатуры.",
+      "en": "The installer speaks five languages. You can choose your system language and keyboard layout separately.",
+      "pl": "Instalator obsługuje pięć języków. Język systemu i układ klawiatury wybierzesz osobno.",
+      "es": "El instalador ofrece cinco idiomas. Puedes elegir por separado el idioma del sistema y la distribución del teclado.",
+      "de": "Der Installer spricht fünf Sprachen. Systemsprache und Tastaturbelegung wählst du getrennt."
+    },
+    "tip_7": {
+      "ru": "Меню загрузки зависит от прошивки. На старых ПК вместо FurrBoot может открыться GRUB.",
+      "en": "The boot menu depends on your firmware. On older PCs you may see GRUB instead of FurrBoot.",
+      "pl": "Menu startowe zależy od oprogramowania układowego. Na starszych komputerach zamiast FurrBoot może pojawić się GRUB.",
+      "es": "El menú de arranque depende del firmware. En equipos antiguos puede aparecer GRUB en lugar de FurrBoot.",
+      "de": "Das Startmenü hängt von der Firmware ab. Auf älteren PCs erscheint möglicherweise GRUB statt FurrBoot."
+    },
+    "tip_8": {
+      "ru": "Когда вставлять флешку? Можно после загрузки ISO. При записи всё на выбранной флешке будет удалено.",
+      "en": "When should I plug in the USB stick? After downloading the ISO is fine. Writing erases the selected stick.",
+      "pl": "Kiedy podłączyć pendrive? Możesz po pobraniu ISO. Zapis usunie z niego wszystkie dane.",
+      "es": "¿Cuándo conecto el USB? Puedes hacerlo tras descargar la ISO. La grabación borra la memoria seleccionada.",
+      "de": "Wann stecke ich den USB-Stick ein? Nach dem Download der ISO ist in Ordnung. Das Schreiben löscht den gewählten Stick."
+    },
+    "tip_9": {
+      "ru": "Как загрузиться с флешки? Перезагрузи компьютер и открой меню загрузки. Часто это F11, F12 или Esc.",
+      "en": "How do I boot from USB? Reboot and open the boot menu, usually with F11, F12 or Esc.",
+      "pl": "Jak uruchomić komputer z USB? Uruchom go ponownie i otwórz menu rozruchu, zwykle klawiszem F11, F12 lub Esc.",
+      "es": "¿Cómo arranco desde USB? Reinicia y abre el menú de arranque, normalmente con F11, F12 o Esc.",
+      "de": "Wie boote ich vom USB-Stick? Starte neu und öffne das Boot-Menü, meist mit F11, F12 oder Esc."
+    },
+    "tip_10": {
+      "ru": "Если интернет оборвётся — ничего страшного, загрузка продолжится с того же места.",
+      "en": "If the internet drops — no worries, the download resumes from the same point.",
+      "pl": "Jeśli internet się zerwie — spokojnie, pobieranie wznowi się w tym samym miejscu.",
+      "es": "Si se corta internet — tranquilo, la descarga continúa desde el mismo punto.",
+      "de": "Wenn das Internet abbricht — keine Sorge, der Download geht an derselben Stelle weiter."
+    },
+    "intro_0": {
+      "ru": "Привет! Я Лапа 🐾 Сейчас мы вместе скачаем FurrOS — это быстрее, чем кажется!",
+      "en": "Hi! I'm Lapa 🐾 We're going to download FurrOS together — it's quicker than it looks!",
+      "pl": "Cześć! Jestem Łapa 🐾 Razem pobierzemy FurrOS — to szybsze, niż się wydaje!",
+      "es": "¡Hola! Soy Lapa 🐾 Vamos a descargar FurrOS juntos — ¡es más rápido de lo que parece!",
+      "de": "Hallo! Ich bin Lapa 🐾 Wir laden FurrOS gemeinsam herunter — das geht schneller, als es aussieht!"
+    },
+    "intro_1": {
+      "ru": "А я Пикси. Пока всё качается, буду рассказывать интересное. Ну, или просто посижу рядом.",
+      "en": "And I'm Pixie. While it downloads I'll tell you cool stuff. Or just hang out here.",
+      "pl": "A ja jestem Pixie. Gdy się pobiera, opowiem ci ciekawostki. Albo po prostu posiedzę obok.",
+      "es": "Y yo soy Pixie. Mientras se descarga te contaré cosas chulas. O simplemente me quedo por aquí.",
+      "de": "Und ich bin Pixie. Während des Downloads erzähle ich dir coole Sachen. Oder ich hänge einfach hier ab."
+    },
+    "intro_2": {
+      "ru": "А я склею кусочки образа в один. С лимоном получается быстрее, проверено 🍋",
+      "en": "And I'll glue the image pieces into one. It's faster with a lemon, tested 🍋",
+      "pl": "A ja skleję kawałki obrazu w jeden. Z cytryną idzie szybciej, sprawdzone 🍋",
+      "es": "Y yo pegaré los trozos de la imagen en uno. Con limón va más rápido, comprobado 🍋",
+      "de": "Und ich klebe die Teile des Abbilds zu einem zusammen. Mit einer Zitrone geht es schneller, getestet 🍋"
+    },
+    "intro_3": {
+      "ru": "Ну что, поехали? Жми, когда будешь готов!",
+      "en": "So, shall we? Click when you're ready!",
+      "pl": "No to co, ruszamy? Kliknij, gdy będziesz gotowy!",
+      "es": "¿Vamos? ¡Haz clic cuando estés listo!",
+      "de": "Na, legen wir los? Klicke, wenn du bereit bist!"
+    },
+    "size": {
+      "ru": "Размер: {0} · частей: {1}",
+      "en": "Size: {0} · parts: {1}",
+      "pl": "Rozmiar: {0} · części: {1}",
+      "es": "Tamaño: {0} · partes: {1}",
+      "de": "Größe: {0} · Teile: {1}"
+    },
+    "eta": {
+      "ru": " · осталось ~{0} мин {1:02d} с",
+      "en": " · ~{0} min {1:02d} s left",
+      "pl": " · zostało ~{0} min {1:02d} s",
+      "es": " · quedan ~{0} min {1:02d} s",
+      "de": " · noch ~{0} Min. {1:02d} s"
+    },
+    "sec": {
+      "ru": "с",
+      "en": "s",
+      "pl": "s",
+      "es": "s",
+      "de": "s"
+    },
+    "sector": {
+      "ru": "Для этого ISO нужна флешка с логическим сектором 512 байт. Выбери другой носитель.",
+      "en": "This ISO needs 512-byte logical sectors. Choose a different USB drive.",
+      "pl": "Ten obraz ISO wymaga sektorów logicznych o rozmiarze 512 bajtów. Wybierz inny nośnik USB.",
+      "es": "Esta ISO requiere sectores lógicos de 512 bytes. Elige otra unidad USB.",
+      "de": "Dieses ISO benötigt logische Sektoren mit 512 Byte. Wähle einen anderen USB-Datenträger."
+    },
+    "waiting_seconds": {
+      "ru": " · без ответа {0} с",
+      "en": " · no response for {0} s",
+      "pl": " · brak odpowiedzi od {0} s",
+      "es": " · sin respuesta durante {0} s",
+      "de": " · seit {0} s keine Antwort"
+    },
+    "usb": {
+      "ru": "Записать на флешку",
+      "en": "Write to a USB stick",
+      "pl": "Zapisz na pendrive",
+      "es": "Grabar en un USB",
+      "de": "Auf USB-Stick schreiben"
+    }
+  }
+}

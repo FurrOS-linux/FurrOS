@@ -104,7 +104,7 @@ in_chroot apt-get install -y ca-certificates curl gnupg locales initramfs-tools 
 # Official Mozilla APT repo for native .deb Firefox (no Snap!)
 HAVE_MOZILLA=0
 if curl -fsSL --max-time 20 https://packages.mozilla.org/apt/repo-signing-key.gpg -o "$AIR/etc/apt/keyrings/packages.mozilla.org.asc"; then
-    gpg --batch --show-keys --with-colons "$AIR/etc/apt/keyrings/packages.mozilla.org.asc" | grep -q '^fpr:::::::::35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3:'
+    gpg --batch --show-keys --with-colons "$AIR/etc/apt/keyrings/packages.mozilla.org.asc" | grep '^fpr:::::::::35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3:' >/dev/null
     chmod 644 "$AIR/etc/apt/keyrings/packages.mozilla.org.asc"
     echo "deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.asc] https://packages.mozilla.org/apt mozilla main" \
         > "$AIR/etc/apt/sources.list.d/mozilla.list"
@@ -122,7 +122,7 @@ EOF
     fi
 fi
 
-# 3. Install Ubuntu LTS Kernel, Casper Live Boot, KDE Plasma 6, SDDM, Plymouth, Audio, Bluetooth, Network, PySide6
+# 3. Install Ubuntu LTS Kernel, Casper Live Boot, KDE Plasma 6, SDDM, Plymouth, Audio, Bluetooth, Network, Qt 6
 log "Installing Ubuntu LTS kernel, KDE Plasma 6, SDDM, PipeWire, NetworkManager, BlueZ & FurrOS dependencies..."
 mapfile -t EXTRA_PKGS < <(grep -v '^\s*#' "$SRC/ubuntu/packages" | sed 's/\r$//' | sed '/^\s*$/d')
 if (( HAVE_MOZILLA )); then
@@ -153,9 +153,9 @@ bash "$SRC/tools/build-installer.sh" "$WORK/installer" "$CARGO_TARGET_DIR"
 
 # 4. Overlay FurrOS files, Python applications, FurrBoot UEFI binaries, themes & assets
 log "Overlaying FurrOS branding, themes, wallpapers, and applications..."
-cp -rT "$SRC/profile/airootfs" "$AIR"
+cp -RT "$SRC/profile/airootfs" "$AIR"
 mkdir -p "$AIR/usr/lib/furros"
-cp -rT "$SRC/ubuntu/overlay" "$AIR"
+cp -RT "$SRC/ubuntu/overlay" "$AIR"
 # Keep the boot chime separate from the desktop sound theme's login and logout events.
 sounds="$AIR/usr/share/sounds/furros/stereo"
 test -s "$sounds/boot.ogg"
@@ -164,11 +164,14 @@ for event in desktop-login desktop-logout; do
     ln -sf "$event.ogg" "$sounds/$event.oga"
 done
 bash "$SRC/ubuntu/stage-xfce-theme.sh" "$AIR"
-install -Dm644 "$SRC/src/furros_language.py" "$AIR/usr/lib/furros/furros_language.py"
-python3 "$SRC/tools/stage_update_center.py" "$AIR"
-for helper in update_safety.sh update_journal.py; do
-    cmp "$AIR/usr/lib/furros/update-center/$helper" "$SRC/src/update-center/$helper"
-done
+install -Dm755 "$SRC/tools/live-graphics.sh" "$AIR/usr/local/bin/furros-live-graphics"
+install -Dm755 "$SRC/tools/live-diagnostics.sh" "$AIR/usr/local/bin/furros-live-report"
+cargo run --quiet --locked --release --manifest-path "$SRC/tools/rust-tools/Cargo.toml" \
+    --bin stage_update_center -- "$AIR"
+cargo build --quiet --locked --release --manifest-path "$SRC/tools/rust-tools/Cargo.toml" \
+    --bin stage_ubuntu_sources
+cmp "$AIR/usr/lib/furros/update-center/update_safety.sh" "$SRC/src/update-center/update_safety.sh"
+cmp "$AIR/usr/lib/furros/update-center/update_journal.py" "$SRC/src/update-center/legacy_journal.py"
 install -Dm755 "$AIR/usr/local/bin/furros-update" "$AIR/usr/lib/furros/update-center/furros-update-v1"
 rm -f "$AIR/usr/share/furros/previews/deepin.png" "$AIR/usr/local/bin/furros-dde-wm-guard" \
       "$AIR/etc/systemd/user/"{furros-dde-wm-guard.service,furros-firstrun-dde.service,dde-session@x11.service.d/furros-wm-guard.conf}
@@ -180,12 +183,12 @@ for desktop in niri cosmic; do
     bash "$SRC/ubuntu/desktop-sources.sh" "$AIR" "$desktop"
 done
 # Several storage utilities live in sbin on Debian-family distributions.
-for tool in blockdev blkid sfdisk fdisk parted partprobe swapoff sgdisk mkfs.fat mkfs.ext4 mkfs.btrfs ntfsresize ntfs-3g.probe cryptsetup wipefs mkswap losetup; do
+for tool in efibootmgr blockdev blkid sfdisk fdisk parted partprobe swapoff sgdisk mkfs.fat mkfs.ext4 mkfs.btrfs ntfsresize ntfs-3g.probe cryptsetup wipefs mkswap losetup; do
     if [[ ! -e $AIR/usr/bin/$tool && -x $AIR/usr/sbin/$tool ]]; then
         ln -s "../sbin/$tool" "$AIR/usr/bin/$tool"
     fi
 done
-cp -r "$WORK/installer" "$AIR/usr/lib/furros/installer"
+cp -R "$WORK/installer" "$AIR/usr/lib/furros/installer"
 install -Dm755 "$WORK/installer/furros-installer" "$AIR/usr/local/bin/furros-installer"
 mv "$AIR/usr/lib/furros/installer/furros-control-center" "$AIR/usr/local/bin/furros-control-center"
 "$WORK/installer/furros-installer-backend" --verify-desktop-templates "$AIR/usr/share/furros/skel"
@@ -200,22 +203,20 @@ install -Dm755 "$SRC/ubuntu/install-desktop" "$AIR/usr/lib/furros/install-deskto
 install -Dm644 "$SRC/src/installer/rust/ubuntu-desktops.tsv" "$AIR/usr/share/furros/ubuntu-desktops.tsv"
 install -Dm755 "$SRC/ubuntu/target.sh" "$AIR/usr/lib/furros/ubuntu-target"
 
-cp -r "$SRC/src/academy" "$AIR/usr/lib/furros/academy"
+bash "$SRC/tools/build-native-tools.sh" ubuntu "$AIR" "$CARGO_TARGET_DIR"
+install -d "$AIR/usr/lib/furros/academy"
+cp -R "$SRC/src/academy/web" "$AIR/usr/lib/furros/academy/"
 # Both Qt readers load each language's levels file after the basic course.
 for lang in ru en pl es de; do
     cat "$SRC/ubuntu/academy-apt.js" >> "$AIR/usr/lib/furros/academy/web/content/$lang.levels.js"
 done
-sed -i 's/sudo pacman -Sc/sudo apt clean/g' "$AIR/usr/lib/furros/academy/furros_lapa.py"
-test -s "$AIR/usr/lib/furros/drivers/furros_hw.py"
-cp -r "$SRC/src/wallpapers" "$AIR/usr/lib/furros/wallpapers"
-install -m 0644 -t "$AIR/usr/lib/furros/wallpapers" "$SRC/tools/furros_data/catalog.py" "$SRC/tools/furros_data/profile_config.py"
+test -x "$AIR/usr/lib/furros/drivers/furros-hardware"
+# Keep the reference module for host-side parity tests only.
+rm -f -- "$AIR/usr/lib/furros/drivers/furros_hw.py"
 find "$AIR/usr/lib/furros" -name __pycache__ -prune -exec rm -rf {} +
 
 chmod 755 "$AIR"/usr/local/bin/furros-* "$AIR"/etc/grub.d/*furros* \
-    "$AIR"/usr/lib/systemd/user-environment-generators/60-furros-vm-graphics \
-    "$AIR"/usr/lib/furros/{academy,wallpapers,drivers}/furros_*.py
-# Pre-compile Python bytecode so FurrOS GUI tools start instantaneously on weak CPUs
-in_chroot python3 -m compileall -q /usr/lib/furros
+    "$AIR"/usr/lib/systemd/user-environment-generators/60-furros-vm-graphics
 
 # Stage FurrBoot UEFI bootloader & efifs Btrfs/ext4 UEFI drivers into /usr/bin & /usr/lib/furrboot
 if [[ -n $FURRBOOT_EFI && -f $FURRBOOT_EFI ]]; then
@@ -247,26 +248,9 @@ EOF
 # Optional animated wallpapers & prebuilt packages (guarded so third-party builds never fail when absent)
 mkdir -p "$AIR/usr/share/backgrounds/furros/animated" "$AIR/usr/share/furros/pkgs"
 if compgen -G "/root/videos/out/anim-*" >/dev/null; then
-    PYTHONPATH="$SRC/tools/furros_data" python3 -B - /root/videos/out "$AIR/usr/share/backgrounds/furros/animated" <<'EOF'
-import hashlib
-import json
-import shutil
-import sys
-from pathlib import Path
-from catalog import ANIMATED_STEMS
-
-source, target = map(Path, sys.argv[1:])
-manifest_file = target / "video-manifest.json"
-manifest = json.loads(manifest_file.read_text())
-for asset in source.glob("anim-*"):
-    if asset.stem in ANIMATED_STEMS and asset.suffix in (".png", ".mp4"):
-        shutil.copy(asset, target)
-        if asset.suffix == ".mp4":
-            with (target / asset.name).open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            manifest["videos"][asset.name] = {"size": asset.stat().st_size, "sha256": digest}
-manifest_file.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-EOF
+    cargo run --quiet --locked --release --manifest-path "$SRC/src/system-tools/Cargo.toml" \
+        --bin stage-wallpapers -- ubuntu /root/videos/out \
+        "$AIR/usr/share/backgrounds/furros/animated/video-manifest.json"
 else
     log "Using bundled frames and the verified video catalog"
 fi
@@ -380,46 +364,7 @@ in_chroot update-initramfs -c -k all || in_chroot update-initramfs -u -k all
 
 # 6. Build file manifest & signed local [furros] APT repository (.deb packages)
 log "Generating FurrOS files.list and GPG signing key..."
-(
-  cd "$AIR"
-  for alias in furros-about furros-customization furros-wallpapers-app furros-de; do
-      ln -sfn furros-control-center "usr/local/bin/$alias"
-  done
-  for p in usr/share/furros/skel usr/local/bin/furros-customization usr/local/bin/furros-de usr/share/applications/furros-customization.desktop usr/share/furros/TERMS.md usr/lib/furros/academy usr/lib/furros/drivers usr/local/bin/furros-drivers usr/local/bin/furros-update \
-           usr/local/bin/furros-report usr/local/bin/furros-report-gui usr/share/applications/furros-report.desktop \
-           usr/local/bin/furros-brand usr/local/bin/furros-firstrun usr/local/bin/furros-wallpaper \
-           usr/local/bin/furros-set-wallpaper usr/local/bin/furros-wallpapers-app usr/local/bin/furros-pacman-hint \
-           usr/lib/furros/wallpapers usr/local/bin/furros-academy usr/local/bin/furros-welcome \
-           usr/local/bin/furros-labwc-fix usr/local/bin/furros-about usr/local/bin/furros-lapa \
-           usr/share/applications/furros-about.desktop etc/xdg/autostart/furros-lapa.desktop \
-           etc/xdg/autostart/furros-wallpaper-cosmic.desktop etc/systemd/resolved.conf.d/80-furros-privacy.conf \
-           usr/local/bin/furros-control-center usr/share/applications/furros-control-center.desktop usr/share/applications/furros-section-*.desktop \
-           usr/lib/furros/install-apps usr/lib/furros/install-desktop etc/systemd/system/furros-apps.service \
-           usr/lib/furros/furros_language.py usr/lib/furros/xfce-wallpaper.sh usr/lib/furros/update-center/center.py usr/lib/furros/update-center/release_channel.py usr/lib/furros/update-center/update_safety.sh usr/lib/furros/update-center/update_journal.py usr/lib/furros/update-center/furros-update-v1 usr/share/applications/furros-update-center.desktop \
-           etc/apt/apt.conf.d/90furros-branding usr/share/furros-staya usr/share/furros usr/share/backgrounds/furros \
-           usr/share/plymouth/themes/furros usr/share/grub/themes/furros usr/share/sddm/themes/furros \
-           usr/share/themes/adw-gtk3-dark usr/share/doc/furros-branding/adw-gtk3 \
-           usr/share/color-schemes/FurrOS.colors usr/share/konsole/FurrOS.profile usr/share/konsole/FurrOS.colorscheme \
-           usr/share/fonts/furros usr/share/pixmaps/furros.png usr/share/pixmaps/furros-control-center.png usr/share/applications/furros-academy.desktop \
-           usr/share/applications/furros-welcome.desktop usr/share/applications/furros-wallpapers.desktop \
-           usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/furros-defaults.js \
-           etc/xdg/autostart/furros-firstrun.desktop etc/xdg/autostart/furros-polkit-agent.desktop \
-           etc/sysctl.d/80-furros-performance.conf etc/fonts/local.conf etc/firefox/pref/furros-smooth.js \
-           etc/xdg/kdeglobals etc/xdg/kwinrc etc/xdg/baloofilerc \
-           etc/grub.d/11_furros_safe_graphics etc/grub.d/45_furros_power etc/xdg/fastfetch etc/xdg/konsolerc \
-           etc/xdg/ksplashrc etc/xdg/kcminputrc usr/share/icons/FurrOS usr/share/sounds/furros \
-           etc/profile.d/furros-cursor.sh etc/profile.d/furros-terminal.sh etc/profile.d/furros-vm-graphics.sh \
-           etc/profile.d/furros-desktop.sh usr/local/bin/furros-desktop \
-           usr/lib/systemd/user-environment-generators/60-furros-vm-graphics usr/local/bin/furros-gpu-soft \
-           usr/local/bin/furros-picom usr/share/plasma/look-and-feel/org.furros.desktop etc/furros/bashrc \
-           usr/local/bin/furros-hypr-lua usr/share/wallpapers/FurrOS* usr/share/plasma/avatars/furros-* \
-           usr/share/pixmaps/faces/furros-* etc/dconf/db/gdm.d/01-furros etc/dconf/profile/gdm \
-           etc/systemd/user/furros-update-check.service \
-           etc/systemd/user/furros-update-check.timer etc/systemd/user/timers.target.wants; do
-      [[ -e $p ]] && echo "/$p"
-  done
-  for i in usr/share/icons/hicolor/*/apps/furros.png; do [[ -e $i ]] && echo "/$i"; done
-) > "$AIR/usr/share/furros/files.list"
+bash "$SRC/ubuntu/package-files.sh" "$AIR"
 
 export FURROS_GPG_HOME=${FURROS_GPG_HOME:-$WORK/gnupg}
 export GNUPGHOME=$FURROS_GPG_HOME
@@ -428,17 +373,8 @@ chmod 700 "$GNUPGHOME"
 if [[ -n ${FURROS_PREBUILT_APT_REPO:-} ]]; then
     [[ -z ${FURROS_EXTERNAL_SIGNER:-}${FURROS_SIGN_KEY:-}${FURROS_ISO_KEY:-} ]]
     REPO_OUT=$(realpath -e -- "$FURROS_PREBUILT_APT_REPO")
-    python3 -I - "$SRC/tools" "$REPO_OUT" <<'PY'
-import sys
-from pathlib import Path
-
-sys.path.insert(0, sys.argv[1])
-from update_feeds import check_names, verify_ubuntu
-
-repo = Path(sys.argv[2])
-check_names("ubuntu", [path.name for path in repo.iterdir()])
-verify_ubuntu(repo)
-PY
+    cargo run --quiet --locked --release --manifest-path "$SRC/tools/rust-tools/Cargo.toml" \
+        --bin update_feeds -- --verify-ubuntu "$REPO_OUT"
     FURROS_SIGN_KEY=5F0751FABFB70AB57362FFB4B72F620D0762C85A
     # This signs the CI image for smoke testing. The official package key stays
     # outside the runner, and all installed packages are authenticated above.
@@ -483,7 +419,7 @@ EOF
 # Keep development builds confined to their local repository. Only the
 # official key is allowed to subscribe an image to the public update channel.
 if [[ $FURROS_SIGN_KEY == 5F0751FABFB70AB57362FFB4B72F620D0762C85A && $VERSION == 1.0-beta.4.6 ]]; then
-    python3 -I "$SRC/tools/migration/channel_46.py" --write-apt "$AIR"
+    "$CARGO_TARGET_DIR/release/stage_ubuntu_sources" --write-apt "$AIR"
 fi
 
 for tool in xfce4-session unsquashfs grub-install update-initramfs sgdisk mkfs.fat cryptsetup btrfs ntfsresize efibootmgr; do
@@ -492,16 +428,25 @@ done
 # Register the staged files so APT can upgrade them and detect ownership conflicts.
 in_chroot sh -ec 'dpkg -i /var/lib/furros/apt-repo/*.deb'
 rm -f -- "$cache_hook"
-for component in usr/local/bin/furros-control-center usr/lib/furros/update-center/center.py \
-                 usr/local/bin/furros-update usr/lib/furros/update-center/release_channel.py \
+for component in usr/local/bin/furros-control-center usr/lib/furros/update-center/center \
+                 usr/local/bin/furros-update usr/local/bin/furros-session-report usr/lib/furros/update-center/release_channel \
+                 usr/lib/furros/update-center/furros-update-dialog usr/lib/furros/update-center/update_journal \
                  usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css \
                  usr/share/applications/furros-control-center.desktop usr/share/furros/build-version; do
-    in_chroot dpkg-query -S "/$component" | grep -Eq '^furros-branding(:amd64)?: '
+    in_chroot dpkg-query -S "/$component" | grep -E '^furros-branding(:amd64)?: ' >/dev/null
 done
 test -x "$AIR/usr/local/bin/furros-control-center"
-test -x "$AIR/usr/lib/furros/update-center/center.py"
+for tool in furros-session-report furros-report-gui furros-labwc-fix; do
+    test -x "$AIR/usr/local/bin/$tool"
+    cmp "$AIR/usr/local/bin/$tool" "$CARGO_TARGET_DIR/release/$tool"
+done
+test ! -e "$AIR/usr/local/bin/furros-dde-wm-guard"
+[[ $(in_chroot dpkg-query -W -f='${Architecture}' furros-wallpapers) == amd64 ]]
 cmp "$AIR/usr/local/bin/furros-update" "$SRC/ubuntu/overlay/usr/local/bin/furros-update"
-cmp "$AIR/usr/lib/furros/update-center/release_channel.py" "$SRC/src/update-center/release_channel.py"
+for helper in center furros-update-dialog release_channel update_journal; do
+    test -x "$AIR/usr/lib/furros/update-center/$helper"
+    cmp "$AIR/usr/lib/furros/update-center/$helper" "$CARGO_TARGET_DIR/release/$helper"
+done
 # Record installed package manifest and verify dpkg consistency before cleaning APT cache
 audit=$(in_chroot dpkg --audit)
 [[ -z $audit ]] || { echo "$audit" >&2; exit 1; }
@@ -516,17 +461,7 @@ cleanup_mounts
 
 # 7. Extract Kernel + Casper Initrd & Compress Live SquashFS
 # The build mirror must not become the only runtime source on installed machines.
-python3 -I - "$SRC/tools/migration/channel_46.py" "$AIR" <<'PYTHON'
-import runpy, sys
-from pathlib import Path
-root = Path(sys.argv[2]).resolve()
-for path, data in runpy.run_path(sys.argv[1])["ubuntu_sources"]():
-    target = root / path.relative_to("/")
-    if target.resolve() != target:
-        raise SystemExit(f"Unexpected symlink: {target}")
-    target.write_bytes(data)
-    target.chmod(0o644)
-PYTHON
+"$CARGO_TARGET_DIR/release/stage_ubuntu_sources" --system "$AIR"
 
 log "Preparing casper kernel, initrd, and compressing filesystem.squashfs (zstd)..."
 mkdir -p "$ISO_DIR/casper" "$ISO_DIR/.disk" "$ISO_DIR/isolinux" "$ISO_DIR/boot/grub" \
@@ -589,6 +524,15 @@ furrboot-kind kernel
 furrboot-when загрузка с анимацией Plymouth
 EOF
 
+cat > "$ISO_DIR/loader/entries/05-furros-software.conf" <<'EOF'
+title    FurrOS Live — программная графика (KMS)
+linux    /casper/vmlinuz
+initrd   /casper/initrd
+options  boot=casper furros.live=safe plymouth.enable=0 ---
+furrboot-kind kernel
+furrboot-when облегчённый сеанс с драйвером экрана
+EOF
+
 cat > "$ISO_DIR/loader/entries/03-furros-safe.conf" <<'EOF'
 title    FurrOS Live — безопасная графика
 linux    /casper/vmlinuz
@@ -632,7 +576,7 @@ fi
 
 # GRUB config + FurrOS GRUB theme (used by Ventoy loopback and GRUB EFI fallback)
 mkdir -p "$ISO_DIR/boot/grub/themes"
-cp -r "$SRC/profile/airootfs/usr/share/grub/themes/furros" "$ISO_DIR/boot/grub/themes/furros"
+cp -R "$SRC/profile/airootfs/usr/share/grub/themes/furros" "$ISO_DIR/boot/grub/themes/furros"
 cat > "$ISO_DIR/boot/grub/grub.cfg" <<'EOF'
 insmod all_video
 insmod gfxterm
@@ -650,6 +594,10 @@ menuentry "FurrOS Live (Ubuntu LTS)" {
 }
 menuentry "FurrOS Live (Plymouth Lapa splash)" {
     linux /casper/vmlinuz boot=casper quiet splash ${iso_path:+iso-scan/filename=${iso_path}} ---
+    initrd /casper/initrd
+}
+menuentry "FurrOS Live (software graphics, KMS)" {
+    linux /casper/vmlinuz boot=casper furros.live=safe plymouth.enable=0 ${iso_path:+iso-scan/filename=${iso_path}} ---
     initrd /casper/initrd
 }
 menuentry "FurrOS Live (safe graphics, nomodeset)" {
@@ -728,6 +676,12 @@ LABEL furrossplash
   LINUX /casper/vmlinuz
   INITRD /casper/initrd
   APPEND boot=casper quiet splash ---
+
+LABEL archsoftware
+  MENU LABEL FurrOS Live (software graphics, KMS)
+  LINUX /casper/vmlinuz
+  INITRD /casper/initrd
+  APPEND boot=casper furros.live=safe plymouth.enable=0 ---
 
 LABEL archsafe
   MENU LABEL FurrOS Live (safe graphics, nomodeset)

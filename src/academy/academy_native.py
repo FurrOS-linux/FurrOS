@@ -5,7 +5,7 @@ import os
 import random
 from html import escape
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time_ns
 
 from PySide6.QtCore import QEvent, QIODevice, QObject, QPointF, QRectF, QSaveFile, Qt, QUrl, QVariantAnimation, Slot
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeyEvent, QPainter, QPainterPath, QTextCursor
@@ -649,7 +649,7 @@ class School(QMainWindow):
             self.statusBar().showMessage(self.t("resetConfirm"), 3000)
             return
         self.reset_at = 0.0
-        self.state = {"done": {}, "quiz": {}}
+        self.state = {"done": {}, "quiz": {}, "resetAt": time_ns() // 1_000_000}
         self.level = "lapa"
         self.feedback.clear()
         self.navigate("home")

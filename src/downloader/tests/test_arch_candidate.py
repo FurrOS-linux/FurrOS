@@ -35,6 +35,33 @@ class ArchCandidateTests(unittest.TestCase):
         self.enterContext(patch.object(core, "BUNDLED_HASHES", self.hashes))
         self.enterContext(patch.object(live, "PINS", self.pins))
 
+    def test_rc2_executable_cannot_switch_to_stable(self):
+        rc = "1.0-beta.4.7-rc2"
+        def rename(value):
+            if isinstance(value, dict):
+                return {rename(k): rename(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [rename(v) for v in value]
+            if isinstance(value, str):
+                return value.replace(bundle.STABLE, rc)
+            return value
+        release = dict(rename(self.release), prerelease=True)
+        with self.assertRaises(core.DLError):
+            preview.select_release(rc, release)
+        source = bundle.entry(rename(self.candidate), True, "", rc)
+        with patch.object(preview, "ARCH_PREVIEW_VERSION"), patch.object(live, "DIRECT"), \
+                patch.dict(sys.modules, {"furros_downloader_gui": type("Gui", (), {"public_entry": None})}):
+            exec(compile(source, "<bundle>", "exec"), {"__name__": "bundle"})
+            self.assertEqual(preview.bundled_channels(), {"preview": rc})
+            build = preview.select_release(rc, release)
+            self.assertEqual(build.tag, "v" + rc)
+            self.assertEqual(build.select_variant(True)._sha, "1" * 64)
+            for changed in (dict(release, prerelease=False), dict(release, draft=True), self.release):
+                with self.assertRaises(core.DLError):
+                    preview.select_release(rc, changed)
+            with self.assertRaises(core.DLError):
+                preview.select_release(bundle.STABLE, self.release)
+
     def test_arch_pair_does_not_require_ubuntu(self):
         self.assertEqual(preview.bundled_channels(), {"stable": bundle.STABLE})
         build = preview.select_release(bundle.STABLE, self.release)

@@ -3,7 +3,7 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 tool_dir=$(dirname "$(realpath "$0")")
-mode=${1:?Use export, index, or stage}
+mode=${1:?Use export, index, stage, or verify-signatures}
 source=${2:?Set a public certificate file or repository directory}
 key=${3:?Set the independently known package-signing fingerprint}
 revoked=${4:?Set the list of revoked signing fingerprints}
@@ -90,6 +90,15 @@ import_public furros.gpg
 packages
 
 case $mode in
+    verify-signatures)
+        [[ $# == 4 ]] || fail 'Expected a repository, fingerprint and revocation list.'
+        verify_packages
+        for index in furros.db furros.files; do
+            [[ -f $index && ! -L $index && -f $index.sig && ! -L $index.sig ]] ||
+                fail "Invalid or unsigned index: $index"
+            verify_signature "$index"
+        done
+        ;;
     index)
         mkdir -- .indexing || fail 'Another index build already holds the repository lock.'
         index_lock=$PWD/.indexing
@@ -120,7 +129,13 @@ case $mode in
         for index in furros.db furros.files; do
             verify_signature "$index"
         done
-        python3 "$tool_dir/verify_repository_index.py" "${archives[@]}"
+        if (( $# == 5 )); then
+            python3 "$tool_dir/verify_repository_index.py" "${archives[@]}"
+        else
+            [[ $# == 7 && $6 == --index-tool && $7 == /*/verify_repository_index && -x $7 ]] ||
+                fail 'Set --index-tool to the absolute path of the compiled repository checker.'
+            "$7" "${archives[@]}"
+        fi
         printf '%s\n' "$key" > furros.fingerprint
         "${gpg[@]}" --export "$key" > furros.gpg
         ;;

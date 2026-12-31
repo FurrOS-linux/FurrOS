@@ -49,6 +49,37 @@ class FurrBootInstallTest(unittest.TestCase):
         self.assertEqual(self.primary.read_bytes(), b"new FurrBoot")
         self.assertFalse(list(self.esp.rglob(".furrboot.*")))
 
+    def test_efi_requires_x64_firmware_before_modifying_any_files(self):
+        firmware = self.root / "firmware"
+        firmware.mkdir()
+        script = self.root / "install"
+        script.write_text(SCRIPT.read_text(encoding="utf-8").replace(
+            "/sys/firmware/efi", '"$TEST_FIRMWARE"'), encoding="utf-8", newline="\n")
+        for width in ["32", "", "unexpected", None, "64"]:
+            with self.subTest(width=width):
+                platform = firmware / "fw_platform_size"
+                if width is None:
+                    platform.unlink()
+                else:
+                    platform.write_text(width + "\n", encoding="ascii", newline="\n")
+                result = subprocess.run(
+                    [BASH, "-c", PLACEHOLDER_ID, "test",
+                     script.resolve().as_posix(), "--esp", self.esp.resolve().as_posix(), "--no-nvram"],
+                    env={**os.environ, "TEST_FIRMWARE": firmware.resolve().as_posix(),
+                         "FURRBOOT_EFI": self.image.resolve().as_posix(),
+                         "FURRBOOT_DRIVERS": self.root.resolve().as_posix() + "/no-drivers"},
+                    text=True, capture_output=True, timeout=30,
+                )
+                self.assertEqual(self.windows.read_bytes(), b"Windows")
+                if width == "64":
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(self.primary.read_bytes(), b"new FurrBoot")
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("requires 64-bit UEFI", result.stderr)
+                    self.assertFalse(self.primary.exists())
+                    self.assertFalse((self.esp / "efi/BOOT").exists())
+
     def test_create_fallback_on_an_empty_path(self):
         self.install()
         files = [p for p in (self.esp / "efi").iterdir() if p.name.lower() == "boot"]

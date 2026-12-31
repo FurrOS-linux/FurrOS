@@ -323,7 +323,7 @@ fn optional_build_cleanup() {
     .unwrap();
     assert_eq!(plan["apps"], json!(["bypass-tgwsproxy"]));
     assert_eq!(commands.len(), 4);
-    for pair in commands.chunks_exact(2) {
+    for pair in commands.as_chunks::<2>().0 {
         assert_eq!(pair[0].0, "useradd");
         assert_eq!(pair[1].0, "userdel");
         assert_eq!(pair[0].1, pair[1].1);

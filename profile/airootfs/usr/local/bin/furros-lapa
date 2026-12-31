@@ -1,2 +1,2 @@
 #!/bin/sh
-exec /usr/bin/python3 -I -B /usr/lib/furros/academy/refresh_tray.py --show
+exec /usr/lib/furros/academy/furros-tray-refresh --show

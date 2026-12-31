@@ -1,12 +1,14 @@
 {
   "pkgver": "1.0.r202612260000",
-  "pkgrel": 2,
+  "pkgrel": 4,
   "description": "FurrOS themes, fonts, artwork, sounds and login screen",
   "dependencies": [
     "furros-core>=1.0.r202612260000-1",
     "furros-update>=1.0.r202612260000-1",
     "furros-report>=1.0.r202612260000-1",
     "furros-control-center>=1.0.r202612260000-1",
+    "qt6-base",
+    "qt6-webengine",
     "noto-fonts-cjk",
     "ttf-dejavu"
   ],
@@ -24,7 +26,7 @@
     "usr/share/color-schemes/FurrOS.colors",
     "usr/share/fonts/furros",
     "usr/share/furros/artists.html",
-    "usr/share/furros/artists.py",
+    "usr/lib/furros/furros-artists",
     "usr/share/furros/avatars",
     "usr/share/furros/boot-themes",
     "usr/share/furros/fastfetch",

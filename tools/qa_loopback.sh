@@ -51,5 +51,5 @@ cleanup_feed() {
     if declare -F cleanup_apt >/dev/null; then cleanup_apt; fi
 }
 trap cleanup_feed EXIT
-for i in {1..100}; do test ! -f ready || break; sleep .1; done
+for _ in {1..100}; do test ! -f ready || break; sleep .1; done
 test -e ready

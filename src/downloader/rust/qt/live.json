@@ -1,0 +1,163 @@
+{
+  "where": {
+    "ru": "Разметка в установщике FurrOS",
+    "en": "Partition in the FurrOS installer",
+    "pl": "Podział na partycje w instalatorze FurrOS",
+    "es": "Particiones en el instalador de FurrOS",
+    "de": "Im FurrOS-Installer partitionieren"
+  },
+  "what": {
+    "ru": "После перезагрузки откроется рабочий стол Live со стандартным установщиком. Выбери «Рядом с Windows» или ручную разметку. Проверь диск и разделы перед применением.",
+    "en": "The Live desktop starts the standard installer. Choose alongside Windows or manual partitioning. Check the disk and partitions before applying changes.",
+    "pl": "Pulpit Live uruchomi standardowy instalator. Wybierz instalację obok Windows albo ręczny podział na partycje. Przed zastosowaniem zmian sprawdź dysk i partycje.",
+    "es": "El escritorio Live abre el instalador habitual. Elige instalar junto a Windows o particionar de forma manual. Revisa el disco y las particiones antes de aplicar los cambios.",
+    "de": "Auf dem Live-Desktop startet der normale Installer. Wähle die Installation neben Windows oder die manuelle Partitionierung. Prüfe vor dem Anwenden den Datenträger und die Partitionen."
+  },
+  "erase": {
+    "ru": "Режим «Весь диск» удалит Windows и файлы на выбранном диске. Сделай резервную копию.",
+    "en": "Whole disk mode erases Windows and files on the selected disk. Back up your files.",
+    "pl": "Tryb całego dysku usuwa system Windows i pliki na wybranym dysku. Zrób kopię zapasową.",
+    "es": "El modo de disco completo borra Windows y los archivos del disco seleccionado. Haz una copia de seguridad.",
+    "de": "Die Option „Gesamter Datenträger“ löscht Windows und alle Dateien auf dem ausgewählten Datenträger. Sichere vorher deine Dateien."
+  },
+  "consent": {
+    "ru": "Работа сохранена, можно перезагрузить ПК",
+    "en": "Work saved, ready to restart",
+    "pl": "Praca zapisana, można uruchomić ponownie",
+    "es": "He guardado mi trabajo y puedo reiniciar",
+    "de": "Alles gespeichert, bereit zum Neustart"
+  },
+  "back": {
+    "ru": "Назад",
+    "en": "Back",
+    "pl": "Wstecz",
+    "es": "Atrás",
+    "de": "Zurück"
+  },
+  "title": {
+    "ru": "Запуск FurrOS Live",
+    "en": "Start FurrOS Live",
+    "pl": "Uruchom FurrOS Live",
+    "es": "Iniciar FurrOS Live",
+    "de": "FurrOS Live starten"
+  },
+  "stage": {
+    "ru": "Мастер проверит ISO в C:\\FurrOS или скопирует его туда и подготовит загрузчик в EFI. Размеры разделов Windows не изменятся.",
+    "en": "The wizard verifies or copies the ISO in C:\\FurrOS and prepares the EFI loader. Windows partitions stay the same size.",
+    "pl": "Kreator weryfikuje lub kopiuje obraz ISO w C:\\FurrOS i przygotowuje program rozruchowy EFI. Rozmiar partycji Windows się nie zmieni.",
+    "es": "El asistente comprueba o copia la ISO en C:\\FurrOS y prepara el cargador EFI. Se mantiene el tamaño de las particiones de Windows.",
+    "de": "Der Assistent prüft oder kopiert die ISO-Datei in C:\\FurrOS und bereitet den EFI-Bootloader vor. Die Größe der Windows-Partitionen bleibt unverändert."
+  },
+  "replace": {
+    "ru": "Если выбрана другая сборка, при подготовке мастер заменит старый образ Live и его EFI-загрузчик после проверки обоих файлов.",
+    "en": "If you selected a different build, preparation replaces the previous Live ISO and EFI loader after verifying both files.",
+    "pl": "Po wybraniu innej kompilacji kreator zastąpi poprzedni obraz Live ISO i program rozruchowy EFI po zweryfikowaniu obu plików.",
+    "es": "Si elegiste otra compilación, el asistente sustituirá la ISO de Live y el cargador EFI anteriores después de comprobar ambos archivos.",
+    "de": "Wenn du eine andere Version gewählt hast, ersetzt der Assistent die bisherige Live-ISO und ihren EFI-Bootloader nach Prüfung beider Dateien."
+  },
+  "prepare": {
+    "ru": "Подготовить Live",
+    "en": "Prepare Live",
+    "pl": "Przygotuj Live",
+    "es": "Preparar Live",
+    "de": "Live-System vorbereiten"
+  },
+  "busy": {
+    "ru": "Проверяю файлы загрузки…",
+    "en": "Checking boot files…",
+    "pl": "Sprawdzanie plików rozruchowych…",
+    "es": "Comprobando archivos de arranque…",
+    "de": "Startdateien werden geprüft…"
+  },
+  "ready": {
+    "ru": "Live готов к запуску",
+    "en": "Live is ready",
+    "pl": "Live jest gotowe",
+    "es": "Live está listo",
+    "de": "Live-System bereit"
+  },
+  "one": {
+    "ru": "Сохрани работу. Мастер выберет FurrOS на одну перезагрузку через UEFI.",
+    "en": "Save your work. The wizard selects FurrOS for one UEFI boot.",
+    "pl": "Zapisz swoją pracę. Kreator wybierze FurrOS na jeden rozruch UEFI.",
+    "es": "Guarda tu trabajo. El asistente elegirá FurrOS para un solo arranque UEFI.",
+    "de": "Speichere deine Arbeit. Der Assistent wählt FurrOS für den nächsten UEFI-Start aus."
+  },
+  "restart": {
+    "ru": "Перезагрузиться в FurrOS",
+    "en": "Restart into FurrOS",
+    "pl": "Uruchom ponownie w FurrOS",
+    "es": "Reiniciar en FurrOS",
+    "de": "Neu starten und FurrOS laden"
+  },
+  "restarting": {
+    "ru": "Перезагрузка в FurrOS…",
+    "en": "Restarting into FurrOS…",
+    "pl": "Ponowne uruchamianie w FurrOS…",
+    "es": "Reiniciando en FurrOS…",
+    "de": "FurrOS wird neu gestartet…"
+  },
+  "uncertain": {
+    "ru": "Не удалось подтвердить перезагрузку в FurrOS. Перед перезагрузкой проверь порядок загрузки UEFI. При необходимости выбери Windows Boot Manager в разовом меню загрузки.",
+    "en": "The restart into FurrOS could not be verified. Check UEFI boot order before restarting. If needed, select Windows Boot Manager in the one-time boot menu.",
+    "pl": "Nie udało się potwierdzić rozruchu FurrOS. Przed ponownym uruchomieniem sprawdź kolejność rozruchu UEFI. W razie potrzeby wybierz Windows Boot Manager w menu jednorazowego rozruchu.",
+    "es": "No se pudo confirmar el arranque en FurrOS. Antes de reiniciar, comprueba el orden de arranque UEFI. Si hace falta, elige Windows Boot Manager en el menú de arranque único.",
+    "de": "Der Neustart in FurrOS konnte nicht bestätigt werden. Prüfe vor dem Neustart die UEFI-Startreihenfolge. Wähle bei Bedarf im einmaligen Startmenü den Windows Boot Manager."
+  },
+  "recovery": {
+    "ru": "Не удалось завершить восстановление после ошибки. Вернись к образу. Перед повторной подготовкой Live обратись в поддержку и проверь порядок загрузки UEFI.",
+    "en": "Recovery did not complete after an error. Return to the ISO. Contact support and check UEFI boot order before preparing Live again.",
+    "pl": "Odzyskiwanie po błędzie nie zostało zakończone. Wróć do obrazu ISO. Skontaktuj się z pomocą i sprawdź kolejność rozruchu UEFI przed ponownym przygotowaniem Live.",
+    "es": "La recuperación quedó incompleta tras un error. Vuelve a la ISO. Contacta con soporte y revisa el orden de arranque UEFI antes de volver a preparar Live.",
+    "de": "Die Wiederherstellung nach einem Fehler blieb unvollständig. Kehre zur ISO-Auswahl zurück. Kontaktiere den Support und prüfe vor dem nächsten Versuch die UEFI-Startreihenfolge."
+  },
+  "cancelled": {
+    "ru": "Запуск отменён.",
+    "en": "Cancelled.",
+    "pl": "Anulowano.",
+    "es": "Cancelado.",
+    "de": "Abgebrochen."
+  },
+  "blocked": {
+    "ru": "Мастер не подтвердил условия запуска или подготовленные файлы. Проверь совместимость и SHA-256 образа.",
+    "en": "Boot conditions or staged files could not be confirmed. Check compatibility and the ISO SHA-256.",
+    "pl": "Nie można potwierdzić wymagań rozruchu lub sprawdzić przygotowanych plików. Sprawdź zgodność i sumę SHA-256 obrazu ISO.",
+    "es": "No se pudieron confirmar los requisitos de arranque o los archivos preparados. Revisa la compatibilidad y la suma SHA-256 de la ISO.",
+    "de": "Die Startvoraussetzungen oder die vorbereiteten Dateien konnten nicht bestätigt werden. Prüfe die Kompatibilität und die SHA-256-Prüfsumme der ISO-Datei."
+  },
+  "failed": {
+    "ru": "Ошибка подготовки Live. Проверь совместимость и доступность ISO. Флешку можно записать с предыдущего экрана.",
+    "en": "Live preparation failed. Check compatibility and that the ISO is available. You can write a USB from the previous screen.",
+    "pl": "Nie udało się przygotować Live. Sprawdź zgodność i dostępność ISO. Na poprzednim ekranie możesz zapisać obraz na USB.",
+    "es": "No se pudo preparar Live. Comprueba la compatibilidad y que la ISO esté disponible. Puedes grabar un USB desde la pantalla anterior.",
+    "de": "Vorbereitung fehlgeschlagen. Prüfe die Kompatibilität und die Verfügbarkeit der ISO-Datei. Im vorherigen Schritt kannst du einen USB-Stick erstellen."
+  },
+  "offer": {
+    "ru": "Запустить FurrOS Live без флешки",
+    "en": "Start FurrOS Live without USB",
+    "pl": "Uruchom FurrOS Live bez USB",
+    "es": "Iniciar FurrOS Live sin USB",
+    "de": "FurrOS Live ohne USB-Stick starten"
+  },
+  "either": {
+    "ru": "Запусти Live на этом ПК или запиши образ на флешку.",
+    "en": "Start Live on this PC or write a USB stick.",
+    "pl": "Uruchom Live na tym komputerze lub zapisz obraz na USB.",
+    "es": "Inicia Live en este equipo o graba la imagen en una memoria USB.",
+    "de": "Starte das Live-System auf diesem PC oder erstelle einen USB-Stick."
+  },
+  "backup": {
+    "ru": "Копия Live проверена, но осталась резервная папка. Перед перезагрузкой обратись в поддержку.",
+    "en": "The Live copy passed verification, but a backup folder remains. Contact support before restarting.",
+    "pl": "Kopia Live przeszła weryfikację, ale pozostał folder kopii zapasowej. Przed ponownym uruchomieniem skontaktuj się z pomocą techniczną.",
+    "es": "La copia Live se ha verificado pero queda una carpeta de respaldo. Contacta con soporte antes de reiniciar.",
+    "de": "Die Live-Kopie wurde geprüft. Ein Sicherungsordner ist noch vorhanden. Wende dich vor dem Neustart an den Support."
+  },
+  "preparing": {
+    "ru": "Проверяю условия запуска, образ и файлы EFI. Это может занять несколько минут. Оставь окно открытым.",
+    "en": "Checking boot conditions, the ISO and the EFI files. This can take several minutes. Keep this window open.",
+    "pl": "Sprawdzam warunki rozruchu, obraz ISO i pliki EFI. Może to potrwać kilka minut. Pozostaw okno otwarte.",
+    "es": "Comprobando los requisitos de arranque, la ISO y los archivos EFI. Puede tardar unos minutos. Deja esta ventana abierta.",
+    "de": "Startbedingungen, ISO und EFI-Dateien werden geprüft. Das kann einige Minuten dauern. Lass dieses Fenster geöffnet."
+  }
+}

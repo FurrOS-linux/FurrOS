@@ -16,7 +16,8 @@ case $1 in
     *) exit 2 ;;
 esac
 /usr/lib/furros/installer/furros-installer-backend --version | grep -F 'protocol=1'
-test -x /usr/lib/furros/update-center/center.py
+test -x /usr/lib/furros/update-center/center
+test -x /usr/lib/furros/update-center/furros-update-dialog
 test -x /usr/local/bin/furros-control-center
 pattern='^(/usr/(local/bin|lib/furros/installer)/)?furros-installer( |$)'
 for ((i=0;i<90;i++)); do
@@ -42,7 +43,7 @@ done < "/proc/$pid/environ"
 cd /home/furry
 # Query the settings in the actual Live session. Xfce applies the branding
 # asynchronously on first login, so inspecting files alone misses fallbacks.
-for attempt in {1..20}; do
+for _ in {1..20}; do
     theme=$("${session[@]}" xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || :)
     icons=$("${session[@]}" xfconf-query -c xsettings -p /Net/IconThemeName 2>/dev/null || :)
     [[ $theme == adw-gtk3-dark && $icons == Papirus-Dark ]] && break

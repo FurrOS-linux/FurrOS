@@ -9,8 +9,9 @@
   const content = window.CONTENT;
   const isLanguage = (code) => Object.hasOwn(content, code);
 
-  const state = load();
-  let lang = [params.get("lang"), state.lang, navigator.language?.split("-")[0], "en"].find(isLanguage);
+  let state = load();
+  let lang = [state.lang, params.get("lang"), navigator.language?.split("-")[0], "en"].find(isLanguage);
+  state.lang = lang;
   let bridge = null;
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -99,6 +100,10 @@
     let stored;
     try { stored = JSON.parse(localStorage.getItem(STORE)); } catch { /* Start with empty progress. */ }
     const saved = record(window.furrosSavedProgress);
+    // A confirmed reset starts a new progress file. Do not merge a stale
+    // browser copy back into it when switching between readers.
+    if (Number.isSafeInteger(saved.resetAt) && saved.resetAt !== stored?.resetAt) stored = null;
+    const resetAt = saved.resetAt ?? stored?.resetAt;
     const { level, lang, last } = { ...record(stored), ...saved };
     const done = { ...record(stored?.done), ...record(saved.done) };
     const quiz = { ...record(stored?.quiz) };
@@ -106,6 +111,7 @@
       quiz[chapter] = { ...record(quiz[chapter]), ...record(answers) };
     }
     return {
+      ...(Number.isSafeInteger(resetAt) ? { resetAt } : {}),
       level: LEVELS.includes(level) ? level : LEVELS[0],
       lang,
       last: typeof last === "string" ? last : "home",
@@ -218,6 +224,7 @@
   // ---------------------------------------------------------------- views
   function sidebar(activeId) {
     $("#t-school").textContent = U("school");
+    $("#contents-label").textContent = U("chaptersTitle");
     $("#t-sub").textContent = U("sub");
     $("#brand-logo").src = `${ASSETS}/furros-logo.png`;
     $("#lang").value = lang;
@@ -255,7 +262,7 @@
     const total = chaptersOf(state.level).length;
     const done = levelDone(state.level);
     $("#overall-fill").style.width = `${total ? (done / total) * 100 : 0}%`;
-    $("#overall-text").textContent = U("progress", done, total);
+    $("#compact-progress").textContent = $("#overall-text").textContent = U("progress", done, total);
   }
 
   function viewHome() {
@@ -316,7 +323,10 @@
     w.append(lg);
     w.append(el("div", { class: "navrow" }, ""));
     const reset = el("button", { class: "btn", onclick: () => {
-      if (confirmReset()) { state = { done: {}, quiz: {}, lang, level: "lapa" }; save(); go("home"); }
+      if (confirmReset()) {
+        state = { done: {}, quiz: {}, lang, level: "lapa", resetAt: Date.now() };
+        go("home");
+      }
     } }, "↺ " + U("reset"));
     w.lastChild.append(reset);
     return w;
@@ -366,7 +376,10 @@
   function confirmReset() {
     // no blocking dialogs: second click within 3s confirms
     const now = Date.now();
-    if (confirmReset.t && now - confirmReset.t < 3000) return true;
+    if (confirmReset.t && now - confirmReset.t < 3000) {
+      confirmReset.t = 0;
+      return true;
+    }
     confirmReset.t = now;
     toast(U("resetConfirm"));
     return false;
@@ -521,7 +534,32 @@
     return w;
   }
 
+  const narrow = matchMedia("(max-width: 900px)");
+  function showContents(open) {
+    $("#app").classList.toggle("show-side", open);
+    $("#contents").setAttribute("aria-expanded", String(open));
+    if (open) ($("#chapters .ch.active") || $("#chapters .ch")).focus();
+  }
+  function toggleContents() {
+    showContents(!$("#app").classList.contains("show-side"));
+  }
+  $("#contents").addEventListener("click", toggleContents);
+  $(".skip").addEventListener("click", () => showContents(false));
+  narrow.addEventListener("change", () => showContents(false));
+  document.addEventListener("keydown", (event) => {
+    if (!narrow.matches || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "Escape" && $("#app").classList.contains("show-side")) {
+      showContents(false);
+      $("#contents").focus();
+    } else if (event.key === "F6") {
+      event.preventDefault();
+      toggleContents();
+      if (!$("#app").classList.contains("show-side")) $("#main").focus({ preventScroll: true });
+    }
+  });
+
   function go(id) {
+    showContents(false);
     const main = $("#main");
     let v;
     if (id === "home") v = viewHome();

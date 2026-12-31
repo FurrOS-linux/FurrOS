@@ -193,6 +193,10 @@ fn family(id: u16) -> u8 {
     }
 }
 fn describe(text: &str, laptop: bool, finger: bool) -> Value {
+    describe_for(text, laptop, finger, super::ubuntu::active())
+}
+
+fn describe_for(text: &str, laptop: bool, finger: bool, ubuntu: bool) -> Value {
     let devices: Vec<_> = text.lines().filter_map(pci).collect();
     let cards: Vec<_> = devices
         .iter()
@@ -206,21 +210,28 @@ fn describe(text: &str, laptop: bool, finger: bool) -> Value {
         .collect();
     let mixed = families.len() > 1;
     let mut notes = Vec::new();
-    if mixed {
+    if mixed && !ubuntu {
         notes.push(json!(["warn","Для установленных карт NVIDIA нужны разные ветки драйвера. Для установки использую nouveau.",[]]))
     }
     for &(_, vendor, id, name) in &cards {
         let (level, key) = match vendor {
+            "10de" if ubuntu => (
+                "warn",
+                "{0}: проверь драйвер NVIDIA в Ubuntu после установки.",
+            ),
             "10de" if mixed => continue,
             "10de" => match family(id) {
-                2 => ("ok", "{0}: драйвер NVIDIA (открытые модули)"),
-                1 => (
+                2 => (
                     "ok",
-                    "{0}: фирменный драйвер NVIDIA 580 из репозитория FurrOS",
+                    "{0}: открытые модули NVIDIA доступны при установке через сеть.",
+                ),
+                1 => (
+                    "warn",
+                    "{0}: проверю NVIDIA 580 с Xorg. Запасной драйвер — Nouveau.",
                 ),
                 _ => ("warn", "{0}: свободный драйвер nouveau для старой NVIDIA."),
             },
-            "1002" => ("ok", "{0}: драйвер AMD (amdgpu)"),
+            "1002" => ("ok", "{0}: драйвер AMD зависит от поколения карты."),
             "8086" => ("ok", "{0}: драйвер Intel"),
             _ => ("ok", "{0}: стандартный драйвер"),
         };
@@ -243,26 +254,31 @@ fn describe(text: &str, laptop: bool, finger: bool) -> Value {
         notes.push(json!([level, key, [shown]]))
     }
     if laptop
+        && !ubuntu
         && families.len() == 1
         && families.contains(&2)
         && cards.iter().any(|x| matches!(x.1, "8086" | "1002"))
     {
         notes.push(json!([
             "ok",
-            "Две видеокарты: игры можно запускать на NVIDIA через prime-run",
+            "Две видеокарты. Для prime-run нужен установленный драйвер NVIDIA.",
             []
         ]))
     }
     if finger {
         notes.push(json!([
             "ok",
-            "Сканер отпечатков пальцев: вход по пальцу (fprintd)",
+            "Обнаружено USB-устройство, которое может быть сканером отпечатков. Совместимость проверь после установки.",
             []
         ]))
     }
     for (class, vendor, id, name) in devices {
         if is_wireless(class, vendor, id) {
-            notes.push(json!(["ok", "{0}: драйвер Wi-Fi Broadcom (DKMS)", [name]]))
+            notes.push(json!([
+                "warn",
+                "{0}: для Broadcom Wi-Fi может потребоваться установка драйвера через сеть.",
+                [name]
+            ]))
         }
     }
     if cards.is_empty() {
@@ -355,8 +371,36 @@ mod tests {
         )
     }
     #[test]
+    fn pascal_is_a_candidate_not_an_installation_promise() {
+        let gp107 = "VGA [0300]: NVIDIA [GeForce GTX 1050] [10de:1c81]";
+        let notes = describe_for(gp107, false, false, false);
+        assert_eq!(notes[0][0], "warn");
+        assert_eq!(notes[0][2][0], "NVIDIA GeForce GTX 1050");
+        let text = notes[0][1].as_str().unwrap();
+        assert!(text.contains("Xorg") && text.contains("Nouveau") && text.contains("580"));
+        let ubuntu = describe_for(gp107, false, false, true);
+        assert!(ubuntu[0][1].as_str().unwrap().contains("Ubuntu"));
+        assert!(!ubuntu.to_string().contains("580"));
+    }
+
+    #[test]
+    fn old_radeon_and_broadcom_do_not_promise_modules() {
+        let notes = describe_for(
+            "VGA [0300]: ATI [1002:68e0]\nWiFi [0280]: Broadcom [14e4:4365]",
+            false,
+            true,
+            false,
+        );
+        assert_eq!(notes.as_array().unwrap().len(), 3);
+        assert_eq!(notes[2][0], "warn");
+        for name in ["amdgpu", "DKMS", "fprintd"] {
+            assert!(!notes.to_string().contains(name));
+        }
+    }
+
+    #[test]
     fn laptop_and_wifi() {
-        let n=describe("VGA [0300]: NVIDIA Corporation [GeForce RTX 3060] [10de:2503] (rev a1)\nGPU [0380]: Intel [8086:1111]\nWiFi [0280]: Broadcom [14e4:4365]",true,true);
+        let n=describe_for("VGA [0300]: NVIDIA Corporation [GeForce RTX 3060] [10de:2503] (rev a1)\nGPU [0380]: Intel [8086:1111]\nWiFi [0280]: Broadcom [14e4:4365]",true,true,false);
         assert_eq!(n[0][2][0], "NVIDIA GeForce RTX 3060");
         assert_eq!(n.as_array().unwrap().len(), 5);
         assert!(n[2][1].as_str().unwrap().contains("prime-run"))

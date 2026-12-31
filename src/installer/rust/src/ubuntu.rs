@@ -19,7 +19,7 @@ pub fn medium() -> Option<&'static str> {
 pub use linux::{deploy, prepare};
 #[cfg(target_os = "linux")]
 mod linux {
-    use crate::{strings, transaction, Result, Value};
+    use crate::{installation_step::Step, recovery, strings, transaction, Result, Value};
     use std::{
         io::{BufRead, BufReader, Write},
         path::Path,
@@ -223,6 +223,7 @@ mod linux {
             "cannot unpack Ubuntu filesystem",
         )?;
         transaction::check_mount(d)?;
+        recovery::completed(Step::Base)?;
         let _ = writeln!(out, "@@S configure\n@@P 66.0 Ubuntu");
         let text = |key: &str| p[key].as_str().unwrap_or("");
         let layouts = strings(&p["layouts"])?.join(",");
@@ -250,14 +251,20 @@ mod linux {
             .args(&prepared.packages);
         run_with_progress(&mut setup, false, out, "Ubuntu configuration failed")?;
         crate::branding::apply(p, d, false, out)?;
+        recovery::completed(Step::Configured)?;
         crate::postinstall::account(p, d, false, out)?;
         transaction::check_mount(d)?;
+        recovery::completed(Step::Account)?;
         let login = match prepared.session {
             "gnome" => "GDM",
             "console" => "TTY",
             _ => "SDDM",
         };
-        let boot = if Path::new("/sys/firmware/efi").is_dir() {
+        let fw = crate::firmware::for_install()?;
+        if p["mode"] != "whole" {
+            fw.require_shared()?;
+        }
+        let boot = if fw != crate::firmware::Firmware::Bios {
             "FurrBoot"
         } else {
             "GRUB"
@@ -281,7 +288,25 @@ mod linux {
                 text("mode"),
             ]),
             "Ubuntu boot configuration failed",
-        )
+        )?;
+        if fw != crate::firmware::Firmware::Bios {
+            transaction::check_mount(d)?;
+            transaction::check_device_mount(
+                &Path::new(transaction::ROOT).join(&esp[1..]),
+                Some(d["esp"].as_str().ok_or("missing ESP")?),
+            )?;
+            let entry = crate::efi::verify_entry(&d["esp"], r"\EFI\FurrOS\furrboot.efi");
+            if p["mode"] != "whole" {
+                entry?;
+            } else if entry.is_err() {
+                // target.sh checked the fallback against the primary image.
+                let _ = writeln!(
+                    out,
+                    "@@W FurrBoot: firmware entry unavailable. Use EFI/BOOT/BOOTX64.EFI on the installation disk."
+                );
+            }
+        }
+        recovery::completed(Step::Loader)
     }
     #[test]
     fn extraction_reports_only_real_forward_progress() {

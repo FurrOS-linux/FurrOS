@@ -1,0 +1,32 @@
+[package]
+name = "furros-update-tools"
+version = "1.0.0-beta.4.7-rc2"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "furros-update-dialog"
+path = "src/bin/furros-update-dialog.rs"
+required-features = ["qt"]
+
+[features]
+default = ["qt"]
+qt = []
+
+[build-dependencies]
+cc = "1"
+pkg-config = "0.3"
+sha2 = "0.10"
+
+[dependencies]
+furros-locale = { path = "../../furros-locale" }
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+serde = "1"
+tempfile = "3"
+chrono = "0.4"
+libc = "0.2"
+sha2 = "0.10"
+url = "2"
+percent-encoding = "2"

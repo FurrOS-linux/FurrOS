@@ -132,7 +132,7 @@ def official(url, base):
     if url.startswith(GITHUB):
         return bool(TAG.fullmatch(url.removeprefix(GITHUB)))
     suffix = "x86_64" if base == "arch" else "apt/amd64"
-    return any(re.fullmatch(rf"https://{re.escape(host)}/repo/(?:[A-Za-z0-9._-]+/)?{suffix}", url)
+    return any(re.fullmatch(rf"https://{re.escape(host)}/repo/(?:{TAG.pattern}/)?{suffix}", url)
                for host in HOSTS)
 
 

@@ -1,11 +1,12 @@
 {
   "pkgver": "1.0.r202612260000",
-  "pkgrel": 3,
+  "pkgrel": 5,
   "description": "FurrOS wallpapers, previews and playback",
   "dependencies": [
-    "furros-core>=1.0.r202612260000-9",
-    "python",
-    "pyside6",
+    "furros-core>=1.0.r202612260000-10",
+    "furros-update>=1.0.r202612260000-12",
+    "curl",
+    "util-linux",
     "polkit",
     "xorg-xprop",
     "xorg-xset",

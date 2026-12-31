@@ -1,11 +1,18 @@
 #!/bin/sh
-# Check / install graphics drivers for this machine (see /usr/lib/furros/drivers/furros_hw.py)
-if [ "$1" = "--repair-x11" ]; then
-    shift
-    exec /usr/bin/python3 -I -B /usr/lib/furros/drivers/repair_x11.py "$@"
+drivers=/usr/lib/furros/drivers
+case ${1:-} in
+    --display-report)
+        shift
+        exec "$drivers/furros-display-report" "$@" ;;
+    --repair-x11)
+        shift
+        if [ ! -x "$drivers/furros-repair-x11" ]; then
+            echo "X11 package repair is available on FurrOS Arch only." >&2
+            exit 2
+        fi
+        exec "$drivers/furros-repair-x11" "$@" ;;
+esac
+if [ -f "$drivers/ubuntu" ]; then
+    exec "$drivers/furros-hardware" --ubuntu "$@"
 fi
-if [ "$1" = "--display-report" ]; then
-    shift
-    exec python3 -I -B /usr/lib/furros/drivers/display_report.py "$@"
-fi
-exec python3 -I -B /usr/lib/furros/drivers/furros_hw.py "$@"
+exec "$drivers/furros-hardware" "$@"

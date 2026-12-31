@@ -79,7 +79,7 @@ def verify_arch(root, *, target=channel.TARGET):
     subprocess.run([sys.executable, "-I", str(HERE / "verify_repository_index.py"), *packages],
                    check=True, cwd=root)
     index, _ = describe_index(root / "furros.db")
-    owner = "furros-core" if target == "1.0-beta.4.7" else "furros-branding"
+    owner = "furros-core" if target in {"1.0-beta.4.7", "1.0-beta.4.7-rc2"} else "furros-branding"
     archive, = [name for name, metadata in index.items() if metadata["%NAME%"] == owner]
     marker = subprocess.check_output(
         ["bsdtar", "-xOf", str(root / archive), "usr/share/furros/build-version"],

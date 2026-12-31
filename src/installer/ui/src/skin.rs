@@ -93,9 +93,8 @@ pub const MAROON: Color = Color::from_rgb(120, 28, 44);
 pub fn fonts(ctx: &egui::Context) {
     let mut defs = egui::FontDefinitions::default();
     // The bundled egui fonts lack U+1FAEA in the wallpaper picker and summary.
-    let symbols = include_bytes!(
-        "../../../../profile/airootfs/usr/share/fonts/furros/FurrOSSymbols.ttf"
-    );
+    let symbols =
+        include_bytes!("../../../../profile/airootfs/usr/share/fonts/furros/FurrOSSymbols.ttf");
     defs.font_data.insert(
         "FurrOS Symbols".into(),
         egui::FontData::from_static(symbols).into(),

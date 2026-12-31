@@ -10,7 +10,9 @@ import subprocess
 import tempfile
 from urllib.request import Request, urlopen
 
-from candidate_47 import IMAGES, MANIFEST, VERSION
+from candidate_47 import MANIFEST
+from downloader_bundle import names
+from target_47 import STABLE as VERSION
 from publish_preview import PUBLIC_KEY, REPO, verify, verify_program_files
 from release_downloads import gpg_path, parts
 
@@ -18,6 +20,8 @@ API = f"https://api.github.com/repos/{REPO}/releases/latest"
 DOWNLOAD = f"https://github.com/{REPO}/releases/download"
 PIN = re.compile(r"sha256:[0-9a-f]{64}")
 TAG = "v" + VERSION
+# A prerelease checkout must not move the public mirror to its own channel.
+IMAGES = tuple(names(VERSION))
 
 
 def fetch(url, limit):
@@ -64,7 +68,7 @@ def replace_index(path, data):
         temporary.unlink(missing_ok=True)
 
 
-def media_index(directory, revision, assets):
+def media_index(directory, revision, assets, *, cached=True):
     """Check existing and freshly generated indexes before switching a mirror."""
     index = json.loads((directory / "index.json").read_bytes())
     if (index.get("tag") != TAG or index.get("revision") != revision
@@ -91,6 +95,15 @@ def media_index(directory, revision, assets):
                 or not re.fullmatch("[0-9a-f]{64}", checksum) or full.is_symlink() or not full.is_file()
                 or full.stat().st_size != sum(assets[n]["size"] for n in sequence)):
             raise ValueError(f"Incomplete local image: {image}")
+        if cached:
+            # Previously verified files may have changed without changing their size.
+            for name in sequence:
+                with (directory / name).open("rb") as stream:
+                    if "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest() != assets[name]["digest"]:
+                        raise ValueError(f"Incorrect mirror part: {name}")
+            with full.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != checksum:
+                    raise ValueError(f"Incorrect local image: {image}")
     return index
 
 
@@ -161,7 +174,8 @@ def sync(root, release, *, direct=False):
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.is_symlink():
         raise ValueError("Invalid mirror directory")
-    if not destination.exists():
+    cached = destination.exists()
+    if not cached:
         with tempfile.TemporaryDirectory(dir=root / "iso") as workspace:
             stage = Path(workspace) / "media"
             stage.mkdir(mode=0o755)
@@ -193,7 +207,7 @@ def sync(root, release, *, direct=False):
             (stage / "index.json").write_text(json.dumps(dict(tag=tag, revision=revision, images=entries)) + "\n",
                                              encoding="utf-8")
             stage.rename(destination)
-    index = media_index(destination, revision, assets)
+    index = media_index(destination, revision, assets, cached=cached)
     if direct:
         publish_downloads(root, destination, index, assets, base)
     replace_index(root / "iso-current.json", (json.dumps(index) + "\n").encode())

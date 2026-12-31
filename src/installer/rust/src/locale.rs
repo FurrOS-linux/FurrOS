@@ -212,7 +212,12 @@ pub fn settings(p: &Value) -> Result<Value> {
     }
     // Keep the Control Center languages available after an offline installation.
     let mut locales = vec![
-        loc, "de_DE.UTF-8", "en_US.UTF-8", "es_ES.UTF-8", "pl_PL.UTF-8", "ru_RU.UTF-8",
+        loc,
+        "de_DE.UTF-8",
+        "en_US.UTF-8",
+        "es_ES.UTF-8",
+        "pl_PL.UTF-8",
+        "ru_RU.UTF-8",
     ];
     locales.sort_unstable();
     locales.dedup();

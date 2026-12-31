@@ -157,14 +157,15 @@
     const hypr = tiling.findIndex(b => b.cmd && b.cmd.includes("pacman"));
     tiling[hypr] = command(studio + "desktops", session);
     const repair = content("rescue", 2);
-    const snap = repair.find(b => b.cmd === "sudo snapper -c root list");
+    const helpIndex = repair.findIndex(b => b.h);
     const recoveryIntro = t(
       "Проверь файловую систему и точки монтирования. Снимки доступны только с настроенным Snapper. Перед восстановлением сохрани личные файлы отдельно.",
       "Check the filesystem and mount points. Snapshots require a configured Snapper profile. Back up personal files separately before restoring.",
       "Sprawdź system plików i punkty montowania. Migawki wymagają skonfigurowanego Snappera. Przed przywracaniem skopiuj pliki osobiste na inny dysk.",
       "Comprueba el sistema de archivos y los puntos de montaje. Las instantáneas requieren Snapper configurado. Copia tus archivos personales antes de restaurar.", "Prüfe das Dateisystem und die Einhängepunkte. Snapshots brauchen ein eingerichtetes Snapper-Profil. Sichere persönliche Dateien vor dem Wiederherstellen separat.");
-    lesson("rescue", 2).blocks = [{ p: recoveryIntro }, command("lsblk -f"), snap,
-      command(studio + "recovery"), { p: docs }];
+    // Keep the shared snapshot, UUID and mount-point instructions above the help links.
+    if (helpIndex < 0) throw new Error("Missing recovery help heading");
+    repair.splice(helpIndex, repair.length, command(studio + "recovery"), { p: docs });
     get("rescue").quiz[2] = question(t("Как увидеть файловые системы разделов?", "How can you list partition filesystems?",
       "Jak wyświetlić systemy plików partycji?", "¿Cómo se ven los sistemas de archivos de las particiones?", "Wie listest du die Dateisysteme der Partitionen auf?"),
       1, "apt update", "lsblk -f", "uname -r");
@@ -301,8 +302,7 @@
     emergency.lessons[0].blocks.splice(1, 0, command("sudo dpkg --audit"), command("apt-get -s --fix-broken install"));
     const rescue = lesson("d-rescue", 1);
     rescue.title = t("Диагностика", "Diagnostics", "Diagnostyka", "Diagnóstico", "Diagnose");
-    rescue.blocks = [{ p: recoveryIntro }, command("journalctl -b -1 -p 3"), command("lsblk -f"),
-      command("findmnt /"), command(studio + "recovery")];
+    rescue.blocks.push(command(studio + "recovery"));
     emergency.quiz[0] = question(t("Как проверить незавершённые установки?", "How can you check incomplete installs?",
       "Jak sprawdzić niedokończone instalacje?", "¿Cómo se comprueban las instalaciones incompletas?", "Wie prüfst du unvollständige Installationen?"), 0,
       "sudo dpkg --audit", "apt clean", "apt search dpkg");
@@ -313,10 +313,11 @@
     podman.cmd = "sudo apt install podman && podman run --rm -it docker.io/library/ubuntu:24.04 bash";
     podman.note = podman.note.replace("Arch", "Ubuntu");
     content("d-boot")[0].ol[1] = t(
-      "В режиме UEFI FurrBoot показывает меню и запускает ядро с initramfs. Для BIOS установщик Ubuntu использует GRUB.",
-      "In UEFI mode FurrBoot displays the menu and starts the kernel with its initramfs. On BIOS the Ubuntu installer uses GRUB.",
-      "W trybie UEFI FurrBoot wyświetla menu i uruchamia jądro z initramfs. Dla BIOS instalator Ubuntu używa GRUB.",
-      "En UEFI, FurrBoot muestra el menú e inicia el núcleo con initramfs. Con BIOS, el instalador de Ubuntu utiliza GRUB.", "Im UEFI-Modus zeigt FurrBoot das Menü und startet den Kernel mit seinem initramfs. Auf BIOS-Systemen nutzt der Ubuntu-Installer GRUB.");
+      "Выпуск Ubuntu использует FurrBoot на UEFI x64 и GRUB на BIOS. Образ Ubuntu не поддерживает UEFI IA32.",
+      "The Ubuntu edition uses FurrBoot on UEFI x64 and GRUB on BIOS. The Ubuntu image does not support UEFI IA32.",
+      "Wydanie Ubuntu używa FurrBoot w trybie UEFI x64 i GRUB w trybie BIOS. Obraz Ubuntu nie obsługuje UEFI IA32.",
+      "La edición Ubuntu usa FurrBoot en UEFI x64 y GRUB en BIOS. La imagen de Ubuntu no admite UEFI IA32.",
+      "Die Ubuntu-Ausgabe verwendet FurrBoot auf UEFI x64 und GRUB auf BIOS. Das Ubuntu-Abbild unterstützt kein UEFI IA32.");
     const modules = content("d-kernel", 1);
     modules[modules.length - 1] = { say: kernels[1].p };
     const graduation = get("d-final");

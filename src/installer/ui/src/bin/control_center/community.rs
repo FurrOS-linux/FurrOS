@@ -31,24 +31,54 @@ pub(super) fn route(args: &[String]) -> (usize, usize) {
         _ => (section(&key).unwrap_or(0), 0),
     }
 }
+// Match furros-wallpaper. A missing X screen number means screen zero.
+// Keep nonzero screens, other X servers and external Wayland sockets separate.
+fn display_names(runtime: &Path, wayland: Option<&str>, x11: &str) -> (String, Option<String>) {
+    if let Some(name) = wayland.filter(|s| !s.is_empty()) {
+        let path = Path::new(name);
+        let short = path.strip_prefix(runtime).unwrap_or(path);
+        if let Some(s) = short.to_str().filter(|s| !s.is_empty() && !s.contains('/')) {
+            return (
+                s.into(),
+                Some(runtime.join(s).to_string_lossy().into_owned()),
+            );
+        }
+        return (name.into(), None);
+    }
+    let base = x11.strip_suffix(".0").unwrap_or(x11);
+    if let Some((_, n)) = base.rsplit_once(':') {
+        if !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) {
+            return (base.into(), Some(format!("{base}.0")));
+        }
+    }
+    (x11.into(), None)
+}
 // Only navigation crosses this user-private socket. Never forward a command or path.
 pub(super) fn instance(target: (usize, usize)) -> Option<UnixDatagram> {
     let dir = env::var_os("XDG_RUNTIME_DIR")?;
-    let path = Path::new(&dir).join(format!(
-        "furros-control-{}.sock",
-        crate::wayland_display()
-            .or_else(|| env::var("DISPLAY").ok().filter(|v| !v.is_empty()))
-            .unwrap_or_default()
-            .replace('/', "_")
-    ));
-    let send = || -> io::Result<usize> {
+    let runtime = Path::new(&dir);
+    let (name, previous) = display_names(
+        runtime,
+        crate::wayland_display().as_deref(),
+        &env::var("DISPLAY").unwrap_or_default(),
+    );
+    let address =
+        |name: &str| runtime.join(format!("furros-control-{}.sock", name.replace('/', "_")));
+    let path = address(&name);
+    let send = |to: &Path| -> io::Result<usize> {
         let sock = UnixDatagram::unbound()?;
         sock.set_nonblocking(true)?;
-        sock.send_to(&[target.0 as u8, target.1 as u8], &path)
+        sock.send_to(&[target.0 as u8, target.1 as u8], to)
     };
+    // A window opened before upgrade may still listen on the previous path.
+    if let Some(old) = previous.as_deref().map(address) {
+        if !path.exists() && old.exists() && send(&old).is_ok() {
+            std::process::exit(0);
+        }
+    }
     match UnixDatagram::bind(&path) {
         Ok(socket) => Some(socket),
-        Err(e) if e.kind() == io::ErrorKind::AddrInUse => match send() {
+        Err(e) if e.kind() == io::ErrorKind::AddrInUse => match send(&path) {
             Ok(_) => std::process::exit(0),
             Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => {
                 use std::os::unix::fs::FileTypeExt;
@@ -127,20 +157,8 @@ impl Panel {
             let ctx = ui.ctx().clone();
             std::thread::spawn(move || {
                 let json = output(
-                    "/usr/bin/python3",
-                    &[
-                        "-I",
-                        "-B",
-                        "-c",
-                        r#"import sys,json
-sys.path.insert(0,'/usr/lib/furros/academy')
-import furros_achievements as a
-try: a.check()
-except OSError: pass
-got=a.load()
-print(json.dumps([[k in got,k,*a.text(k,sys.argv[1])[1:]] for k,_,_ in a.ACH]))"#,
-                        i18n::locale(),
-                    ],
+                    "/usr/lib/furros/academy/furros-achievements",
+                    &["rows", i18n::locale()],
                 );
                 let _ = tx.send(serde_json::from_str(&json).unwrap_or_default());
                 ctx.request_repaint();
@@ -157,7 +175,8 @@ print(json.dumps([[k in got,k,*a.text(k,sys.argv[1])[1:]] for k,_,_ in a.ACH]))"
                     self.badges = Some(Vec::new());
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(100));
                 }
             }
         }
@@ -192,6 +211,22 @@ impl Center {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_window_per_screen() {
+        let root = std::path::Path::new("/run/user/1000");
+        let x = |v| super::display_names(root, None, v);
+        let w = |v| super::display_names(root, Some(v), ":0.0");
+        assert_eq!(x(":5"), x(":5.0"));
+        assert_ne!(x(":5"), x(":5.1"));
+        assert_ne!(x(":5"), x(":6"));
+        assert_eq!(x("localhost:12.0"), x("localhost:12"));
+        assert_ne!(x("localhost:12"), x(":12"));
+        assert_eq!(w("wayland-0"), w("/run/user/1000/wayland-0"));
+        assert_ne!(w("wayland-0"), w("wayland-1"));
+        assert_ne!(w("wayland-0"), w("/run/other/wayland-0"));
+        assert_ne!(w("wayland-0"), w("/run/user/1000/nested/wayland-0"));
+        assert_eq!(w(""), x(":0"));
+    }
     #[test]
     fn routes() {
         for (args, target) in [

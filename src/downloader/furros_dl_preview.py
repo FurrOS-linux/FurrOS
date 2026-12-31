@@ -53,7 +53,7 @@ def is_promoted(version):
 
 def bundled_channels():
     # Keep the selected release fixed when a local manifest is missing or incomplete.
-    return {"stable": ARCH_PREVIEW_VERSION}
+    return {"stable" if is_promoted(ARCH_PREVIEW_VERSION) else "preview": ARCH_PREVIEW_VERSION}
 
 
 def _has_arch_pair():
@@ -65,7 +65,12 @@ def _has_arch_pair():
 PINNED_VERSION = None
 BRANCH = "main"
 VERSION_URL = f"https://raw.githubusercontent.com/{core.REPO}/{BRANCH}/VERSION"
-VERSION_PATTERN = re.compile(r"1\.0-beta\.4\.(?:3\.2\.[1-9][0-9]{0,5}|[567])")
+VERSION_PATTERN = re.compile(r"1\.0-beta\.4\.(?:3\.2\.[1-9][0-9]{0,5}|[567]|7-rc2)")
+
+
+def _allowed_version(version):
+    return bool(VERSION_PATTERN.fullmatch(version)) and (
+        version == ARCH_PREVIEW_VERSION or not version.startswith("1.0-beta.4.7"))
 
 
 def unavailable():
@@ -102,7 +107,7 @@ def _check_pieces(version, image):
 
 
 def select_release(version, release):
-    if (not VERSION_PATTERN.fullmatch(version) or not isinstance(release, dict)
+    if (not _allowed_version(version) or not isinstance(release, dict)
             or release.get("tag_name") != preview_tag(version) or release.get("draft") is not False
             or not core.matches_channel(release["tag_name"], release.get("prerelease"))
             or not isinstance(release.get("assets"), list)):
@@ -239,7 +244,7 @@ def find_preview(version=None):
         if version is None:
             with core._request(VERSION_URL, timeout=15) as response:
                 version = response.read(128).decode("ascii").strip()
-        if not VERSION_PATTERN.fullmatch(version):
+        if not _allowed_version(version):
             raise unavailable()
         stage = "GitHub Releases"
         url = f"https://api.github.com/repos/{core.REPO}/releases/tags/{preview_tag(version)}"

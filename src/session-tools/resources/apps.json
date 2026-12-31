@@ -1,0 +1,42 @@
+{
+  "ru": {
+    "temporary": "Загружен временный снимок. В нём могут отсутствовать новые системные приложения и среды запуска. Сохрани файлы в постоянном хранилище и проверь те же приложения в обычной FurrOS. При проблемах с графикой попробуй ядро LTS, если оно есть.",
+    "absent": "Flatpak не установлен. Проверь источник приложения в Discover.",
+    "unknown": "Список Flatpak неполон или недоступен. Состояние сред запуска неизвестно.",
+    "missing": "Для части приложений не видно нужной среды запуска. Это не означает потерю данных.",
+    "ok": "Все заявленные среды есть в списке. Запуск приложений не проверялся.",
+    "empty": "В текущей системе и учётной записи нет видимых приложений Flatpak."
+  },
+  "en": {
+    "temporary": "Temporary snapshot. Recent system apps and runtimes may be missing. Save files to persistent storage and test the same apps in regular FurrOS. If graphics fail, try the LTS kernel if available.",
+    "absent": "Flatpak is not installed. Check the app source in Discover.",
+    "unknown": "The Flatpak list is incomplete or unavailable. Runtime status is unknown.",
+    "missing": "Some apps require runtimes absent from the list. This does not indicate data loss.",
+    "ok": "All required runtimes are listed. App launch was not tested.",
+    "empty": "No Flatpak apps are visible for this system and user."
+  },
+  "de": {
+    "temporary": "Temporärer Schnappschuss. Neuere Systemanwendungen und Laufzeitumgebungen können fehlen. Sichere Dateien dauerhaft und teste die Anwendungen im normalen FurrOS. Probiere bei Grafikproblemen den LTS-Kernel, falls verfügbar.",
+    "absent": "Flatpak ist nicht installiert. Prüfe die Quelle der Anwendung in Discover.",
+    "unknown": "Die Flatpak-Liste ist unvollständig oder nicht verfügbar. Der Status der Laufzeitumgebungen ist unbekannt.",
+    "missing": "Einige Anwendungen benötigen Laufzeitumgebungen, die in der Liste fehlen. Das bedeutet keinen Datenverlust.",
+    "ok": "Alle benötigten Laufzeitumgebungen sind aufgeführt. Der Start der Anwendungen wurde nicht geprüft.",
+    "empty": "Für dieses System und dieses Konto sind keine Flatpak-Anwendungen sichtbar."
+  },
+  "pl": {
+    "temporary": "Uruchomiono tymczasową migawkę. Może brakować nowych aplikacji systemowych i środowisk uruchomieniowych. Zapisz pliki na trwałym nośniku i sprawdź te aplikacje po zwykłym uruchomieniu FurrOS. W razie problemów z grafiką wypróbuj jądro LTS, jeśli jest dostępne.",
+    "absent": "Flatpak nie jest zainstalowany. Sprawdź źródło aplikacji w Discover.",
+    "unknown": "Lista Flatpak jest niepełna lub niedostępna. Stan środowisk uruchomieniowych jest nieznany.",
+    "missing": "Na liście brakuje środowisk wymaganych przez część aplikacji. Nie oznacza to utraty danych.",
+    "ok": "Wszystkie wymagane środowiska są na liście. Nie sprawdzano uruchamiania aplikacji.",
+    "empty": "Brak widocznych aplikacji Flatpak dla tego systemu i konta."
+  },
+  "es": {
+    "temporary": "Se ha iniciado una instantánea temporal. Pueden faltar aplicaciones del sistema y entornos de ejecución recientes. Guarda los archivos en un medio persistente y prueba esas aplicaciones en el arranque normal de FurrOS. Si falla la imagen, prueba el núcleo LTS si está disponible.",
+    "absent": "Flatpak no está instalado. Comprueba el origen de la aplicación en Discover.",
+    "unknown": "La lista de Flatpak está incompleta o no está disponible. Se desconoce el estado de los entornos de ejecución.",
+    "missing": "Algunas aplicaciones requieren entornos que no aparecen en la lista. Esto no implica pérdida de datos.",
+    "ok": "Todos los entornos necesarios están en la lista. No se ha comprobado el inicio de las aplicaciones.",
+    "empty": "No hay aplicaciones Flatpak visibles para este sistema y usuario."
+  }
+}

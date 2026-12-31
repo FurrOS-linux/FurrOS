@@ -38,7 +38,8 @@ pub(super) fn check_shrink_gap(start: u64, old: u64, new: u64, requested: u64) -
     if first >= end
         || largest_gap(&json!({"unit":1,"gaps":[[first,end-1]]}))?["bytes"]
             .as_u64()
-            .unwrap_or(0) < requested
+            .unwrap_or(0)
+            < requested
     {
         return Err("less than the selected space after alignment");
     }

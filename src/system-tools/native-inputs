@@ -1,0 +1,5 @@
+../native_version.rs
+../native_stamp.rs
+../installer/ui/resources/catalog.json
+../installer/ui/src/messages.rs
+../desktop_constraints.rs

@@ -1,0 +1,147 @@
+{
+  "ru": {
+    "pages": [
+      [
+        "mascot/mascot-small.png",
+        "Добро пожаловать в FurrOS!",
+        "Привет, я <b>Данёк</b>! 🐾 Система установлена и готова к работе. Давай я быстро покажу, что тут есть."
+      ],
+      [
+        null,
+        "Всё уже настроено",
+        "⟳ &nbsp;<b>Обновления</b> одной командой <code>furros-update</code>. Снимок перед обновлением пакетов доступен на Btrfs с настроенным профилем root в Snapper.<br>⏪ &nbsp;Через меню можно <b>временно проверить снимок</b>, если он там есть. Отдельные разделы сохраняют изменения.<br>🎮 &nbsp;<b>Драйверы</b> видеокарты подскажет <code>furros-drivers</code><br>🛡 &nbsp;<b>Фаервол</b> уже включён"
+      ],
+      [
+        "slides/furrboot.png",
+        "Твоё меню загрузки: FurrBoot",
+        "При запуске <b>T</b> меняет тему FurrBoot. Через «Другое ядро» можно выбрать ядро на один запуск. Если доступны «Снимки системы», там можно временно загрузить снимок."
+      ],
+      [
+        "lapa/lapa-wave-small.png",
+        "Знакомься, это Лапа",
+        "Лапа научит тебя Linux: 14 глав, тесты и песочница, где ничего не сломаешь. Её школа откроется сразу после этого окна."
+      ]
+    ],
+    "back": "Назад",
+    "next": "Далее",
+    "done": "Открыть Школу Лапы",
+    "skip": "Пропустить",
+    "help": "Вопросы? Мы в <a style='color:#FF8CBE' href='{d}'>Discord</a> и <a style='color:#FF8CBE' href='{t}'>Telegram</a>"
+  },
+  "en": {
+    "pages": [
+      [
+        "mascot/mascot-small.png",
+        "Welcome to FurrOS!",
+        "Hi, I'm <b>Danyok</b>! 🐾 The system is installed and ready. Let me quickly show you around."
+      ],
+      [
+        null,
+        "Everything is already set up",
+        "⟳ &nbsp;<b>Updates</b> with one command, <code>furros-update</code>. Pre-upgrade snapshots require Btrfs and the root profile in Snapper.<br>⏪ &nbsp;If the menu offers a <b>snapshot</b>, boot it temporarily to test. Changes on separate volumes can persist.<br>🎮 &nbsp;<b>Graphics drivers</b>: <code>furros-drivers</code> tells you what you need<br>🛡 &nbsp;<b>Firewall</b> is already on"
+      ],
+      [
+        "slides/furrboot.png",
+        "Your boot menu: FurrBoot",
+        "Press <b>T</b> in FurrBoot to change the theme. Choose Other kernel for one boot. When available, System snapshots starts a temporary session."
+      ],
+      [
+        "lapa/lapa-wave-small.png",
+        "Meet Lapa",
+        "Lapa will teach you Linux: 14 chapters, quizzes and a sandbox where you can't break anything. Her school opens right after this window."
+      ]
+    ],
+    "back": "Back",
+    "next": "Next",
+    "done": "Open Lapa's School",
+    "skip": "Skip",
+    "help": "Questions? We're on <a style='color:#FF8CBE' href='{d}'>Discord</a> and <a style='color:#FF8CBE' href='{t}'>Telegram</a>"
+  },
+  "pl": {
+    "pages": [
+      [
+        "mascot/mascot-small.png",
+        "Witaj w FurrOS!",
+        "Cześć, jestem <b>Danyok</b>! 🐾 System jest zainstalowany i gotowy. Pokażę ci szybko, co tu jest."
+      ],
+      [
+        null,
+        "Wszystko jest już ustawione",
+        "⟳ &nbsp;<b>Aktualizacje</b> jednym poleceniem <code>furros-update</code>. Migawka przed aktualizacją wymaga Btrfs i profilu root w Snapperze.<br>⏪ &nbsp;Jeśli w menu jest <b>migawka</b>, uruchom ją tymczasowo. Zmiany na innych woluminach mogą pozostać.<br>🎮 &nbsp;<b>Sterowniki grafiki</b> podpowie <code>furros-drivers</code><br>🛡 &nbsp;<b>Zapora</b> jest już włączona"
+      ],
+      [
+        "slides/furrboot.png",
+        "Twoje menu startowe: FurrBoot",
+        "W FurrBoot klawisz <b>T</b> zmienia motyw. Opcja „Inne jądro” działa raz. Dostępne migawki uruchamiają sesję tymczasową."
+      ],
+      [
+        "lapa/lapa-wave-small.png",
+        "Poznaj Łapę",
+        "Łapa nauczy cię Linuksa: 14 rozdziałów, testy i piaskownica, w której nic nie zepsujesz. Jej szkoła otworzy się zaraz po tym oknie."
+      ]
+    ],
+    "back": "Wstecz",
+    "next": "Dalej",
+    "done": "Otwórz Szkołę Łapy",
+    "skip": "Pomiń",
+    "help": "Pytania? Jesteśmy na <a style='color:#FF8CBE' href='{d}'>Discordzie</a> i <a style='color:#FF8CBE' href='{t}'>Telegramie</a>"
+  },
+  "es": {
+    "pages": [
+      [
+        "mascot/mascot-small.png",
+        "¡Bienvenido a FurrOS!",
+        "¡Hola, soy <b>Danyok</b>! 🐾 El sistema está instalado y listo. Te enseño rápido lo que hay."
+      ],
+      [
+        null,
+        "Todo está ya configurado",
+        "⟳ &nbsp;<b>Actualizaciones</b> con un solo comando, <code>furros-update</code>. Las instantáneas previas requieren Btrfs y el perfil root de Snapper.<br>⏪ &nbsp;Si el menú ofrece una <b>instantánea</b>, puedes probarla temporalmente. Los cambios en otros volúmenes pueden conservarse.<br>🎮 &nbsp;<b>Drivers gráficos</b>: <code>furros-drivers</code> te dice cuál necesitas<br>🛡 &nbsp;El <b>cortafuegos</b> ya está activado"
+      ],
+      [
+        "slides/furrboot.png",
+        "Tu menú de arranque: FurrBoot",
+        "En FurrBoot, <b>T</b> cambia el tema. Elige «Otro kernel» para un solo arranque. Las instantáneas disponibles inician una sesión temporal."
+      ],
+      [
+        "lapa/lapa-wave-small.png",
+        "Conoce a Lapa",
+        "Lapa te enseñará Linux: 14 capítulos, tests y un sandbox donde no puedes romper nada. Su escuela se abre justo después de esta ventana."
+      ]
+    ],
+    "back": "Atrás",
+    "next": "Siguiente",
+    "done": "Abrir la Escuela de Lapa",
+    "skip": "Saltar",
+    "help": "¿Preguntas? Estamos en <a style='color:#FF8CBE' href='{d}'>Discord</a> y <a style='color:#FF8CBE' href='{t}'>Telegram</a>"
+  },
+  "de": {
+    "pages": [
+      [
+        "mascot/mascot-small.png",
+        "Willkommen bei FurrOS!",
+        "Hallo, ich bin <b>Danyok</b>! 🐾 Das System ist installiert und startklar. Ich zeige dir kurz, was es hier gibt."
+      ],
+      [
+        null,
+        "Alles ist schon eingerichtet",
+        "⟳ &nbsp;<b>Updates</b> mit einem Befehl: <code>furros-update</code>. Snapshots vor Updates setzen Btrfs und das root-Profil in Snapper voraus.<br>⏪ &nbsp;Falls vorhanden, kannst du einen <b>Schnappschuss</b> probeweise starten. Änderungen auf getrennten Partitionen können bleiben.<br>🎮 &nbsp;<b>Grafiktreiber</b>: <code>furros-drivers</code> sagt dir, was du brauchst<br>🛡 &nbsp;Die <b>Firewall</b> ist bereits aktiv"
+      ],
+      [
+        "slides/furrboot.png",
+        "Dein Bootmenü: FurrBoot",
+        "Mit <b>T</b> änderst du das Design von FurrBoot. „Anderer Kernel“ gilt für einen Start. Vorhandene Schnappschüsse kannst du probeweise starten."
+      ],
+      [
+        "lapa/lapa-wave-small.png",
+        "Lerne Lapa kennen",
+        "Lapa bringt dir Linux bei: 14 Kapitel, Tests und eine Sandbox, in der du nichts kaputtmachen kannst. Ihre Schule öffnet sich direkt nach diesem Fenster."
+      ]
+    ],
+    "back": "Zurück",
+    "next": "Weiter",
+    "done": "Lapas Schule öffnen",
+    "skip": "Überspringen",
+    "help": "Fragen? Wir sind auf <a style='color:#FF8CBE' href='{d}'>Discord</a> und <a style='color:#FF8CBE' href='{t}'>Telegram</a>"
+  }
+}

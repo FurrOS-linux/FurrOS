@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 import re
 
+from target_47 import STABLE, SUPPORTED, VERSION
+
 TOOLS = Path(__file__).resolve().parent
-STABLE = "1.0-beta.4.7"
 PART = 700 * 1024**2
 MIN_LENGTH = 1024**3
 MAX_LENGTH = 64 * 1024**3
@@ -15,7 +16,7 @@ DIGEST = re.compile("[0-9a-f]{64}")
 
 def names(version):
     prefixes = ["furros", "furros-offline"]
-    if version != STABLE:
+    if version not in SUPPORTED:
         raise ValueError(f"Unknown Arch release: {version}")
     return [f"{prefix}-{version}-x86_64.iso" for prefix in prefixes]
 
@@ -45,9 +46,9 @@ def validate(data, version):
     return data
 
 
-def measure(directory):
-    data = {"tag": "v" + STABLE}
-    for name in names(STABLE):
+def measure(directory, version=STABLE):
+    data = {"tag": "v" + version}
+    for name in names(version):
         image = directory / name
         sha = hashlib.sha256()
         length = 0
@@ -77,15 +78,15 @@ def measure(directory):
                 stream.seek(offset)
                 samples.append([offset, hashlib.sha256(stream.read(4096)).hexdigest()])
         data[name] = dict(length=length, sha256=sha.hexdigest(), parts=parts, samples=samples)
-    return validate(data, STABLE)
+    return validate(data, version)
 
 
-def entry(images, combined, publisher):
+def entry(images, combined, publisher, version=STABLE):
     if publisher and not (combined and DIGEST.fullmatch(publisher)):
         raise ValueError("Invalid publisher")
-    validate(images, STABLE)
+    validate(images, version)
     pins, hashes, catalog = {}, {}, {}
-    for name in names(STABLE):
+    for name in names(version):
         item = images[name]
         size = item["length"]
         if size in pins:
@@ -97,6 +98,7 @@ def entry(images, combined, publisher):
 import furros_dl_live
 import furros_dl_preview
 import furros_dl_update
+furros_dl_preview.ARCH_PREVIEW_VERSION = {version!r}
 furros_dl_preview.ARCH_PREVIEW_PARTS = {catalog!r}
 furros_dl_core.BUNDLED_HASHES = {hashes!r}
 furros_dl_live.DIRECT = True
@@ -108,7 +110,7 @@ furros_dl_update.COMBINED_PUBLISHER_SHA256 = {publisher!r}
 if __name__ == "__main__":
     public_entry(combined=True)
 """
-    return result + f"furros_dl_preview.PINNED_VERSION = {STABLE!r}\n" + (
+    return result + f"furros_dl_preview.PINNED_VERSION = {version!r}\n" + (
         TOOLS.parent / "src/downloader/preview_entry.py").read_text(encoding="utf-8")
 
 
@@ -121,7 +123,7 @@ def _unique_pairs(pairs):
 
 def manifest(version):
     path = TOOLS / f"images-{version}.json"
-    if version == STABLE and not path.is_file():
+    if version in SUPPORTED and not path.is_file():
         raise ValueError(
             f"Missing {path.name}. Verify the final signed media with tools/stage_arch_47.py "
             "and review the generated manifest before building the release."
@@ -145,8 +147,8 @@ def main():
     if args.output.resolve() in protected:
         parser.error("Do not overwrite approved hashes. Use tools/stage_arch_47.py for signed media.")
     try:
-        images = manifest(STABLE) if args.release_manifest else measure(args.bundle)
-        code = entry(images, args.combined, args.publisher)
+        images = manifest(VERSION) if args.release_manifest else measure(args.bundle, VERSION)
+        code = entry(images, args.combined, args.publisher, VERSION)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     args.output.write_text(json.dumps(images, indent=2) + "\n" if args.write_manifest else code,

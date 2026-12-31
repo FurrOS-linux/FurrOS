@@ -1643,6 +1643,12 @@
     "pl": "Pamięć i wymiana",
     "es": "Memoria e intercambio"
   },
+  "Проверить приложения Flatpak": {
+    "en": "Check Flatpak apps",
+    "de": "Flatpak-Anwendungen prüfen",
+    "pl": "Sprawdź aplikacje Flatpak",
+    "es": "Comprobar aplicaciones Flatpak"
+  },
   "Проверить ярлыки приложений": {
     "en": "Check application launchers",
     "de": "Anwendungsstarter prüfen",
@@ -1840,5 +1846,41 @@
     "de": "Temporärer Schnappschuss. Sichere deine Dateien separat und wähle im Startmenü den normalen FurrOS-Eintrag.",
     "pl": "Tymczasowa migawka. Zapisz pliki w innym miejscu i wybierz zwykłą pozycję FurrOS w menu rozruchowym.",
     "es": "Instantánea temporal. Guarda los archivos en otro lugar y elige la opción normal de FurrOS en el menú de arranque."
+  },
+  "Для FurrBoot нужна 64-битная UEFI. Не меняй загрузчик через эту страницу, если прошивка 32-битная или её разрядность неизвестна.": {
+    "en": "FurrBoot requires 64-bit UEFI. Keep the current boot loader if the firmware is 32-bit or its width is unknown.",
+    "de": "FurrBoot benötigt eine 64-Bit-UEFI-Firmware. Bei 32-Bit-UEFI oder unbekannter Architektur behalte den aktuellen Bootloader.",
+    "pl": "FurrBoot wymaga 64-bitowego UEFI. W przypadku 32-bitowego UEFI lub nieznanej architektury zachowaj obecny program rozruchowy.",
+    "es": "FurrBoot requiere UEFI de 64 bits. Conserva el gestor de arranque actual si el firmware es de 32 bits o si desconoces su arquitectura."
+  },
+  "Для настроек FurrBoot нужны 64-битная UEFI и доступ к переменным EFI. Сохрани текущий загрузчик.": {
+    "en": "FurrBoot settings require 64-bit UEFI and access to EFI variables. Keep your current boot loader.",
+    "de": "Für die Einstellungen von FurrBoot sind 64-Bit-UEFI und Zugriff auf EFI-Variablen erforderlich. Behalte deinen aktuellen Bootloader bei.",
+    "pl": "Ustawienia FurrBoot wymagają 64-bitowego UEFI i dostępu do zmiennych EFI. Zachowaj bieżący program rozruchowy.",
+    "es": "Los ajustes de FurrBoot requieren UEFI de 64 bits y acceso a las variables EFI. Conserva el gestor de arranque actual."
+  },
+  "Чибик отвечает": {
+    "en": "Companion responding",
+    "de": "Begleiter antwortet",
+    "pl": "Towarzysz odpowiada",
+    "es": "El compañero responde"
+  },
+  "Проверяем связь с чибиком…": {
+    "en": "Checking companion…",
+    "de": "Begleiter wird geprüft…",
+    "pl": "Sprawdzanie połączenia…",
+    "es": "Comprobando conexión…"
+  },
+  "Чибик не отвечает": {
+    "en": "Companion not responding",
+    "de": "Begleiter antwortet nicht",
+    "pl": "Towarzysz nie odpowiada",
+    "es": "El compañero no responde"
+  },
+  "Остановка чибика не подтверждена.": {
+    "en": "Could not confirm the companion stopped.",
+    "de": "Der Stopp des Begleiters wurde nicht bestätigt.",
+    "pl": "Nie potwierdzono zatrzymania towarzysza.",
+    "es": "No se ha podido confirmar que se haya detenido el compañero."
   }
 }

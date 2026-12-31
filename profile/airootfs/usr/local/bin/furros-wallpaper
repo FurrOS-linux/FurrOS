@@ -9,10 +9,28 @@
 # Only systemd owns the children. Never signal other wallpaper applications.
 display=${WAYLAND_DISPLAY:-${DISPLAY:-}}
 [[ -n $display && -d ${XDG_RUNTIME_DIR:-} ]] || exit 1
-unit=$(systemd-escape --template=furros-wallpaper@.service -- "$display") || exit 1
-state="$XDG_RUNTIME_DIR/$unit"
-watch=furros-wallpaper-watch@${unit#*@}
-ipc="$XDG_RUNTIME_DIR/furros-mpv-$(printf '%s' "$display" | sha256sum | cut -c1-16).sock"
+# X11 screen zero and sockets directly under the Wayland runtime directory
+# have two common spellings. Only the identity changes, not the environment
+# seen by Xlib or the Wayland client.
+alternate=
+if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
+    prefix="${XDG_RUNTIME_DIR%/}/"
+    name=${display#"$prefix"}
+    if [[ -n $name && $name != */* ]]; then
+        display=$name
+        alternate="$prefix$name"
+    fi
+elif [[ $display =~ ^(.*:[0-9]+)(\.0)?$ ]]; then
+    display=${BASH_REMATCH[1]}
+    alternate="$display.0"
+fi
+unit_name() { systemd-escape --template=furros-wallpaper@.service -- "$1"; }
+socket_name() { printf '%s/furros-mpv-%s.sock' "$XDG_RUNTIME_DIR" "$(printf '%s' "$1" | sha256sum | cut -c1-16)"; }
+primary=$(unit_name "$display") || exit 1
+state="$XDG_RUNTIME_DIR/$primary"
+ipc=$(socket_name "$display")
+unit=$primary
+prior=
 if [[ ${1:-} != --render ]]; then
     exec 9>"$state.lock" || exit 1
     flock -w 15 9 || exit 1
@@ -56,6 +74,40 @@ if [[ ${1:-} != --render ]]; then
         return 1
     }
     active() { systemctl --user is-active --quiet "$unit"; }
+    # A running pre-upgrade unit can still use the long spelling until
+    # its next restart. Take locks in this order even when called via it.
+    adopt_previous() {
+        local alias other watch_alias reason changed=0
+        [[ -n $alternate ]] || return 0
+        alias=$(unit_name "$alternate") || return 1
+        other="$XDG_RUNTIME_DIR/$alias"
+        [[ $alias != "$primary" && -f $other.lock ]] || return 0
+        exec 8>"$other.lock" || return 1
+        flock -w 15 8 || return 1
+        if systemctl --user is-active --quiet "$alias"; then
+            if ! active; then
+                unit=$alias
+                if [[ $1 == --status ]]; then ipc=$(socket_name "$alternate"); fi
+            elif [[ $1 != --status ]]; then
+                watch_alias=furros-wallpaper-watch@${alias#*@}
+                if systemctl --user is-active --quiet "$watch_alias"; then
+                    systemctl --user stop "$watch_alias" || return 1
+                fi
+                systemctl --user thaw "$alias" || return 1
+                systemctl --user stop "$alias" || return 1
+            fi
+        fi
+        if [[ $1 == --status ]]; then prior=$other; return 0; fi
+        for reason in "${reasons[@]}"; do
+            if [[ -e $other.hold-$reason ]]; then
+                mv -fT -- "$other.hold-$reason" "$state.hold-$reason" || return 1
+                changed=1
+            fi
+        done
+        if (( changed )) && active; then systemctl --user freeze "$unit" || return 1; fi
+    }
+    adopt_previous "${1:---start}" || exit 1
+    watch=furros-wallpaper-watch@${unit#*@}
     stop() {
         if active; then
             if paused; then systemctl --user thaw "$unit" || return 1; fi
@@ -90,7 +142,7 @@ if [[ ${1:-} != --render ]]; then
             printf 'Display=%s\nProfile=%s\nSource=%s\nDesired=%s\n' "$display" "$profile" "$source_kind" "$desired"
             if [[ -S $ipc ]] && active; then printf 'Player=video\n'; else printf 'Player=idle\n'; fi
             for reason in "${reasons[@]}"; do
-                if [[ -e $state.hold-$reason ]]; then printf 'PauseReason=%s\n' "$reason"; fi
+                if [[ -e $state.hold-$reason || ( -n $prior && -e $prior.hold-$reason ) ]]; then printf 'PauseReason=%s\n' "$reason"; fi
             done
             exec systemctl --user show "$unit" -p MainPID -p ActiveState -p FreezerState -p Result -p ExecMainStatus ;;
         --retry)
@@ -102,7 +154,10 @@ if [[ ${1:-} != --render ]]; then
             case $2 in auto|economy|quality) ;; *) exit 2 ;; esac
             mkdir -p -- "$(dirname "$profile_path")" || exit 1
             tmp=$(mktemp "$profile_path.XXXXXXXX") || exit 1
-            printf '%s\n' "$2" > "$tmp" && mv -fT -- "$tmp" "$profile_path" || { rm -f -- "$tmp"; exit 1; }
+            if ! printf '%s\n' "$2" > "$tmp" || ! mv -fT -- "$tmp" "$profile_path"; then
+                rm -f -- "$tmp"
+                exit 1
+            fi
             video_ok && active || exit 0
             stop && clear_automatic || exit 1
             set -- --apply "$WALLPAPER_VIDEO" ;;
@@ -118,6 +173,8 @@ if [[ ${1:-} != --render ]]; then
         --reflow) active || exit 0; stop && clear_automatic || exit 1 ;;
         *) exit 2 ;;
     esac
+    unit=$primary
+    watch=furros-wallpaper-watch@${unit#*@}
     if [[ -S $ipc ]]; then unlink "$ipc" || exit 1; fi
     # Carry the caller's display even when the user manager serves two sessions.
     env_args=()
@@ -128,8 +185,8 @@ if [[ ${1:-} != --render ]]; then
         --property=PartOf=graphical-session.target --property=KillMode=control-group \
         "${env_args[@]}" -- /usr/local/bin/furros-wallpaper --render || exit 1
     # The observer must remain runnable while the renderer is frozen.
-    observer=/usr/lib/furros/wallpapers/furros_wallpaper_guard.py
-    if [[ -f $observer ]] && video_ok && active; then
+    observer=/usr/lib/furros/wallpapers/furros-wallpaper-guard
+    if [[ -x $observer ]] && video_ok && active; then
         observer_env=()
         for field in XDG_SESSION_ID DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_CONFIG_HOME LIBGL_ALWAYS_SOFTWARE; do
             observer_env+=("--setenv=$field=${!field-}")
@@ -138,32 +195,14 @@ if [[ ${1:-} != --render ]]; then
         dependency=${unit//\\/\\\\}
         systemd-run --user --quiet --collect --unit="$watch" \
             --property="BindsTo=$dependency" --property="After=$dependency" --property=Type=exec \
-            "${observer_env[@]}" -- /usr/bin/python3 -I -B "$observer" ||
+            "${observer_env[@]}" -- "$observer" ||
             printf '%s\n' 'FurrOS: automatic wallpaper suspension is unavailable.' >&2
     fi
     if [[ -e $state.hold-user || -e $state.hold-game ]] && active; then
         systemctl --user freeze "$unit" || exit 1
     elif [[ ${1:-} == --apply && -n ${2:-} ]]; then
         # A successful systemd start only confirms exec. Wait for playback.
-        python3 -I - "$ipc" "$2" <<'PYTHON' || exit 1
-import json, socket, sys, time
-deadline = time.monotonic() + 8
-while time.monotonic() < deadline:
-    try:
-        with socket.socket(socket.AF_UNIX) as sock:
-            sock.settimeout(0.5)
-            sock.connect(sys.argv[1])
-            with sock.makefile("rb") as stream:
-                def query(key):
-                    sock.sendall(json.dumps({"command": ["get_property", key]}).encode() + b"\n")
-                    return json.loads(stream.readline(8192)).get("data")
-                if query("path") == sys.argv[2] and query("time-pos") is not None and query("vo-configured"):
-                    sys.exit(0)
-    except (OSError, ValueError):
-        pass
-    time.sleep(0.12)
-sys.exit("FurrOS: video playback was not confirmed. Check the wallpaper service log.")
-PYTHON
+        "$observer" --wait-for-video "$ipc" "$2" || exit 1
     fi
     exit 0
 fi
@@ -268,6 +307,8 @@ if (( limit_fps )); then args+=(--hwdec=auto-copy --vf=fps=24); fi
 args+=("$WALLPAPER_VIDEO")
 # xwinwrap replaces a whole argument that contains %WID with the window id, and mpv only takes --wid=VALUE:
 # so the id arrives as $0 of a tiny shell that builds --wid=<decimal id> itself
+# xwinwrap supplies the window ID to the child shell as $0.
+# shellcheck disable=SC2016
 play='exec mpv --wid="$(printf %d "$0")" "$@"'
 size=(-fs)
 if [[ -n $geometry ]]; then size=(-g "$geometry"); fi

@@ -60,7 +60,14 @@ class WallpaperTests(unittest.TestCase):
             config = root / "custom config"
             env = dict(os.environ, HOME=work, XDG_CONFIG_HOME=str(config),
                        PATH=work + ":" + os.environ["PATH"])
-            subprocess.run(["bash", BIN / "furros-set-wallpaper", image, video],
+            helper = root / "assets"
+            helper.write_text("#!/usr/bin/python3\nimport json,sys\nassert sys.argv[1]=='--json-string'\n"
+                              "print(json.dumps(sys.argv[2]))\n")
+            helper.chmod(0o755)
+            setter = root / "set-wallpaper"
+            setter.write_text((BIN / "furros-set-wallpaper").read_text().replace(
+                "/usr/lib/furros/wallpapers/furros-wallpaper-assets", str(helper)))
+            subprocess.run(["bash", setter, image, video],
                            check=True, timeout=10, env=env, capture_output=True)
             self.assertEqual((root / "request").read_text().splitlines(), ["--apply", str(video)])
             self.assertEqual((config / "furros/wallpaper.conf").read_text(),

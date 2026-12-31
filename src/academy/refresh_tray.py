@@ -94,7 +94,12 @@ def start(runtime, mode):
     state = probe(runtime)
     if state == b"unknown":
         return 1
+    # An existing tray can be the owner of the responding socket.
+    if state == b"ready":
+        return 0
     legacy = any(True for _ in existing())
+    if legacy and state == b"waiting":
+        return 1
     if state == b"absent":
         base = runtime.parent if runtime.name.startswith("furros-session-") else runtime
         if not (base / "systemd/private").is_socket():

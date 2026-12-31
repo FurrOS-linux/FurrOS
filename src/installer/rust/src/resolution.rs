@@ -51,7 +51,7 @@ pub fn online(
     snapshot: &super::network::Snapshot,
     ask: &mut super::extras::Questions,
     report: &mut impl Write,
-) -> Result<crate::bootstrap::Base> {
+) -> Result<(crate::bootstrap::Base, String)> {
     let de = p["desktop"].as_str().ok_or("missing desktop")?;
     templates(Path::new("/usr/share/furros/skel"), de)?;
     let available = snapshot.pacman(&["-Slq"], &[])?;
@@ -62,7 +62,7 @@ pub fn online(
         )?;
         let names = strings(&selected)?;
         groups(&available, &members, &names)?;
-        snapshot.pacman(&["-Sp", "--print-format", "%n", "--noconfirm"], &names)?;
+        snapshot.checked_plan(&names)?;
         Ok(())
     };
     let bundles = resolve_bundles(p, ask, report, check)?;
@@ -96,7 +96,7 @@ pub fn online(
                     extra.push(item.to_owned())
                 }
             }
-            snapshot.pacman(&["-Sp", "--print-format", "%n", "--noconfirm"], &merged)?;
+            snapshot.checked_plan(&merged)?;
             Ok::<_, &'static str>(())
         })();
         if let Err(e) = check {
@@ -109,9 +109,9 @@ pub fn online(
     let mut base = crate::bootstrap::Base::from_selection(
         &json!({"targets":targets,"groups":groups,"multilib":snapshot.multilib}),
     )?;
-    snapshot.pacman(&["-Sp", "--print-format", "%n", "--noconfirm"], &targets)?;
+    let plan = snapshot.checked_plan(&targets)?;
     base.player = player;
-    Ok(base)
+    Ok((base, plan))
 }
 pub fn offline(
     p: &Value,
@@ -162,33 +162,16 @@ pub fn offline(
         }
     }
     transaction::package_args(&json!({"config":conf,"packages":targets}))?;
-    pacman(
-        &[
-            &["-Sp", "--print-format", "%n", "--noconfirm"][..],
-            &targets,
-        ]
-        .concat(),
-    )?;
+    let check = |names: &[&str]| {
+        let raw = pacman(&[&crate::package_plan::ARGS[..], names].concat())?;
+        crate::package_plan::checked(&raw)
+    };
+    check(&targets)?;
     let mut selection = json!({"targets":targets,"groups":groups,"multilib":false});
     {
         let mut base = crate::bootstrap::Base::from_selection(&selection)?;
-        *drivers = crate::drivers::Drivers::prepare(
-            p,
-            hw,
-            &mut base,
-            false,
-            |names| {
-                pacman(
-                    &[
-                        &["-Sp", "--print-format", "%n %P", "--noconfirm"][..],
-                        names,
-                    ]
-                    .concat(),
-                )
-            },
-            ask,
-            report,
-        )?;
+        *drivers =
+            crate::drivers::Drivers::prepare(None, hw, &mut base, false, check, ask, report)?;
         selection["targets"] = base.targets;
     }
     Ok(selection)

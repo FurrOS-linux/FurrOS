@@ -3,8 +3,15 @@
 set -e
 [[ -d /run/archiso ]] || exit 1
 if (( EUID == 0 )); then
+    # The kernel can mount efivarfs even if IA32 variable enumeration failed.
+    # Preserve this boot-time signal before the kernel message buffer wraps.
+    if [[ -r /sys/firmware/efi/fw_platform_size && $(< /sys/firmware/efi/fw_platform_size) == 32 ]] &&
+        LC_ALL=C dmesg --kernel --color=never 2>/dev/null | grep -F 'efivars: get_next_variable: status=' >/dev/null; then
+        : > /run/furros-ia32-runtime-error
+    fi
     if grep -qFw 'furros.live=safe' /proc/cmdline; then
-        cat > /etc/sddm.conf.d/99-furros-live-safe.conf <<'EOF'
+        # furros.conf selects Xfce. This override must sort after it.
+        cat > /etc/sddm.conf.d/zz-furros-live-safe.conf <<'EOF'
 [General]
 DisplayServer=x11
 
@@ -16,7 +23,7 @@ EOF
 [Desktop Entry]
 Name=FurrOS Safe Graphics
 Type=Application
-Exec=/usr/bin/env LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software QT_QPA_PLATFORM=xcb /usr/bin/openbox --startup /usr/local/bin/furros-installer
+Exec=/usr/bin/env LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software QT_QPA_PLATFORM=xcb /usr/bin/openbox --startup /usr/local/bin/furros-live-graphics
 EOF
     fi
     if ! id furry >/dev/null 2>&1; then

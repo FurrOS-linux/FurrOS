@@ -1116,6 +1116,31 @@ class Job:
         self._check_stop()
 
 
+USB_SECTOR_ERROR = (
+    "Для этого ISO нужна флешка с логическим сектором 512 байт. Выбери другой носитель.",
+    "This ISO needs 512-byte logical sectors. Choose a different USB drive.",
+)
+
+
+def usb_sector_supported(disk):
+    # Both the hybrid partition table and the FAT partition use 512-byte LBAs.
+    return disk.get("sector") in (512, "512")
+
+
+def require_usb_sector(disk):
+    if not usb_sector_supported(disk):
+        raise DLError(*USB_SECTOR_ERROR)
+
+
+def _disk_sequence(path):
+    if not path:
+        return ""
+    try:
+        return (Path("/sys/class/block") / Path(path).name / "diskseq").read_text(encoding="ascii").strip()
+    except OSError:
+        return ""
+
+
 def usb_disks():
     """USB disks only. Internal disks are never offered."""
     if sys.platform == "win32":
@@ -1123,30 +1148,54 @@ def usb_disks():
         return list_usb_disks()
     if not sys.platform.startswith("linux"):
         return []
-    out = subprocess.run(["lsblk", "-J", "-b", "-d", "-o", "PATH,SIZE,MODEL,TRAN,MAJ:MIN,TYPE"],
+    out = subprocess.run(["lsblk", "-J", "-b", "-d", "-o", "PATH,SIZE,MODEL,TRAN,MAJ:MIN,TYPE,LOG-SEC,SERIAL,RO"],
                          capture_output=True, text=True).stdout
     disks = json.loads(out or '{"blockdevices": []}')["blockdevices"]
-    return [d for d in disks if d.get("type") == "disk" and d.get("tran") == "usb"]
+    return [dict(d, sector=d.get("log-sec"), sequence=_disk_sequence(d.get("path"))) for d in disks
+            if d.get("type") == "disk" and d.get("tran") == "usb" and d.get("ro", False) in (False, "0")]
 
 
-USB_WRITE = r"""
+USB_WRITE = r"""#!/usr/bin/env bash
+# The caller supplies a verified ISO through stdin and the chosen drive as $1.
 set -euo pipefail
+export LC_ALL=C
 disk=$1
 bytes=$2
 identity=$3
-[[ -b $disk && $(lsblk -brdno TYPE,TRAN,MAJ:MIN,SIZE -- "$disk") == "disk usb $identity" ]] || exit 1
-parts=$(lsblk --list --noheadings --paths --output PATH -- "$disk")
-swaps=$(swapon --noheadings --raw --output NAME)
-while IFS= read -r part; do
-    if grep -Fqx -- "$part" <<< "$swaps"; then
-        exit 1
-    fi
-    if findmnt -rn --source "$part" >/dev/null; then
-        umount --all-targets -- "$part"
+sequence=$4
+match_disk() {
+    [[ -b $disk && $(lsblk -brdno TYPE,TRAN,MAJ:MIN,SIZE,LOG-SEC,RO -- "$disk") == "disk usb $identity 512 0" ]] || return 1
+    [[ -z $sequence || $(cat "/sys/class/block/${disk##*/}/diskseq") == "$sequence" ]]
+}
+match_disk
+parts=$(lsblk --noheadings --paths --raw --output PATH,TYPE -- "$disk")
+swaps=$(swapon --show=NAME --noheadings --raw)
+# Check all children before unmounting any volume. Never unmount the running
+# system, swap, or a stack with other users (LVM, RAID, encrypted devices).
+declare -a volumes=()
+while read -r part kind; do
+    [[ -b $part && ( $kind == disk || $kind == part ) ]] || exit 1
+    if grep -Fqx -- "$part" <<< "$swaps"; then exit 1; fi
+    if targets=$(findmnt -rn --source "$part" --output TARGET); then
+        while IFS= read -r target; do
+            case "$target" in
+                /media/*|/run/media/*|/mnt/*) ;;
+                *) exit 1 ;;
+            esac
+        done <<< "$targets"
+        volumes+=("$part")
     fi
 done <<< "$parts"
+match_disk
+for part in "${volumes[@]}"; do
+    umount --all-targets -- "$part"
+done
 exec 3<> "$disk"
-dd bs=4M count="$bytes" iflag=fullblock,count_bytes conv=fsync status=progress >&3
+match_disk
+[[ $disk -ef /proc/self/fd/3 ]]
+mounted=$(lsblk --noheadings --raw --output MOUNTPOINTS -- "$disk")
+[[ -z $mounted ]]
+dd bs=4M count="$bytes" iflag=fullblock,count_bytes conv=fsync status=progress 2>&1 >&3
 sum=$(head -c "$bytes" /proc/self/fd/3 | sha256sum)
 printf "SUM %s\n" "$sum"
 """
@@ -1154,13 +1203,15 @@ printf "SUM %s\n" "$sum"
 
 def write_usb(iso, disk, progress=lambda *a: None, root_cmd=("sudo",), *, expected_sha256):
     """Stream the ISO with user permissions. The privileged process only opens the selected device."""
+    require_usb_sector(disk)
     if sys.platform == "win32":
         from furros_dl_winusb import run_elevated_writer
         run_elevated_writer(iso, disk, progress, expected_sha256)
         return
     latest = next((drive for drive in usb_disks() if drive["path"] == disk["path"]), None)
-    if not latest or any(latest[key] != disk[key] for key in ("maj:min", "size", "model")):
+    if not latest or any(latest.get(key) != disk.get(key) for key in ("maj:min", "size", "model", "serial", "sequence")):
         raise DLError("Выбранный носитель изменился", "The selected USB device changed")
+    require_usb_sector(latest)
     size = os.path.getsize(iso)
     if not size or size > int(latest["size"]):
         raise DLError("Размер образа не подходит для носителя", "The image does not fit the USB device")
@@ -1175,7 +1226,8 @@ def write_usb(iso, disk, progress=lambda *a: None, root_cmd=("sudo",), *, expect
         if done != size or want != expected_sha256:
             raise DLError("Образ изменился после проверки", "The image changed after verification")
         source.seek(0)
-        cmd = [*root_cmd, "/usr/bin/bash", "-c", USB_WRITE, "furros-usb", latest["path"], str(size), identity]
+        cmd = [*root_cmd, "/usr/bin/bash", "-c", USB_WRITE, "furros-usb", latest["path"], str(size), identity,
+               latest.get("sequence", "")]
         with subprocess.Popen(cmd, stdin=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, bufsize=1) as proc:
             got = ""

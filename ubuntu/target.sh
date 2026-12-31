@@ -292,10 +292,25 @@ else
         printf '[Autologin]\nUser=%s\nSession=%s.desktop\nRelogin=false\n' "$user" "$session" >> etc/sddm.conf.d/furros.conf
     fi
 fi
+install_efi_menu() {
+    local primary="$root$esp/EFI/FurrOS/furrboot.efi" fallback="$root$esp/EFI/BOOT/BOOTX64.EFI"
+    local retry=0
+    if ! inside furrboot-install --esp "$esp"; then
+        [[ $mode == whole ]] || return 1
+        inside furrboot-install --esp "$esp" --no-nvram || return 1
+        retry=1
+    fi
+    test -s "$primary" || return 1
+    grep -qs '^linux ' "$root$esp"/loader/entries/*.conf || return 1
+    if [[ $mode == whole ]]; then
+        cmp -s "$primary" "$fallback" || return 1
+        if (( retry )); then
+            echo '@@W FurrBoot: firmware entry unavailable. Use EFI/BOOT/BOOTX64.EFI on the installation disk.' >&2
+        fi
+    fi
+}
 if [[ -d /sys/firmware/efi ]]; then
-    inside furrboot-install --esp "$esp"
-    test -s "$root$esp/EFI/FurrOS/furrboot.efi"
-    grep -qs '^linux ' "$root$esp"/loader/entries/*.conf
+    install_efi_menu
     printf '%s\n' "$esp" > etc/furros/furrboot-esp
 else
     [[ $mode == whole && -b $disk ]]

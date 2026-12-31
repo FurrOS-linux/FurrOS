@@ -15,7 +15,7 @@ NAME=furros-downloader
 B=$(mktemp -d)
 trap 'rm -rf -- "$B"' EXIT
 mkdir -p "$OUT"
-cp -r "$SRC" "$B/src-files"
+cp -R "$SRC" "$B/src-files"
 rm -rf "$B/src-files/__pycache__" "$B/src-files/preview.png" "$B/src-files/furros_dl_build.py"
 case ${1:-} in
     --testers)

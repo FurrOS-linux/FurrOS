@@ -1,0 +1,19 @@
+<RCC>
+    <qresource prefix="/furros">
+        <file>strings.json</file>
+        <file>live.json</file>
+        <file alias="furrboot.json">../../assets/furrboot.json</file>
+        <file>style.qss</file>
+        <file>scroll.qss</file>
+        <file alias="danyok.png">../../assets/danyok.png</file>
+        <file alias="lapa-grr.png">../../assets/lapa-grr.png</file>
+        <file alias="lapa-heart-ny.png">../../assets/lapa-heart-ny.png</file>
+        <file alias="lapa-hoodie-ny.png">../../assets/lapa-hoodie-ny.png</file>
+        <file alias="lapa-sip-ny.png">../../assets/lapa-sip-ny.png</file>
+        <file alias="lapa-timer-ny.png">../../assets/lapa-timer-ny.png</file>
+        <file alias="lapa-wave-ny.png">../../assets/lapa-wave-ny.png</file>
+        <file alias="Nunito.ttf">../../assets/Nunito.ttf</file>
+        <file alias="paw.png">../../assets/paw.png</file>
+        <file alias="pixie.png">../../assets/pixie.png</file>
+    </qresource>
+</RCC>

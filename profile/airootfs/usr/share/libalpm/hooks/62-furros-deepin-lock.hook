@@ -8,5 +8,5 @@ Target = furros-core
 [Action]
 Description = Checking the desktop session launchers...
 When = PostTransaction
-Exec = /usr/bin/python3 -I -B /usr/lib/furros/deepin_lock.py
+Exec = /usr/lib/furros/furros-deepin-lock
 Depends = furros-core

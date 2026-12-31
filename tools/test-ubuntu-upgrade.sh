@@ -101,7 +101,7 @@ if [[ $phase != before ]]; then
     test -z "$(dpkg --audit)"
     apt-get check
     test -x /usr/local/bin/furros-control-center
-    dpkg-query -S /usr/local/bin/furros-control-center | grep -q '^furros-branding:'
+    dpkg-query -S /usr/local/bin/furros-control-center | grep '^furros-branding:' >/dev/null
     test "$(dpkg-query -W -f='${Version}' furros-academy)" = @DEB_VERSION@
     test -s /etc/apt/furros-46.mirrors
     test ! -e /etc/apt/sources.list.d/qa-dependency.list

@@ -13,15 +13,28 @@ pub struct Inventory {
     pub ram: u64,
     pub battery: bool,
     pub secure: bool,
+    pub ia32: bool,
+    pub firmware_error: bool,
+    pub ia32_runtime_error: bool,
+    pub no_efi_vars: bool,
     pub error: String,
     pub analysis_failed: bool,
     pub read_only: bool,
     pub live_media: bool,
     pub recovery: String,
+    pub last_completed: Option<installation_step::Step>,
 }
 impl Inventory {
+    pub fn boot_allowed(&self, shared: bool) -> bool {
+        !(self.secure
+            || self.firmware_error
+            || self.ia32_runtime_error
+            || (shared && self.no_efi_vars))
+    }
     pub fn disk_problem(&self) -> &'static str {
-        if !self.error.is_empty() {
+        if self.error.ends_with("Live medium unavailable") {
+            "Не удалось определить установочный носитель. Оставь его подключённым и нажми «Проверить снова». Форматировать диск не нужно."
+        } else if !self.error.is_empty() {
             "Не удалось получить список дисков. Нажми «Проверить снова»."
         } else if !self.disks.is_empty() {
             "Доступные для записи диски меньше 20 ГиБ. Это размер всего диска."
@@ -34,9 +47,7 @@ impl Inventory {
         }
     }
     pub fn suitable(&self) -> impl Iterator<Item = &Value> {
-        self.disks
-            .iter()
-            .filter(|d| d["size"].as_u64().unwrap_or(0) >= 20 * GIB)
+        self.disks.iter().filter(|d| large_enough(d))
     }
 }
 fn read(path: &str) -> String {
@@ -132,12 +143,7 @@ pub fn scan_disk(
                 ["NVIDIA GeForce RTX 3060"]
             ]]);
         } else {
-            v.ram = read("/proc/meminfo")
-                .lines()
-                .find(|l| l.starts_with("MemTotal:"))
-                .and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
-                .unwrap_or_default()
-                / 1024;
+            v.ram = crate::ram::total_mib(&read("/proc/meminfo")).unwrap_or_default();
             let probe = |mode: &str| {
                 let attempt = || {
                     Command::new("timeout")
@@ -159,13 +165,25 @@ pub fn scan_disk(
             v.battery = list("/sys/class/power_supply").iter().any(|dir| {
                 std::fs::read_to_string(dir.join("status")).is_ok_and(|s| s.trim() == "Discharging")
             });
-            v.secure = list("/sys/firmware/efi/efivars").iter().any(|p| {
-                p.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .starts_with("SecureBoot-")
-                    && std::fs::read(p).is_ok_and(|b| b.get(4) == Some(&1))
-            });
+            match firmware::for_install() {
+                Ok(fw) => {
+                    v.ia32 = fw == firmware::Firmware::Ia32;
+                    v.no_efi_vars = fw != firmware::Firmware::Bios && fw.require_shared().is_err();
+                }
+                Err(firmware::IA32_VARIABLE_ERROR) => {
+                    v.ia32 = true;
+                    v.ia32_runtime_error = true;
+                }
+                Err(_) => v.firmware_error = true,
+            }
+            v.secure = !v.ia32_runtime_error
+                && list("/sys/firmware/efi/efivars").iter().any(|p| {
+                    p.file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .starts_with("SecureBoot-")
+                        && std::fs::read(p).is_ok_and(|b| b.get(4) == Some(&1))
+                });
             let probe_disks = |disk: Option<&str>| -> Result<Value, String> {
                 let (deadline, request) = match disk {
                     Some(path) => ("300", json!({"diagnostics":true, "analyze_disk":path})),
@@ -219,6 +237,7 @@ pub fn scan_disk(
                     v.read_only = data["read_only"] == true;
                     v.live_media = data["live_media"] == true;
                     v.recovery = s(&data["recovery"]).to_owned();
+                    v.last_completed = installation_step::Step::parse(s(&data["last_completed"]));
                     match data["disks"].take() {
                         Value::Array(ds) if !ds.is_empty() || data["unavailable"] != true => {
                             v.disks = ds
@@ -368,6 +387,9 @@ mod inventory_tests {
         v.disks.push(json!({"size":19 * GIB}));
         assert!(v.suitable().next().is_none());
         assert!(v.disk_problem().contains("20 ГиБ"));
+        v.error = "exit status: 1 · Live medium unavailable".into();
+        assert!(v.disk_problem().contains("установочный носитель"));
+        assert!(!v.disk_problem().contains("Linux не видит"));
         v.error = "lsblk failed".into();
         assert!(v.disk_problem().starts_with("Не удалось"));
         v.disks.push(json!({"size":20 * GIB}));

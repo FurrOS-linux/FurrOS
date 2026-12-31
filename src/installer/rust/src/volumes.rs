@@ -3,8 +3,8 @@ pub mod live_resize;
 mod shared;
 mod shrink;
 use super::{
-    identity::Targets, inventory, json, keep_windows, partition, plan::device, probe, storage,
-    strings, Result, Value,
+    identity::Targets, inventory, json, keep_windows, partition, plan::device, probe, probe::table,
+    storage, strings, Result, Value,
 };
 use std::{
     io::Write,
@@ -121,21 +121,15 @@ fn check_disk(path: &str) -> Result<()> {
     }
     Ok(())
 }
-fn table(path: &str) -> Result<Value> {
-    let mut data: Value = serde_json::from_str(&probe::read("/usr/bin/sfdisk", &["-J", path])?)
-        .map_err(|_| "invalid disk layout")?;
-    Ok(data["partitiontable"].take())
-}
 fn settle(path: &str, targets: &Targets) -> Result<()> {
     run(&["partprobe", path], None)?;
     run(&["udevadm", "settle"], None)?;
     targets.verify()
 }
 fn child(part: &Value, disk: &str) -> Result<()> {
+    let name = disk.strip_prefix("/dev/").ok_or("invalid disk path")?;
     let info = probe::info(part)?;
-    if info["type"] != "part"
-        || info["pkname"] != &disk[5..]
-        || !(info["ro"] == false || info["ro"] == 0)
+    if info["type"] != "part" || info["pkname"] != name || !(info["ro"] == false || info["ro"] == 0)
     {
         return Err("unexpected partition after GPT update");
     }
@@ -291,12 +285,12 @@ pub fn create(
     let protected = if dry { None } else { keep_windows::detect()? };
     if !dry {
         targets.verify()?;
-        let uefi = Path::new("/sys/firmware/efi").is_dir();
+        let fw = crate::firmware::for_install()?;
         if let Some(ctx) = protected.as_ref() {
-            keep_windows::validate(ctx, p, uefi)?
+            keep_windows::validate(ctx, p, fw != crate::firmware::Firmware::Bios)?
         }
-        if p["mode"] != "whole" && !uefi {
-            return Err("UEFI is required for shared installs");
+        if p["mode"] != "whole" {
+            fw.require_shared()?;
         }
         storage::prepare_mountpoint()?;
         check_mapper(p, Path::new("/dev/mapper/cryptroot").exists())?;
@@ -317,6 +311,9 @@ pub fn create(
         Some("alongside") => shared::free(p, targets, dry, protected.as_ref(), report)?,
         _ => return Err("unknown storage mode"),
     };
+    if !dry && p["mode"] != "manual" {
+        super::recovery::completed(crate::installation_step::Step::Layout)?;
+    }
     let _ = writeln!(
         report,
         "@@P 44.0 {}",
@@ -327,6 +324,9 @@ pub fn create(
         }
     );
     let mut guard = format(p, &layout, targets, dry)?;
+    if !dry {
+        super::recovery::completed(crate::installation_step::Step::Mounted)?;
+    }
     guard.protected = protected;
     Ok(Some(guard))
 }

@@ -1,0 +1,68 @@
+{
+  "firmware": "uefi",
+  "secure_boot": false,
+  "installed_memory": 8589934592,
+  "physical_disks": [
+    0
+  ],
+  "disks": [
+    {
+      "number": 0,
+      "bus": "NVMe",
+      "style": "GPT",
+      "partitions": 3,
+      "is_offline": false,
+      "is_readonly": false,
+      "largest_free": 28991029248,
+      "size": 85899345920
+    }
+  ],
+  "partitions": [
+    {
+      "number": 1,
+      "disk": 0,
+      "drive": "",
+      "type": "{C12A7328-F81F-11D2-BA4B-00A0C93EC93B}",
+      "system": true,
+      "size": 536870912,
+      "offset": 1048576
+    },
+    {
+      "number": 2,
+      "disk": 0,
+      "drive": "C",
+      "type": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
+      "system": false,
+      "size": 52613349376,
+      "offset": 553648128
+    },
+    {
+      "number": 3,
+      "disk": 0,
+      "drive": "",
+      "type": "de94bba4-06d1-4d40-a16a-bfd50179d6ac",
+      "system": false,
+      "size": 786432000,
+      "offset": 55834574848
+    }
+  ],
+  "esp_volume": {
+    "disk": 0,
+    "number": 1,
+    "fs": "FAT32",
+    "free": 16777216
+  },
+  "os_drive": "C:",
+  "windows_volume": {
+    "fs": "NTFS",
+    "dirty": false,
+    "size": 52612300800,
+    "free": 5983633408
+  },
+  "encryption": {
+    "method": "None",
+    "protection": "Off",
+    "conversion": "FullyDecrypted",
+    "percent": 0
+  }
+}

@@ -196,23 +196,44 @@ def prepare(edition, destination, cache=None):
         stage.rename(destination)
 
 
-def prepare_47(edition, destination, cache=None):
+def prepare_47(edition, destination, cache=None, *, external_only=False):
     import arch_release as release
+    import target_47 as target
 
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(destination)
     if edition not in release.EDITIONS:
         raise ValueError("4.7 requires an Arch Lite or Offline repository")
-    pins = release.validate(json.loads(release.MANIFEST.read_bytes()))[edition]
-    name = release.archive_name(edition)
-    urls = [f"https://{host}/downloads/releases/{release.TAG}/{name}" for host in feeds.channel.HOSTS]
-    urls.append(f"{feeds.channel.RELEASES}/{release.TAG}/{name}")
+    if external_only:
+        pins = target.archived_inputs()[edition]
+        tag = "v" + target.STABLE
+        name = f"arch-{edition}-{target.label(target.STABLE)}.tar"
+    else:
+        pins = release.validate(json.loads(release.MANIFEST.read_bytes()))[edition]
+        tag = release.TAG
+        name = release.archive_name(edition)
+    urls = [f"https://{host}/downloads/releases/{tag}/{name}" for host in feeds.channel.HOSTS]
+    urls.append(f"{feeds.channel.RELEASES}/{tag}/{name}")
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         temp = Path(tmp)
         stage = temp / "packages"
         stage.mkdir()
         fetch(name, pins["sha256"], urls, temp / name, cache, pins["size"])
         unpack(temp / name, stage, pins["files"])
+        if external_only:
+            # Leave every package owned by the distribution behind, even if a
+            # development build later changes its package selection.
+            selected = temp / "external"
+            selected.mkdir()
+            packages = release.PLAYERS | set(release.cachy.PACKAGES)
+            if edition == "offline":
+                packages |= release.DRIVERS
+            for filename in pins["files"]:
+                match = release.PACKAGE.fullmatch(filename)
+                if match and match[1] in packages:
+                    for part in (filename, filename + ".sig"):
+                        (stage / part).rename(selected / part)
+            stage = selected
         stage.rename(destination)
 
 
@@ -257,11 +278,15 @@ if __name__ == "__main__":
     parser.add_argument("--cache", type=Path, help="Use only locally staged files")
     parser.add_argument("--refresh", action="store_true", help="Use the separately pinned, signed rebuilt ISO inputs")
     parser.add_argument("--release-47", action="store_true", help="Require pinned 4.7 Arch archives")
+    parser.add_argument("--external-only", action="store_true",
+                        help="Use only third-party 4.7 packages for development builds")
     args = parser.parse_args()
+    if args.external_only and not args.release_47:
+        parser.error("--external-only requires --release-47")
     if args.release_47:
         if args.refresh or args.edition not in {"lite", "offline"}:
             parser.error("--release-47 expects lite or offline without --refresh")
-        prepare_47(args.edition, args.destination, args.cache)
+        prepare_47(args.edition, args.destination, args.cache, external_only=args.external_only)
     elif args.refresh:
         if args.edition == "drivers" or args.cache is not None:
             parser.error("--refresh expects lite, offline or ubuntu without --cache")

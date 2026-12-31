@@ -34,7 +34,23 @@ pub fn check(p: &Value, dry: bool) -> Result<Value> {
     if obj.keys().any(|k| k.starts_with('_')) {
         return Err("reserved installation field");
     }
-    let uefi = dry || Path::new("/sys/firmware/efi").is_dir();
+    if !dry {
+        let meminfo =
+            std::fs::read_to_string("/proc/meminfo").map_err(|_| "cannot read RAM size")?;
+        let mib = crate::ram::total_mib(&meminfo).ok_or("cannot determine RAM size")?;
+        if mib < crate::ram::MIN_MIB {
+            return Err("not enough RAM to install safely, a 2 GB system is required");
+        }
+    }
+    let uefi = if dry {
+        true
+    } else {
+        let fw = crate::firmware::for_install()?;
+        if matches!(p["mode"].as_str(), Some("manual" | "alongside")) {
+            fw.require_shared()?;
+        }
+        fw != crate::firmware::Firmware::Bios
+    };
     let protected = if dry {
         None
     } else {
@@ -132,6 +148,14 @@ mod tests {
             p[k] = json!(v);
             assert!(check(&p, true).is_err(), "{k}")
         }
+    }
+    #[test]
+    fn system_group_is_rejected_before_target_capture() {
+        let mut p = sample();
+        p["username"] = json!("audio");
+        assert_eq!(check(&p, true).unwrap_err(), "invalid username");
+        p["username"] = json!("audio-47");
+        assert!(check(&p, true).is_ok());
     }
     #[test]
     fn account_password_requires_four_characters() {

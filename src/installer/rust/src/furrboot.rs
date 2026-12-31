@@ -99,6 +99,9 @@ fn execute(p: &Value, esp: &str, kernel: &str, nested: bool) -> Result<()> {
         transaction::{check_device_mount, check_mount, ROOT},
     };
     use std::path::Path;
+    if crate::firmware::detect()? == crate::firmware::Firmware::Ia32 {
+        return Err("FurrBoot requires 64-bit EFI. Use GRUB IA32.");
+    }
     let path = Path::new(ROOT).join(esp.trim_start_matches('/'));
     let check = || {
         check_mount(p)?;

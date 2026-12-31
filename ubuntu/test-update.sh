@@ -61,15 +61,13 @@ MOUNTS=/boot/efi DEVICE=/dev/test1 FAIL=no-failure bash "$tool" >/dev/null
 grep -q 'full-upgrade' "$LOG"
 if FAIL=remote-ls bash "$tool" --check; then exit 1; fi
 [[ $(FAIL=no-failure bash "$tool" --check) == 1 ]]
-mkdir -p fixture-bin
-touch fixture-lib/update-center/release_channel.py
-chmod +x fixture-lib/update-center/release_channel.py
-printf '#!/bin/sh\nexit 5\n' > fixture-bin/python3
-chmod +x fixture-bin/python3
+channel=fixture-lib/update-center/release_channel
+printf '#!/bin/sh\nexit 5\n' > "$channel"
+chmod +x "$channel"
 if FAIL=no-failure bash "$tool" --check; then exit 1; fi
-printf '#!/bin/sh\nexit 3\n' > fixture-bin/python3
+printf '#!/bin/sh\nexit 3\n' > "$channel"
 [[ $(FAIL=no-failure bash "$tool" --check) == 1 ]]
-printf '#!/bin/sh\necho 2\n' > fixture-bin/python3
+printf '#!/bin/sh\necho 2\n' > "$channel"
 [[ $(FAIL=no-failure bash "$tool" --check) == 3 ]]
 printf '#!/bin/sh\nexit 1\n' > "$box/apt"
 if FAIL=no-failure bash "$tool" --check; then exit 1; fi

@@ -3,6 +3,8 @@
 use serde_json::{json, Value};
 use std::io::{self, Read};
 
+#[path = "../account_name.rs"]
+mod account_name;
 mod alongside;
 mod aur;
 mod boot;
@@ -14,11 +16,16 @@ mod defaults;
 mod desktop;
 mod disk;
 mod drivers;
+mod efi;
 mod extras;
 mod finish;
+#[path = "../firmware.rs"]
+mod firmware;
 mod furrboot;
 mod identity;
 mod image;
+#[path = "../installation_step.rs"]
+mod installation_step;
 mod inventory;
 mod keep_windows;
 mod kernel_modules;
@@ -31,12 +38,15 @@ mod manifest;
 mod mirrors;
 mod network;
 mod nvidia;
+mod package_plan;
 mod packages;
 mod partition;
 mod plan;
 mod postinstall;
 mod preflight;
 mod probe;
+#[path = "../ram.rs"]
+mod ram;
 mod readiness;
 mod recovery;
 mod repository;

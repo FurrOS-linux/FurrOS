@@ -114,6 +114,10 @@ class TrayRefresh(unittest.TestCase):
         with patch.object(tray, "probe", return_value=b"waiting"):
             self.assertEqual(tray.start(self.root, "refresh"), 1)
         self.stop.assert_not_called()
+        with patch.object(tray, "probe", return_value=b"ready"):
+            self.assertEqual(tray.start(self.root, "refresh"), 0)
+        self.stop.assert_not_called()
+        self.run_cmd.assert_not_called()
         with patch.object(tray, "probe", side_effect=[b"absent", b"waiting", b"ready"]):
             self.assertEqual(tray.start(self.root, "refresh"), 0)
         self.stop.assert_called_once_with(99, tray.signal.SIGTERM)

@@ -1,0 +1,20 @@
+[Unit]
+Description=FurrOS Live graphics recovery hint
+After=display-manager.service
+ConditionPathExists=/run/archiso
+ConditionKernelCommandLine=furros.live=safe
+ConditionKernelCommandLine=nomodeset
+ConditionPathExists=!/dev/fb0
+ConditionPathExistsGlob=!/dev/dri/card*
+ConditionPathExists=/dev/tty0
+
+[Service]
+Type=exec
+# Leave the foreground terminal and any active graphical session alone.
+ExecStart=/usr/bin/sh -c 'sleep 10; test -e /dev/fb0 || test -e /dev/dri/card0 || test -S /tmp/.X11-unix/X0 || exec /usr/bin/cat /usr/share/furros-live/graphics-help'
+StandardInput=null
+StandardOutput=tty
+TTYPath=/dev/tty0
+
+[Install]
+WantedBy=graphical.target

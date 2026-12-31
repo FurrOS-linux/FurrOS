@@ -15,8 +15,8 @@ $root = Split-Path $PSScriptRoot
 $src = Join-Path $root 'src/downloader'
 $local = $PSBoundParameters.ContainsKey('LocalIso')
 $osVersion = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
-$archPreview = $osVersion -eq '1.0-beta.4.7'
-$series = if ($archPreview) { '4.7' } else { '4.3.2.1-4.6' }
+$archPreview = $osVersion -cin @('1.0-beta.4.7', '1.0-beta.4.7-rc2')
+$series = if ($archPreview) { $osVersion.Substring('1.0-beta.'.Length) } else { '4.3.2.1-4.6' }
 if ($CombinedChannels -and (-not $PublicChannel -or -not $LiveBundle -or (-not $archPreview -and -not $LiveEfiTemplate))) {
     throw 'CombinedChannels requires PublicChannel, LiveBundle, and the required EFI templates'
 }
@@ -191,7 +191,9 @@ $bundle = if ($FolderBuild) { '--onedir' } else { '--onefile' }
 $arguments = @($bundle, '--windowed', '--noupx', '--name', $name, '--distpath', $dist,
     '--version-file', $metadata,
     '--specpath', $work, '--workpath', $work, '--paths', $src, '--hidden-import', 'certifi',
-    '--add-data', "$(Join-Path $src 'assets');assets")
+    '--add-data', "$(Join-Path $src 'assets');assets",
+    '--add-data', "$(Join-Path $src 'VERSION');.",
+    '--add-data', "$(Join-Path $src 'VERSION.combined');.")
 if (-not $archPreview -and $version -ne '1.0-beta.4.6' -and -not $PublicChannel -and -not $local -and -not $LiveEfiTemplate) {
     throw 'Provide -LiveEfiTemplate for the combined R4 downloader'
 }

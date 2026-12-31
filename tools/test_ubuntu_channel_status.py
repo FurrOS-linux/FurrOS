@@ -22,8 +22,8 @@ sleep() { :; }
 sudo() {
     case "$1" in
         dpkg) return 0 ;;
-        /usr/bin/python3)
-            [[ "$3" == "$release_channel" && "$4 $5" == 'ubuntu apply' ]] || return 90
+        "$release_channel")
+            [[ "$2 $3" == 'ubuntu apply' ]] || return 90
             return "$CHANNEL_RESULT" ;;
         apt-get)
             if [[ " $* " == *' --no-download full-upgrade '* ]]; then
@@ -47,7 +47,7 @@ class UbuntuChannelStatus(unittest.TestCase):
             (root / "channel").touch(mode=0o700)
             source = CLI.read_text()
             source = source.replace("/usr/lib/furros/update-center/update_safety.sh", "./helpers")
-            source = source.replace("/usr/lib/furros/update-center/release_channel.py", "./channel")
+            source = source.replace("/usr/lib/furros/update-center/release_channel", "./channel")
             for path in ("/usr/share/furros", "/usr/lib/furros", "/usr/local/bin", "/etc/", "/var/run/"):
                 source = source.replace(path, "." + path)
             # Only sed is in PATH. Neither the system package manager nor sudo is accessible.

@@ -1,6 +1,51 @@
 use super::*;
 use classic::{bold, normal};
 
+pub(super) const IA32_RUNTIME_ERROR: &str = "Ошибка служб UEFI 32 бит. Перезагрузи Live через «32-bit UEFI compatibility». В этом режиме нельзя установить систему на общий EFI-раздел. Сохрани свои данные.";
+pub(super) const EFI_VARIABLES: &str = "Нет доступа к записям загрузки UEFI. Для установки рядом с другой системой или на свои разделы запусти Live в обычном режиме UEFI. «Весь диск» удалит данные.";
+
+fn recovery_message(status: &str) -> &'static str {
+    match status {
+        "audited" => "Предыдущая установка прошла проверку. Перед перезагрузкой проверь в терминале, что её разделы размонтированы.",
+        "verified" => "Предыдущая установка прошла проверку, разделы размонтированы. Можно загрузить FurrOS.",
+        "downloading" => "Загрузка прервалась после разметки. Система ещё не установлена. Проверь разделы перед повтором.",
+        "windows-resize" => "Сжатие Windows было прервано. Проверь файловую систему NTFS и разметку перед установкой.",
+        _ => "Установка не завершена. Повторный запуск в этой сессии Live заблокирован. Перед новой попыткой проверь разделы и сохрани нужные файлы.",
+    }
+}
+
+fn package_choice(q: &Value) -> Option<&'static str> {
+    if q.get("action").is_some() {
+        return None;
+    }
+    match q["detail"].as_str()? {
+        "conflicting packages before partitioning" => Some("Пакеты этого дополнения конфликтуют с выбранными. Можно пропустить дополнение или прервать установку и изменить выбор. Названия пакетов есть в журнале."),
+        "cannot verify package conflicts" => Some("Не удалось проверить совместимость пакетов. Разметка не менялась. Сохрани журнал установки."),
+        _ => None,
+    }
+}
+
+#[test]
+fn package_conflict_distinguishes_an_optional_prompt_from_an_error() {
+    let error = "conflicting packages before partitioning";
+    let mut q = serde_json::json!({"title":"gaming","detail":error});
+    let key = package_choice(&q).unwrap();
+    let msg = format!("gaming: {error}");
+    for lang in ["ru", "en", "es", "de", "pl"] {
+        let prompt = tr(lang, key);
+        assert_ne!(feedback::advice(lang, error).unwrap(), prompt);
+        assert_ne!(install_warning(lang, &msg), msg);
+        if lang != "ru" {
+            assert_ne!(prompt, key);
+            for e in [error, "cannot verify package conflicts"] {
+                assert_ne!(feedback::advice(lang, e), feedback::advice("ru", e));
+            }
+        }
+    }
+    q["action"] = Value::from("retry");
+    assert_eq!(package_choice(&q), None);
+}
+
 fn nouveau_choice(q: &Value) -> Option<&'static str> {
     if q["title"] != "NVIDIA 580xx" || q.get("action").is_some() {
         return None;
@@ -8,6 +53,12 @@ fn nouveau_choice(q: &Value) -> Option<&'static str> {
     let cause = q["detail"].as_str()?.strip_suffix(". Fallback: nouveau.")?;
     if cause.starts_with("Xorg video ABI ") && cause.contains("incompatible with NVIDIA") {
         Some("Эта версия Xorg несовместима с NVIDIA 580xx. Экран входа X11 может не запуститься. Можно продолжить с открытым драйвером Nouveau. В играх производительность может быть ниже.")
+    } else if matches!(
+        cause,
+        "This NVIDIA 580xx version has not been verified with the selected Xorg video ABI"
+            | "cannot determine Xorg video driver ABI"
+    ) {
+        Some("Совместимость NVIDIA 580xx с выбранной версией Xorg не подтверждена. Чтобы снизить риск чёрного экрана при входе в X11, можно продолжить с драйвером Nouveau.")
     } else {
         Some("Не удалось подготовить драйвер NVIDIA 580xx. Можно продолжить с открытым драйвером Nouveau. Подробности есть в журнале установки.")
     }
@@ -25,6 +76,21 @@ fn legacy_driver_choice_is_explicit_and_localized() {
         assert!(translated.contains("X11") && translated.contains("Nouveau"));
         if lang != "ru" {
             assert_ne!(translated, text);
+        }
+    }
+    for cause in [
+        "This NVIDIA 580xx version has not been verified with the selected Xorg video ABI",
+        "cannot determine Xorg video driver ABI",
+    ] {
+        prompt["detail"] = Value::from(format!("{cause}. Fallback: nouveau."));
+        let warning = nouveau_choice(&prompt).unwrap();
+        for lang in ["ru", "en", "de", "es", "pl"] {
+            let translated = tr(lang, warning);
+            assert!(translated.contains("X11") && translated.contains("Nouveau"));
+            assert_ne!(translated, tr(lang, text));
+            if lang != "ru" {
+                assert_ne!(translated, warning);
+            }
         }
     }
     prompt["detail"] = Value::from("optional driver missing. Fallback: nouveau.");
@@ -46,12 +112,30 @@ fn btrfs_hint(ubuntu: bool) -> &'static str {
 }
 
 fn install_warning<'a>(lang: &str, warning: &'a str) -> &'a str {
-    if warning == "No online FurrOS repository enabled. Check the project mirrors." {
+    if warning.ends_with(": conflicting packages before partitioning") {
+        tr(lang, "Дополнение пропущено из-за конфликта пакетов.")
+    } else if warning == "No online FurrOS repository enabled. Check the project mirrors." {
         tr(
             lang,
             "Репозиторий FurrOS не подключён. Перед обновлением проверь список зеркал.",
         )
-    } else if warning.starts_with("NVIDIA 580xx: ") && warning.ends_with(". Fallback: nouveau.") {
+    } else if matches!(
+        warning,
+        "GRUB: could not register the firmware entry. Use EFI/BOOT/BOOTX64.EFI on the installation disk."
+            | "FurrBoot: firmware entry unavailable. Use EFI/BOOT/BOOTX64.EFI on the installation disk."
+    ) {
+        tr(lang, "В меню UEFI выбери диск с FurrOS. Для ручного запуска с него открой EFI/BOOT/BOOTX64.EFI.")
+    } else if warning == "GRUB: could not register the firmware entry. Use EFI/BOOT/BOOTIA32.EFI on the installation disk." {
+        tr(lang, "В меню UEFI выбери диск с FurrOS. Для ручного запуска с него открой EFI/BOOT/BOOTIA32.EFI.")
+    } else if warning=="GRUB: 32-bit UEFI compatibility selected by default (efi=noruntime)."{
+        tr(lang,"GRUB сохранит выбранный режим совместимости с 32-битной UEFI (efi=noruntime). Для обычной загрузки выбери первый пункт в меню GRUB.")
+    } else if warning=="GRUB: if startup stalls, select 32-bit UEFI compatibility (efi=noruntime)."{
+        tr(lang,"Если загрузка зависнет, перезапусти компьютер и выбери в GRUB «Совместимость с 32-битной UEFI» (efi=noruntime).")
+    } else if warning=="GRUB: 32-bit UEFI compatibility entry not confirmed. If startup stalls, try efi=noruntime."{
+        tr(lang,"Пункт совместимости UEFI не подтверждён. Если загрузка зависнет, в GRUB нажми E, допиши efi=noruntime в конце строки linux и нажми Ctrl+X.")
+    } else if (warning.starts_with("NVIDIA 580xx: ") || warning.starts_with("NVIDIA: "))
+        && warning.ends_with(". Fallback: nouveau.")
+    {
         tr(lang, "Для видеокарты NVIDIA выбран драйвер Nouveau.")
     } else {
         warning
@@ -74,6 +158,26 @@ fn repository_warning_and_snapshot_choice_are_localized() {
         }
         let fallback = install_warning(lang, "NVIDIA 580xx: Xorg. Fallback: nouveau.");
         assert!(fallback.contains("Nouveau"));
+        assert_eq!(
+            install_warning(lang, "NVIDIA: Incomplete DKMS. Fallback: nouveau."),
+            fallback
+        );
+        for file in ["BOOTX64.EFI", "BOOTIA32.EFI"] {
+            let line = format!("GRUB: could not register the firmware entry. Use EFI/BOOT/{file} on the installation disk.");
+            let text = install_warning(lang, &line);
+            assert_ne!(text, line);
+            assert!(text.contains(file));
+            if lang != "ru" {
+                assert_ne!(text, install_warning("ru", &line));
+            }
+        }
+        for (msg,manual) in [("GRUB: 32-bit UEFI compatibility selected by default (efi=noruntime).",false),("GRUB: if startup stalls, select 32-bit UEFI compatibility (efi=noruntime).",false),("GRUB: 32-bit UEFI compatibility entry not confirmed. If startup stalls, try efi=noruntime.",true)]{
+            let hint=install_warning(lang,msg);
+            assert_ne!(hint,msg);
+            assert!(hint.contains("efi=noruntime") && hint.contains("GRUB"));
+            assert_eq!(hint.contains("Ctrl+X"),manual);
+            if lang!="ru"{assert_ne!(hint,install_warning("ru",msg));}
+        }
         assert_eq!(install_warning(lang, "Unknown warning"), "Unknown warning");
     }
 }
@@ -399,19 +503,10 @@ impl Wizard {
                     })
                     .collect();
                 if !inv.recovery.is_empty() {
-                    let msg = tr(l, match inv.recovery.as_str() {
-                        "audited" => "Предыдущая установка прошла проверку. Перед перезагрузкой проверь в терминале, что её разделы размонтированы.",
-                        "verified" => "Предыдущая установка прошла проверку, разделы размонтированы. Можно загрузить FurrOS.",
-                        "downloading" => "Загрузка прервалась после разметки. Система ещё не установлена. Проверь разделы перед повтором.",
-                        "windows-resize" => "Сжатие Windows было прервано. Проверь файловую систему NTFS и разметку перед установкой.",
-                        _ => "Установка прервалась на этапе работы с диском. Проверь разметку и файловые системы перед повторной установкой.",
-                    });
-                    ui.colored_label(WARN, msg);
-                    if !self.dry
-                        && !busy
-                        && self.job.is_none()
-                        && matches!(inv.recovery.as_str(), "audited" | "verified")
-                    {
+                    let msg = tr(l, recovery_message(&inv.recovery));
+                    let can_finish = matches!(inv.recovery.as_str(), "audited" | "verified");
+                    ui.colored_label(if can_finish { WARN } else { BAD }, msg);
+                    if !self.dry && !busy && self.job.is_none() && can_finish {
                         let label =
                             tr(l, "Проверить размонтирование и завершить без переустановки");
                         if ui.button(label).ripple(ui).clicked() {
@@ -422,6 +517,22 @@ impl Wizard {
                             return;
                         }
                     }
+                    recovery::show_summary(
+                        ui,
+                        l,
+                        inv,
+                        self.uefi,
+                        (!self.dry).then_some(&mut self.report),
+                    );
+                } else if inv.disks.iter().any(|d| d["furros_signatures"] == true) {
+                    ui.colored_label(WARN, tr(l, "На диске найдены метки FurrOS. Они могут остаться после сбоя. Проверь содержимое диска до разметки."));
+                    recovery::show_summary(
+                        ui,
+                        l,
+                        inv,
+                        self.uefi,
+                        (!self.dry).then_some(&mut self.report),
+                    );
                 }
                 let disk_msg = if !inv.error.is_empty() || disks.is_empty() {
                     format!(
@@ -434,7 +545,7 @@ impl Wizard {
                     tr(l, "Нашла {0} шт.: ").replace("{0}", &disks.len().to_string())
                         + &disks.join(", ")
                 };
-                let (ram, msg) = if inv.ram < 1536 {
+                let (ram, msg) = if inv.ram < crate::ram::MIN_MIB {
                     (Bad, "{0}: слишком мало, нужно хотя бы 2 ГБ")
                 } else if inv.ram < 4096 {
                     (
@@ -476,11 +587,25 @@ impl Wizard {
                     ("Интернет", network, tr(l, message).to_owned()),
                     (
                         "Режим загрузки",
-                        if inv.secure { Bad } else { Ok },
+                        if !inv.boot_allowed(self.f.keep_windows) {
+                            Bad
+                        } else if inv.no_efi_vars {
+                            Warn
+                        } else {
+                            Ok
+                        },
                         tr(
                             l,
                             if inv.secure {
                                 "Отключи Secure Boot"
+                            } else if inv.ia32_runtime_error {
+                                IA32_RUNTIME_ERROR
+                            } else if inv.firmware_error {
+                                "Не удалось подобрать загрузчик для этой UEFI. Попробуй актуальный образ Arch Offline."
+                            } else if inv.no_efi_vars {
+                                EFI_VARIABLES
+                            } else if inv.ia32 {
+                                "UEFI 32 бит. Для запуска системы будет установлен GRUB IA32."
                             } else if self.uefi {
                                 "UEFI: современный режим, всё отлично"
                             } else {
@@ -705,10 +830,22 @@ impl Wizard {
                     let mut offline = self.f.offline;
                     if ui.checkbox(&mut offline, tr(l, offline_label())).changed() {
                         self.f.edition(offline);
+                        self.f.suggest_light_desktop(self.inventory.ram);
                     }
                 }
                 if !self.f.offline {
                     self.check_connection(ui);
+                }
+                let light = self.f.prefer_xfce(self.inventory.ram);
+                if light {
+                    let hint = if self.f.offline && !super::ubuntu() {
+                        "Автономная установка Arch поддерживает Xfce."
+                    } else if self.f.offline {
+                        "Мало памяти. Попробуй Xfce."
+                    } else {
+                        "Мало памяти. В первую очередь попробуй Xfce или LXQt."
+                    };
+                    ui.colored_label(AQUA, tr(l, hint));
                 }
                 if let Some(de) = rows(&cat()["desktops"])
                     .iter()
@@ -754,7 +891,7 @@ impl Wizard {
                     if !subtitle.is_empty() {
                         ui.colored_label(DIM, tr(l, subtitle));
                     }
-                    let items: Vec<_> = rows(&cat()["desktops"])
+                    let mut items: Vec<_> = rows(&cat()["desktops"])
                         .iter()
                         .filter(|d| {
                             let kind = if d["id"] == "console" {
@@ -767,6 +904,9 @@ impl Wizard {
                             kind == idx
                         })
                         .collect();
+                    if light {
+                        items.sort_by_key(|d| d["id"] != "xfce");
+                    }
                     for group in items.chunks(n) {
                         ui.columns(n, |cols| {
                             for (ui, d) in cols.iter_mut().zip(group) {
@@ -786,7 +926,12 @@ impl Wizard {
                                         ui.available_width(),
                                     );
                                     let label = tr(l, s(&d["name"]));
-                                    let tag = tr(l, s(&d["tag"]));
+                                    let tag = if light && id == "kde" {
+                                        tr(l, "Гибкая настройка")
+                                    } else {
+                                        tr(l, s(&d["tag"]))
+                                    };
+                                    let highlight = id == "kde" && !light;
                                     let w = ui
                                         .painter()
                                         .layout_no_wrap(tag.into(), bold(12.), INK)
@@ -821,14 +966,14 @@ impl Wizard {
                                     painter.rect_filled(
                                         chip,
                                         9.,
-                                        if id == "kde" { AQUA } else { classic::MAROON },
+                                        if highlight { AQUA } else { classic::MAROON },
                                     );
                                     painter.text(
                                         chip.center(),
                                         egui::Align2::CENTER_CENTER,
                                         tag,
                                         bold(12.),
-                                        if id == "kde" { SIDE } else { INK },
+                                        if highlight { SIDE } else { INK },
                                     );
                                     ui.label(
                                         Text::new(tr(l, s(&d["blurb"])))
@@ -858,10 +1003,12 @@ impl Wizard {
                                         ),
                                     );
                                 }) && enabled
-                                    && self.f.desktop != id
                                 {
-                                    self.f.desktop = id.into();
-                                    self.f.video.clear();
+                                    self.f.desktop_chosen = true;
+                                    if self.f.desktop != id {
+                                        self.f.desktop = id.into();
+                                        self.f.video.clear();
+                                    }
                                 }
                             }
                         });
@@ -1054,11 +1201,14 @@ impl Wizard {
                         &mut f.username,
                         false,
                     );
-                    c[1].label(
-                        Text::new(tr(l, "Маленькие латинские буквы, цифры, - и _"))
-                            .font(normal(13.))
-                            .color(DIM),
-                    );
+                    let (hint, color) = if !f.username.is_empty()
+                        && !account_name::available(&f.username)
+                    {
+                        ("Имя занято системой или недопустимо. Начни с маленькой латинской буквы или _. До 32 знаков.", WARN)
+                    } else {
+                        ("Маленькие латинские буквы, цифры, - и _", DIM)
+                    };
+                    c[1].label(Text::new(tr(l, hint)).font(normal(13.)).color(color));
                 });
                 ui.columns(2, |c| {
                     account_input(
@@ -1145,6 +1295,9 @@ impl Wizard {
             ("whole","Весь диск","FurrOS займёт выбранный диск целиком. Всё, что на нём было, удалится"),
             ("alongside","Рядом с Windows","FurrOS встанет в свободное место, Windows останется. При включении выбираешь систему"),
             ("manual","Свои разделы","Разметь диск сам и выбери, куда ставить. Подходит, если рядом уже стоит другой Linux")];
+        if self.inventory.no_efi_vars {
+            ui.colored_label(WARN, tr(l, EFI_VARIABLES));
+        }
         if f.keep_windows {
             ui.label(Text::new(tr(l, "Рядом с Windows")).font(bold(19.)));
             ui.label(tr(l, "Установка запущена из Windows. FurrOS использует только нераспределённое место на этом диске."));
@@ -1165,7 +1318,7 @@ impl Wizard {
                         tr(l, title),
                         width,
                         if active { AQUA } else { CARD },
-                        f.mode_allowed(id, self.uefi),
+                        f.mode_allowed(id, self.uefi) && self.inventory.boot_allowed(id != "whole"),
                     ) && !active
                     {
                         f.mode = id.into();
@@ -1220,6 +1373,9 @@ impl Wizard {
                             },
                         );
                     });
+                    if !large_enough(d) {
+                        ui.colored_label(WARN, tr(l, DISK_TOO_SMALL));
+                    }
                     if d["windows"] == true {
                         ui.colored_label(AQUA, tr(l, "Обнаружена загрузка Windows"));
                     } else if d["windows_layout"] == true {
@@ -1268,7 +1424,7 @@ impl Wizard {
         let Some(d) = f.disk_row(&self.inventory.disks) else {
             return;
         };
-        if f.mode.is_empty() {
+        if f.mode.is_empty() || !self.inventory.boot_allowed(f.mode != "whole") {
             return;
         }
         let parts = rows(&d["parts"]);
@@ -1891,7 +2047,14 @@ impl Wizard {
             } else {
                 0.
             };
-            let label = format!("{:.0}%", percent * 100.);
+            let elapsed = self.started.elapsed().as_secs();
+            let label = format!(
+                "{:.0}%    {:02}:{:02}:{:02}",
+                percent * 100.,
+                elapsed / 3600,
+                elapsed / 60 % 60,
+                elapsed % 60
+            );
             ui.painter().text(
                 r.center(),
                 egui::Align2::CENTER_CENTER,
@@ -2043,7 +2206,7 @@ impl Wizard {
                         message.split("<br><br>").next().unwrap_or(message)
                     };
                     ui.label(welcome.replace("<br>", "\n").replace("<b>", "").replace("</b>", ""));
-                    if self.uefi{ui.label(tr(l,"Если после перезагрузки откроется Windows, войди в UEFI и поставь запись FurrOS или FurrBoot первой в порядке загрузки."));}
+                    if self.uefi && self.f.mode != "whole"{ui.label(tr(l,"Если после перезагрузки откроется Windows, войди в UEFI и поставь запись FurrOS или FurrBoot первой в порядке загрузки."));}
                 }
                 let w=c[1].available_width().min(330.);
                 self.picture(&mut c[1],"mascot/mascot-small.png",w);
@@ -2074,7 +2237,14 @@ impl Wizard {
                         return;
                     }
                 } else if !self.inventory.recovery.is_empty() {
-                    ui.colored_label(WARN, tr(l, "Установка прервалась на этапе работы с диском. Проверь разметку и файловые системы перед повторной установкой."));
+                    ui.colored_label(BAD, tr(l, recovery_message(&self.inventory.recovery)));
+                    recovery::show_summary(
+                        ui,
+                        l,
+                        &self.inventory,
+                        self.uefi,
+                        (!self.dry).then_some(&mut self.report),
+                    );
                 } else if ui
                     .button(tr(l, "Повторить с новой проверкой дисков"))
                     .ripple(ui)
@@ -2105,7 +2275,7 @@ impl Wizard {
                 "continue" => "Продолжить",
                 _ => "Пропустить",
             };
-            let detail = match fallback {
+            let detail = match fallback.or_else(|| package_choice(q)) {
                 Some(notice) => notice,
                 None => s(&q["detail"]),
             };
@@ -2114,7 +2284,9 @@ impl Wizard {
             {
                 if ui.button(tr(l, label)).ripple(ui).clicked() {
                     if let Some(job) = &self.job {
-                        let _ = job.reply.send(reply);
+                        if job.reply.send(reply).is_ok() && reply && q["action"] == "retry" {
+                            self.status = "Возобновляю загрузку…".into();
+                        }
                     }
                     self.question = None;
                     break;

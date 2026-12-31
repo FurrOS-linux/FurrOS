@@ -1,0 +1,194 @@
+{
+  "title": [
+    "FurrOS Update Center",
+    "Центр обновлений FurrOS"
+  ],
+  "drivers": [
+    "Driver recommendations",
+    "Рекомендации по драйверам"
+  ],
+  "no_drivers": [
+    "No additional drivers were recommended.",
+    "Дополнительные драйверы не рекомендованы."
+  ],
+  "apps": [
+    "Open app store",
+    "Открыть магазин приложений"
+  ],
+  "appearance": [
+    "Appearance",
+    "Оформление"
+  ],
+  "mirrors": [
+    "Mirror status",
+    "Состояние зеркал"
+  ],
+  "open_failed": [
+    "Could not open the selected tool.",
+    "Не удалось открыть выбранную программу."
+  ],
+  "boot_settings": [
+    "FurrBoot settings",
+    "Настройки FurrBoot"
+  ],
+  "boot_default": [
+    "Default system",
+    "Система по умолчанию"
+  ],
+  "boot_timeout": [
+    "Time to choose a system",
+    "Время на выбор системы"
+  ],
+  "boot_reset": [
+    "Use FurrBoot configuration",
+    "Использовать настройки FurrBoot"
+  ],
+  "boot_choose": [
+    "Choose a setting",
+    "Выберите значение"
+  ],
+  "boot_save": [
+    "Apply",
+    "Применить"
+  ],
+  "boot_confirm": [
+    "Apply “{}” for future starts?",
+    "Применить «{}» для следующих запусков?"
+  ],
+  "boot_saved": [
+    "FurrBoot setting saved.",
+    "Настройка FurrBoot сохранена."
+  ],
+  "boot_failed": [
+    "Could not change the FurrBoot setting.",
+    "Не удалось изменить настройку FurrBoot."
+  ],
+  "boot_unavailable": [
+    "Boot into FurrOS through FurrBoot to see these settings.",
+    "Запустите FurrOS через FurrBoot, чтобы открыть эти настройки."
+  ],
+  "boot_seconds": [
+    "{} s",
+    "{} с"
+  ],
+  "check": [
+    "&Check for updates",
+    "&Проверить обновления"
+  ],
+  "install": [
+    "&Open update in terminal",
+    "&Открыть обновление в терминале"
+  ],
+  "guide": [
+    "&Recovery and rollback",
+    "&Восстановление и откат"
+  ],
+  "migration_link": [
+    "Migration instructions",
+    "Инструкция по переходу на новую версию"
+  ],
+  "working": [
+    "Reading system configuration…",
+    "Проверка настроек системы…"
+  ],
+  "checking": [
+    "Checking available updates…",
+    "Проверка доступных обновлений…"
+  ],
+  "root": [
+    "Open the update center from a regular desktop account.",
+    "Откройте центр обновлений из обычной учётной записи."
+  ],
+  "snapshot": [
+    "Temporary snapshot. Save files elsewhere and boot the regular FurrOS entry before updating.",
+    "Временный снимок. Сохраните файлы отдельно и выберите обычный пункт FurrOS перед обновлением."
+  ],
+  "live": [
+    "Boot the installed system before checking or installing updates.",
+    "Загрузите установленную систему для проверки или установки обновлений."
+  ],
+  "unknown": [
+    "Could not verify the installed FurrOS edition or configuration.",
+    "Не удалось определить редакцию FurrOS или проверить настройки системы."
+  ],
+  "missing": [
+    "The FurrOS command-line updater is missing.",
+    "Команда обновления FurrOS отсутствует."
+  ],
+  "no_repo": [
+    "The FurrOS Arch repository is missing or has no servers. Review migration guidance.",
+    "Репозиторий FurrOS Arch не настроен или не содержит серверов. См. инструкцию по миграции."
+  ],
+  "migration": [
+    "The Arch release, mirror list or retired signing key requires migration review. Back up your files, review the supported paths and verify the release signature.",
+    "Версия Arch, зеркала или отозванный ключ требуют проверки миграции. Сохраните резервную копию, проверьте поддерживаемый путь и подпись выпуска."
+  ],
+  "signatures": [
+    "The FurrOS repository must require trusted package and database signatures.",
+    "Для пакетов и базы репозитория FurrOS требуются доверенные подписи."
+  ],
+  "ubuntu": [
+    "Ubuntu LTS · The check uses cached APT lists and queries Flatpak when installed. The updater refreshes APT lists.",
+    "Ubuntu LTS · Проверка использует локальные списки APT и запрашивает Flatpak, если он установлен. Обновлятор сам освежит списки APT."
+  ],
+  "arch": [
+    "Arch · The check counts Pacman packages. Installation can also update AUR and Flatpak.",
+    "Arch · Проверка считает пакеты Pacman. Установка может также обновить AUR и Flatpak."
+  ],
+  "count": [
+    "Updates reported: {}",
+    "Обновлений по результатам проверки: {}"
+  ],
+  "check_output": [
+    "Update check output",
+    "Вывод проверки обновлений"
+  ],
+  "check_failed": [
+    "The update check failed. Review the updater output below.",
+    "Проверка обновлений завершилась с ошибкой. См. вывод ниже."
+  ],
+  "confirm": [
+    "Save your work and back up your files. Open the system updater? Review its prompts before accepting changes.",
+    "Сохраните работу и сделайте резервную копию. Открыть обновлятор? Прочитайте запросы в терминале перед подтверждением."
+  ],
+  "terminal": [
+    "Follow the prompts in the terminal. The result appears there.",
+    "Следуйте запросам в терминале. Там же появится результат."
+  ],
+  "terminal_error": [
+    "Could not open a supported terminal.",
+    "Не удалось открыть поддерживаемый терминал."
+  ],
+  "snapshot_manager": [
+    "Open Btrfs Assistant",
+    "Открыть Btrfs Assistant"
+  ],
+  "list_snapshots": [
+    "List Snapper snapshots in terminal",
+    "Список снимков Snapper в терминале"
+  ],
+  "snapshot_error": [
+    "Could not open the snapshot tool.",
+    "Не удалось открыть средство работы со снимками."
+  ],
+  "finished": [
+    "The updater finished. Review its output above.",
+    "Обновлятор завершил работу. Проверьте вывод выше."
+  ],
+  "failed": [
+    "The updater stopped with an error. Read the output above before retrying.",
+    "Обновлятор остановился с ошибкой. Прочитайте вывод выше перед повторным запуском."
+  ],
+  "active": [
+    "An update from this center is already running.",
+    "Обновление из этого центра уже запущено."
+  ],
+  "result": [
+    "Exit status: {}. Press Enter to close.",
+    "Код завершения: {}. Нажмите Enter, чтобы закрыть."
+  ],
+  "recovery": [
+    "Before updating, back up your files to a separate drive and verify that the Live USB boots. If Snapper is configured, list snapshots with sudo snapper -c root list and identify one from before the update.\n\nIf the update fails, keep the terminal output and review the first error. Pacman records package changes in /var/log/pacman.log. APT records transactions in /var/log/apt/history.log and /var/log/dpkg.log. Resolve signature errors using the trusted release instructions.\n\nIf boot fails, try a previously working kernel or recovery entry if the boot menu offers one. For Ubuntu APT, furros-update creates a Snapper snapshot only when root is configured in Snapper. When you have a known-good snapshot, use the recovery procedure for your Btrfs layout and restore matching boot files if they live on a separate filesystem. If there is no usable snapshot, boot the Live USB and recover your system and data from your backup.",
+    "Перед обновлением сохраните данные на отдельном диске и проверьте запуск Live USB. Если настроен Snapper, выполните sudo snapper -c root list и найдите снимок, созданный до обновления.\n\nПри ошибке сохраните вывод терминала и найдите первое сообщение об ошибке. Pacman пишет изменения пакетов в /var/log/pacman.log. Журналы APT находятся в /var/log/apt/history.log и /var/log/dpkg.log. При ошибках подписей следуйте инструкциям доверенного выпуска.\n\nЕсли система не загружается, выберите предыдущее рабочее ядро или пункт восстановления, если он доступен. На Ubuntu furros-update создаёт снимок только при настроенном профиле Snapper для корня. При наличии рабочего снимка действуйте по процедуре для вашей схемы Btrfs и восстановите соответствующие файлы загрузки, если они находятся на отдельной файловой системе. Если пригодного снимка нет, загрузитесь с Live USB и восстановите систему и данные из резервной копии."
+  ]
+}

@@ -1,4 +1,88 @@
 {
+    "Не удалось определить установочный носитель. Оставь его подключённым и нажми «Проверить снова». Форматировать диск не нужно.": {
+        "en": "Could not identify the installation media. Leave it connected and select “Check again”. There is no need to format the disk.",
+        "de": "Das Installationsmedium wurde nicht erkannt. Lass es angeschlossen und wähle „Erneut prüfen“. Du musst den Datenträger nicht formatieren.",
+        "es": "No se pudo identificar el medio de instalación. Déjalo conectado y pulsa «Volver a comprobar». No necesitas formatear el disco.",
+        "pl": "Nie udało się rozpoznać nośnika instalacyjnego. Pozostaw go podłączonego i wybierz „Sprawdź ponownie”. Nie musisz formatować dysku."
+    },
+    "Часть пакетов нельзя установить вместе. Разметка не менялась. В журнале указаны конфликтующие пакеты. Измени набор программ или выбери другое окружение.": {
+        "en": "Some packages cannot be installed together. No partitions were changed. Check the log for the conflicting packages, then change your app selection or desktop.",
+        "de": "Einige Pakete können nicht zusammen installiert werden. Die Partitionierung wurde nicht geändert. Die betroffenen Pakete stehen im Protokoll. Wähle andere Programme oder eine andere Desktop-Umgebung.",
+        "es": "Algunos paquetes no se pueden instalar juntos. No se modificaron las particiones. Consulta los paquetes en conflicto en el registro y cambia las aplicaciones o el escritorio.",
+        "pl": "Niektórych pakietów nie można zainstalować razem. Nie zmieniono partycji. Sprawdź listę konfliktów w dzienniku i zmień wybór programów lub środowisko graficzne."
+    },
+    "Не удалось проверить совместимость пакетов. Разметка не менялась. Сохрани журнал установки.": {
+        "en": "Package compatibility could not be verified. No partitions were changed. Save the installation log.",
+        "de": "Die Paketkompatibilität konnte nicht geprüft werden. Die Partitionierung wurde nicht geändert. Speichere das Installationsprotokoll.",
+        "es": "No se pudo comprobar la compatibilidad de los paquetes. No se modificaron las particiones. Guarda el registro de instalación.",
+        "pl": "Nie udało się sprawdzić zgodności pakietów. Nie zmieniono partycji. Zapisz dziennik instalacji."
+    },
+    "Пакеты этого дополнения конфликтуют с выбранными. Можно пропустить дополнение или прервать установку и изменить выбор. Названия пакетов есть в журнале.": {
+        "en": "This add-on conflicts with the selected packages. Skip it or cancel the installation and change your selection. Package names are in the log.",
+        "de": "Dieses Extra steht mit den ausgewählten Paketen in Konflikt. Überspringe es oder brich die Installation ab und ändere die Auswahl. Die Paketnamen stehen im Protokoll.",
+        "es": "Este complemento entra en conflicto con los paquetes seleccionados. Puedes omitirlo o cancelar la instalación y cambiar la selección. Los nombres de los paquetes figuran en el registro.",
+        "pl": "Ten dodatek koliduje z wybranymi pakietami. Pomiń go lub anuluj instalację i zmień wybór. Nazwy pakietów znajdziesz w dzienniku."
+    },
+    "Дополнение пропущено из-за конфликта пакетов.": {
+        "en": "An add-on was skipped because of a package conflict.",
+        "de": "Ein Extra wurde wegen eines Paketkonflikts übersprungen.",
+        "es": "Se omitió un complemento debido a un conflicto de paquetes.",
+        "pl": "Pominięto dodatek z powodu konfliktu pakietów."
+    },
+    "GRUB сохранит выбранный режим совместимости с 32-битной UEFI (efi=noruntime). Для обычной загрузки выбери первый пункт в меню GRUB.": {
+        "en": "GRUB will keep the selected 32-bit UEFI compatibility mode (efi=noruntime). Select the first entry in GRUB for a normal boot.",
+        "de": "GRUB behält den gewählten 32-Bit-UEFI-Kompatibilitätsmodus (efi=noruntime) bei. Wähle zum normalen Start den ersten Eintrag im GRUB-Menü.",
+        "es": "GRUB mantendrá el modo de compatibilidad con UEFI de 32 bits (efi=noruntime) que elegiste. Para un arranque normal, elige la primera opción del menú de GRUB.",
+        "pl": "GRUB zachowa wybrany tryb zgodności z 32-bitowym UEFI (efi=noruntime). Aby uruchomić system w zwykłym trybie, wybierz pierwszą pozycję w menu GRUB."
+    },
+    "Если загрузка зависнет, перезапусти компьютер и выбери в GRUB «Совместимость с 32-битной UEFI» (efi=noruntime).": {
+        "en": "If startup stalls, restart and select “32-bit UEFI compatibility” (efi=noruntime) in GRUB.",
+        "de": "Wenn der Start hängen bleibt, starte neu und wähle in GRUB „Kompatibilität mit 32-Bit-UEFI“ (efi=noruntime).",
+        "es": "Si el arranque se bloquea, reinicia y elige «Compatibilidad con UEFI de 32 bits» (efi=noruntime) en GRUB.",
+        "pl": "Jeśli system się zawiesi, uruchom go ponownie i wybierz w GRUB „Zgodność z 32-bitowym UEFI” (efi=noruntime)."
+    },
+    "Пункт совместимости UEFI не подтверждён. Если загрузка зависнет, в GRUB нажми E, допиши efi=noruntime в конце строки linux и нажми Ctrl+X.": {
+        "en": "The UEFI compatibility entry could not be verified. If startup stalls, press E in GRUB, append efi=noruntime to the linux line and press Ctrl+X.",
+        "de": "Der UEFI-Kompatibilitätseintrag wurde nicht bestätigt. Falls der Start hängt, drücke in GRUB E, ergänze am Ende der linux-Zeile efi=noruntime und drücke Ctrl+X.",
+        "es": "No se pudo verificar la entrada de compatibilidad UEFI. Si el arranque se bloquea, pulsa E en GRUB, añade efi=noruntime al final de la línea linux y pulsa Ctrl+X.",
+        "pl": "Nie potwierdzono wpisu zgodności UEFI. Jeśli system się zawiesi, w GRUB naciśnij E, dopisz efi=noruntime na końcu wiersza linux i naciśnij Ctrl+X."
+    },
+    "Ошибка служб UEFI 32 бит. Перезагрузи Live через «32-bit UEFI compatibility». В этом режиме нельзя установить систему на общий EFI-раздел. Сохрани свои данные.": {
+        "en": "32-bit UEFI services failed. Restart Live using “32-bit UEFI compatibility”. This mode cannot install to a shared EFI partition. Keep your data safe.",
+        "de": "Die 32-Bit-UEFI-Dienste sind ausgefallen. Starte Live über „32-bit UEFI compatibility“ neu. In diesem Modus ist keine Installation auf einer gemeinsamen EFI-Partition möglich. Sichere deine Daten.",
+        "es": "Fallaron los servicios UEFI de 32 bits. Reinicia Live con «32-bit UEFI compatibility». Este modo no permite instalar en una partición EFI compartida. Guarda tus datos.",
+        "pl": "Błąd usług UEFI 32-bit. Uruchom Live ponownie przez „32-bit UEFI compatibility”. W tym trybie instalacja na współdzielonej partycji EFI jest niedostępna. Zabezpiecz swoje dane."
+    },
+    "Чтобы сохранить другие системы, выйди из установки. Попробуй загрузить Live без параметра efi=noruntime.": {
+        "en": "To keep your other systems, exit the installer. Try booting Live without efi=noruntime.",
+        "es": "Para conservar los otros sistemas, sal del instalador. Prueba a iniciar Live sin efi=noruntime.",
+        "pl": "Aby zachować inne systemy, zamknij instalator. Spróbuj uruchomić Live bez parametru efi=noruntime.",
+        "de": "Schließe den Installer, um andere Systeme zu behalten. Versuche, Live ohne efi=noruntime zu starten."
+    },
+    "Не удалось подтвердить запись FurrOS в UEFI. Сохрани журнал и проверь меню загрузки. Не форматируй разделы повторно.": {
+        "en": "Could not confirm the FurrOS boot entry in UEFI. Save the log and check the boot menu. Do not format the partitions again.",
+        "es": "No se pudo confirmar la entrada de FurrOS en UEFI. Guarda el registro y revisa el menú de arranque. No vuelvas a formatear las particiones.",
+        "pl": "Nie udało się potwierdzić wpisu FurrOS w UEFI. Zapisz dziennik i sprawdź menu rozruchowe. Nie formatuj ponownie partycji.",
+        "de": "Der FurrOS-Eintrag im UEFI ließ sich nicht bestätigen. Speichere das Protokoll und prüfe das Bootmenü. Formatiere die Partitionen nicht erneut."
+    },
+    "В меню UEFI выбери диск с FurrOS. Для ручного запуска с него открой EFI/BOOT/BOOTX64.EFI.": {
+        "en": "Select the FurrOS disk in the UEFI boot menu. To start it manually, open EFI/BOOT/BOOTX64.EFI on that disk.",
+        "es": "Elige el disco de FurrOS en el menú UEFI. Para arrancar a mano, abre EFI/BOOT/BOOTX64.EFI en ese disco.",
+        "pl": "W menu UEFI wybierz dysk z FurrOS. Aby uruchomić system ręcznie, otwórz na nim EFI/BOOT/BOOTX64.EFI.",
+        "de": "Wähle die FurrOS-Festplatte im UEFI-Menü. Öffne für den manuellen Start EFI/BOOT/BOOTX64.EFI auf dieser Platte."
+    },
+    "В меню UEFI выбери диск с FurrOS. Для ручного запуска с него открой EFI/BOOT/BOOTIA32.EFI.": {
+        "en": "Select the FurrOS disk in the UEFI boot menu. To start it manually, open EFI/BOOT/BOOTIA32.EFI on that disk.",
+        "es": "Elige el disco de FurrOS en el menú UEFI. Para arrancar a mano, abre EFI/BOOT/BOOTIA32.EFI en ese disco.",
+        "pl": "W menu UEFI wybierz dysk z FurrOS. Aby uruchomić system ręcznie, otwórz na nim EFI/BOOT/BOOTIA32.EFI.",
+        "de": "Wähle die FurrOS-Festplatte im UEFI-Menü. Öffne für den manuellen Start EFI/BOOT/BOOTIA32.EFI auf dieser Platte."
+    },
+    "Нет доступа к записям загрузки UEFI. Для установки рядом с другой системой или на свои разделы запусти Live в обычном режиме UEFI. «Весь диск» удалит данные.": {
+        "en": "UEFI boot entries are unavailable. To install alongside another system or on selected partitions, start Live in normal UEFI mode. “Entire disk” erases data.",
+        "es": "No hay acceso a las entradas de arranque UEFI. Para instalar junto a otro sistema o en particiones elegidas, inicia Live en modo UEFI normal. «Todo el disco» borra los datos.",
+        "pl": "Brak dostępu do wpisów rozruchowych UEFI. Aby zainstalować obok innego systemu lub na wybranych partycjach, uruchom Live w zwykłym trybie UEFI. Opcja „Cały dysk” usuwa dane.",
+        "de": "Kein Zugriff auf UEFI-Starteinträge. Starte Live im normalen UEFI-Modus, um neben einem anderen System oder auf eigenen Partitionen zu installieren. „Gesamter Datenträger“ löscht die Daten."
+    },
     "Не удалось прочитать ключ или его отпечаток на установочном носителе. Проверь ISO и запиши его заново. Для собственной сборки нужен подписанный репозиторий FurrOS.": {
         "en": "Could not read the key or its fingerprint from the installation media. Verify the ISO and write it again. Custom builds need a signed FurrOS repository.",
         "es": "No se pudo leer la clave o su huella digital en el medio de instalación. Verifica la ISO y vuelve a grabarla. Las imágenes propias necesitan un repositorio firmado de FurrOS.",
@@ -161,11 +245,11 @@
         "es": "Se interrumpió la reducción de Windows. Comprueba el sistema de archivos NTFS y las particiones antes de instalar.",
         "de": "Die Verkleinerung der Windows-Partition wurde unterbrochen. Prüfe vor der Installation das NTFS-Dateisystem und die Partitionierung."
     },
-    "Установка прервалась на этапе работы с диском. Проверь разметку и файловые системы перед повторной установкой.": {
-        "en": "Installation was interrupted during disk changes. Check the partition layout and filesystems before installing again.",
-        "pl": "Przerwano zmiany na dysku. Sprawdź partycje i systemy plików przed ponowną instalacją.",
-        "es": "Se interrumpieron los cambios en el disco. Comprueba las particiones y los sistemas de archivos antes de reinstalar.",
-        "de": "Die Installation wurde beim Ändern der Partitionen unterbrochen. Prüfe die Partitionierung und die Dateisysteme vor dem nächsten Versuch."
+    "Установка не завершена. Повторный запуск в этой сессии Live заблокирован. Перед новой попыткой проверь разделы и сохрани нужные файлы.": {
+        "en": "Installation is incomplete. You cannot start another installation in this live session. Check the partitions and back up your files before trying again.",
+        "pl": "Instalacja nie została zakończona. Nie można jej ponowić w tej sesji Live. Przed kolejną próbą sprawdź partycje i zrób kopię potrzebnych plików.",
+        "es": "La instalación no terminó. No puedes iniciarla de nuevo en esta sesión en vivo. Revisa las particiones y guarda una copia de tus archivos antes de volver a intentarlo.",
+        "de": "Die Installation ist unvollständig. In dieser Live-Sitzung ist kein weiterer Versuch möglich. Prüfe die Partitionen und sichere deine Dateien vor dem nächsten Versuch."
     },
     "Проверить размонтирование и завершить без переустановки": {
         "en": "Check unmounts and finish without reinstalling",
@@ -436,5 +520,323 @@
         "es": "El repositorio de FurrOS está desactivado. Revisa la lista de servidores antes de actualizar.",
         "de": "Das FurrOS-Paketarchiv ist deaktiviert. Prüfe vor dem Update die Liste der Spiegelserver.",
         "pl": "Repozytorium FurrOS jest wyłączone. Przed aktualizacją sprawdź listę serwerów lustrzanych."
+    },
+    "Не удалось подобрать загрузчик для этой UEFI. Попробуй актуальный образ Arch Offline.": {
+        "en": "No compatible loader was found for this UEFI. Try the latest Arch Offline image.",
+        "es": "No se encontró un gestor de arranque compatible con esta UEFI. Prueba la imagen Arch Offline más reciente.",
+        "pl": "Nie znaleziono programu rozruchowego zgodnego z tym UEFI. Wypróbuj najnowszy obraz Arch Offline.",
+        "de": "Kein passender Bootloader für dieses UEFI gefunden. Versuche das aktuelle Arch-Offline-Abbild."
+    },
+    "UEFI 32 бит. Для запуска системы будет установлен GRUB IA32.": {
+        "en": "32-bit UEFI. GRUB IA32 will be installed to boot the system.",
+        "es": "UEFI de 32 bits. Se instalará GRUB IA32 para arrancar el sistema.",
+        "pl": "32-bitowe UEFI. System będzie uruchamiany przez GRUB IA32.",
+        "de": "32-Bit-UEFI. Zum Starten des Systems wird GRUB IA32 installiert."
+    },
+    "Для установки нужен рабочий стол. В консоли выполни furros-live-report. Перезагрузись и выбери другой режим графики.": {
+        "en": "The installer needs a desktop. Run furros-live-report in the console. Reboot and choose another graphics mode.",
+        "es": "El instalador necesita un escritorio. Ejecuta furros-live-report en la consola. Reinicia y elige otro modo gráfico.",
+        "pl": "Instalator wymaga pulpitu. W konsoli uruchom furros-live-report. Uruchom komputer ponownie i wybierz inny tryb graficzny.",
+        "de": "Der Installer benötigt eine grafische Oberfläche. Starte furros-live-report in der Konsole. Starte neu und wähle einen anderen Grafikmodus."
+    },
+    "{0}: проверю NVIDIA 580 с Xorg. Запасной драйвер — Nouveau.": {
+        "en": "{0}: NVIDIA 580 needs an Xorg compatibility check. Fallback driver is Nouveau.",
+        "es": "{0}: hay que comprobar NVIDIA 580 con Xorg. La alternativa es Nouveau.",
+        "pl": "{0}: trzeba sprawdzić zgodność NVIDIA 580 z Xorg. Sterownik zapasowy to Nouveau.",
+        "de": "{0}: NVIDIA 580 muss zu Xorg passen. Als Ersatz steht Nouveau bereit."
+    },
+    "{0}: драйвер AMD зависит от поколения карты.": {
+        "en": "{0}: the AMD driver depends on the GPU generation.",
+        "es": "{0}: el controlador de AMD depende de la generación de la GPU.",
+        "pl": "{0}: sterownik AMD zależy od generacji karty.",
+        "de": "{0}: Der AMD-Treiber hängt von der GPU-Generation ab."
+    },
+    "{0}: открытые модули NVIDIA доступны при установке через сеть.": {
+        "en": "{0}: NVIDIA open kernel modules are an option for online installs.",
+        "es": "{0}: los módulos abiertos de NVIDIA se ofrecen en la instalación en línea.",
+        "pl": "{0}: otwarte moduły NVIDIA są dostępne przy instalacji przez sieć.",
+        "de": "{0}: Offene NVIDIA-Module sind bei der Online-Installation verfügbar."
+    },
+    "Две видеокарты. Для prime-run нужен установленный драйвер NVIDIA.": {
+        "en": "Two GPUs detected. The prime-run command requires an installed NVIDIA driver.",
+        "es": "Dos GPU detectadas. Para usar prime-run se necesita el controlador de NVIDIA.",
+        "pl": "Dwie karty graficzne. Polecenie prime-run wymaga sterownika NVIDIA.",
+        "de": "Zwei Grafikkarten erkannt. Für prime-run muss der NVIDIA-Treiber installiert sein."
+    },
+    "{0}: для Broadcom Wi-Fi может потребоваться установка драйвера через сеть.": {
+        "en": "{0}: Broadcom Wi-Fi may require an online driver download.",
+        "es": "{0}: es posible que haya que descargar el controlador de wifi Broadcom.",
+        "pl": "{0}: Wi-Fi Broadcom może wymagać pobrania sterownika z sieci.",
+        "de": "{0}: Für Broadcom-WLAN ist eventuell ein Treiber-Download nötig."
+    },
+    "{0}: проверь драйвер NVIDIA в Ubuntu после установки.": {
+        "en": "{0}: check the NVIDIA driver in Ubuntu after installation.",
+        "es": "{0}: comprueba el controlador NVIDIA en Ubuntu tras la instalación.",
+        "pl": "{0}: po instalacji sprawdź sterownik NVIDIA w Ubuntu.",
+        "de": "{0}: Prüfe nach der Installation den NVIDIA-Treiber in Ubuntu."
+    },
+    "Обнаружено USB-устройство, которое может быть сканером отпечатков. Совместимость проверь после установки.": {
+        "en": "Possible USB fingerprint reader detected. Check support after installation.",
+        "es": "Posible lector de huellas USB detectado. Comprueba la compatibilidad después de instalar.",
+        "pl": "Wykryto możliwy czytnik linii papilarnych USB. Po instalacji sprawdź zgodność.",
+        "de": "Möglicher USB-Fingerabdruckleser erkannt. Prüfe die Unterstützung nach der Installation."
+    },
+    "Имя занято системой или недопустимо. Начни с маленькой латинской буквы или _. До 32 знаков.": {
+        "en": "Reserved or invalid login. Start with a lowercase letter or _. Up to 32 characters.",
+        "es": "Nombre reservado o no válido. Empieza por una letra minúscula o _. Máximo 32 caracteres.",
+        "pl": "Nazwa zajęta lub nieprawidłowa. Zacznij małą literą lub _. Do 32 znaków.",
+        "de": "Reservierter oder ungültiger Name. Beginne mit einem Kleinbuchstaben oder _. Bis zu 32 Zeichen."
+    },
+    "Настраиваю установленные пакеты": {
+        "en": "Configuring installed packages",
+        "es": "Configurando paquetes instalados",
+        "pl": "Konfiguruję zainstalowane pakiety",
+        "de": "Installierte Pakete werden eingerichtet"
+    },
+    "Пакеты доступны на зеркалах. Загрузка ещё не началась.": {
+        "en": "Packages are available on the mirrors. The download has not started yet.",
+        "es": "Los paquetes están disponibles en los servidores. La descarga aún no ha comenzado.",
+        "pl": "Pakiety są dostępne na serwerach. Pobieranie jeszcze się nie rozpoczęło.",
+        "de": "Die Pakete sind auf den Spiegelservern verfügbar. Der Download hat noch nicht begonnen."
+    },
+    "Чтобы продолжить, выбери действие.": {
+        "en": "Choose an action to continue.",
+        "es": "Elige una acción para continuar.",
+        "pl": "Wybierz działanie, aby kontynuować.",
+        "de": "Wähle eine Aktion, um fortzufahren."
+    },
+    "Загрузка приостановлена": {
+        "en": "Download paused",
+        "es": "Descarga en pausa",
+        "pl": "Pobieranie wstrzymane",
+        "de": "Download pausiert"
+    },
+    "Возобновляю загрузку…": {
+        "en": "Resuming download…",
+        "es": "Reanudando la descarga…",
+        "pl": "Wznawiam pobieranie…",
+        "de": "Download wird fortgesetzt…"
+    },
+    "Повторяю загрузку": {
+        "en": "Retrying download",
+        "es": "Reintentando la descarga",
+        "pl": "Ponawiam pobieranie",
+        "de": "Erneuter Downloadversuch"
+    },
+    "Мало памяти. В первую очередь попробуй Xfce или LXQt.": {
+        "en": "Memory is limited. Consider Xfce or LXQt first.",
+        "es": "Hay poca memoria. Prueba primero Xfce o LXQt.",
+        "pl": "Dostępna pamięć jest ograniczona. Najpierw wypróbuj Xfce lub LXQt.",
+        "de": "Wenig Arbeitsspeicher. Probiere zuerst Xfce oder LXQt."
+    },
+    "Автономная установка Arch поддерживает Xfce.": {
+        "en": "Offline Arch installation supports Xfce.",
+        "es": "La instalación de Arch sin conexión admite Xfce.",
+        "pl": "Instalacja Arch bez internetu obsługuje Xfce.",
+        "de": "Die Offline-Installation von Arch unterstützt Xfce."
+    },
+    "Гибкая настройка": {
+        "en": "Customizable",
+        "es": "Personalizable",
+        "pl": "Konfigurowalny",
+        "de": "Anpassbar"
+    },
+    "Мало памяти. Попробуй Xfce.": {
+        "en": "Memory is limited. Consider Xfce.",
+        "es": "Hay poca memoria. Prueba Xfce.",
+        "pl": "Dostępna pamięć jest ograniczona. Wypróbuj Xfce.",
+        "de": "Wenig Arbeitsspeicher. Probiere Xfce."
+    },
+    "Диск меньше 20 ГиБ. Выбери другой диск.": {
+        "en": "This drive is smaller than 20 GiB. Choose another drive.",
+        "es": "El disco tiene menos de 20 GiB. Elige otro.",
+        "pl": "Dysk ma mniej niż 20 GiB. Wybierz inny.",
+        "de": "Dieses Laufwerk ist kleiner als 20 GiB. Wähle ein anderes."
+    },
+    "Для слабого ПК подойдёт Xfce. Если хочешь другой рабочий стол, выбери его здесь.": {
+        "en": "Xfce works well on older PCs. You can pick another desktop here.",
+        "es": "Xfce funciona bien en equipos antiguos. Aquí puedes elegir otro escritorio.",
+        "pl": "Xfce sprawdza się na starszych komputerach. Możesz tutaj wybrać inny pulpit.",
+        "de": "Xfce eignet sich für ältere PCs. Hier kannst du einen anderen Desktop wählen."
+    },
+    "Без сети доступен Xfce. Для других рабочих столов подключись к интернету и отключи автономную установку.": {
+        "en": "Xfce is available offline. For another desktop, connect to the internet and turn off offline installation.",
+        "es": "Xfce está disponible sin conexión. Para elegir otro escritorio, conéctate a internet y desactiva la instalación sin conexión.",
+        "pl": "Xfce jest dostępne bez sieci. Aby wybrać inny pulpit, połącz się z internetem i wyłącz instalację offline.",
+        "de": "Xfce ist offline verfügbar. Für andere Desktops stelle eine Internetverbindung her und deaktiviere die Offline-Installation."
+    },
+    "После перезапуска Live сведения об этом этапе исчезнут. Сфотографируй сводку или сохрани её за пределами Live.": {
+        "en": "This stage will be forgotten when Live restarts. Take a photo of the summary or save it outside Live.",
+        "es": "Al reiniciar la sesión Live se perderá la información de esta etapa. Haz una foto del resumen o guárdalo fuera de la sesión Live.",
+        "pl": "Po ponownym uruchomieniu Live informacje o tym etapie znikną. Zrób zdjęcie podsumowania lub zapisz je poza Live.",
+        "de": "Nach einem Neustart von Live gehen die Angaben zu diesem Schritt verloren. Fotografiere die Übersicht oder speichere sie außerhalb von Live."
+    },
+    "Сводка для поддержки": {
+        "en": "Support summary",
+        "es": "Resumen para soporte",
+        "pl": "Podsumowanie dla pomocy technicznej",
+        "de": "Übersicht für den Support"
+    },
+    "Скопировать сводку": {
+        "en": "Copy summary",
+        "es": "Copiar resumen",
+        "pl": "Kopiuj podsumowanie",
+        "de": "Übersicht kopieren"
+    },
+    "На диске найдены метки FurrOS. Они могут остаться после сбоя. Проверь содержимое диска до разметки.": {
+        "en": "A drive has FurrOS labels. They can remain after an interrupted installation. Check the drive contents before partitioning.",
+        "es": "Un disco tiene etiquetas de FurrOS. Pueden quedar tras una instalación interrumpida. Revisa el contenido del disco antes de particionarlo.",
+        "pl": "Na dysku są etykiety FurrOS. Mogły pozostać po przerwanej instalacji. Sprawdź zawartość dysku przed podziałem na partycje.",
+        "de": "Auf einem Laufwerk gibt es FurrOS-Kennzeichnungen. Sie können von einer abgebrochenen Installation stammen. Prüfe den Inhalt vor der Partitionierung."
+    },
+    "После копирования вставь текст в документ и сохрани его. Буфер обмена тоже очистится при перезапуске.": {
+        "en": "Paste the text into a document and save it. Restarting also clears the clipboard.",
+        "es": "Pega el texto en un documento y guárdalo. El portapapeles también se vacía al reiniciar.",
+        "pl": "Wklej tekst do dokumentu i zapisz go. Po restarcie schowek też będzie pusty.",
+        "de": "Füge den Text in ein Dokument ein und speichere es. Beim Neustart wird auch die Zwischenablage geleert."
+    },
+    "Совместимость NVIDIA 580xx с выбранной версией Xorg не подтверждена. Чтобы снизить риск чёрного экрана при входе в X11, можно продолжить с драйвером Nouveau.": {
+        "en": "Compatibility between NVIDIA 580xx and the selected Xorg version is unconfirmed. You can continue with Nouveau to reduce the risk of a black screen at X11 login.",
+        "es": "La compatibilidad entre NVIDIA 580xx y la versión de Xorg seleccionada no está confirmada. Puedes continuar con Nouveau para reducir el riesgo de una pantalla negra al iniciar sesión en X11.",
+        "pl": "Nie potwierdzono zgodności NVIDIA 580xx z wybraną wersją Xorg. Możesz kontynuować ze sterownikiem Nouveau, aby zmniejszyć ryzyko czarnego ekranu przy logowaniu w X11.",
+        "de": "Die Kompatibilität von NVIDIA 580xx mit der gewählten Xorg-Version ist unbestätigt. Du kannst mit Nouveau fortfahren, um das Risiko eines schwarzen Bildschirms bei der X11-Anmeldung zu verringern."
+    },
+    "Разметка проверена": {
+        "en": "Partition layout checked",
+        "es": "Particiones verificadas",
+        "pl": "Sprawdzono układ partycji",
+        "de": "Partitionierung geprüft"
+    },
+    "Разделы подключены": {
+        "en": "Partitions mounted",
+        "es": "Particiones montadas",
+        "pl": "Zamontowano partycje",
+        "de": "Partitionen eingehängt"
+    },
+    "Загрузка пакетов завершена": {
+        "en": "Packages downloaded",
+        "es": "Paquetes descargados",
+        "pl": "Pobrano pakiety",
+        "de": "Pakete heruntergeladen"
+    },
+    "Основная система установлена": {
+        "en": "Base system installed",
+        "es": "Sistema base instalado",
+        "pl": "Zainstalowano system bazowy",
+        "de": "Basissystem installiert"
+    },
+    "Файлы FurrOS скопированы": {
+        "en": "FurrOS files copied",
+        "es": "Archivos de FurrOS copiados",
+        "pl": "Skopiowano pliki FurrOS",
+        "de": "FurrOS-Dateien kopiert"
+    },
+    "Системные настройки применены": {
+        "en": "System settings applied",
+        "es": "Ajustes del sistema aplicados",
+        "pl": "Zastosowano ustawienia systemu",
+        "de": "Systemeinstellungen übernommen"
+    },
+    "Учётная запись создана": {
+        "en": "User account created",
+        "es": "Cuenta creada",
+        "pl": "Utworzono konto",
+        "de": "Benutzerkonto erstellt"
+    },
+    "Сеанс настроен": {
+        "en": "Session configured",
+        "es": "Sesión configurada",
+        "pl": "Skonfigurowano sesję",
+        "de": "Sitzung eingerichtet"
+    },
+    "Загрузчик настроен": {
+        "en": "Boot loader configured",
+        "es": "Gestor de arranque configurado",
+        "pl": "Skonfigurowano program rozruchowy",
+        "de": "Bootloader eingerichtet"
+    },
+    "Установка проверена": {
+        "en": "Installation checked",
+        "es": "Instalación verificada",
+        "pl": "Sprawdzono instalację",
+        "de": "Installation geprüft"
+    },
+    "Разделы отключены": {
+        "en": "Partitions unmounted",
+        "es": "Particiones desmontadas",
+        "pl": "Odmontowano partycje",
+        "de": "Partitionen ausgehängt"
+    },
+    "Последний подтверждённый этап": {
+        "en": "Last confirmed step",
+        "es": "Último paso confirmado",
+        "pl": "Ostatni potwierdzony etap",
+        "de": "Zuletzt bestätigter Schritt"
+    },
+    "Метки на разделах": {
+        "en": "Partition labels",
+        "es": "Etiquetas de las particiones",
+        "pl": "Etykiety partycji",
+        "de": "Partitionsbezeichnungen"
+    },
+    "Показаны данные последней проверки. По меткам нельзя определить, завершилась ли установка. Если была ошибка, сверь разделы и сохрани нужные файлы до форматирования.": {
+        "en": "These labels come from the last scan. They cannot confirm that installation finished. After a failure, check the partitions and back up your files before formatting.",
+        "es": "Estas etiquetas proceden de la última revisión. No confirman que la instalación haya terminado. Si hubo un error, revisa las particiones y guarda tus archivos antes de formatear.",
+        "pl": "To etykiety z ostatniego skanowania. Nie potwierdzają zakończenia instalacji. Po błędzie sprawdź partycje i skopiuj pliki przed formatowaniem.",
+        "de": "Die Bezeichnungen stammen aus der letzten Prüfung. Sie bestätigen keinen erfolgreichen Abschluss. Prüfe nach einem Fehler die Partitionen und sichere deine Dateien vor dem Formatieren."
+    },
+    "Файловая система не определена": {
+        "en": "Filesystem not identified",
+        "es": "Sistema de archivos sin identificar",
+        "pl": "Nierozpoznany system plików",
+        "de": "Dateisystem nicht erkannt"
+    },
+    "Сохранить сводку на другой носитель": {
+        "en": "Save summary on another drive",
+        "es": "Guardar el resumen en otra unidad",
+        "pl": "Zapisz podsumowanie na innym nośniku",
+        "de": "Bericht auf einem anderen Laufwerk speichern"
+    },
+    "Подключи другой носитель и открой его в файловом менеджере. Выбери папку для нового файла. Существующие файлы останутся на месте.": {
+        "en": "Connect another drive and open it in your file manager. Select a folder for the new file. Existing files will be kept.",
+        "es": "Conecta otra unidad y ábrela en el gestor de archivos. Elige la carpeta para el archivo nuevo. Los archivos existentes se conservarán.",
+        "pl": "Podłącz inny nośnik i otwórz go w menedżerze plików. Wybierz folder na nowy plik. Istniejące pliki pozostaną bez zmian.",
+        "de": "Verbinde ein anderes Laufwerk und öffne es im Dateimanager. Wähle den Ordner für die neue Datei. Vorhandene Dateien bleiben erhalten."
+    },
+    "Нет подключённых папок для записи.": {
+        "en": "No writable volumes found.",
+        "es": "No hay unidades disponibles para escribir.",
+        "pl": "Nie znaleziono nośników do zapisu.",
+        "de": "Keine beschreibbaren Laufwerke gefunden."
+    },
+    "Обновить список носителей": {
+        "en": "Refresh drive list",
+        "es": "Actualizar unidades",
+        "pl": "Odśwież listę nośników",
+        "de": "Laufwerke aktualisieren"
+    },
+    "Сохраняю сводку…": {
+        "en": "Saving summary…",
+        "es": "Guardando el resumen…",
+        "pl": "Zapisywanie podsumowania…",
+        "de": "Bericht wird gespeichert…"
+    },
+    "Сводка сохранена. Перед отключением извлеки носитель через файловый менеджер.": {
+        "en": "Summary saved. Eject the drive in your file manager before unplugging it.",
+        "es": "Resumen guardado. Expulsa la unidad desde el gestor de archivos antes de desconectarla.",
+        "pl": "Zapisano podsumowanie. Przed odłączeniem wysuń nośnik w menedżerze plików.",
+        "de": "Bericht gespeichert. Wirf das Laufwerk vor dem Trennen über den Dateimanager aus."
+    },
+    "Не удалось сохранить сводку. Проверь носитель и свободное место или сфотографируй экран.": {
+        "en": "Could not save the summary. Check the drive and free space or take a photo of the screen.",
+        "es": "No se pudo guardar el resumen. Comprueba la unidad y el espacio disponible o haz una foto de la pantalla.",
+        "pl": "Nie udało się zapisać podsumowania. Sprawdź nośnik i wolne miejsce lub zrób zdjęcie ekranu.",
+        "de": "Der Bericht konnte nicht gespeichert werden. Prüfe das Laufwerk und den freien Platz oder fotografiere den Bildschirm."
+    },
+    "Только для чтения. Подключать разделы для этой проверки не требуется.": {
+        "en": "Read-only. This check does not need to mount partitions.",
+        "es": "Solo lectura. Esta comprobación no requiere montar particiones.",
+        "pl": "Tylko do odczytu. Ta kontrola nie wymaga montowania partycji.",
+        "de": "Nur lesend. Für diese Prüfung müssen keine Partitionen eingehängt werden."
     }
 }

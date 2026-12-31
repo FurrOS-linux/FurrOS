@@ -79,6 +79,7 @@ pub(super) fn available(id: &str) -> bool {
             | "session-memory"
             | "session-previous"
             | "session-catalog"
+            | "session-apps"
             | "game-status"
     )
 }
@@ -93,7 +94,11 @@ fn capture(id: &str, base: Base) -> io::Result<Report> {
         .filter(|args| available(id) && args[0] != "/usr/bin/sudo")
         .ok_or(io::ErrorKind::InvalidInput)?;
     let seconds = if id == "update-plan" { "200" } else { "30" };
-    let mut child = Command::new("/usr/bin/timeout")
+    let mut command = Command::new("/usr/bin/timeout");
+    if matches!(id, "drivers" | "session-apps") && base == Base::Arch {
+        command.env("LANGUAGE", super::i18n::locale());
+    }
+    let mut child = command
         .args(["-k", "2", seconds])
         .args(cmd)
         .env("SYSTEMD_COLORS", "0")
@@ -184,6 +189,8 @@ impl Panel {
                 if self.title.is_empty() {
                     return;
                 }
+                // The card grows when a background check completes.
+                self.reveal = true;
                 self.report = Some(report.unwrap_or_else(|e| Report {
                     body: e.to_string(),
                     failed: true,
@@ -213,9 +220,9 @@ impl Panel {
                     close = ui.button(tr("Закрыть")).clicked();
                 }
             });
-            if self.reveal {
+            let reveal = std::mem::take(&mut self.reveal);
+            if reveal {
                 heading.response.scroll_to_me(Some(egui::Align::Min));
-                self.reveal = false;
             }
             if let Some(report) = &self.report {
                 if report.failed {
@@ -228,16 +235,24 @@ impl Panel {
                     DIM,
                     tr("Перед отправкой отчёта проверь, нет ли в нём личных данных."),
                 );
-                egui::ScrollArea::vertical()
+                // The floating scrollbar would obscure the last characters of
+                // package names when the content is narrower than the card.
+                ui.spacing_mut().scroll.floating = false;
+                let mut scroll = egui::ScrollArea::vertical()
                     .id_salt(("report", &self.title))
-                    .max_height(280.)
-                    .show(ui, |ui| {
-                        ui.add(
-                            egui::Label::new(RichText::new(&report.body).monospace())
-                                .selectable(true)
-                                .wrap(),
-                        );
-                    });
+                    .auto_shrink([false, true])
+                    .min_scrolled_height(138.)
+                    .max_height(280.);
+                if reveal {
+                    scroll = scroll.vertical_scroll_offset(0.);
+                }
+                scroll.show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(&report.body).monospace())
+                            .selectable(true)
+                            .wrap(),
+                    );
+                });
             }
         });
         if close {
@@ -281,6 +296,17 @@ mod tests {
         assert!(action("update-keys", Base::Unknown).is_none());
         assert!(!available("update-keys --populate"));
         assert!(!available("verify-boot"));
+    }
+    #[test]
+    fn apps_report_is_read_only_and_arch_only() {
+        assert!(available("session-apps"));
+        assert_eq!(
+            action("session-apps", Base::Arch),
+            Some(vec!["/usr/local/bin/furros-session-report", "apps"])
+        );
+        assert!(action("session-apps", Base::Ubuntu).is_none());
+        assert!(action("session-apps", Base::Unknown).is_none());
+        assert!(!available("session-apps --share"));
     }
     #[test]
     fn bounded_and_read_only() {

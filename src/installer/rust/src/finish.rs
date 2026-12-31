@@ -247,6 +247,18 @@ fn invalid_index_never_reaches_pacman() {
 }
 
 #[test]
+fn rc_uses_versioned_mirrors_only() {
+    let v = "1.0-beta.4.7-rc2";
+    let config = "Server = https://furros.ru/repo/x86_64";
+    let result = mirrorlist(config, v).unwrap();
+    assert_eq!(
+        result,
+        format!("Server = https://furros.ru/repo/{v}/x86_64\n")
+    );
+    assert_eq!(mirrorlist(&result, v).unwrap(), result);
+}
+
+#[test]
 fn signed_backup_is_last_and_only_for_supported_project_mirrors() {
     let config = "Server = https://furros.ru/repo/x86_64";
     for v in ["1.0-beta.4.5", "1.0-beta.4.6", "1.0-beta.4.7"] {

@@ -70,34 +70,44 @@ fn package_version<'a>(file: &'a Path, name: &str) -> Result<&'a str> {
         .ok_or("invalid NVIDIA archive version")
 }
 
-// DKMS success says nothing about the Xorg DDX. Check the target transaction,
-// including implicit dependencies of SDDM, before touching the destination disk.
+#[path = "../../../xorg_compat.rs"]
+mod xorg_compat;
+use xorg_compat::{policy, video_abi, Policy};
+
+// Resolve the actual target plan, including implicit Xorg dependencies
+// of the display manager, before touching the destination disk.
 fn check_xorg(plan: &str, package: &str) -> Result<()> {
-    let release = package.split('-').next().unwrap_or_default();
-    let mut fields = release.split('.').map(|s| s.parse::<u32>());
-    let (Some(Ok(580)), Some(Ok(minor)), patch) = (fields.next(), fields.next(), fields.next())
-    else {
-        return Err("invalid NVIDIA package version");
-    };
-    let patch = patch
-        .unwrap_or(Ok(0))
-        .map_err(|_| "invalid NVIDIA patch version")?;
-    if (minor, patch) > (196, 11) {
-        return Ok(());
-    }
+    check_server(plan, |major| policy(package, major))
+}
+
+// Lite must not download hundreds of megabytes to reject every available
+// legacy driver. The final plan including driver dependencies is checked too.
+pub fn check_lite(plan: &str) -> Result<()> {
+    check_server(plan, |major| {
+        Some(if xorg_compat::unverified_family(major) {
+            Policy::Unverified
+        } else {
+            Policy::Allow
+        })
+    })
+}
+
+fn check_server(plan: &str, decide: impl Fn(u32) -> Option<Policy>) -> Result<()> {
     for line in plan.lines() {
-        let mut fields = line.split_whitespace();
-        if fields.next() != Some("xorg-server") {
+        if line.split_whitespace().next() != Some("xorg-server") {
             continue;
         }
-        let major = fields
-            .find_map(|s| s.strip_prefix("X-ABI-VIDEODRV_VERSION="))
-            .and_then(|v| v.split('.').next()?.parse::<u32>().ok())
-            .ok_or("cannot determine Xorg video driver ABI")?;
-        if major >= 28 {
-            return Err(
-                "Xorg video ABI 28 or newer is incompatible with NVIDIA 580 through 580.196.11",
-            );
+        let major = video_abi(line).ok_or("cannot determine Xorg video driver ABI")?;
+        match decide(major).ok_or("invalid NVIDIA package version")? {
+            Policy::Allow => (),
+            Policy::Incompatible => {
+                return Err(
+                    "Xorg video ABI 28 or newer is incompatible with NVIDIA 580 through 580.196.11",
+                );
+            }
+            Policy::Unverified => {
+                return Err("This NVIDIA 580xx version has not been verified with the selected Xorg video ABI");
+            }
         }
     }
     Ok(())
@@ -107,16 +117,20 @@ fn check_xorg(plan: &str, package: &str) -> Result<()> {
 fn legacy_xorg_abi_is_checked_against_the_planned_server() {
     let plan =
         "sddm \nxorg-server X-ABI-VIDEODRV_VERSION=28.0 X-ABI-XINPUT_VERSION=26.0 x-server\n";
+    assert!(check_lite(plan).is_err());
+    assert!(check_lite("xorg-server 26.1 x-server").is_err());
+    assert!(check_lite("xorg-server X-ABI-VIDEODRV_VERSION=25.2").is_ok());
+    assert!(check_lite("xorg-xwayland x-server").is_ok());
     assert!(check_xorg(plan, "580.196.11-1").is_err());
     assert!(check_xorg(plan, "580.99-2").is_err());
-    assert!(check_xorg(plan, "580.196.12-1").is_ok());
-    assert!(check_xorg("xorg-server x-server", "580.196.11-1").is_err());
-    assert!(check_xorg("xorg-server X-ABI-VIDEODRV_VERSION=25.2", "580.196.11-1").is_ok());
-    assert!(check_xorg(
-        "xorg-server-common \nxorg-xwayland x-server",
-        "580.196.11-1"
-    )
-    .is_ok());
+    assert!(check_xorg(plan, "580.196.12-1")
+        .unwrap_err()
+        .contains("not been verified"));
+    for version in ["580.196.11-1", "580.196.12-1"] {
+        assert!(check_xorg("xorg-server x-server", version).is_err());
+        assert!(check_xorg("xorg-server X-ABI-VIDEODRV_VERSION=25.2", version).is_ok());
+        assert!(check_xorg("xorg-server-common \nxorg-xwayland x-server", version).is_ok());
+    }
 }
 
 fn inspect(names: &[&str], path: &Path, trust: &Trust) -> Result<Value> {

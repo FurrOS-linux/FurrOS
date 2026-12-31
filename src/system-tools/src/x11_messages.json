@@ -1,0 +1,149 @@
+{
+  "temporary": [
+    "Временная система. Сохрани файлы отдельно, выбери обычный пункт FurrOS в меню загрузки и проверь версии заново.",
+    "Temporary snapshot or live system. Save your files elsewhere, boot the regular FurrOS entry and check again.",
+    "Migawka tymczasowa lub system Live. Zapisz pliki w innym miejscu, wybierz zwykły wpis FurrOS i sprawdź wersje ponownie.",
+    "Estás en una instantánea temporal o en el sistema en vivo. Guarda los archivos en otro lugar, arranca la entrada normal de FurrOS y vuelve a comprobar las versiones.",
+    "Temporärer Snapshot oder Live-System. Sichere deine Dateien separat, starte den normalen FurrOS-Eintrag und prüfe die Versionen erneut."
+  ],
+  "writable": [
+    "Проверь, что корень системы доступен для записи.",
+    "Check that the root filesystem is writable.",
+    "Sprawdź, czy można zapisywać na głównym systemie plików.",
+    "Comprueba que se pueda escribir en el sistema de archivos raíz.",
+    "Prüfe, ob das Root-Dateisystem beschreibbar ist."
+  ],
+  "live": [
+    "Загрузи установленную систему.",
+    "Boot the installed system.",
+    "Uruchom zainstalowany system.",
+    "Arranca el sistema instalado.",
+    "Starte das installierte System."
+  ],
+  "scope": [
+    "Только для FurrOS 4.6 и 4.7 на Arch x86_64.",
+    "Only for FurrOS 4.6 and 4.7 on Arch x86_64.",
+    "Tylko dla FurrOS 4.6 i 4.7 na Arch x86_64.",
+    "Solo para FurrOS 4.6 y 4.7 en Arch x86_64.",
+    "Nur für FurrOS 4.6 und 4.7 auf Arch x86_64."
+  ],
+  "trust": [
+    "Проверь LocalFileSigLevel и доверие к ключам Arch.",
+    "Check LocalFileSigLevel and Arch key trust.",
+    "Sprawdź LocalFileSigLevel i zaufanie do kluczy Arch.",
+    "Revisa LocalFileSigLevel y la confianza en las claves de Arch.",
+    "Prüfe LocalFileSigLevel und die Vertrauensstufe der Arch-Schlüssel."
+  ],
+  "checksum": [
+    "SHA-256 не совпадает. Остановка",
+    "SHA-256 mismatch. Stopped",
+    "Suma SHA-256 się nie zgadza. Przerwano",
+    "SHA-256 no coincide. Operación detenida",
+    "SHA-256 stimmt nicht überein. Abbruch"
+  ],
+  "plan": [
+    "pacman предложил другой набор пакетов. Остановка.",
+    "pacman proposed a different package set. Stopped.",
+    "pacman zaproponował inny zestaw pakietów. Przerwano.",
+    "pacman propuso otro conjunto de paquetes. Operación detenida.",
+    "pacman hat andere Pakete vorgeschlagen. Abbruch."
+  ],
+  "check": [
+    "Проверка без изменений",
+    "Check without making changes",
+    "Sprawdź bez wprowadzania zmian",
+    "Comprobar sin hacer cambios",
+    "Ohne Änderungen prüfen"
+  ],
+  "recover": [
+    "Восстановление из текстовой консоли",
+    "Repair from a text console",
+    "Napraw z konsoli tekstowej",
+    "Reparar desde una consola de texto",
+    "In einer Textkonsole reparieren"
+  ],
+  "syntax": [
+    "Допустим только параметр --check.",
+    "The only supported option is --check.",
+    "Dostępna jest tylko opcja --check.",
+    "La única opción disponible es --check.",
+    "Nur die Option --check wird unterstützt."
+  ],
+  "ok": [
+    "Уже установлена совместимая версия Xorg. Изменений нет.",
+    "A compatible version of Xorg is already installed. No changes made.",
+    "Zgodna wersja Xorg jest już zainstalowana. Bez zmian.",
+    "Ya hay una versión compatible de Xorg instalada. Sin cambios.",
+    "Eine passende Xorg-Version ist bereits installiert. Keine Änderungen."
+  ],
+  "unknown": [
+    "Эта комбинация пакетов не совпадает с проверенной. Откат не выполняется.",
+    "The installed versions differ from the tested set. No rollback performed.",
+    "Zainstalowane wersje różnią się od przetestowanego zestawu. Bez przywracania.",
+    "Las versiones instaladas difieren del conjunto probado. No se restaurará nada.",
+    "Die installierten Versionen weichen vom getesteten Stand ab. Kein Rollback."
+  ],
+  "abi": [
+    "Xorg 26.1.0-4 несовместим с драйвером X11 NVIDIA 580.196.11-1.",
+    "Xorg 26.1.0-4 is incompatible with NVIDIA X11 driver 580.196.11-1.",
+    "Xorg 26.1.0-4 nie jest zgodny ze sterownikiem NVIDIA X11 580.196.11-1.",
+    "Xorg 26.1.0-4 es incompatible con el controlador NVIDIA X11 580.196.11-1.",
+    "Xorg 26.1.0-4 ist mit dem NVIDIA-X11-Treiber 580.196.11-1 inkompatibel."
+  ],
+  "tty": [
+    "Войди в текстовой консоли (Ctrl+Alt+F4) как обычный пользователь, без sudo.",
+    "Log in on a text console (Ctrl+Alt+F4) as a regular user without sudo.",
+    "Zaloguj się w konsoli tekstowej (Ctrl+Alt+F4) jako zwykły użytkownik bez sudo.",
+    "Inicia sesión en una consola de texto (Ctrl+Alt+F4) como usuario normal sin sudo.",
+    "Melde dich als normaler Benutzer ohne sudo an einer Textkonsole (Ctrl+Alt+F4) an."
+  ],
+  "warning": [
+    "Временная мера для возврата графического входа. Будут проверены подписи Arch.\nСохрани работу. При предложении удалить другие пакеты откажись.",
+    "Temporary repair for graphical login. Arch signatures will be verified.\nSave your work. Decline any request to remove other packages.",
+    "Tymczasowa naprawa logowania graficznego. Podpisy Arch zostaną sprawdzone.\nZapisz pracę. Nie zgadzaj się na usunięcie innych pakietów.",
+    "Reparación temporal del inicio de sesión gráfico. Se verificarán las firmas de Arch.\nGuarda tu trabajo. Rechaza cualquier propuesta de eliminar otros paquetes.",
+    "Vorübergehende Reparatur der grafischen Anmeldung. Arch-Signaturen werden geprüft.\nSpeichere deine Arbeit. Lehne das Entfernen anderer Pakete ab."
+  ],
+  "prompt": [
+    "Подготовить три пакета из кэша или архива Arch?",
+    "Prepare three packages from the cache or the Arch archive?",
+    "Przygotować trzy pakiety z pamięci podręcznej lub archiwum Arch?",
+    "¿Preparar tres paquetes de la caché o del archivo de Arch?",
+    "Drei Pakete aus dem Cache oder dem Arch-Archiv vorbereiten?"
+  ],
+  "cancel": [
+    "Отменено.",
+    "Cancelled.",
+    "Anulowano.",
+    "Operación cancelada.",
+    "Abgebrochen."
+  ],
+  "changed": [
+    "Набор пакетов изменился. Проверь версии снова.",
+    "The package set changed. Check the versions again.",
+    "Zestaw pakietów się zmienił. Sprawdź wersje ponownie.",
+    "El conjunto de paquetes ha cambiado. Vuelve a comprobar las versiones.",
+    "Die Paketauswahl hat sich geändert. Prüfe die Versionen erneut."
+  ],
+  "incomplete": [
+    "Проверь вывод pacman. Откат не подтверждён.",
+    "Check the pacman output. The rollback could not be verified.",
+    "Sprawdź komunikaty pacmana. Nie udało się potwierdzić przywrócenia.",
+    "Revisa la salida de pacman. No se pudo confirmar la restauración.",
+    "Prüfe die Ausgabe von pacman. Das Rollback konnte nicht bestätigt werden."
+  ],
+  "done": [
+    "Пакеты проверены. Если используется SDDM и нет открытых графических сеансов, выполни",
+    "Packages verified. If you use SDDM and no graphical sessions are open, run",
+    "Pakiety sprawdzone. Jeśli używasz SDDM i nie ma otwartych sesji graficznych, wykonaj",
+    "Paquetes verificados. Si usas SDDM y no hay sesiones gráficas abiertas, ejecuta",
+    "Pakete geprüft. Falls du SDDM verwendest und keine grafische Sitzung geöffnet ist, führe diesen Befehl aus"
+  ],
+  "advice": [
+    "Устанавливай обновление Xorg вместе с подходящим драйвером. Автозапуск и настройки сохранены.",
+    "Update Xorg together with a compatible driver. Startup and settings are unchanged.",
+    "Aktualizuj Xorg razem ze zgodnym sterownikiem. Autostart i ustawienia pozostają bez zmian.",
+    "Actualiza Xorg junto con un controlador compatible. El inicio automático y los ajustes se conservan.",
+    "Aktualisiere Xorg zusammen mit einem kompatiblen Treiber. Autostart und Einstellungen bleiben unverändert."
+  ]
+}

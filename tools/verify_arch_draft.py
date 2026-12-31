@@ -45,8 +45,9 @@ def verify_archive(path, row):
 
 
 def assets_expected(inputs, images, programs):
-    # The Offline package set also serves installed systems, including 580xx.
-    required = dict(inputs["offline"]["files"])
+    # Already installed clients also discover prereleases via loose package indexes.
+    # RC snapshots remain available to the builder inside the two verified archives.
+    required = {} if candidate.PRERELEASE else dict(inputs["offline"]["files"])
     for edition in arch.EDITIONS:
         required[arch.archive_name(edition)] = inputs[edition]["sha256"]
     for name in candidate.IMAGES:
@@ -81,9 +82,11 @@ def verify(root, inputs_path, exe_sha256, *, sealed=False):
         raise ValueError("Expected an asset directory and the SHA-256 of the Authenticode-verified EXE")
     inputs = arch.validate(read_object(inputs_path))
     images = bundle.manifest(candidate.VERSION)
-    bundle.entry(images, True, "")
+    bundle.entry(images, True, "", candidate.VERSION)
     plan = candidate.plan()
-    programs = {plan["downloader_name"]: 128 * 1024**2, plan["migration"]: 16 * 1024**2}
+    programs = {plan["downloader_name"]: 128 * 1024**2}
+    if plan["migration"]:
+        programs[plan["migration"]] = 16 * 1024**2
     expected = assets_expected(inputs, images, programs)
     expected[plan["downloader_name"]] = exe_sha256
     initial = inventory(root)
@@ -118,9 +121,9 @@ def seal(root, draft, commit, files, initial, *, sealed=False):
             or type(release_id) is not int or release_id < 1
             or draft.get("url") != f"https://api.github.com/repos/{preview.REPO}/releases/{release_id}"
             or draft.get("tag_name") != arch.TAG or draft.get("draft") is not True
-            or draft.get("prerelease") is not False or not isinstance(draft.get("assets"), list)
+            or draft.get("prerelease") is not candidate.PRERELEASE or not isinstance(draft.get("assets"), list)
             or not all(isinstance(draft.get(k), str) and draft[k].strip() for k in ("name", "body"))):
-        raise ValueError("Expected a complete stable release draft targeting the tested commit")
+        raise ValueError("Expected a complete draft for the selected channel and tested commit")
     fields = dict(repository=preview.REPO, commit=commit, tag=arch.TAG, release_id=release_id,
                   title=draft["name"], notes=draft["body"], files=files)
     payload = (json.dumps(fields, sort_keys=True, ensure_ascii=False, indent=2) + "\n").encode()

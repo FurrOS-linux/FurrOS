@@ -6,7 +6,17 @@ backend=/usr/lib/furros/installer/furros-installer-backend
 printf 'FurrOS boot and disk report 1\n'
 kernel=$(uname -r)
 [[ $kernel =~ ^[[:alnum:].+_-]+$ ]] && printf 'Kernel %s\n' "$kernel"
-if [[ -d /sys/firmware/efi ]]; then echo UEFI; else echo BIOS; fi
+if [[ -d /sys/firmware/efi ]]; then
+    echo UEFI
+    if [[ -e /run/furros-ia32-runtime-error ]]; then
+        echo 'EFI variable enumeration failed. Try 32-bit UEFI compatibility. No shared ESP in that mode.'
+    fi
+    if read -r width < /sys/firmware/efi/fw_platform_size && [[ $width == 32 || $width == 64 ]]; then
+        printf 'EFI width %s bits\n' "$width"
+    fi
+else
+    echo BIOS
+fi
 if [[ -d /run/archiso ]]; then
     echo 'Arch Live'
 elif [[ -f /usr/share/furros/ubuntu-live ]]; then
@@ -19,7 +29,7 @@ if [[ -r /proc/cmdline ]]; then
     read -ra flags < /proc/cmdline || :
     for flag in "${flags[@]}"; do
         case "$flag" in
-            nomodeset|furros.live=safe|copytoram=y|toram|splash|quiet|systemd.unit=multi-user.target)
+            nomodeset|furros.live=safe|efi=noruntime|copytoram=y|toram|splash|quiet|systemd.unit=multi-user.target)
                 printf 'Boot %s\n' "$flag" ;;
             img_dev=*|img_loop=*|iso-scan/filename=*|furros_keep_windows=*|archisodevice=*|archisosearchuuid=*)
                 printf 'Boot %s set\n' "${flag%%=*}" ;;
@@ -39,11 +49,18 @@ if [[ -x $backend && ( -d /run/archiso || -f /usr/share/furros/ubuntu-live ) ]];
     "$backend" --version 2>/dev/null | head -c 100
     scan=("$backend" --scan)
     if (( EUID != 0 )); then scan=(sudo -n "${scan[@]}"); fi
-    if result=$(printf '{"diagnostics":true}\n' | timeout -k 5s 45s "${scan[@]}" 2>&1); then
+    if result=$(printf '{"diagnostics":true,"quick":true}\n' | timeout -k 5s 45s "${scan[@]}" 2>&1); then
         # The full response contains private partition labels and UUIDs.
         if [[ $result == *'"disks":['* ]]; then
             if [[ $result == *'"disks":[]'* ]]; then echo 'Candidates none'; else echo 'Candidates present'; fi
-            printf '%s\n' "$result" | grep -Eo '"(live_media|read_only|unavailable)":(true|false)' | tr -d '"' || :
+            # These flags describe excluded disks, not the Live mount or candidate disk.
+            [[ $result == *'"live_media":true'* ]] && echo 'Excluded Live disk'
+            [[ $result == *'"read_only":true'* ]] && echo 'Excluded read-only disk'
+            [[ $result == *'"unavailable":true'* ]] && echo 'Some disks unavailable'
+            printf '%s\n' "$result" | grep -Eo '"recovery":(null|"(audited|verified|downloading|windows-resize|interrupted)")' | tr -d '"' || :
+            if [[ $result == *'"furros_signatures":true'* ]]; then
+                echo 'FurrOS labels found. Installation status unknown from labels alone.'
+            fi
         else
             echo 'Unexpected scan response'
         fi

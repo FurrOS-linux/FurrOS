@@ -58,7 +58,7 @@ fn remove(names: &[&str], base: &mut Base) -> Result<()> {
 }
 impl Drivers {
     pub fn prepare(
-        p: &Value,
+        online_plan: Option<&str>,
         hw: &Value,
         base: &mut Base,
         multi: bool,
@@ -67,7 +67,7 @@ impl Drivers {
         out: &mut impl Write,
     ) -> Result<Self> {
         let mut result = Self::default();
-        let offline = p["offline"] == true;
+        let offline = online_plan.is_none();
         let mut extend = |deps: &Value, nvidia: Option<&nvidia::Set>| -> Result<()> {
             let mut list = strings(&base.targets)?;
             for name in kernels::ARCH_HEADERS.into_iter().chain(strings(deps)?) {
@@ -85,10 +85,15 @@ impl Drivers {
         };
         if hw["nvidia"] == "legacy" {
             let _ = writeln!(out, "@@P 5.0 NVIDIA 580xx");
-            match nvidia::resolve(multi, offline).and_then(|set| {
-                extend(&set.dependencies, Some(&set))?;
-                Ok(set)
-            }) {
+            let legacy = online_plan
+                .map(nvidia::check_lite)
+                .transpose()
+                .and_then(|_| nvidia::resolve(multi, offline))
+                .and_then(|set| {
+                    extend(&set.dependencies, Some(&set))?;
+                    Ok(set)
+                });
+            match legacy {
                 Ok(set) => result.nvidia = Some(set),
                 Err(e) => ask.skip(out, "NVIDIA 580xx", &format!("{e}. Fallback: nouveau."))?,
             }
@@ -159,6 +164,43 @@ impl Drivers {
         Ok(())
     }
 }
+#[test]
+fn lite_declines_unverified_driver_before_download_and_keeps_the_base_plan() {
+    for reply in ["skip\n", "cancel\n"] {
+        let mut input = reply.as_bytes();
+        let mut questions = Questions {
+            input: &mut input,
+            interactive: true,
+        };
+        let mut out = Vec::new();
+        let names = json!(["linux", "sddm"]);
+        let mut base = Base::from_selection(&json!({
+            "targets": names, "groups": {}, "multilib": true
+        }))
+        .unwrap();
+        let result = Drivers::prepare(
+            Some("sddm\nxorg-server x-server X-ABI-VIDEODRV_VERSION=28.0"),
+            &json!({"nvidia":"legacy","broadcom":[]}),
+            &mut base,
+            true,
+            |_| panic!("must not resolve extra packages"),
+            &mut questions,
+            &mut out,
+        );
+        let output = String::from_utf8(out).unwrap();
+        assert!(output.contains("has not been verified"));
+        assert!(output.contains("Fallback: nouveau."));
+        assert_eq!(names, base.targets);
+        if reply.starts_with("skip") {
+            assert!(result.unwrap().nvidia.is_none());
+            assert!(output.contains("@@W NVIDIA 580xx: "));
+        } else {
+            assert!(result.is_err());
+            assert!(!output.contains("@@W"));
+        }
+    }
+}
+
 #[test]
 fn headers_follow_the_driver_and_edition() {
     for offline in [false, true] {

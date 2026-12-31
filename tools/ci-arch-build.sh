@@ -9,19 +9,22 @@ case "$1" in
     signed|development) [[ -d /packages && $FURROS_ISO_EDITION =~ ^(lite|offline)$ ]] ;;
     *) exit 2 ;;
 esac
-printf 'Server = https://archive.archlinux.org/repos/%s/$repo/os/$arch\n' "$FURROS_ARCH_SNAPSHOT" > /etc/pacman.d/mirrorlist
+printf "Server = https://archive.archlinux.org/repos/%s/\$repo/os/\$arch\n" "$FURROS_ARCH_SNAPSHOT" > /etc/pacman.d/mirrorlist
 pacman-key --init
 pacman-key --populate archlinux
 if [[ $1 == inspect ]]; then
-    pacman -Syyuu --needed --noconfirm libisoburn python squashfs-tools gettext libarchive
-    pacman -Q squashfs-tools libisoburn gettext libarchive
+    pacman -Syyuu --needed --noconfirm libisoburn rust gcc squashfs-tools gettext libarchive
+    pacman -Q squashfs-tools libisoburn gettext libarchive rust
+    workspace=$(runuser -u nobody -- mktemp -d /var/tmp/inspect.XXXXXXXX)
+    runuser -u nobody -- env CARGO_HOME="$workspace/cargo" cargo build --locked --release \
+        --manifest-path /src/tools/rust-tools/Cargo.toml --target-dir "$workspace/target" --bin verify_release_payload
     version=$(tr -d '\r\n' < /src/VERSION)
     editions=("$FURROS_ISO_EDITION")
     if [[ $FURROS_ISO_EDITION == both ]]; then editions=(lite offline); fi
     for edition in "${editions[@]}"; do
         images=("/images/$edition/"*.iso)
         [[ ${#images[@]} == 1 && -f ${images[0]} && ! -L ${images[0]} ]]
-        runuser -u nobody -- python3 -B /src/tools/verify_release_payload.py \
+        runuser -u nobody -- "$workspace/target/release/verify_release_payload" --checkout /src \
             --iso "${images[0]}" --version "$version" --repository signed \
             --require-furrboot --against-checkout > "/out/$edition.json"
     done
@@ -33,13 +36,18 @@ if [[ $1 == kernel ]]; then
     useradd -m builder
     runuser -u builder -- env SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
         bash /src/tools/build_cachyos.sh /home/builder/kernels
-    python3 -I /src/tools/cachyos_packages.py /home/builder/kernels --stage /out
+    cargo run --quiet --locked --manifest-path /src/tools/rust-tools/Cargo.toml \
+        --target-dir /var/tmp/furros-kernel-check --bin cachyos_packages -- /home/builder/kernels --stage /out
     exit 0
 fi
+probe_deps=()
+if [[ $1 == signed && $FURROS_ISO_EDITION == offline ]]; then
+    probe_deps=(xorg-server bubblewrap)
+fi
 # Use the same x11-dl build inputs for standalone packages and Live images.
-pacman -Syyuu --needed --noconfirm archiso git gettext python python-fonttools rust base-devel \
+pacman -Syyuu --needed --noconfirm archiso mkinitcpio git gettext python python-fonttools rust base-devel \
     libx11 libxext libglvnd libxcursor libxxf86vm libxft libxinerama libxi \
-    libxmu libxrandr libxtst libxrender libxpresent libxss libxt
+    libxmu libxrandr libxtst libxrender libxpresent libxss libxt qt6-base qt6-declarative qt6-webengine qt6-webchannel "${probe_deps[@]}"
 case "$1" in
     package)
         useradd -m builder

@@ -55,6 +55,7 @@ def write_usb(iso, digest):
         say("Отменено, ISO сохранён.", "Cancelled, the ISO is kept.")
         return
     d = disks[int(pick) - 1]
+    core.require_usb_sector(d)
     if int(d["size"]) < size:
         die("Флешка {0} меньше образа ({1})", "Stick {0} is smaller than the image ({1})", d["path"], core.human(size, RU))
     name = os.path.basename(d["path"])

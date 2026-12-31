@@ -51,6 +51,7 @@ if [[ $1 == --verify-source ]]; then
     exit 0
 fi
 "${build[@]}" makepkg --cleanbuild --noconfirm
-python3 -I "$root/tools/cachyos_packages.py" "$work/packages"
+cargo run --quiet --locked --manifest-path "$root/tools/rust-tools/Cargo.toml" \
+    --target-dir "$work/check" --bin cachyos_packages -- "$work/packages"
 mv -Tn -- "$work/packages" "$output"
 [[ ! -e $work/packages ]]

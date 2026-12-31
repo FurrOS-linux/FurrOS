@@ -20,19 +20,14 @@ LAYOUTS=us,ru; VARIANTS=; TOGGLE=grp:alt_shift_toggle
 [ -r /etc/furros/keyboard.conf ] && . /etc/furros/keyboard.conf
 home=$HOME
 d=$home/.config/hypr
-    # FurrOS Lua configs from before 13.11.2026: new windows opened maximized over the others (Firefox, Telegram…)
-    if [ -f "$d/hyprland.lua" ] && grep -q 'FurrOS · Hyprland' "$d/hyprland.lua" && ! grep -q suppress-maximize-events "$d/hyprland.lua"; then
-        { echo; sed -n '/^-- apps like Firefox/,$p' "$SKEL"; } >> "$d/hyprland.lua"
-        echo "furros: $home: Hyprland — new windows no longer cover the others"
-    fi
-    [ -f "$d/hyprland.conf" ] && [ ! -e "$d/hyprland.lua" ] || exit 0
-    install -m 644 "$SKEL" "$d/hyprland.lua" || exit 1
-    if [ ! -e "$home/.config/furros/keyboard-hypr.lua" ]; then
-        install -d "$home/.config/furros" || exit 1
-        printf 'hl.config({ input = { kb_layout = "%s", kb_options = "%s" } })\n' "$LAYOUTS" "$TOGGLE" \
-            > "$home/.config/furros/keyboard-hypr.lua" || exit 1
-    fi
-    # Super+Space switches the layout: the app menu stays on Super+D only (same as the installer does)
-    [ "$TOGGLE" = grp:win_space_toggle ] && sed -i '/^hl\.bind(mod \.\. " + Space"/d' "$d/hyprland.lua"
-    echo "furros: $home: Hyprland 0.57 reads only hyprland.lua — the FurrOS one is in place (hyprland.conf kept)"
+[ -f "$d/hyprland.conf" ] && [ ! -e "$d/hyprland.lua" ] || exit 0
+if [ ! -e "$home/.config/furros/keyboard-hypr.lua" ]; then
+    install -d "$home/.config/furros" || exit 1
+    printf 'hl.config({ input = { kb_layout = "%s", kb_variant = "%s", kb_options = "%s" } })\n' "$LAYOUTS" "$VARIANTS" "$TOGGLE" \
+        > "$home/.config/furros/keyboard-hypr.lua" || exit 1
+fi
+install -m 644 "$SKEL" "$d/hyprland.lua" || exit 1
+# Super+Space switches the layout: the app menu stays on Super+D only (same as the installer does)
+[ "$TOGGLE" = grp:win_space_toggle ] && sed -i '/^hl\.bind(mod \.\. " + Space"/d' "$d/hyprland.lua"
+echo "furros: $home: Hyprland 0.57 reads only hyprland.lua — the FurrOS one is in place (hyprland.conf kept)"
 exit 0

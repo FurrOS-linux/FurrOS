@@ -65,7 +65,8 @@ pub(super) enum Availability {
 }
 
 pub(super) fn separate_sources() -> bool {
-    Path::new("/usr/lib/furros/update-center/update_sources.py").is_file()
+    (Path::new("/usr/lib/furros/update-center/update_sources").is_file()
+        || Path::new("/usr/lib/furros/update-center/update_sources.py").is_file())
         && Path::new("/etc/arch-release").is_file()
 }
 

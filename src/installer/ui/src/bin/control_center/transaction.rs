@@ -2,8 +2,11 @@
 //! runs via polkit. All desktop files are prepared as the signed-in user.
 pub(crate) mod admin;
 mod command_io;
+#[path = "../../../../../desktop_constraints.rs"]
+mod constraints;
 use super::*;
 pub(super) use command_io::pipe;
+use constraints::{Conflict, XORG_GUARD};
 use std::{
     collections::VecDeque,
     io::Read,
@@ -263,16 +266,13 @@ fn observe_queue() -> io::Result<String> {
 fn check_window_manager(target: &str, installed: Option<&str>) -> io::Result<()> {
     let names =
         installed.ok_or_else(|| io::Error::other(tr("Не удалось проверить пакеты Plasma.")))?;
-    if target == "kde" && names.lines().any(|name| name == "deepin-kwin") {
+    let conflict = constraints::conflict(target, names);
+    if conflict == Some(Conflict::DeepinInstalled) {
         return Err(io::Error::other(tr(
             "Plasma требует замены deepin-kwin. Установка остановлена для сохранения Deepin.",
         )));
     }
-    if target == "deepin"
-        && names
-            .lines()
-            .any(|name| matches!(name, "kwin" | "kwin-x11"))
-    {
+    if conflict == Some(Conflict::PlasmaInstalled) {
         return Err(io::Error::other(tr(
             "Deepin требует замены KWin. Установка остановлена для сохранения Plasma.",
         )));
@@ -293,8 +293,8 @@ pub(super) fn check_desktop(base: Base, id: &str) -> io::Result<()> {
             .as_ref()
             .is_some_and(|text| text.lines().any(|n| n == "nvidia-580xx-utils"))
     {
-        let reply = Command::new("/usr/bin/python3")
-            .args(["-I", XORG_GUARD, "--check-x11"])
+        let reply = Command::new(XORG_GUARD)
+            .arg("--check-x11")
             .stdin(Stdio::null())
             .output()?;
         if !reply.status.success() {
@@ -306,8 +306,6 @@ pub(super) fn check_desktop(base: Base, id: &str) -> io::Result<()> {
     Ok(())
 }
 
-const XORG_GUARD: &str = "/usr/lib/furros/update-center/xorg_guard.py";
-
 // Resolve optional pacman flags inside the authenticated worker too. Never accept
 // package hooks or arbitrary directories from the GUI or the command line.
 pub(super) fn pacman_hooks() -> io::Result<Vec<&'static str>> {
@@ -316,15 +314,9 @@ pub(super) fn pacman_hooks() -> io::Result<Vec<&'static str>> {
     if !names.lines().any(|n| n == "nvidia-580xx-utils") {
         return Ok(vec![]);
     }
-    let flags = catalog::local_query(&["/usr/bin/python3", "-I", XORG_GUARD, "--hook-dirs"])
+    let flags = catalog::local_query(&[XORG_GUARD, "--hook-dirs"])
         .ok_or_else(|| io::Error::other("furros-update · Xorg"))?;
-    let system = "--hookdir=/etc/pacman.d/hooks";
-    let guard = "--hookdir=/usr/lib/furros/update-center";
-    match flags.lines().collect::<Vec<_>>().as_slice() {
-        [a] if *a == guard => Ok(vec![guard]),
-        [a, b] if *a == system && *b == guard => Ok(vec![system, guard]),
-        _ => Err(io::Error::other("furros-update · HookDir")),
-    }
+    constraints::hook_dirs(&flags).ok_or_else(|| io::Error::other("furros-update · HookDir"))
 }
 
 fn perform(base: Base, index: usize, only_profile: bool, tx: &Sender<Event>) -> io::Result<String> {
@@ -400,11 +392,11 @@ impl Panel {
                     }
                     _ => Ok(()),
                 })
-                .and_then(|_| {
+                .map(|_| {
                     if id == "queue" {
-                        Ok(tr("В очереди Flathub").into())
+                        tr("В очереди Flathub").into()
                     } else {
-                        Ok(tr("Готово.").into())
+                        tr("Готово.").into()
                     }
                 });
             let _ = tx.send(Event::Done(result));

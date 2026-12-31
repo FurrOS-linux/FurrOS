@@ -10,6 +10,23 @@ use std::{
 
 const ROOT: &str = "/mnt/furros";
 const UNIT: &str = "pacman-init.service";
+// Only unattended installs may opt in through the plan. A person using
+// the wizard must always see the decision before the first disk write.
+fn confirm_deferred(
+    plan: &Value,
+    ask: &mut super::extras::Questions<'_>,
+    out: &mut impl Write,
+) -> Result<()> {
+    if !ask.interactive {
+        return if plan["allow_deferred_download"] == true {
+            Ok(())
+        } else {
+            Err("download does not fit in Live; use Offline or explicitly allow_deferred_download before partitioning")
+        };
+    }
+    ask.confirm_download(out, "continue", "В Live мало места. Пакеты будут скачаны после разметки. При обрыве сети установку придётся приостановить. Продолжить?")
+}
+
 pub struct Session {
     targets: Targets,
     plan: Value,
@@ -65,7 +82,7 @@ impl Session {
             return Ok(());
         }
         super::signed::media_key(Path::new(super::signed::REPO))?;
-        use super::{json, network, readiness, resolution};
+        use super::{installation_step::Step, json, network, readiness, resolution};
         let mut pending = None;
         let mut drivers = crate::drivers::Drivers::default();
         let multi = if self.offline {
@@ -86,15 +103,14 @@ impl Session {
             let mut fresh = false;
             loop {
                 let mut snapshot = network::Snapshot::new(multi)?;
-                let mut base = resolution::online(&mut self.plan, &hw, &snapshot, ask, out)?;
+                let (mut base, plan) =
+                    resolution::online(&mut self.plan, &hw, &snapshot, ask, out)?;
                 drivers = crate::drivers::Drivers::prepare(
-                    &self.plan,
+                    Some(&plan),
                     &hw,
                     &mut base,
                     multi,
-                    |names| {
-                        snapshot.pacman(&["-Sp", "--print-format", "%n %P", "--noconfirm"], names)
-                    },
+                    |names| snapshot.checked_plan(names),
                     ask,
                     out,
                 )?;
@@ -121,8 +137,8 @@ impl Session {
             &self.plan,
             pending.as_ref().map_or(0, |s| s.target_cache_bytes),
         )?;
-        if pending.is_some() && ask.interactive {
-            ask.confirm_download(out, "continue", "В Live мало места. Пакеты будут скачаны после разметки. При обрыве сети установку придётся приостановить. Продолжить?")?;
+        if pending.is_some() {
+            confirm_deferred(&self.plan, ask, out)?;
         }
         let state = self.partition(out)?.ok_or("missing installation volumes")?;
         self.devices = Some(super::json!({"target":state["target"],"boot":state["boot"]}));
@@ -130,24 +146,26 @@ impl Session {
             let base = self.base.as_mut().ok_or("missing download plan")?;
             super::recovery::downloading()?;
             snapshot.fetch(base, self.devices.as_ref(), out, ask)?;
-            super::recovery::installing()?;
+            super::recovery::completed(Step::Downloaded)?;
             base.work = Some(snapshot.work);
         }
-        for stage in [
-            "install_packages",
-            "copy_furros_files",
-            "configure",
-            "users",
-            "desktop_setup",
+        for (stage, checkpoint) in [
+            ("install_packages", Step::Base),
+            ("copy_furros_files", Step::Files),
+            ("configure", Step::Configured),
+            ("users", Step::Account),
+            ("desktop_setup", Step::Session),
         ] {
             match self.before(stage, out) {
                 Ok(true) => (),
                 Ok(false) => return Err("missing native installation step"),
                 Err("COSMIC autologin unavailable") if stage == "desktop_setup" => {
-                    ask.skip(out, "COSMIC", "Autologin unavailable")?
+                    ask.skip(out, "COSMIC", "Autologin unavailable")?;
+                    continue;
                 }
                 Err(e) => return Err(e),
             }
+            super::recovery::completed(checkpoint)?;
             if stage == "copy_furros_files" {
                 if let Some(player) = self.base.as_ref().and_then(|b| b.player) {
                     if let Err(e) = super::branding::install_archives(
@@ -182,6 +200,7 @@ impl Session {
             out,
         )?;
         let grub = self.bootloader(snapshots, out)?;
+        super::recovery::completed(Step::Loader)?;
         super::finish::audit(
             &self.plan,
             self.base.as_ref().ok_or("missing package plan")?,
@@ -441,6 +460,27 @@ fn release_previous() -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn download_after_partitioning_requires_explicit_consent() {
+        let run = |plan, interactive, mut input: &[u8]| {
+            let mut out = vec![];
+            let mut ask = crate::extras::Questions {
+                interactive,
+                input: &mut input,
+            };
+            let result = confirm_deferred(&plan, &mut ask, &mut out);
+            assert_eq!(out.starts_with(b"@@C "), interactive);
+            result
+        };
+        let approved = json!({"allow_deferred_download":true});
+        assert!(run(json!({}), false, b"").is_err());
+        assert!(run(json!({"allow_deferred_download":false}), false, b"").is_err());
+        assert!(run(json!({"allow_deferred_download":"true"}), false, b"").is_err());
+        assert!(run(approved.clone(), false, b"").is_ok());
+        assert!(run(approved.clone(), true, b"").is_err());
+        assert!(run(approved, true, b"skip\n").is_err());
+        assert!(run(json!({}), true, b"continue\n").is_ok());
+    }
     #[test]
     fn dry_stages_never_change_mounts() {
         let mut output = vec![];

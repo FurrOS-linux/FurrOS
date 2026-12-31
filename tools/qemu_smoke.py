@@ -213,6 +213,9 @@ def install(offline, test_aur=False, desktop="xfce", alongside=None, *, filesyst
     if casper45 and not (ubuntu and offline and alongside == "free" and not fixed_iso):
         raise ValueError("The 4.5 compatibility profile is only for a Casper upgrade test")
     plan = base_plan(offline, desktop, filesystem)
+    # This disposable disk is checked against its serial and capacity below.
+    if not offline and not ubuntu:
+        plan["allow_deferred_download"] = True
     if kernel not in ARCH_KERNELS or (ubuntu and kernel != "linux"):
         raise ValueError("Invalid kernel for this installation")
     plan["kernel"] = kernel
@@ -458,7 +461,8 @@ pgrep -u furqa -x kwin_wayland
         checks += f'test "$(blockdev --getss /dev/vda)" = {args.sector_size}\n'
         checks += "test -x /usr/local/bin/furros-control-center\n"
         checks += "test -s /usr/share/applications/furros-control-center.desktop\n"
-        checks += "test -x /usr/lib/furros/update-center/center.py\n"
+        checks += "test -x /usr/lib/furros/update-center/center\n"
+        checks += "test -x /usr/lib/furros/update-center/furros-update-dialog\n"
         checks += "test -s /usr/share/applications/furros-update-center.desktop\n"
         checks += "test -s /etc/pacman.d/hooks/05-furros-snapshot.hook\n"
         checks += "test -x /usr/lib/furros/snapshot-before-upgrade\n"

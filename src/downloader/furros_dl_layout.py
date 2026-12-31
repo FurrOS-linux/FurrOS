@@ -1,4 +1,4 @@
-"""Keep the Windows wizard inside the native work area at any DPI."""
+"""Keep the wizard inside the native work area at any DPI."""
 
 from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QScrollArea

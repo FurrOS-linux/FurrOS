@@ -2,9 +2,19 @@
 # furros-report: everything that helps find a FurrOS bug, in one text file to attach to a Discord post or a GitHub issue.
 #   furros-report           write ~/furros-report-<date>.txt and print its path
 #   furros-report --share   the same, then upload it to paste.rs and print the link (the window asks first)
+#   furros-report --boot    show only boot mode, GPU/network drivers and Wi-Fi link state
+#   furros-report --apps    compare visible Flatpak runtimes with app requirements
 # Add an installer log with --install-log PATH or sound devices with --audio.
 set -euo pipefail
 umask 077
+if [[ ${1:-} == --boot ]]; then
+    (( $# == 1 )) || { echo 'Usage: furros-report --boot' >&2; exit 2; }
+    exec /usr/local/bin/furros-session-report boot
+fi
+if [[ ${1:-} == --apps ]]; then
+    (( $# == 1 )) || { echo 'Usage: furros-report --apps' >&2; exit 2; }
+    exec /usr/local/bin/furros-session-report apps
+fi
 share=0
 audio=0
 install_log=
@@ -46,10 +56,19 @@ collect() {
     sec "Disks"
     run lsblk -o SIZE,TYPE,FSTYPE,PARTTYPENAME,TRAN,RO,MODEL
     sec "Packages"
-    pacman -Q linux linux-cachyos linux-furros linux-zen linux-lts nvidia-open nvidia-open-dkms nvidia-utils mesa furrboot \
-        vulkan-nouveau vulkan-mesa-implicit-layers linux-firmware-nvidia \
-        nvidia-580xx-dkms nvidia-580xx-utils lib32-nvidia-580xx-utils \
-        furros-branding furros-academy furros-wallpapers furros-drivers 2>/dev/null || true
+    if [[ -f /etc/debian_version || -f /usr/lib/furros/drivers/ubuntu ]]; then
+        dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${Version}\n' \
+            'linux-image-*' 'linux-headers-*' 'linux-modules-nvidia-*' 'nvidia-driver-*' 'nvidia-dkms-*' \
+            'libnvidia-gl-*' 'furros-*' furrboot linux-firmware mesa-vulkan-drivers libgl1-mesa-dri \
+            xserver-xorg-core sddm lightdm gdm3 2>/dev/null |
+            awk '$1 == "installed" {print $2, $3; next} $1 ~ /^(unpacked|half-|triggers-)/ {print $2, $3, $1}' || true
+    else
+        pacman -Q linux linux-cachyos linux-furros linux-zen linux-lts nvidia-open nvidia-open-dkms nvidia-utils mesa furrboot \
+            xorg-server xorg-server-common xf86-input-libinput sddm lightdm gdm \
+            vulkan-nouveau vulkan-mesa-implicit-layers linux-firmware-nvidia \
+            nvidia-580xx-dkms nvidia-580xx-utils lib32-nvidia-580xx-utils \
+            furros-branding furros-core furros-academy furros-wallpapers furros-drivers furros-report 2>/dev/null || true
+    fi
     command -v dkms >/dev/null && { sec "DKMS"; run dkms status; }
     if ((audio)); then
         sec "Audio"

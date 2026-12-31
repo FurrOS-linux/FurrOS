@@ -49,7 +49,9 @@ builder=${FURROS_BUILD_USER:-builder}
 if (( EUID == 0 )); then
     [[ $(id -u "$builder") != 0 ]] || exit 1
 fi
-python3 "$tool_dir/staged_packages.py" --prepare "$AIR" "$B/plan"
+cargo build --manifest-path "$tool_dir/rust-tools/Cargo.toml" --locked \
+    --target-dir "$B/tools" --bin staged_packages --bin cachyos_packages
+"$B/tools/debug/staged_packages" --prepare "$AIR" "$B/plan"
 if [[ -n $only && $only != furrboot ]] && ! grep -Fxq -- "$only" "$B/plan/packages"; then
     echo "Unknown staged package: $only" >&2
     exit 1
@@ -76,7 +78,8 @@ options=(!strip !debug)
 package() {
     while IFS= read -r p; do
         mkdir -p "$pkgdir/$(dirname "$p")"
-        cp -a "$startdir/input/$p" "$pkgdir/$p"
+        # makepkg supplies root ownership, including in single-UID build containers.
+        cp -a --no-preserve=ownership "$startdir/input/$p" "$pkgdir/$p"
     done < "$startdir/paths"
     # Executables can lose their mode in a Windows checkout.
     find "$pkgdir" \( -path '*/usr/local/bin/*' -o -path '*/usr/lib/furros/ssh-setup' \
@@ -92,9 +95,9 @@ EOF
 }
 
 package_arch() {
-    # The control center is a native Rust executable.
+    # Packages with native executables cannot be installed on other architectures.
     case $1 in
-        furros-branding|furros-control-center|furros-drivers) echo x86_64 ;;
+        furros-branding|furros-control-center|furros-drivers|furros-core|furros-report|furros-update|furros-wallpapers|furros-academy) echo x86_64 ;;
         *) echo any ;;
     esac
 }
@@ -251,8 +254,7 @@ if [[ -z $only || $only == furros-mirrorlist ]]; then
         0)
             : "${FURROS_REPO_URL:?Set the primary HTTPS repository URL or FURROS_REPO_OFFLINE=1}"
             read -r -a mirrors <<< "${FURROS_REPO_MIRRORS:-}"
-            PYTHONPATH="$tool_dir/../tools/furros_data" python3 -c \
-                'import sys; from repo_urls import mirrorlist_text; sys.stdout.write(mirrorlist_text(sys.argv[1:]))' \
+            "$B/tools/debug/staged_packages" --mirrorlist \
                 "$FURROS_REPO_URL" "${mirrors[@]}" > "$B/mirrorlist.txt"
             ;;
         *) echo 'FURROS_REPO_OFFLINE must be 0 or 1.' >&2; exit 1 ;;
@@ -345,7 +347,7 @@ done < "$B/plan/packages"
 
 verify_revisions() {
     if [[ -n ${FURROS_PREVIOUS_REPO_DIR:-} ]]; then
-        python3 "$tool_dir/staged_packages.py" --verify-revisions "$FURROS_PREVIOUS_REPO_DIR" "$OUT"
+        "$B/tools/debug/staged_packages" --verify-revisions "$FURROS_PREVIOUS_REPO_DIR" "$OUT"
     fi
 }
 if [[ -n $only ]]; then
@@ -353,7 +355,7 @@ if [[ -n $only ]]; then
     printf 'Unsigned %s package ready at %s\n' "$only" "$OUT"
     exit 0
 fi
-python3 -I "$tool_dir/cachyos_packages.py" "${FURROS_CACHYOS_DIR:-$tool_dir/../kernel/linux-cachyos}" --stage "$OUT"
+"$B/tools/debug/cachyos_packages" "${FURROS_CACHYOS_DIR:-$tool_dir/../kernel/linux-cachyos}" --stage "$OUT"
 if [[ -n ${FURROS_NVIDIA_580_DIR:-} ]]; then
     nvidia_version=
     for name in nvidia-580xx-utils nvidia-580xx-dkms lib32-nvidia-580xx-utils; do
@@ -387,7 +389,7 @@ for f in *.pkg.tar.zst; do
     gpg --batch --yes --detach-sign --no-armor -u "$KEY" "$f"
     gpg --batch --assert-signer "$KEY" --verify "$f.sig" "$f"
 done
-repo-add -q --include-sigs furros.db.tar.zst *.pkg.tar.zst
+repo-add -q --include-sigs furros.db.tar.zst ./*.pkg.tar.zst
 for n in furros.db furros.files; do
     archive="$n.tar.zst"
     gpg --batch --yes --detach-sign --no-armor -u "$KEY" "$archive"

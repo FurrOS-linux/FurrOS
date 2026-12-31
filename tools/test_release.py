@@ -44,6 +44,21 @@ class DownloadTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             downloads.parts(self.folder, image, True)
 
+    def test_ci_parts_are_accepted_by_the_release_reader(self):
+        for prefix in ("furros", "furros-offline", "furros-ubuntu"):
+            for version in ("4.6", "4.7", "4.7-rc2"):
+                name = f"{prefix}-1.0-beta.{version}-x86_64.iso"
+                with self.subTest(name=name):
+                    image = self.folder / name
+                    image.write_bytes(b"ISO")
+                    checksum = hashlib.sha256(b"ISO").hexdigest()
+                    self.folder.joinpath(name + ".sha256").write_text(f"{checksum}  {name}\n")
+                    stage = self.folder / (name + ".stage")
+                    stage_preview.build_parts(stage, [image])
+                    parts = downloads.parts(stage, name, preview=version == "4.6")
+                    self.assertEqual([p.read_bytes() for p in parts], [b"ISO"])
+                    self.assertFalse((stage / (name + ".sig")).exists())
+
     def test_preview_split_roundtrip(self):
         for prefix in ("furros", "furros-offline", "furros-ubuntu"):
             name = f"{prefix}-{stage_preview.VERSION}-x86_64.iso"
@@ -183,6 +198,13 @@ class GuestPlanTests(unittest.TestCase):
         script = qemu_smoke.install(*args, **kwargs)
         subprocess.run(["bash", "-n"], input=script, text=True, check=True)
         return json.loads(script.split("<<'PLAN'\n")[1].split("\nPLAN")[0]), script
+
+    def test_only_arch_lite_requests_deferred_downloads(self):
+        plan, _ = self.plan(False)
+        self.assertIs(plan["allow_deferred_download"], True)
+        for kwargs in ({"offline": True}, {"offline": True, "ubuntu": True}):
+            plan, _ = self.plan(**kwargs)
+            self.assertNotIn("allow_deferred_download", plan)
 
     def test_arch_first_boot_matches_the_installer_selection(self):
         for name in ("linux", "linux-zen", "linux-lts", "linux-cachyos"):

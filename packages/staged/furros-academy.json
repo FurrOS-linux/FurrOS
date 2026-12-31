@@ -1,11 +1,13 @@
 {
   "pkgver": "1.0.r202612260000",
-  "pkgrel": 7,
+  "pkgrel": 10,
   "description": "Lapa's School, tutorials and setup lessons",
   "dependencies": [
-    "furros-core>=1.0.r202612260000-7",
-    "python",
-    "pyside6",
+    "furros-core>=1.0.r202612260000-10",
+    "libx11",
+    "qt6-base",
+    "qt6-declarative",
+    "qt6-webchannel",
     "qt6-webengine",
     "furros-staya>=1.0.r202612260000-1",
     "openssh",
@@ -13,10 +15,10 @@
     "ufw"
   ],
   "paths": [
-    "usr/lib/furros/academy/academy_native.py",
-    "usr/lib/furros/academy/furros_academy.py",
-    "usr/lib/furros/academy/furros_ssh_setup.py",
-    "usr/lib/furros/academy/furros_welcome.py",
+    "usr/lib/furros/academy/furros-academy",
+    "usr/lib/furros/academy/furros-ssh-setup",
+    "usr/lib/furros/academy/furros-web-reader",
+    "usr/lib/furros/academy/furros-welcome",
     "usr/lib/furros/academy/web",
     "usr/lib/furros/ssh-setup",
     "usr/local/bin/furros-academy",

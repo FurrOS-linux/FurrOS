@@ -1,0 +1,6 @@
+../../native_version.rs
+../../native_stamp.rs
+../../xorg_compat.rs
+../../furros-locale/src
+../../furros-locale/Cargo.toml
+qt

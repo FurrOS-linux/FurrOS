@@ -1,42 +1,34 @@
 #!/usr/bin/env bash
-# Every desktop of the installer, with every app bundle: can pacman resolve the whole package list today?
-# Catches renamed/removed packages and conflicts before a real install does. Runs in the builder as root
-# Multilib is enabled in a private pacman.conf for the 32-bit gaming packages.
-#   bash tools/check-packages.sh
-set -uo pipefail
+# Resolve every installer desktop with and without application bundles.
+#   sudo bash tools/check-packages.sh
+#   bash tools/check-packages.sh --cached /path/to/sync
+set -euo pipefail
 SRC=$(realpath "$(dirname "$0")/..")
-TMP=$(mktemp -d) || exit 1
+TMP=$(mktemp -d)
 trap 'rm -rf -- "$TMP"' EXIT
-export CARGO_TARGET_DIR="$TMP/target"
-cargo build --locked --manifest-path "$SRC/src/installer/rust/Cargo.toml" || exit 1
-CONF=$TMP/pacman.conf
-DB=$TMP/db
-cp /etc/pacman.conf "$CONF"
-grep -q '^\[multilib\]' "$CONF" || printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> "$CONF"
-mkdir -p "$DB" || exit 1
-# DownloadUser needs to traverse the temporary directories to reach the sync cache.
-chmod 0711 "$TMP" "$DB" || exit 1
-pacman --config "$CONF" --dbpath "$DB" -Sy >/dev/null || { echo "FAIL pacman -Sy"; exit 1; }
-FAILS=0
-apps=$(python3 -c 'import sys; sys.path.insert(0,sys.argv[1]); import catalog; print(" ".join(b["id"] for b in catalog.APP_BUNDLES if b["id"] not in ("browser-none","aur","snapshots")))' "$SRC/tools/furros_data") || exit 1
-desktops=$(python3 -c 'import sys; sys.path.insert(0,sys.argv[1]); import catalog; print(" ".join(d["id"] for d in catalog.DESKTOPS))' "$SRC/tools/furros_data") || exit 1
-for de in $desktops; do
-    for lang in ru pl; do
-        plan=$TMP/plan.json
-        python3 - "$de" "$lang" "$apps" > "$plan" <<'EOF'
-import json, sys
-de, lang, apps = sys.argv[1], sys.argv[2], sys.argv[3].split()
-print(json.dumps({"desktop": de, "apps": apps, "ui_lang": lang, "kernel": "linux", "filesystem": "btrfs",
-                  "wallpaper_video": "anim-kiss-me.mp4", "encrypt": True}))
-EOF
-        pk=$("$CARGO_TARGET_DIR/debug/furros-installer-backend" --list-packages "$plan") || exit 1
-        # the FurrOS packages themselves come from [furros], not from Arch
-        pk=$(tr ' ' '\n' <<<"$pk" | grep -v '^furros-' | grep -v '^$' | tr '\n' ' ')
-        if ! out=$(pacman --config "$CONF" --dbpath "$DB" -Sp --print-format '%n' $pk 2>&1 >/dev/null); then
-            echo "FAIL $de ($lang): $out" | head -5
-            FAILS=$((FAILS + 1))
-        else echo "PASS $de ($lang): $(wc -w <<<"$pk") packages resolve"; fi
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$TMP/target}"
+export FURROS_CHECK_CONFIG="$TMP/pacman.conf" FURROS_CHECK_DB="$TMP/db"
+mkdir -p "$FURROS_CHECK_DB/sync"
+if [[ $# == 2 && $1 == --cached ]]; then
+    # Use a copy so pacman never creates a lock or local database beside the input.
+    printf '[options]\nArchitecture = auto\nSigLevel = Required DatabaseOptional\n' > "$FURROS_CHECK_CONFIG"
+    for repo in core extra multilib; do
+        printf '[%s]\n' "$repo" >> "$FURROS_CHECK_CONFIG"
+        cp -- "$2/$repo.db" "$FURROS_CHECK_DB/sync/"
+        if [[ -f $2/$repo.db.sig ]]; then
+            cp -- "$2/$repo.db.sig" "$FURROS_CHECK_DB/sync/"
+        fi
     done
-done
-echo "PACKAGE CHECK DONE: $FAILS failed"
-(( FAILS == 0 ))
+elif [[ $# == 0 ]]; then
+    cp /etc/pacman.conf "$FURROS_CHECK_CONFIG"
+    grep -q '^\[multilib\]' "$FURROS_CHECK_CONFIG" || printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> "$FURROS_CHECK_CONFIG"
+    # DownloadUser needs to traverse the temporary directories to reach the sync cache.
+    chmod 0711 "$TMP" "$FURROS_CHECK_DB"
+    pacman --config "$FURROS_CHECK_CONFIG" --dbpath "$FURROS_CHECK_DB" --logfile "$TMP/pacman.log" -Sy >/dev/null
+else
+    echo "Usage: $0 [--cached SYNC_DIRECTORY]" >&2
+    exit 2
+fi
+cargo test --locked --manifest-path "$SRC/src/installer/rust/Cargo.toml" --bin furros-installer-backend \
+    package_plan::profiles::resolve_profiles -- --ignored --exact --nocapture | tee "$TMP/result"
+grep -Eq '^PACKAGE CHECK DONE: 0 failed, [1-9][0-9]* checked$' "$TMP/result"

@@ -7,7 +7,8 @@ import re
 import subprocess
 import tempfile
 
-VERSION = "1.0-beta.4.7"
+from target_47 import LABEL, PRERELEASE, VERSION
+
 MANIFEST = "FurrOS-release.json"
 IMAGES = tuple(f"{prefix}-{VERSION}-x86_64.iso" for prefix in ("furros", "furros-offline"))
 KEYS = {"package": "5F0751FABFB70AB57362FFB4B72F620D0762C85A",
@@ -20,10 +21,12 @@ def plan():
     return {
         "version": VERSION,
         "images": IMAGES,
-        "repository": ["*.pkg.tar.zst", "furros.db", "furros.files"],
-        "migration": "FurrOS-Migrate-to-4.7.sh",
+        "repository": ([f"arch-{edition}-{LABEL}.tar" for edition in ("lite", "offline")]
+                       if PRERELEASE else ["*.pkg.tar.zst", "furros.db", "furros.files"]),
+        "migration": None if PRERELEASE else "FurrOS-Migrate-to-4.7.sh",
+        "prerelease": PRERELEASE,
         "downloader_component": component,
-        "downloader_name": f"FurrOS-Downloader-4.7-{component}.exe",
+        "downloader_name": f"FurrOS-Downloader-{LABEL}-{component}.exe",
         "manifest_last": MANIFEST,
         "signers": KEYS,
         "publish": False,

@@ -25,29 +25,56 @@ impl Area {
 }
 fn workarea(c: &impl Connection, root: Window) -> Result<Area> {
     let geo = c.get_geometry(root)?.reply()?;
-    let full = Area { x: 0, y: 0, w: geo.width.into(), h: geo.height.into() };
+    let full = Area {
+        x: 0,
+        y: 0,
+        w: geo.width.into(),
+        h: geo.height.into(),
+    };
     let get = |name: &[u8], offset, count| -> Result<Vec<u32>> {
         let atom = c.intern_atom(true, name)?.reply()?.atom;
-        if atom == 0 { return Ok(vec![]); }
-        let reply = c.get_property(false, root, atom, AtomEnum::CARDINAL, offset, count)?.reply()?;
+        if atom == 0 {
+            return Ok(vec![]);
+        }
+        let reply = c
+            .get_property(false, root, atom, AtomEnum::CARDINAL, offset, count)?
+            .reply()?;
         Ok(reply.value32().into_iter().flatten().collect())
     };
-    let desktop = get(b"_NET_CURRENT_DESKTOP", 0, 1)?.first().copied().unwrap_or(0);
+    let desktop = get(b"_NET_CURRENT_DESKTOP", 0, 1)?
+        .first()
+        .copied()
+        .unwrap_or(0);
     let bounds = get(b"_NET_WORKAREA", desktop.saturating_mul(4), 4)?;
     let usable = match bounds.as_slice() {
         &[x, y, w, h] if w <= 65535 && h <= 65535 => {
-            let rect = Area { x: x as i32, y: y as i32, w: w as i32, h: h as i32 };
+            let rect = Area {
+                x: x as i32,
+                y: y as i32,
+                w: w as i32,
+                h: h as i32,
+            };
             if rect.x.unsigned_abs() <= 65535 && rect.y.unsigned_abs() <= 65535 {
                 full.intersect(rect).unwrap_or(full)
-            } else { full }
+            } else {
+                full
+            }
         }
         _ => full,
     };
     if let Ok(cookie) = x11rb::protocol::randr::get_monitors(c, root, true) {
         if let Ok(reply) = cookie.reply() {
-            if let Some(m) = reply.monitors.iter().find(|m| m.primary).or(reply.monitors.first()) {
+            if let Some(m) = reply
+                .monitors
+                .iter()
+                .find(|m| m.primary)
+                .or(reply.monitors.first())
+            {
                 let monitor = Area {
-                    x: m.x.into(), y: m.y.into(), w: m.width.into(), h: m.height.into(),
+                    x: m.x.into(),
+                    y: m.y.into(),
+                    w: m.width.into(),
+                    h: m.height.into(),
                 };
                 if let Some(visible) = full.intersect(monitor) {
                     // Workarea may lag behind the new monitor layout.
@@ -60,9 +87,27 @@ fn workarea(c: &impl Connection, root: Window) -> Result<Area> {
 }
 #[test]
 fn negative_monitor_and_panel() {
-    let area = Area { x: -1080, y: 32, w: 3000, h: 1888 };
-    let left = Area { x: -1080, y: 0, w: 1080, h: 1920 };
-    assert_eq!(area.intersect(left), Some(Area { x: -1080, y: 32, w: 1080, h: 1888 }));
+    let area = Area {
+        x: -1080,
+        y: 32,
+        w: 3000,
+        h: 1888,
+    };
+    let left = Area {
+        x: -1080,
+        y: 0,
+        w: 1080,
+        h: 1920,
+    };
+    assert_eq!(
+        area.intersect(left),
+        Some(Area {
+            x: -1080,
+            y: 32,
+            w: 1080,
+            h: 1888
+        })
+    );
     assert!(area.intersect(Area { x: 2000, ..left }).is_none());
 }
 pub(super) fn show(socket: &UnixDatagram, m: &mut super::Motion, frames: &[Vec<u8>]) -> Result<()> {
@@ -86,7 +131,11 @@ pub(super) fn show(socket: &UnixDatagram, m: &mut super::Motion, frames: &[Vec<u
         .colormap(cmap)
         .override_redirect(1)
         .event_mask(
-            EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE | EventMask::POINTER_MOTION | EventMask::LEAVE_WINDOW | EventMask::EXPOSURE,
+            EventMask::BUTTON_PRESS
+                | EventMask::BUTTON_RELEASE
+                | EventMask::POINTER_MOTION
+                | EventMask::LEAVE_WINDOW
+                | EventMask::EXPOSURE,
         );
     c.create_window(
         32,
@@ -133,11 +182,17 @@ pub(super) fn show(socket: &UnixDatagram, m: &mut super::Motion, frames: &[Vec<u
     .check()?;
     let mut drawn = None;
     let mut last = String::new();
-    c.change_window_attributes(screen.root, &ChangeWindowAttributesAux::new()
-        .event_mask(EventMask::PROPERTY_CHANGE | EventMask::STRUCTURE_NOTIFY))?;
+    c.change_window_attributes(
+        screen.root,
+        &ChangeWindowAttributesAux::new()
+            .event_mask(EventMask::PROPERTY_CHANGE | EventMask::STRUCTURE_NOTIFY),
+    )?;
     use x11rb::protocol::randr::{select_input, NotifyMask};
-    if let Ok(cookie) = select_input(&c, screen.root,
-        NotifyMask::SCREEN_CHANGE | NotifyMask::CRTC_CHANGE | NotifyMask::OUTPUT_CHANGE) {
+    if let Ok(cookie) = select_input(
+        &c,
+        screen.root,
+        NotifyMask::SCREEN_CHANGE | NotifyMask::CRTC_CHANGE | NotifyMask::OUTPUT_CHANGE,
+    ) {
         let _ = cookie.check();
     }
     let properties = [
@@ -155,8 +210,9 @@ pub(super) fn show(socket: &UnixDatagram, m: &mut super::Motion, frames: &[Vec<u
                     m.press(e.event_x.into(), e.event_y.into())
                 }
                 Event::Expose(_) => drawn = None,
-                Event::RandrScreenChangeNotify(_) | Event::RandrNotify(_)
-                    | Event::ConfigureNotify(_) => layout_changed = true,
+                Event::RandrScreenChangeNotify(_)
+                | Event::RandrNotify(_)
+                | Event::ConfigureNotify(_) => layout_changed = true,
                 Event::PropertyNotify(e) if properties.contains(&e.atom) => layout_changed = true,
                 Event::LeaveNotify(_) => m.leave(),
                 Event::MotionNotify(e) => m.pointer(
@@ -164,8 +220,10 @@ pub(super) fn show(socket: &UnixDatagram, m: &mut super::Motion, frames: &[Vec<u
                     e.root_y as f32 - (area.y + area.h - m.size) as f32,
                 ),
                 Event::ButtonRelease(e) if e.detail == 1 => {
-                    m.pointer(e.root_x as f32 - area.x as f32,
-                        e.root_y as f32 - (area.y + area.h - m.size) as f32);
+                    m.pointer(
+                        e.root_x as f32 - area.x as f32,
+                        e.root_y as f32 - (area.y + area.h - m.size) as f32,
+                    );
                     m.release();
                 }
                 Event::Error(e) => return Err(format!("{e:?}").into()),
@@ -207,8 +265,13 @@ pub(super) fn show(socket: &UnixDatagram, m: &mut super::Motion, frames: &[Vec<u
         let text = m.text();
         if !text.is_empty() {
             let (left, top) = dialog::position(m.size, area.w, area.h, x, area.h - m.size - y);
-            c.configure_window(popup, &ConfigureWindowAux::new()
-                .x(area.x + left).y(area.y + top).stack_mode(StackMode::ABOVE))?;
+            c.configure_window(
+                popup,
+                &ConfigureWindowAux::new()
+                    .x(area.x + left)
+                    .y(area.y + top)
+                    .stack_mode(StackMode::ABOVE),
+            )?;
         }
         if text != last {
             if text.is_empty() {

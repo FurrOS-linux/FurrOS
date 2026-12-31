@@ -4,7 +4,7 @@
 #   furros-update --check   print how many updates are waiting (used by the login reminder)
 #   furros-update --notify  desktop notification if updates are waiting
 set -uo pipefail
-release_channel=/usr/lib/furros/update-center/release_channel.py
+release_channel=/usr/lib/furros/update-center/release_channel
 # shellcheck source=src/update-center/update_safety.sh
 source /usr/lib/furros/update-center/update_safety.sh
 c() { printf '\e[38;2;127;240;240m🐾 %s\e[0m\n' "$*"; }
@@ -25,7 +25,7 @@ count() {
     n=$(awk '/^[^[:space:]]+\// {n++} END {print n+0}' <<< "$listed")
     if [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]] &&
         ! grep -q '^furros-branding/' <<< "$listed"; then
-        if pending=$(/usr/bin/python3 -I "$release_channel" ubuntu check); then
+        if pending=$("$release_channel" ubuntu check); then
             [[ $pending =~ ^[0-9]+$ ]] || return 1
             n=$((n + 10#$pending))
         else
@@ -151,7 +151,7 @@ update_stage dpkg
 sudo dpkg --configure -a || exit "$?"
 channel_status=0
 if [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]]; then
-    sudo /usr/bin/python3 -I "$release_channel" ubuntu apply <&"$update_channel_fd" || channel_status=$?
+    sudo "$release_channel" ubuntu apply <&"$update_channel_fd" || channel_status=$?
     update_stage channel "$channel_status"
     if (( channel_status >= 128 )); then exit "$channel_status"; fi
     if (( channel_status != 0 && channel_status != 4 )); then
@@ -199,8 +199,8 @@ sudo apt-get "${apt_flags[@]}" --no-download full-upgrade || {
 
 
 # Refresh a pre-Control-Center tray only after a successful package transaction.
-if [[ -f /usr/lib/furros/academy/refresh_tray.py ]]; then
-    /usr/bin/python3 -I -B /usr/lib/furros/academy/refresh_tray.py || echo "FurrOS: tray refresh deferred until next login" >&2
+if [[ -x /usr/lib/furros/academy/furros-tray-refresh ]]; then
+    /usr/lib/furros/academy/furros-tray-refresh || echo "FurrOS: tray refresh deferred until next login" >&2
 fi
 
 # Safe key-value lookup for live wallpaper dependencies (no bash sourcing!)

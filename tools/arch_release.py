@@ -9,7 +9,9 @@ import tempfile
 import cachyos_packages as cachy
 import update_feeds as feeds
 
-TARGET = "1.0-beta.4.7"
+import target_47 as target
+
+TARGET = target.VERSION
 TAG = "v" + TARGET
 MANIFEST = Path(__file__).with_name("arch-inputs-" + TARGET + ".json")
 DRIVERS = {"lib32-nvidia-580xx-utils", "nvidia-580xx-utils", "nvidia-580xx-dkms"}
@@ -47,7 +49,7 @@ def check_names(edition, files):
 
 
 def archive_name(edition):
-    return f"arch-{edition}-4.7.tar"
+    return f"arch-{edition}-{target.LABEL}.tar"
 
 
 def validate(data):
@@ -77,14 +79,14 @@ def write_archive(root, edition, out):
     feeds.verify_arch(root, target=TARGET)
     cachy.validate(root)
     hashes = {name: feeds.digest(root / name) for name in files}
-    target = out / archive_name(edition)
-    with tarfile.open(target, "x:", format=tarfile.GNU_FORMAT) as tar:
+    archive = out / archive_name(edition)
+    with tarfile.open(archive, "x:", format=tarfile.GNU_FORMAT) as tar:
         for name in files:
             header = tarfile.TarInfo(name)
             with (root / name).open("rb") as file:
                 header.size = (root / name).stat().st_size
                 tar.addfile(header, file)
-    return dict(sha256=feeds.digest(target), size=target.stat().st_size, files=hashes)
+    return dict(sha256=feeds.digest(archive), size=archive.stat().st_size, files=hashes)
 
 
 def stage(lite, offline, destination):

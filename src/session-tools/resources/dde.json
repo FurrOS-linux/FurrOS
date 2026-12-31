@@ -1,0 +1,37 @@
+{
+  "ru": [
+    "Оконный менеджер Deepin не запустился",
+    "Без него окна не двигаются, не закрываются и могут стать крошечными.\n\nЧаще всего так бывает после обновления, когда часть пакетов уже новая, а часть ещё старая. Нажми «Обновить систему» — это обычно чинит. Если не помогло, выйди и на экране входа выбери другую оболочку, а нам пришли файл ~/.cache/furros/dde-wm.log.",
+    "Обновить систему",
+    "Выйти из сеанса",
+    "Закрыть"
+  ],
+  "pl": [
+    "Menedżer okien Deepin się nie uruchomił",
+    "Bez niego okien nie da się przesuwać ani zamykać i mogą być malutkie.\n\nZwykle zdarza się to po aktualizacji, gdy część pakietów jest już nowa, a część jeszcze stara. Kliknij „Zaktualizuj system” — to zwykle pomaga. Jeśli nie, wyloguj się, wybierz inne środowisko na ekranie logowania i wyślij nam plik ~/.cache/furros/dde-wm.log.",
+    "Zaktualizuj system",
+    "Wyloguj",
+    "Zamknij"
+  ],
+  "es": [
+    "El gestor de ventanas de Deepin no se inició",
+    "Sin él las ventanas no se mueven ni se cierran y pueden quedar diminutas.\n\nSuele pasar tras una actualización, cuando unos paquetes ya son nuevos y otros aún viejos. Pulsa «Actualizar el sistema»: normalmente lo arregla. Si no, cierra la sesión, elige otro escritorio en la pantalla de inicio y envíanos el archivo ~/.cache/furros/dde-wm.log.",
+    "Actualizar el sistema",
+    "Cerrar sesión",
+    "Cerrar"
+  ],
+  "de": [
+    "Der Deepin-Fenstermanager wurde nicht gestartet",
+    "Ohne ihn lassen sich Fenster nicht verschieben oder schließen und können winzig werden.\n\nDas passiert meist nach einem Update, wenn ein Teil der Pakete schon neu und ein Teil noch alt ist. Klicke auf „System aktualisieren“ — das behebt es normalerweise. Wenn nicht, melde dich ab, wähle auf dem Anmeldebildschirm einen anderen Desktop und schicke uns die Datei ~/.cache/furros/dde-wm.log.",
+    "System aktualisieren",
+    "Abmelden",
+    "Schließen"
+  ],
+  "en": [
+    "The Deepin window manager did not start",
+    "Without it windows can't be moved or closed and may end up tiny.\n\nThis usually happens after an update when some packages are already new and others still old. Press “Update the system” — that normally fixes it. If it doesn't, log out, pick another desktop on the login screen and send us ~/.cache/furros/dde-wm.log.",
+    "Update the system",
+    "Log out",
+    "Close"
+  ]
+}

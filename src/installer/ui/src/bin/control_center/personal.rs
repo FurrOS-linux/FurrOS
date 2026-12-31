@@ -1,11 +1,11 @@
 //! Installer artwork and profiles, with user-only wallpaper and template operations.
 use super::*;
+#[path = "playback.rs"]
+mod playback;
 #[path = "../../preview.rs"]
 mod preview;
 #[path = "profiles.rs"]
 mod profiles;
-#[path = "playback.rs"]
-mod playback;
 #[path = "solid.rs"]
 mod solid;
 use serde_json::Value;
@@ -95,8 +95,10 @@ fn current() -> String {
     String::new()
 }
 fn layer_player(d: &str, wayland: bool) -> bool {
-    wayland && ["niri", "cosmic", "sway", "hyprland", "cinnamon"]
-        .iter().any(|id| d.contains(id))
+    wayland
+        && ["niri", "cosmic", "sway", "hyprland", "cinnamon"]
+            .iter()
+            .any(|id| d.contains(id))
 }
 #[test]
 fn cinnamon_video_requires_wayland() {
@@ -124,15 +126,25 @@ fn player(d: &str) -> bool {
     layer_player(d, crate::wayland_display().is_some()) && Path::new("/usr/bin/mpvpaper").is_file()
 }
 fn verified_clip(path: &Path, metadata: &Value) -> bool {
-    let Some(size) = metadata["size"].as_u64().filter(|n| *n > 0) else { return false };
-    let Some(sum) = metadata["sha256"].as_str().filter(|s| s.len() == 64) else { return false };
-    if !path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == size) {
+    let Some(size) = metadata["size"].as_u64().filter(|n| *n > 0) else {
+        return false;
+    };
+    let Some(sum) = metadata["sha256"].as_str().filter(|s| s.len() == 64) else {
+        return false;
+    };
+    if !path
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() == size)
+    {
         return false;
     }
-    let Ok(file) = fs::File::open(path) else { return false };
-    Command::new("/usr/bin/sha256sum").stdin(file).output().is_ok_and(|o| {
-        o.status.success() && o.stdout.get(..64) == Some(sum.as_bytes())
-    })
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    Command::new("/usr/bin/sha256sum")
+        .stdin(file)
+        .output()
+        .is_ok_and(|o| o.status.success() && o.stdout.get(..64) == Some(sum.as_bytes()))
 }
 #[test]
 fn local_videos_require_matching_hash_and_length() {
@@ -152,9 +164,9 @@ fn video(stem: &str) -> Option<PathBuf> {
         return None;
     }
     let name = format!("{stem}.mp4");
-    let manifest: Value = serde_json::from_slice(
-        &fs::read(format!("{BG_DIR}/animated/video-manifest.json")).ok()?,
-    ).ok()?;
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(format!("{BG_DIR}/animated/video-manifest.json")).ok()?)
+            .ok()?;
     let metadata = &manifest["videos"][&name];
     for dir in [
         format!("{BG_DIR}/animated"),
@@ -168,9 +180,7 @@ fn video(stem: &str) -> Option<PathBuf> {
     let dest = home("XDG_CACHE_HOME", ".cache")
         .join("furros/wallpapers")
         .join(&name);
-    let ok = Command::new("/usr/bin/python3")
-        .arg("-I")
-        .arg(format!("{HELPERS}/furros_wallpaper_assets.py"))
+    let ok = Command::new(format!("{HELPERS}/furros-wallpaper-assets"))
         .arg(format!("{BG_DIR}/animated/video-manifest.json"))
         .arg(name)
         .arg(&dest)
@@ -204,7 +214,8 @@ type WallpaperList = std::sync::Arc<[(String, String, bool, String)]>;
 fn decode_preview(reader: impl io::BufRead + io::Seek) -> Option<egui::ColorImage> {
     let img = preview::decode(reader, 720, 440).ok()?.into_rgba8();
     Some(egui::ColorImage::from_rgba_unmultiplied(
-        [img.width() as usize, img.height() as usize], img.as_raw(),
+        [img.width() as usize, img.height() as usize],
+        img.as_raw(),
     ))
 }
 
@@ -223,7 +234,8 @@ fn preview_limits_reject_bad_images() {
     for (width, valid) in [(16, true), (8193, false)] {
         let mut data = io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgba8(width, 2)
-            .write_to(&mut data, image::ImageFormat::Png).unwrap();
+            .write_to(&mut data, image::ImageFormat::Png)
+            .unwrap();
         data.set_position(0);
         assert_eq!(decode_preview(data).is_some(), valid);
     }
@@ -234,7 +246,8 @@ fn gallery_does_not_upscale_small_previews() {
     for (width, height) in [(16, 2), (360, 203), (720, 440)] {
         let mut data = io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgba8(width, height)
-            .write_to(&mut data, image::ImageFormat::Png).unwrap();
+            .write_to(&mut data, image::ImageFormat::Png)
+            .unwrap();
         data.set_position(0);
         let img = decode_preview(data).unwrap();
         assert_eq!(img.size, [width as usize, height as usize]);
@@ -293,16 +306,19 @@ fn gallery(animated: bool) -> WallpaperList {
             entries.push((p.to_string_lossy().into_owned(), title, false));
         }
     }
-    entries.into_iter().map(|(path, name, flash)| {
-        let thumbnail = Path::new("/usr/share/furros/thumbs")
-            .join(Path::new(&path).file_name().unwrap());
-        let preview = if thumbnail.is_file() && !thumbnail.is_symlink() {
-            thumbnail.to_string_lossy().into_owned()
-        } else {
-            path.clone()
-        };
-        (path, name, flash, preview)
-    }).collect()
+    entries
+        .into_iter()
+        .map(|(path, name, flash)| {
+            let thumbnail =
+                Path::new("/usr/share/furros/thumbs").join(Path::new(&path).file_name().unwrap());
+            let preview = if thumbnail.is_file() && !thumbnail.is_symlink() {
+                thumbnail.to_string_lossy().into_owned()
+            } else {
+                path.clone()
+            };
+            (path, name, flash, preview)
+        })
+        .collect()
 }
 
 #[derive(Default)]
@@ -327,7 +343,10 @@ impl Gallery {
             }
         }
         if self.pending.is_none()
-            && self.loaded.as_ref().is_none_or(|(time, _)| time.elapsed() >= Duration::from_secs(30))
+            && self
+                .loaded
+                .as_ref()
+                .is_none_or(|(time, _)| time.elapsed() >= Duration::from_secs(30))
         {
             let (tx, rx) = mpsc::channel();
             self.pending = Some(rx);
@@ -425,19 +444,23 @@ impl Panel {
         None
     }
     fn poll_images(&mut self, ctx: &egui::Context) {
-        let ready: Vec<_> = self.decoding.iter().filter_map(|(path, rx)| {
-            match rx.try_recv() {
+        let ready: Vec<_> = self
+            .decoding
+            .iter()
+            .filter_map(|(path, rx)| match rx.try_recv() {
                 Ok(image) => Some((path.clone(), image)),
                 Err(mpsc::TryRecvError::Disconnected) => Some((path.clone(), None)),
                 Err(mpsc::TryRecvError::Empty) => None,
-            }
-        }).collect();
+            })
+            .collect();
         for (path, image) in ready {
             self.decoding.remove(&path);
             let handle = image.map(|pixels| ctx.load_texture(&path, pixels, ARTWORK));
             // At most 64 RGBA thumbnails of 720 x 440, including failed lookups.
             if self.textures.len() >= 64 {
-                if let Some(old) = self.textures.iter()
+                if let Some(old) = self
+                    .textures
+                    .iter()
                     .min_by_key(|(_, (access, _))| *access)
                     .map(|(key, _)| key.clone())
                 {
@@ -493,7 +516,9 @@ impl Panel {
                 tr("В некоторых видео есть вспышки. При отсутствии видео останется кадр."),
             );
         }
-        let Some(entries) = self.galleries[usize::from(self.animated)].entries(ui.ctx(), self.animated) else {
+        let Some(entries) =
+            self.galleries[usize::from(self.animated)].entries(ui.ctx(), self.animated)
+        else {
             ui.spinner();
             return;
         };
@@ -540,7 +565,8 @@ impl Panel {
                                 "" => "/usr/share/furros/furros-logo.png".to_owned(),
                                 _ => format!("/usr/share/furros/avatars/furros-{key}.png"),
                             };
-                            let (rect, _) = ui.allocate_exact_size(egui::vec2(48., 48.), egui::Sense::hover());
+                            let (rect, _) =
+                                ui.allocate_exact_size(egui::vec2(48., 48.), egui::Sense::hover());
                             if ui.is_rect_visible(rect.expand(80.)) {
                                 if let Some(t) = self.texture(ui, &avatar) {
                                     egui::Image::new((t.id(), rect.size()))
@@ -577,14 +603,24 @@ impl Panel {
             }
             for row in group.chunks(cols) {
                 ui.columns(cols, |cols| {
-                    for (ui, (path, title, flash, preview)) in cols.iter_mut().zip(row.iter().copied()) {
+                    for (ui, (path, title, flash, preview)) in
+                        cols.iter_mut().zip(row.iter().copied())
+                    {
                         let selected = active == *path;
                         let w = ui.available_width();
-                        let tile = egui::Rect::from_min_size(ui.next_widget_position(), egui::vec2(w, w * 9. / 16.));
-                        let Some(t) = ui.is_rect_visible(tile.expand(80.))
-                            .then(|| self.texture(ui, preview)).flatten() else {
+                        let tile = egui::Rect::from_min_size(
+                            ui.next_widget_position(),
+                            egui::vec2(w, w * 9. / 16.),
+                        );
+                        let Some(t) = ui
+                            .is_rect_visible(tile.expand(80.))
+                            .then(|| self.texture(ui, preview))
+                            .flatten()
+                        else {
                             ui.allocate_space(egui::vec2(w, w * 9. / 16.));
-                            if self.animated { ui.label(title.as_str()); }
+                            if self.animated {
+                                ui.label(title.as_str());
+                            }
                             continue;
                         };
                         let (r, resp) = ui

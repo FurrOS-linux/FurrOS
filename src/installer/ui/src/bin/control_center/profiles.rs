@@ -59,7 +59,7 @@ pub(super) fn verify_file(
     if !meta.is_file() || meta.len() > 262144 {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let text = fs::read_to_string(&file)?;
+    let text = fs::read_to_string(file)?;
     let name = session_name(&text, i18n::locale(), protocol)
         .ok_or_else(|| io::Error::other(file.display().to_string()))?;
     let mut launchers = vec![];

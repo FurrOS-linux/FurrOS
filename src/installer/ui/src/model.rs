@@ -4,6 +4,10 @@ mod space;
 #[path = "../../rust/ubuntu_apps.rs"]
 pub mod ubuntu_apps;
 pub const GIB: u64 = 1 << 30;
+pub fn large_enough(disk: &Value) -> bool {
+    disk["size"].as_u64().unwrap_or_default() >= 20 * GIB
+}
+pub const DISK_TOO_SMALL: &str = "Диск меньше 20 ГиБ. Выбери другой диск.";
 pub fn boot_bytes() -> u64 {
     space::boot_bytes(super::ubuntu())
 }
@@ -13,7 +17,7 @@ pub fn disk_size(bytes: u64) -> String {
     const MIB: u64 = 1 << 20;
     if bytes >= GIB {
         format!("{:.1} GiB", bytes as f64 / GIB as f64)
-    } else if bytes % MIB == 0 {
+    } else if bytes.is_multiple_of(MIB) {
         format!("{} MiB", bytes / MIB)
     } else if bytes < MIB {
         "<1 MiB".into()
@@ -51,6 +55,7 @@ pub struct Form {
     pub accepted: bool,
     pub offline: bool,
     pub desktop: String,
+    pub desktop_chosen: bool,
     pub kernel: String,
     pub apps: Vec<String>,
     pub mode: String,
@@ -82,6 +87,23 @@ pub struct Form {
     pub confirmed: bool,
     pub typed: String,
 }
+#[test]
+fn desktop_suggestion_follows_memory_and_keeps_manual_choices() {
+    for (ram, expected) in [(0, "kde"), (1536, "xfce"), (4095, "xfce"), (4096, "kde")] {
+        let mut f = Form::new("ru", false);
+        f.suggest_light_desktop(ram);
+        assert_eq!(f.desktop, expected);
+        f.desktop = "kde".into();
+        f.desktop_chosen = true;
+        f.suggest_light_desktop(2048);
+        assert_eq!(f.desktop, "kde");
+        f.edition(true);
+        assert_eq!(f.desktop, "xfce");
+        f.edition(false);
+        f.suggest_light_desktop(2048);
+        assert_eq!(f.desktop, "xfce");
+    }
+}
 impl Form {
     pub fn new(lang: &str, offline: bool) -> Self {
         let mut f = Self {
@@ -111,7 +133,18 @@ impl Form {
         self.timezone = s(&data[3]).into();
         self.accepted = false;
     }
+    pub fn prefer_xfce(&self, ram_mib: u64) -> bool {
+        (1..4096).contains(&ram_mib) || (self.offline && !super::ubuntu())
+    }
+    pub fn suggest_light_desktop(&mut self, ram_mib: u64) {
+        // A hardware rescan must not undo the user's choice or restored settings.
+        if self.prefer_xfce(ram_mib) && !self.desktop_chosen && self.desktop == "kde" {
+            self.desktop = "xfce".into();
+            self.video.clear();
+        }
+    }
     pub fn edition(&mut self, offline: bool) {
+        self.desktop_chosen = false;
         self.offline = offline;
         self.desktop = if offline { "xfce" } else { "kde" }.into();
         if !rows(&cat()["kernels"])
@@ -395,7 +428,7 @@ impl Form {
                 .any(|part| part["path"] == path && self.eligible(part, role))
         };
         if self.mode == "whole" {
-            return d["size"].as_u64().unwrap_or(0) >= 20 * GIB;
+            return large_enough(d);
         }
         if !uefi || !chosen(&self.esp, "esp") {
             return false;
@@ -424,33 +457,7 @@ impl Form {
         }
     }
     pub fn account_valid(&self) -> bool {
-        let user = &self.username;
-        !user.is_empty()
-            && user.len() <= 32
-            && user.bytes().enumerate().all(|(i, b)| {
-                b.is_ascii_lowercase() || b == b'_' || (i > 0 && (b.is_ascii_digit() || b == b'-'))
-            })
-            && !matches!(
-                user.as_str(),
-                "root"
-                    | "bin"
-                    | "daemon"
-                    | "mail"
-                    | "ftp"
-                    | "http"
-                    | "nobody"
-                    | "dbus"
-                    | "systemd-network"
-                    | "sddm"
-                    | "gdm"
-                    | "polkitd"
-                    | "git"
-                    | "furry-live"
-                    | "uucp"
-                    | "avahi"
-                    | "colord"
-                    | "rtkit"
-            )
+        account_name::available(&self.username)
             && !self.fullname.contains(':')
             && !self.fullname.chars().any(char::is_control)
             && !self.host.is_empty()
@@ -567,6 +574,15 @@ mod tests {
         f.typed = f.disk.clone();
         f
     }
+    #[test]
+    fn existing_system_group_blocks_confirmation() {
+        let mut f = ready();
+        f.username = "audio".into();
+        assert!(!f.account_valid());
+        f.username = "audio-47".into();
+        assert!(f.account_valid());
+    }
+
     #[test]
     fn account_password_requires_four_matching_characters() {
         let mut f = ready();

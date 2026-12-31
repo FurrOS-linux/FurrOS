@@ -22,7 +22,7 @@ from PySide6.QtGui import (QColor, QConicalGradient, QDesktopServices, QFont, QF
                            QPainterPath, QPalette, QPen, QPixmap, QTransform)
 from PySide6.QtWidgets import (QApplication, QBoxLayout, QCheckBox, QComboBox, QFileDialog, QGraphicsDropShadowEffect,
                                QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QStackedLayout,
-                               QListView, QStyledItemDelegate, QVBoxLayout, QWidget)
+                               QListView, QSpacerItem, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import furros_dl_core as core  # noqa: E402
@@ -38,7 +38,15 @@ LANG = "ru"
 RU = True
 LINUX = sys.platform.startswith("linux")
 WINDOWS = sys.platform == "win32"
-DOWNLOADER_BUILD = "1.0-beta.4.3.2"
+
+
+def downloader_build(combined):
+    name = "VERSION.combined" if combined else "VERSION"
+    try:
+        version = Path(__file__).with_name(name).read_text(encoding="ascii").strip()
+    except OSError:
+        return "unknown"
+    return version
 
 
 def T(ru, en):
@@ -157,22 +165,22 @@ class ChannelPicker(QComboBox):
 
 
 TIPS = [
-    ("В FurrOS 17 рабочих столов — от уютной KDE до плиточного Hyprland. Выберешь в установщике!",
-     "FurrOS has 17 desktops — from cosy KDE to tiling Hyprland. You pick one in the installer!"),
+    ("16 рабочих столов или консоль без графики. Доступные варианты зависят от образа.",
+     "Choose from 16 desktops or a text console. The options depend on the image."),
     ("Школа Лапы научит основам Linux прямо после установки. Без скучных лекций, обещаю.",
      "Lapa's School teaches Linux basics right after install. No boring lectures, promise."),
-    ("Снимки системы: если обновление что-то сломает, выбери снимок в меню загрузки — и всё как было.",
-     "System snapshots: if an update breaks something, pick a snapshot in the boot menu — and it's all back."),
+    ("Если в меню загрузки есть снимки Btrfs, можно временно загрузить прежнюю систему. Файлы в домашней папке не откатятся.",
+     "If your boot menu offers Btrfs snapshots, you can start an earlier system temporarily. Your home files stay as they are."),
     ("Живые обои двигаются прямо на рабочем столе. Мои любимые — с Лапой.",
      "Live wallpapers move right on your desktop. My favourites are the Lapa ones."),
     ("FurrOS встаёт рядом с Windows: при включении выбираешь систему.",
      "FurrOS installs next to Windows: you choose the system when the computer starts."),
-    ("Что приготовить для установки? Сделай резервную копию важных файлов и держи под рукой интернет.",
-     "What do I need for installation? Back up important files and have an internet connection ready."),
-    ("Установщик говорит на 4 языках, а саму систему можно поставить на одном из 51 — с фонетическими раскладками.",
-     "The installer speaks 4 languages, and the system itself comes in any of 51 — with phonetic layouts too."),
-    ("Меню загрузки у FurrOS своё — FurrBoot: с мышкой, темами и снимками системы. И со мной!",
-     "FurrOS has its own boot menu, FurrBoot: with a mouse, themes and system snapshots. And with me!"),
+    ("Перед установкой сделай резервную копию важных файлов. Для Lite подготовь интернет.",
+     "Back up your important files before installing. Have an internet connection ready for Lite."),
+    ("В установщике пять языков. Для системы можно отдельно выбрать язык и раскладку клавиатуры.",
+     "The installer speaks five languages. You can choose your system language and keyboard layout separately."),
+    ("Меню загрузки зависит от прошивки. На старых ПК вместо FurrBoot может открыться GRUB.",
+     "The boot menu depends on your firmware. On older PCs you may see GRUB instead of FurrBoot."),
     ("Когда вставлять флешку? Можно после загрузки ISO. При записи всё на выбранной флешке будет удалено.",
      "When should I plug in the USB stick? After downloading the ISO is fine. Writing erases the selected stick."),
     ("Как загрузиться с флешки? Перезагрузи компьютер и открой меню загрузки. Часто это F11, F12 или Esc.",
@@ -333,7 +341,7 @@ class Actor(AnimatedWidget):
         a = QPropertyAnimation(self, b"pos", self, duration=ms, startValue=start, endValue=end,
                                easingCurve=QEasingCurve.OutBack)
         if delay:
-            QTimer.singleShot(delay, lambda: a.start(QPropertyAnimation.DeleteWhenStopped))
+            QTimer.singleShot(delay, a, lambda: a.start(QPropertyAnimation.DeleteWhenStopped))
         else:
             a.start(QPropertyAnimation.DeleteWhenStopped)
 
@@ -362,8 +370,7 @@ class Bubble(QWidget):
 
     def say(self, actor, who, text, voice="lapa"):
         self.hide()
-        if WINDOWS:
-            self.setFixedWidth(min(self.preferred_width, max(180, self.parentWidget().width() - 24)))
+        self.setFixedWidth(min(self.preferred_width, max(180, self.parentWidget().width() - 24)))
         self.color = VOICE.get(voice, C["pink"])
         self.name.setText(who.upper())
         self.name.setStyleSheet(f"font-size: 12px; font-weight: 900; color: {C['ink']}; background: {self.color};"
@@ -985,7 +992,7 @@ class IntroPage(Page):
         self.bubble.hide()
         self.bubble.lbl.setText("")
         self.pending = True
-        QTimer.singleShot(250, lambda: (self.bubble.say(actor, T(ru_name, en_name), T(ru, en), who),
+        QTimer.singleShot(250, self, lambda: (self.bubble.say(actor, T(ru_name, en_name), T(ru, en), who),
                                         setattr(self, "pending", False)))
 
     def finish(self):
@@ -1320,7 +1327,7 @@ class SetupPage(Page):
         self.go.setEnabled(True)
         self.local_iso.setEnabled(not self.win.args.demo)
         self.queue_scan()
-        QTimer.singleShot(500, lambda: self.build_found_tip(b))
+        QTimer.singleShot(500, self, lambda: self.build_found_tip(b))
 
     def build_found_tip(self, build):
         if self.win.current is self and self.win.build is build and self.room_for_lapa():
@@ -1548,7 +1555,7 @@ class DownloadPage(Page):
         self.arrange_scene()
         if not self.pixie.isHidden():
             self.pixie.slide_in(QPoint(-200, sp["pixie"].y()), sp["pixie"])
-        QTimer.singleShot(1200, self.next_tip)
+        QTimer.singleShot(1200, self, self.next_tip)
         self.tip_timer.start()
         self.stop.setEnabled(True)
 
@@ -1595,7 +1602,7 @@ class DownloadPage(Page):
             self.lapa.place(sp["lapa"])  # the new pose has another height: keep her on the floor
             self.disc.show()
             self.danyok.slide_in(QPoint(sp["danyok"].x(), self.scene.height() + 10), sp["danyok"])
-            QTimer.singleShot(500, lambda: self.say_tip(self.danyok, T("Данёк", "Danyok"),
+            QTimer.singleShot(500, self, lambda: self.say_tip(self.danyok, T("Данёк", "Danyok"),
                                                         T("Кусочек к кусочку… Лимон, не подведи! 🍋",
                                                           "Piece by piece… Lemon, don't let me down! 🍋"), "danyok"))
         elif stage == "check":
@@ -1822,16 +1829,14 @@ class DonePage(Page):
 
     def resizeEvent(self, _):
         self.confetti.setGeometry(self.rect())
-        if WINDOWS:
-            for actor, spot in zip(self.actors, self.actor_spots()):
-                if actor.isVisible():
-                    actor.place(spot)
+        for actor, spot in zip(self.actors, self.actor_spots()):
+            if actor.isVisible():
+                actor.place(spot)
 
     def actor_spots(self):
         w, h = self.width(), self.height()
         xs = [w // 2 - 330, w // 2 + 170, w // 2 - 70]
-        if WINDOWS:
-            xs = [min(max(0, x), max(0, w - actor.width())) for x, actor in zip(xs, self.actors)]
+        xs = [min(max(0, x), max(0, w - actor.width())) for x, actor in zip(xs, self.actors)]
         bottom = 102
         if not self.install_here.isHidden():
             bottom += self.install_here.sizeHint().height() + 16
@@ -1872,9 +1877,8 @@ class DonePage(Page):
         ready = (WINDOWS and not self.windows_written and not self.win.args.demo and self.live_ready
                  and live.recognized(self.win.iso_sha256) and bool(self.win.iso))
         self.install_here.setVisible(ready)
-        if WINDOWS:
-            for actor, spot in zip(self.actors, self.actor_spots()):
-                actor.place(spot)
+        for actor, spot in zip(self.actors, self.actor_spots()):
+            actor.place(spot)
         if ready:
             self.next_steps.setText(T("Запусти Live на этом ПК или запиши образ на флешку.",
                                       "Start Live on this PC or write a USB stick."))
@@ -1918,14 +1922,14 @@ class DonePage(Page):
                                       "To install, plug in a USB stick and select Write to a USB stick.")
                                     if self.usb.isVisible() else "")
         self.update_live()
-        if not WINDOWS or (self.width() >= 660 and self.height() >= (580 if not self.install_here.isHidden() else 450)
+        if (self.width() >= 660 and self.height() >= (580 if not self.install_here.isHidden() else 450)
                            and self.actions.direction() == QBoxLayout.Direction.LeftToRight):
             for i, (a, spot) in enumerate(zip(self.actors, self.actor_spots())):
                 a.slide_in(QPoint(spot.x(), self.height() + 10), spot, delay=200 + i * 220)
-                QTimer.singleShot(1300 + i * 260, a.hop)
-                QTimer.singleShot(2600 + i * 260, a.hop)
-        QTimer.singleShot(400, self.confetti.burst)
-        QTimer.singleShot(1400, lambda: self.confetti.burst(60))
+                QTimer.singleShot(1300 + i * 260, a, a.hop)
+                QTimer.singleShot(2600 + i * 260, a, a.hop)
+        QTimer.singleShot(400, self, self.confetti.burst)
+        QTimer.singleShot(1400, self, lambda: self.confetti.burst(60))
 
 
 class UsbPage(Page):
@@ -1989,6 +1993,8 @@ class UsbPage(Page):
         super().fit_to_viewport(width, height)
         from furros_dl_layout import wrap_control_text
 
+        if height < 500:
+            self.layout().setContentsMargins(20, 10, 20, 12)
         art = width >= 820 and height >= 450
         self.lapa.setVisible(art)
         margins = self.layout().contentsMargins()
@@ -1997,6 +2003,7 @@ class UsbPage(Page):
 
     def enter(self, error="", diagnostic=""):
         self.status.setText(error)
+        self.status.setVisible(bool(error))
         self.diagnostic = diagnostic
         self.copy.setText(T("Скопировать диагностику", "Copy diagnostics"))
         self.copy.setVisible(bool(diagnostic))
@@ -2017,14 +2024,19 @@ class UsbPage(Page):
             b.deleteLater()
         self.buttons, self.chosen = [], None
         self.scan_status.clear()
+        self.scan_status.hide()
         self.sure.setChecked(False)
         self.sync()
         self.refresh.setEnabled(False)
         self.scan = UsbScanWorker(self)
         self.scan.found.connect(self.show_disks)
-        self.scan.failed.connect(lambda ru, en: self.scan_status.setText(T(ru, en)))
+        self.scan.failed.connect(self.scan_failed)
         self.scan.finished.connect(lambda: self.refresh.setEnabled(True))
         self.scan.start()
+
+    def scan_failed(self, ru, en):
+        self.scan_status.setText(T(ru, en))
+        self.scan_status.show()
 
     def show_disks(self, disks):
         if not disks:
@@ -2058,10 +2070,15 @@ class UsbPage(Page):
             size = os.path.getsize(self.win.iso) if self.chosen else 0
         except OSError:
             size = 0
-        fits = bool(size) and self.chosen["size"] >= size
-        self.capacity.setText(T("На флешке недостаточно места для ISO", "The USB stick is too small for this ISO")
-                              if size and not fits else "")
-        self.go.setEnabled(fits and self.sure.isChecked())
+        warning = ""
+        if self.chosen and not core.usb_sector_supported(self.chosen):
+            warning = T(*core.USB_SECTOR_ERROR)
+        elif size and int(self.chosen["size"]) < size:
+            warning = T("На флешке недостаточно места для ISO", "The USB stick is too small for this ISO")
+        self.capacity.setText(warning)
+        self.capacity.setVisible(bool(warning))
+        self.sure.setEnabled(bool(size) and not warning)
+        self.go.setEnabled(self.sure.isEnabled() and self.sure.isChecked())
 
     def write(self):
         if self.go.isEnabled():
@@ -2117,6 +2134,7 @@ class ErrorPage(Page):
         self.lapa.lower()
 
     def resizeEvent(self, _):
+        self.lapa.setVisible(self.width() >= 820 and self.height() >= 520 and self.token_box.isHidden())
         self.lapa.move(self.width() - self.lapa.width() - 60, self.height() - self.lapa.height() - 94)
 
     def retry(self):
@@ -2134,24 +2152,32 @@ class ErrorPage(Page):
         self.diagnostic = diagnostic or self.win.diagnostics(en, stage="release")
         self.copy.setText(T("Скопировать диагностику", "Copy diagnostics"))
         self.token_box.setVisible(need_token)
-        QTimer.singleShot(300, self.lapa.shake)
+        self.lapa.setVisible(self.width() >= 820 and self.height() >= 520 and not need_token)
+        QTimer.singleShot(300, self, self.lapa.shake)
 
 
 class LangPage(Page):
-    """First screen: Lapa waves, four big language buttons. The system language is highlighted."""
+    """First screen: Lapa waves, five big language buttons. The system language is highlighted."""
 
     def __init__(self, win):
         super().__init__(win)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(56, 70, 56, 40)
-        t = label("🐾 FurrOS", "title")
-        outer.addWidget(t)
+        brand = QHBoxLayout()
+        logo = QLabel()
+        logo.setPixmap(pix("paw.png").scaledToHeight(40, Qt.SmoothTransformation))
+        brand.addWidget(logo)
+        brand.addWidget(label("FurrOS", "title"), 1)
+        outer.addLayout(brand)
         outer.addWidget(label(I18N.TITLE, "dim"))
-        outer.addSpacing(30)
+        self.gap = QSpacerItem(0, 30)
+        outer.addItem(self.gap)
+        self.languages = []
         for code, name in I18N.LANGS:
             b = QPushButton(name)
             b.setObjectName("go" if code == LANG else "")
             b.setMinimumWidth(320)
+            self.languages.append(b)
             b.setCursor(Qt.PointingHandCursor)
             b.setStyleSheet("font-size: 20px; padding: 12px 30px; text-align: left;")
             if code != LANG:
@@ -2163,13 +2189,28 @@ class LangPage(Page):
         outer.addStretch()
         self.lapa = Actor("lapa-wave-ny.png", 360, self)
 
+    def fit_to_viewport(self, width, height):
+        super().fit_to_viewport(width, height)
+        short = height < 510
+        if short:
+            self.layout().setContentsMargins(20, 10, 20, 12)
+        self.gap.changeSize(0, 8 if short else 30)
+        for button in self.languages:
+            button.setMinimumWidth(min(320, max(120, width - 48)))
+        self.layout().invalidate()
+
+    def space_for_lapa(self):
+        return self.width() >= self.layout().contentsMargins().left() + 320 + self.lapa.width() + 90
+
     def resizeEvent(self, _):
+        self.lapa.setVisible(self.space_for_lapa())
         self.lapa.move(self.width() - self.lapa.width() - 70, self.height() - self.lapa.height() - 20)
 
     def enter(self):
-        self.lapa.slide_in(QPoint(self.width() + 20, self.height() - self.lapa.height() - 20),
-                           QPoint(self.width() - self.lapa.width() - 70, self.height() - self.lapa.height() - 20))
-        QTimer.singleShot(900, self.lapa.hop)
+        if self.space_for_lapa():
+            self.lapa.slide_in(QPoint(self.width() + 20, self.height() - self.lapa.height() - 20),
+                               QPoint(self.width() - self.lapa.width() - 70, self.height() - self.lapa.height() - 20))
+            QTimer.singleShot(900, self, self.lapa.hop)
 
 
 # ------------------------------------------------------------------ window
@@ -2201,8 +2242,6 @@ class Window(QWidget):
         self.setWindowTitle("FurrOS Downloader")
         self.setWindowIcon(QIcon(str(ASSETS / "paw.png")))
         self.resize(1000, 660)
-        if not WINDOWS:
-            self.setMinimumSize(900, 600)
         self.backdrop = Backdrop(self)
         self.stack = QStackedLayout()
         root = QVBoxLayout(self)
@@ -2218,9 +2257,9 @@ class Window(QWidget):
         self.backdrop.lower()
         self.current = None
         if args.lang:
-            QTimer.singleShot(150, lambda: self.choose_lang(args.lang))
+            QTimer.singleShot(150, self, lambda: self.choose_lang(args.lang))
         else:
-            QTimer.singleShot(150, lambda: self.show_page("lang"))
+            QTimer.singleShot(150, self, lambda: self.show_page("lang"))
 
     def choose_lang(self, code):
         global LANG, RU
@@ -2236,24 +2275,20 @@ class Window(QWidget):
             self.stack.removeWidget(old)
             old.deleteLater()
         self.pages[name] = page
-        if WINDOWS:
-            from furros_dl_layout import PageScrollArea
+        from furros_dl_layout import PageScrollArea
 
-            frame = PageScrollArea(page)
-        else:
-            frame = page
+        frame = PageScrollArea(page)
         self.page_frames[name] = frame
         self.stack.addWidget(frame)
 
     def showEvent(self, event):
         super().showEvent(event)
-        if WINDOWS:
-            QTimer.singleShot(0, self, self.watch_work_area)
+        QTimer.singleShot(0, self, self.watch_work_area)
 
     def event(self, event):
         handled = super().event(event)
-        if (WINDOWS and self.isVisible()
-                and event.type() in (QEvent.Type.ScreenChangeInternal, QEvent.Type.DevicePixelRatioChange)):
+        if (event.type() in (QEvent.Type.ScreenChangeInternal, QEvent.Type.DevicePixelRatioChange)
+                and self.isVisible()):
             QTimer.singleShot(0, self, self.watch_work_area)
         return handled
 
@@ -2288,9 +2323,8 @@ class Window(QWidget):
             self.current.leave()
         frame = self.page_frames[name]
         self.stack.setCurrentWidget(frame)
-        if WINDOWS:
-            frame.fit_contents()
-            frame.reset_scroll()
+        frame.fit_contents()
+        frame.reset_scroll()
         self.current = page
         eff = QGraphicsOpacityEffect(page)
         page.setGraphicsEffect(eff)
@@ -2299,12 +2333,11 @@ class Window(QWidget):
         fade.start(QPropertyAnimation.DeleteWhenStopped)
         page.setFocus()
         page.enter(*a)
-        if WINDOWS:
-            frame.fit_contents()
+        frame.fit_contents()
 
     def find_build(self):
         if self.args.demo:
-            QTimer.singleShot(900, lambda: self._found(DemoBuild()))
+            QTimer.singleShot(900, self, lambda: self._found(DemoBuild()))
             return
         if self._finder is not None:
             return
@@ -2336,7 +2369,7 @@ class Window(QWidget):
         if b.has_offline and self.args.sha256 is None and not getattr(b, "offline_only", False):
             b = b.select_variant(self.settings.value("offline", True, type=bool))
         self.arch_build = b
-        default_base = "arch" if getattr(self, "channel", None) == "stable" else "ubuntu"
+        default_base = "arch" if self.ubuntu_build is None or getattr(self, "channel", None) == "stable" else "ubuntu"
         base = self.settings.value("resumeBase", "arch", type=str) if self.resume_on_open else default_base
         if base == "ubuntu" and self.ubuntu_build is None:
             self.resume_on_open = False
@@ -2419,7 +2452,8 @@ class Window(QWidget):
 
     def diagnostics(self, message, *, stage, worker=None, disk=None):
         tag = getattr(self.build, "tag", None) or self.args.tag or "automatic"
-        lines = [f"FurrOS Downloader {DOWNLOADER_BUILD}", f"System: {sys.platform}", f"Release: {tag}"]
+        version = downloader_build(getattr(self.args, "combined", False))
+        lines = [f"FurrOS Downloader {version}", f"System: {sys.platform}", f"Release: {tag}"]
         if worker and worker.last_progress:
             stage, done, total = worker.last_progress
             lines.append(f"Progress: {done}/{total} bytes")

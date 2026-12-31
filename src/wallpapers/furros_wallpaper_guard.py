@@ -100,12 +100,17 @@ def visibility(wayland, sid):
 
 
 def reconcile(previous, desired, request):
+    pause_failed = False
     for hidden in (True, False):
+        if not hidden and pause_failed:
+            break
         # Apply every new hold before releasing any old one.
         for reason, value in desired.items():
             if value is hidden and previous.get(reason) != hidden:
                 if request("--pause" if hidden else "--resume", reason):
                     previous[reason] = hidden
+                elif hidden:
+                    pause_failed = True
 
 
 def control(*args):

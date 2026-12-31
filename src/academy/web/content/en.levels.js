@@ -419,8 +419,8 @@ window.CONTENT.en.levels = {
       lessons: [
         { title: "The boot chain", blocks: [
           { ol: [
-            "<b>UEFI</b> (the board's firmware) finds the EFI partition and starts the boot loader from it.",
-            "<b>FurrBoot</b> shows the FurrOS menu and loads the <b>kernel</b> (vmlinuz) and the <b>initramfs</b> into memory. Old PCs without UEFI get Limine instead, and the spare GRUB is always in the board's boot menu (F11/F12/F8).",
+            "<b>UEFI</b> reads the boot loader from the EFI System Partition. Older <b>BIOS</b> machines use a different boot path.",
+            "The boot loader starts the kernel with its initramfs. UEFI x64 can use FurrBoot or GRUB. UEFI IA32 needs 32-bit GRUB. BIOS installations use Limine or GRUB. Menu entries depend on the installation.",
             "The <b>initramfs</b> is a tiny temporary system: it holds the drivers to find and mount the real root partition (Btrfs, encryption, NVMe).",
             "The kernel starts <b>systemd</b> (PID 1), and systemd starts every service and the login screen.",
           ] },
@@ -428,19 +428,19 @@ window.CONTENT.en.levels = {
           { cmd: "systemd-analyze blame | head", note: "Which services take the longest to start." },
         ] },
         { title: "Kernel parameters and the initramfs", blocks: [
-          { p: "Kernel parameters live in <code>/etc/kernel/cmdline</code>. After editing, update the boot menu:" },
-          { cmd: "sudo furrboot-update" },
-          { p: "The spare GRUB has its own settings: <code>/etc/default/grub</code>, then <code>sudo grub-mkconfig -o /boot/grub/grub.cfg</code>." },
+          { p: "FurrBoot reads kernel options from <code>/etc/kernel/cmdline</code>. Save a copy first. After editing, refresh its menu from the installed system with the boot partition mounted." },
+          { cmd: "sudo furrboot-update", noRun: true },
+          { p: "For GRUB, check <code>/etc/default/grub</code> and the location of <code>/boot/grub/grub.cfg</code>. On this layout, run <code>sudo grub-mkconfig -o /boot/grub/grub.cfg</code> after editing." },
           { cmd: "cat /proc/cmdline", note: "Which parameters the kernel was booted with right now." },
           { p: "What goes into the initramfs is set in <code>/etc/mkinitcpio.conf</code> (the MODULES and HOOKS lines). After editing, rebuild it:" },
-          { cmd: "sudo mkinitcpio -P" },
-          { say: "Press <kbd>E</kbd> in the FurrBoot menu once — you'll see the boot line and can add a parameter just for this boot. It saves the day when the system won't boot with new settings. And if a new kernel fails to boot three times in a row, FurrBoot starts the spare one by itself. The lemon approves 🍋" },
+          { cmd: "sudo mkinitcpio -P", noRun: true },
+          { say: "In FurrBoot, <kbd>E</kbd> edits the options for one boot. If the new kernel fails, look for a known working kernel in the menu. Test it before removing old files." },
         ] },
       ],
       quiz: [
         { q: "What is the initramfs?", a: ["A tiny temporary system that mounts the real root", "A swap file", "The boot menu"], ok: 0 },
         { q: "What starts as the first process (PID 1)?", a: ["systemd", "GRUB", "bash"], ok: 0 },
-        { q: "What do you do after editing /etc/kernel/cmdline?", a: ["sudo furrboot-update", "Nothing", "sudo pacman -Syu"], ok: 0 },
+        { q: "How do you refresh the FurrBoot menu after editing /etc/kernel/cmdline?", a: ["sudo furrboot-update", "Nothing", "sudo pacman -Syu"], ok: 0 },
       ],
     },
     {
@@ -475,7 +475,7 @@ window.CONTENT.en.levels = {
       intro: "Subvolumes, snapshots, compression, scrub and how much space is really used.",
       lessons: [
         { title: "Subvolumes and snapshots", blocks: [
-          { p: "FurrOS on Btrfs creates <b>subvolumes</b>: <code>@</code> (the system), <code>@home</code>, <code>@log</code>, <code>@pkg</code>. A snapshot is taken per subvolume, so rolling the system back doesn't touch your files in home." },
+          { p: "The standard FurrOS Btrfs layout uses <code>@</code> for the system and <code>@home</code> for home directories. A root snapshot excludes files in other subvolumes. Check <code>findmnt -T /home</code>. Other layouts may include your home files in the snapshot. Back them up separately before recovery." },
           { cmd: "sudo btrfs subvolume list /" },
           { cmd: "sudo snapper -c root list", note: "System snapshots. They're copy-on-write: they take almost no space until files change." },
           { cmd: "sudo snapper -c root create -d \"before the experiment\"", note: "A manual snapshot before risky changes." },
@@ -491,7 +491,7 @@ window.CONTENT.en.levels = {
         ] },
       ],
       quiz: [
-        { q: "Why doesn't a system rollback touch your files in home?", a: ["home is a separate subvolume, @home", "Snapper can't roll back", "Files in home are read-only"], ok: 0 },
+        { q: "Why does a snapshot of @ exclude /home on a standard FurrOS Btrfs layout?", a: ["home is a separate subvolume, @home", "Snapper can't roll back", "Files in home are read-only"], ok: 0 },
         { q: "What checks Btrfs data against its checksums?", a: ["btrfs scrub", "fsck.vfat", "rm -rf"], ok: 0 },
         { q: "Do snapshots replace backups?", a: ["No, snapshots are on the same disk", "Yes, completely", "Only on SSDs"], ok: 0 },
       ],
@@ -727,27 +727,27 @@ window.CONTENT.en.levels = {
     },
     {
       id: "d-rescue", mood: "grr", badge: "🍋 Resuscitator", title: "Hardcore repairs",
-      intro: "Fixing the boot loader, pacman's lock, an interrupted update and rescue.target.",
+      intro: "Find where startup stopped, check the last update and identify the partitions used by the system.",
       lessons: [
         { title: "Typical crashes", blocks: [
           { table: { head: ["Problem", "Fix"], rows: [
-            ["“unable to lock database”", "pacman isn't running? Then <code>sudo rm /var/lib/pacman/db.lck</code>"],
-            ["An update was interrupted (power, battery)", "From the console or a chroot: <code>sudo pacman -Syu</code>, then <code>sudo mkinitcpio -P</code>"],
+            ["“unable to lock database”", "Check for an active installer or package manager. Wait for it to finish. If the error returns, save the log and identify the lock owner."],
+            ["An update was interrupted (power, battery)", "In the installed system, check <code>furros-update --history</code> and <code>/var/log/pacman.log</code>. Identify the interrupted step and verify the boot partitions before updating again."],
             ["“invalid or corrupted package (PGP signature)”", "Update the keyring (see the previous chapter)"],
-            ["The FurrBoot menu vanished after Windows", "Pick «FurrOS» in the board's boot menu (F11/F12/F8): that is the spare GRUB. Then in the system: <code>sudo furrboot-install</code>"],
-            ["Graphics won't start", "Ctrl+Alt+F3, the log: <code>journalctl -b -1 -p 3</code> (errors from the previous boot)"],
+            ["The FurrBoot menu vanished after Windows", "Check the boot order and entries in the firmware menu. Keep the Windows entry. If FurrOS is missing, start a live session and verify the partitions before repairs."],
+            ["Graphics won't start", "Ctrl+Alt+F3. Use <code>journalctl -b -p 3</code> for this boot and <code>journalctl -b -1 -p 3</code> for the previous one if its logs were saved."],
           ] } },
-          { p: "If you can't even get to a console, press <kbd>E</kbd> in FurrBoot and add to the end of the parameters: <code>systemd.unit=rescue.target</code>. The system boots into a minimal mode with a root console." },
+          { p: "If the menu lets you edit options for one boot, <code>systemd.unit=rescue.target</code> requests rescue mode. It may require the root password. If this mode is unavailable, use a live system and save the logs before repair." },
         ] },
-        { title: "A full chroot", blocks: [
-          { p: "From a FurrOS USB stick. For FurrOS on Btrfs:" },
-          { cmd: "lsblk -f\nsudo mount -o subvol=@ /dev/nvme0n1p2 /mnt\nsudo mount /dev/nvme0n1p1 /mnt/boot/efi\nsudo arch-chroot /mnt", noRun: true, note: "Take the partition names from lsblk. The EFI partition goes to /boot/efi on a Btrfs install, to /boot on ext4 and encrypted ones. Open an encrypted disk first: cryptsetup open." },
-          { p: "Inside, it's as if you were in your own system: update, reinstall the kernel (<code>pacman -S linux</code>), fix the boot menu (<code>furrboot-install</code>), edit fstab. To leave: <code>exit</code>, then <code>sudo umount -R /mnt</code>." },
-          { say: "If you made it this far, a broken system doesn't scare you any more. You know how it works, so you know how to bring it back. That's what a master is 🍋" },
+        { title: "Before entering a chroot", blocks: [
+          { p: "Start a live session. Check the drive model and capacity. Device order may change in a live session. First list the filesystem types and UUIDs." },
+          { cmd: "lsblk -f", noRun: true, note: "Compare the UUIDs with the installed system’s <code>/etc/fstab</code>. Check the Btrfs root subvolume, usually <code>@</code>. ext4 has no subvolumes. A LUKS container and its inner filesystem have different UUIDs." },
+          { p: "Identify the root first, then a separate <code>/boot</code> if listed, then a nested <code>/boot/efi</code>. Some systems mount the ESP directly at <code>/boot</code>. Windows may share that partition. Preserve its contents." },
+          { warn: "A chroot depends on correct mount points. Check them before writing. If the layout is unclear, stop, back up your files and ask for help. Formatting or rebuilding the initramfs could leave the system unable to boot." },
         ] },
       ],
       quiz: [
-        { q: "pacman says “unable to lock database”, but it isn't running. What now?", a: ["Delete /var/lib/pacman/db.lck", "Reinstall the system", "Remove pacman"], ok: 0 },
+        { q: "What comes first when the pacman database is locked?", a: ["Check for an active installation or update", "Reinstall the system", "Remove pacman"], ok: 0 },
         { q: "How do you boot into a minimal mode from the boot menu?", a: ["Add systemd.unit=rescue.target", "Press F12", "Add quiet"], ok: 0 },
         { q: "How do you see errors from the previous boot?", a: ["journalctl -b -1 -p 3", "dmesg --future", "pacman -Qe"], ok: 0 },
       ],

@@ -4,33 +4,7 @@ pub fn account(p: &Value) -> Result<Value> {
     let u = p["username"].as_str().ok_or("missing username")?;
     let full = p["fullname"].as_str().ok_or("invalid account name")?;
     let locked = p["lock_root"].as_bool().ok_or("invalid root policy")?;
-    if u.is_empty()
-        || u.len() > 32
-        || matches!(
-            u,
-            "root"
-                | "bin"
-                | "daemon"
-                | "mail"
-                | "ftp"
-                | "http"
-                | "nobody"
-                | "dbus"
-                | "systemd-network"
-                | "sddm"
-                | "gdm"
-                | "polkitd"
-                | "git"
-                | "furry-live"
-                | "uucp"
-                | "avahi"
-                | "colord"
-                | "rtkit"
-        )
-        || !u.bytes().enumerate().all(|(i, b)| {
-            b.is_ascii_lowercase() || b == b'_' || (i > 0 && (b.is_ascii_digit() || b == b'-'))
-        })
-    {
+    if !super::account_name::available(u) {
         return Err("invalid username");
     }
     if full.contains(':') || full.chars().any(char::is_control) {

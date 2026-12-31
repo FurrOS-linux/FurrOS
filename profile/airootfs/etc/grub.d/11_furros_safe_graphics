@@ -1,20 +1,30 @@
 #! /bin/sh
-# FurrOS: one extra boot entry with safe graphics (nomodeset). If a new graphics card or driver shows only a black
-# screen, this entry still reaches the desktop with basic graphics, so the driver can be fixed (furros-drivers).
-# It reuses GRUB's own Linux script (run by grub-mkconfig with its environment) and keeps only the first entry.
+# Use the same kernel, initramfs and root options as GRUB's first Linux entry.
+# Each recovery entry changes a single subsystem and keeps a distinct menu ID.
 set -e
 [ -x /etc/grub.d/10_linux ] || exit 0
-# the entry's title in the language chosen in the installer (/etc/furros/settings.conf UI_LANG), English when unknown
 L=$(sed -n 's/^UI_LANG=//p' /etc/furros/settings.conf 2>/dev/null || true)
 case $L in
-    ru) T='FurrOS: безопасная графика (nomodeset)' ;;
-    pl) T='FurrOS: bezpieczna grafika (nomodeset)' ;;
-    es) T='FurrOS: gráficos seguros (nomodeset)' ;;
-    *)  T='FurrOS: safe graphics (nomodeset)' ;;
+    ru) graphics='безопасная графика'; ia32='совместимость с 32-битной UEFI' ;;
+    de) graphics='sichere Grafik'; ia32='Kompatibilität mit 32-Bit-UEFI' ;;
+    pl) graphics='bezpieczna grafika'; ia32='zgodność z 32-bitowym UEFI' ;;
+    es) graphics='gráficos seguros'; ia32='compatibilidad con UEFI de 32 bits' ;;
+    *)  graphics='safe graphics'; ia32='32-bit UEFI compatibility' ;;
 esac
-export T
-GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 nomodeset" GRUB_DISABLE_SUBMENU=true GRUB_DISABLE_RECOVERY=true \
-    /etc/grub.d/10_linux 2>/dev/null | awk '
-    /^menuentry / && !started { started = 1; sub(/menuentry '\''[^'\'']*'\''/, "menuentry '\''" ENVIRON["T"] "'\''") }
-    started { print }
-    started && /^}/ { exit }'
+entry() {
+    GRUB_CMDLINE_LINUX_DEFAULT="$3" GRUB_DISABLE_SUBMENU=true GRUB_DISABLE_RECOVERY=true \
+        /etc/grub.d/10_linux 2>/dev/null | awk -v title="FurrOS: $1" -v tag="$2" '
+        /^menuentry / && !started {
+            started = 1
+            q = sprintf("%c", 39)
+            sub(/menuentry '\''[^'\'']*'\''/, "menuentry " q title q)
+            sub(/gnulinux-/, "furros-" tag "-")
+        }
+        started { print }
+        started && /^}/ { exit }'
+}
+entry "$graphics (nomodeset)" safe "loglevel=3 nomodeset"
+# Check the installed platform, not the firmware of a Live repair session.
+if [ -s /boot/efi/EFI/FurrOS/grubia32.efi ] || [ -s /boot/EFI/FurrOS/grubia32.efi ]; then
+    entry "$ia32 (efi=noruntime)" ia32 "${GRUB_CMDLINE_LINUX_DEFAULT:-} efi=noruntime"
+fi

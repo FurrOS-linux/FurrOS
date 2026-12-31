@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Shared by the Arch and Ubuntu update commands.
 
-update_journal=/usr/lib/furros/update-center/update_journal.py
+update_journal=/usr/lib/furros/update-center/update_journal
 update_lock=/run/furros-update
 
 update_root() {
@@ -22,11 +22,11 @@ update_center_user() {
 }
 
 update_status() {
-    python3 -I "$update_journal" status
+    "$update_journal" status
 }
 
 update_acquire() {
-    update_root python3 -I "$update_journal" init || return
+    update_root "$update_journal" init || return
     if [[ -n ${FURROS_UPDATE_FD:-} ]]; then
         # The migration launcher already owns this same directory lock. Verify
         # the descriptor and take flock again, even for an inherited handle.
@@ -43,7 +43,7 @@ update_acquire() {
 }
 
 update_acknowledge() {
-    update_acquire && update_root python3 -I "$update_journal" acknowledge
+    update_acquire && update_root "$update_journal" acknowledge
 }
 
 update_start() {
@@ -56,7 +56,7 @@ update_start() {
         return 1
     fi
     update_id="$(date -u +%s)-$$"
-    update_root python3 -I "$update_journal" begin "$update_id" "$1" || return
+    update_root "$update_journal" begin "$update_id" "$1" || return
     trap 'update_finish "$?"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -65,7 +65,7 @@ update_start() {
 update_finish() {
     local status=$1
     trap - EXIT INT TERM
-    if ! update_root python3 -I "$update_journal" finish "$update_id" "$status"; then
+    if ! update_root "$update_journal" finish "$update_id" "$status"; then
         printf '%s\n' 'FurrOS: could not finalize the update journal.' >&2
         if (( status == 0 )); then status=1; fi
     fi
@@ -73,7 +73,7 @@ update_finish() {
 }
 
 update_stage() {
-    update_root python3 -I "$update_journal" stage "$update_id" "$@" || exit 1
+    update_root "$update_journal" stage "$update_id" "$@" || exit 1
 }
 
 update_space() {
@@ -172,6 +172,66 @@ update_boot_tools_state() {
     fi
 }
 
+# An installed FurrBoot package is also present on GRUB systems. Its hook
+# intentionally returns success without doing anything in that case.
+update_grub_entry() {
+    awk -v kernel="vmlinuz-$1" -v initrd="initramfs-$1.img" '
+        $1 == "menuentry" { in_entry = 1; match_kernel = 0; next }
+        $1 == "}" { in_entry = match_kernel = 0; next }
+        in_entry && ($1 == "linux" || $1 == "linuxefi") {
+            sub(/^.*\//, "", $2)
+            match_kernel = ($2 == kernel)
+        }
+        in_entry && match_kernel && ($1 == "initrd" || $1 == "initrdefi") {
+            for (i = 2; i <= NF; i++) {
+                if ($i ~ /^#/) break
+                sub(/^.*\//, "", $i)
+                if ($i == initrd) found = 1
+            }
+        }
+        END { exit !found }
+    '
+}
+
+update_arch_grub() {
+    # The Arch installer always leaves a GRUB fallback on UEFI. Leave BIOS
+    # (Limine), Ubuntu and custom configurations to their own boot tooling.
+    [[ -d /sys/firmware/efi && -f /etc/default/grub ]] || return 0
+    grep -Fxq 'GRUB_DISTRIBUTOR="FurrOS"' /etc/default/grub || return 0
+    local bits kind image path esp="" menu package
+    IFS= read -r bits < /sys/firmware/efi/fw_platform_size || bits=""
+    case "$bits" in
+        32) kind=--is-i386-efi; image=grubia32.efi ;;
+        64) kind=--is-x86_64-efi; image=grubx64.efi ;;
+        *) printf '%s\n' 'FurrOS: cannot identify the EFI firmware width.' >&2; return 1 ;;
+    esac
+    for path in /boot/efi /efi /boot; do
+        if findmnt -rn -o FSTYPE --mountpoint "$path" | grep -Fx vfat >/dev/null; then
+            esp=$path
+            break
+        fi
+    done
+    if [[ -z $esp ]] || ! update_root grub-file "$kind" "$esp/EFI/FurrOS/$image"; then
+        printf 'FurrOS: missing or incompatible EFI/FurrOS/%s on the mounted ESP.\n' "$image" >&2
+        return 1
+    fi
+    if ! update_root grub-script-check /boot/grub/grub.cfg ||
+            ! menu=$(update_root cat /boot/grub/grub.cfg) || [[ -z $menu ]]; then
+        printf '%s\n' 'FurrOS: missing or invalid /boot/grub/grub.cfg.' >&2
+        return 1
+    fi
+    while IFS=$'\t' read -r _ package _; do
+        case "$package" in
+            linux|linux-lts|linux-zen|linux-cachyos)
+                if ! update_grub_entry "$package" <<< "$menu"; then
+                    printf 'FurrOS: no matching GRUB kernel and initramfs entry for %s.\n' "$package" >&2
+                    return 1
+                fi ;;
+        esac
+    done <<< "$1"
+    return 0
+}
+
 update_postflight() {
     local base=$1 before=$2 tools_before=$3 after row kernel package image initrd listing changed=0 force=0
     local mode=${4:-upgrade} tools_after dkms_expected=0
@@ -231,6 +291,7 @@ update_postflight() {
             update_root furrboot-update || return
         fi
     fi
+    if [[ $base == arch ]]; then update_arch_grub "$after" || return; fi
     if [[ $mode == upgrade ]]; then update_stage boot-check "$changed" || return; fi
     return 0
 }

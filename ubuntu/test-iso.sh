@@ -43,12 +43,22 @@ for list in furros-ubuntu furros-security; do
     unsquashfs -cat "$squash" "etc/apt/$list.mirrors" > "$tmp/$list"
     [[ $(awk -F/ '/^https:\/\// {print $3}' "$tmp/$list" | sort -u | wc -l) -ge 3 ]]
 done
-unsquashfs -cat "$squash" usr/lib/furros/update-center/center.py |
-    cmp - "$src/../src/update-center/center.py"
-for helper in release_channel.py update_safety.sh update_journal.py; do
-    unsquashfs -cat "$squash" "usr/lib/furros/update-center/$helper" |
-        cmp - "$src/../src/update-center/$helper"
+for helper in furros-session-report furros-report-gui furros-labwc-fix; do
+    unsquashfs -cat "$squash" "usr/local/bin/$helper" > "$tmp/$helper"
+    [[ $(head -c 4 "$tmp/$helper") == $'\x7fELF' ]]
 done
+for helper in furros-wallpaper-guard furros-wallpaper-assets; do
+    unsquashfs -cat "$squash" "usr/lib/furros/wallpapers/$helper" > "$tmp/$helper"
+    [[ $(head -c 4 "$tmp/$helper") == $'\x7fELF' ]]
+done
+for helper in center furros-update-dialog release_channel update_journal; do
+    unsquashfs -cat "$squash" "usr/lib/furros/update-center/$helper" > "$tmp/$helper"
+    [[ $(head -c 4 "$tmp/$helper") == $'\x7fELF' ]]
+done
+unsquashfs -cat "$squash" usr/lib/furros/update-center/update_safety.sh |
+    cmp - "$src/../src/update-center/update_safety.sh"
+unsquashfs -cat "$squash" usr/lib/furros/update-center/update_journal.py |
+    cmp - "$src/../src/update-center/legacy_journal.py"
 unsquashfs -cat "$squash" usr/local/bin/furros-update |
     cmp - "$src/overlay/usr/local/bin/furros-update"
 unsquashfs -cat "$squash" usr/share/applications/furros-update-center.desktop |

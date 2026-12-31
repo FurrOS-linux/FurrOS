@@ -30,7 +30,7 @@ pub fn validate(input: &Value) -> Result<Value> {
     if !strings(&catalog["desktops"])?.contains(&selected) {
         return Err("unknown desktop");
     }
-    for flag in ["encrypt", "offline", "autologin"] {
+    for flag in ["encrypt", "offline", "autologin", "allow_deferred_download"] {
         if p.get(flag).is_some_and(|v| !v.is_boolean()) {
             return Err("invalid flag");
         }
@@ -144,7 +144,10 @@ mod tests {
             });
             input["plan"][key] = json!(["snapshots"]);
             input["plan"]["filesystem"] = json!("ext4");
-            assert_eq!(validate(&input).unwrap_err(), "Snapper snapshots require a Btrfs root");
+            assert_eq!(
+                validate(&input).unwrap_err(),
+                "Snapper snapshots require a Btrfs root"
+            );
             input["plan"]["filesystem"] = json!("btrfs");
             validate(&input).unwrap();
             input["plan"][key] = json!([]);

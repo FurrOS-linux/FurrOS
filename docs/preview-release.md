@@ -40,6 +40,20 @@ python3 tools/verify_preview_stage.py "$ASSETS" --report "$REPORT"
 
 ## Проверка зеркал обновлений
 
+В дереве 4.7 RC2 утилита `verify_update_mirrors` из `tools/rust-tools` без флага версии по-прежнему проверяет пару каналов 4.6. Для локального стенда с Arch 4.7 выберите проверяемый набор явно. Нужен [curl 8.4 или новее](https://curl.se/docs/manpage.html#--max-filesize), в том числе для ограничения ответа без известного размера.
+
+~~~bash
+cargo build --locked --release --manifest-path tools/rust-tools/Cargo.toml --bin verify_update_mirrors --bin mirror_status
+tools/rust-tools/target/release/verify_update_mirrors --local-port 8080 --stable-47
+tools/rust-tools/target/release/verify_update_mirrors --local-port 8080 --candidate-47
+~~~
+
+Первая команда проверки сверяет `/repo/1.0-beta.4.7/x86_64` и `/repo/x86_64` с архивом 4.7. Вторая дополнительно проверяет отдельный каталог `/repo/1.0-beta.4.7-rc2/x86_64`. Для неё нужен утверждённый файл `tools/arch-inputs-1.0-beta.4.7-rc2.json`. Без него проверка завершается до запросов. При заданном `CARGO_TARGET_DIR` ищите программы в его подкаталоге `release`. Флаг `--metadata-only` пропускает пакеты. Сверка байтов по описи дополняет проверку подписей при подготовке репозитория.
+
+Для страницы образов используйте `mirror_status КАТАЛОГ` с уже созданным каталогом. Команда опрашивает три зеркала по HTTPS и атомарно заменяет локальный `index.html`. Нужны GNU date, поддержка HTTPS в curl и проверенная опись `tools/images-1.0-beta.4.7.json` или её копия через `--manifest`. Проверяются три фрагмента по 4096 байт каждого ISO. Отметка «Только целиком» означает, что сервер объявил ожидаемый размер и проигнорировал Range. Перед выдачей образа отдельно проверьте подпись и полную сумму.
+
+### Прежние выпуски
+
 Подготовьте каталог `repo/1.0-beta.4.6` через `tools/update_feeds.py`. Сначала раздайте каталог на стенде. Убедитесь, что все файлы этого кандидата доступны целиком. Старые каналы продолжают отдавать свои версии, пока не принято отдельное решение о переходе.
 
 ~~~bash
@@ -95,6 +109,10 @@ Pass the unpacked artifact directories to `stage_preview.py` with repeated
 production ISO signatures. Staging verifies the concatenated parts before
 creating the release inventory.
 
+The stable mirror selects 4.7 even from a checkout for 4.7 RC2. It rejects
+a candidate tag, draft or prerelease before staging files. Use a separate
+directory for any test export. Do not copy RC files into the stable index.
+
 On each download mirror, run the following command as the account that owns
 the downloads directory, using Python 3.11+ and `gpgv`. The directory must be
 the one served as `/downloads/` on that site.
@@ -102,6 +120,13 @@ the one served as `/downloads/` on that site.
 ```sh
 python3 /opt/furros/tools/sync_iso_mirror.py /srv/furros/downloads
 ```
+
+The Rust version uses the same arguments. Build it from the checkout with
+`cargo build --release --locked --manifest-path tools/rust-tools/Cargo.toml --bin sync_iso_mirror`.
+It needs `curl`, `gpg`, `gpgv` and the public keys in this checkout. Run one
+implementation per directory. The optional `--direct` also verifies the Windows
+downloader and the migrator before updating `releases/current.json`. Test in a
+separate directory first. Both implementations recheck cached bytes.
 
 Schedule the command with a systemd timer or cron every five minutes. Use
 `flock` for cron to avoid overlapping transfers. The mirror verifies the

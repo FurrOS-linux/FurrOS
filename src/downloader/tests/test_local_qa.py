@@ -97,7 +97,7 @@ class LocalUiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as path, \
                 patch.object(qa.core, "_request", side_effect=AssertionError("network used")) as network, \
                 patch.object(qa.core, "write_usb") as write, \
-                patch.object(qa.core, "usb_disks", return_value=[{"path": "Disk 7", "model": "Test USB", "size": 1 << 30}]) as scan:
+                patch.object(qa.core, "usb_disks", return_value=[{"path": "Disk 7", "model": "Test USB", "size": 1 << 30, "sector": 512}]) as scan:
             iso = Path(path) / NAME
             iso.write_bytes(b"X" * len(PAYLOAD))
             args = SimpleNamespace(lang="en", preview=True, demo=False, repo="local-qa")

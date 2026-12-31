@@ -27,23 +27,33 @@ T = {
     "ru": {"tip": "Лапа · FurrOS", "about": "О системе", "ach": "Достижения", "school": "Школа Лапы",
            "walls": "Обои FurrOS", "update": "Обновить систему", "hide": "Спрятать Лапу до следующего входа",
            "new": "Новое достижение!", "disk_t": "Гав! Диск почти полный",
-           "disk": "Осталось {0} ГБ. Почисти кэш пакетов: sudo pacman -Sc — или удали лишнее из «Загрузок»."},
+           "disk": "В корне системы осталось {0} ГиБ. Проверь, что занимает место на этом разделе.",
+           "snapshot_t": "Временный снимок",
+           "snapshot": "После перезагрузки изменения в корне исчезнут. Файлы в отдельно подключённых папках, включая домашнюю, могут сохраниться."},
     "en": {"tip": "Lapa · FurrOS", "about": "About FurrOS", "ach": "Achievements", "school": "Lapa's School",
            "walls": "FurrOS Wallpapers", "update": "Update the system", "hide": "Hide Lapa until next login",
            "new": "New achievement!", "disk_t": "Woof! The disk is almost full",
-           "disk": "{0} GB left. Clean the package cache: sudo pacman -Sc — or remove old stuff from Downloads."},
+           "disk": "There are {0} GiB free on the root filesystem. Check which files use space on that filesystem.",
+           "snapshot_t": "Temporary snapshot",
+           "snapshot": "Changes to the root filesystem disappear on restart. Files on separate mounts, including your home folder, may persist."},
     "pl": {"tip": "Łapa · FurrOS", "about": "O systemie", "ach": "Osiągnięcia", "school": "Szkoła Łapy",
            "walls": "Tapety FurrOS", "update": "Zaktualizuj system", "hide": "Schowaj Łapę do następnego logowania",
            "new": "Nowe osiągnięcie!", "disk_t": "Hau! Dysk jest prawie pełny",
-           "disk": "Zostało {0} GB. Wyczyść pamięć podręczną pakietów: sudo pacman -Sc — albo usuń zbędne pliki z Pobranych."},
+           "disk": "W głównym systemie plików pozostało {0} GiB. Sprawdź, co zajmuje tam miejsce.",
+           "snapshot_t": "Tymczasowa migawka",
+           "snapshot": "Po ponownym uruchomieniu zmiany w głównym systemie znikną. Pliki na osobnych woluminach, w tym w katalogu domowym, mogą pozostać."},
     "es": {"tip": "Lapa · FurrOS", "about": "Acerca de FurrOS", "ach": "Logros", "school": "Escuela de Lapa",
            "walls": "Fondos de FurrOS", "update": "Actualizar el sistema", "hide": "Ocultar a Lapa hasta el próximo inicio",
            "new": "¡Nuevo logro!", "disk_t": "¡Guau! El disco está casi lleno",
-           "disk": "Quedan {0} GB. Limpia la caché de paquetes: sudo pacman -Sc, o borra cosas viejas de Descargas."},
+           "disk": "Quedan {0} GiB libres en el sistema de archivos raíz. Comprueba qué archivos ocupan espacio allí.",
+           "snapshot_t": "Instantánea temporal",
+           "snapshot": "Los cambios en la raíz desaparecen al reiniciar. Los archivos en volúmenes separados, incluida tu carpeta personal, pueden conservarse."},
     "de": {"tip": "Lapa · FurrOS", "about": "Über FurrOS", "ach": "Erfolge", "school": "Lapas Schule",
            "walls": "FurrOS-Hintergründe", "update": "System aktualisieren", "hide": "Lapa bis zur nächsten Anmeldung ausblenden",
            "new": "Neuer Erfolg!", "disk_t": "Wuff! Der Datenträger ist fast voll",
-           "disk": "Noch {0} GB frei. Leere den Paket-Cache: sudo pacman -Sc — oder lösche Altes aus Downloads."},
+           "disk": "Im Root-Dateisystem sind noch {0} GiB frei. Prüfe, welche Dateien dort Platz belegen.",
+           "snapshot_t": "Temporärer Schnappschuss",
+           "snapshot": "Änderungen am Root-Dateisystem gehen beim Neustart verloren. Dateien auf separaten Laufwerken, auch im persönlichen Ordner, können erhalten bleiben."},
 }
 # the menu in FurrOS colours, like the windows (it would otherwise follow the desktop's light/dark theme)
 MENU_CSS = """
@@ -68,10 +78,24 @@ def launch(*cmd):
         subprocess.Popen(list(cmd), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def root_mode():
+    try:
+        if "systemd.volatile=overlay" in Path("/proc/cmdline").read_text().split():
+            return "snapshot"
+        for line in Path("/proc/self/mountinfo").read_text(errors="replace").splitlines():
+            fields, _, fs = line.partition(" - ")
+            if fields.split()[4] == "/":
+                return "temporary" if fs.split()[0] in {"overlay", "tmpfs", "ramfs"} else "installed"
+    except (OSError, UnicodeError, IndexError):
+        return "unknown"
+    return "unknown"
+
+
 class Lapa:
     def __init__(self, app, lang):
         self.app, self.t, self.lang = app, T.get(lang, T["en"]), lang
         self.last_disk = 0
+        self.root_mode = root_mode()
         self.tray = None
         self.tray_retry = QTimer(app)
         self.tray_retry.timeout.connect(self.ensure_tray)
@@ -137,10 +161,25 @@ class Lapa:
                 self.say(self.t["new"], f"{emoji} {title} — {how}")
         except OSError:
             pass
-        du = shutil.disk_usage("/")
+        if self.root_mode == "snapshot" and not self.last_disk:
+            self.last_disk = time.time()
+            self.say(self.t["snapshot_t"], self.t["snapshot"])
+        if self.root_mode != "installed":
+            return
+        try:
+            du = shutil.disk_usage("/")
+        except OSError:
+            return
+        if du.total <= 0 or not 0 <= du.free <= du.total:
+            return
         if (du.free < LOW_FREE or du.free < du.total * LOW_PART) and time.time() - self.last_disk > DISK_EVERY:
             self.last_disk = time.time()
-            self.say(self.t["disk_t"], self.t["disk"].format(f"{du.free / 1024 ** 3:.1f}"))
+            size = f"{du.free / 1024 ** 3:.1f}"
+            if du.free and size == "0.0":
+                size = "< 0.1"
+            if self.lang in {"ru", "pl", "es", "de"}:
+                size = size.replace(".", ",")
+            self.say(self.t["disk_t"], self.t["disk"].format(size))
 
 
 def main():

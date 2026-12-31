@@ -159,6 +159,25 @@ fn output(p: &str, args: &[&str]) -> String {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         .unwrap_or_default()
 }
+fn graphics_cards(get: impl Fn(&str, &[&str]) -> String) -> String {
+    let names = get("/usr/lib/furros/drivers/furros-hardware", &["--gpu-names"]);
+    if !names.is_empty() {
+        return names;
+    }
+    // A package update can reach Control Center before the new driver helper.
+    // Match PCI display classes independently of the translated device type.
+    get("/usr/bin/lspci", &["-nn"])
+        .lines()
+        .filter_map(|line| {
+            let (_, rest) = line.split_once(" [03")?;
+            let (class, name) = rest.split_once("]: ")?;
+            (class.len() == 2 && class.bytes().all(|c| c.is_ascii_hexdigit()))
+                .then_some(name.trim())
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn base() -> Base {
     detect(&read("/etc/os-release"))
 }
@@ -297,6 +316,7 @@ fn action(id: &str, b: Base) -> Option<Vec<&'static str>> {
         ],
         "session-memory" => vec!["/usr/local/bin/furros-session-report", "memory"],
         "session-previous" => vec!["/usr/local/bin/furros-session-report", "previous"],
+        "session-apps" if b == Base::Arch => vec!["/usr/local/bin/furros-session-report", "apps"],
         "session-catalog" => vec!["/usr/local/bin/furros-session-report", "catalog"],
         "diagnose" => vec![
             "/usr/bin/journalctl",
@@ -680,7 +700,7 @@ impl Center {
         let info = vec![
             (tr("Версия"), version),
             (tr("Загрузчик"), loader),
-            (tr("Видеокарта"),output("/usr/bin/python3",&["-I","-B","-c","import sys; sys.path.insert(0,'/usr/lib/furros/drivers'); from furros_hw import gpus; print(', '.join(g['name'] for g in gpus()))"])),
+            (tr("Видеокарта"), graphics_cards(output)),
             (tr("Ядро"), output("/usr/bin/uname", &["-r"])),
             (
                 tr("Процессор"),
@@ -837,6 +857,10 @@ impl Center {
         }
     }
     fn boot_settings(&mut self, ui: &mut egui::Ui) {
+        if !self.boot_state.efi {
+            ui.label(tr("Для настроек FurrBoot нужны 64-битная UEFI и доступ к переменным EFI. Сохрани текущий загрузчик."));
+            return;
+        }
         if self.boot_state.entries.is_empty() {
             ui.label(tr(
                 "Чтобы менять систему по умолчанию и таймер, загрузись через FurrBoot.",
@@ -1007,7 +1031,9 @@ impl Center {
                 if self.base == Base::Arch && !self.live {
                     self.task(ui, tr("План обновления"), "update-plan");
                     self.task(ui, tr("История обновлений"), "update-history");
-                    if Path::new("/usr/lib/furros/update-center/update_keys.py").is_file() {
+                    if Path::new("/usr/lib/furros/update-center/update_keys").is_file()
+                        || Path::new("/usr/lib/furros/update-center/update_keys.py").is_file()
+                    {
                         ui.add_enabled_ui(!checking && !self.transaction.busy(), |ui| {
                             self.task(ui, tr("Проверить ключи пакетов"), "update-keys");
                         });
@@ -1096,7 +1122,10 @@ impl Center {
             0 => {
                 if !self.community.visited && !self.live && !cfg!(test) {
                     self.community.visited = true;
-                    let _ = launch("/usr/bin/python3", &["-I", "-B", "-c", "import sys; sys.path.insert(0,'/usr/lib/furros/academy'); import furros_achievements as a; a.unlock('about')"]);
+                    let _ = launch(
+                        "/usr/lib/furros/academy/furros-achievements",
+                        &["unlock", "about"],
+                    );
                 }
                 let old = self.community.tab;
                 design::tabs(
@@ -1354,12 +1383,17 @@ impl Center {
                     if self.base == Base::Arch {
                         self.task(ui, tr("События прошлой загрузки"), "session-previous");
                         self.task(ui, tr("Память и подкачка"), "session-memory");
+                        self.task(ui, tr("Проверить приложения Flatpak"), "session-apps");
                         self.task(ui, tr("Проверить ярлыки приложений"), "session-catalog");
                     }
                     self.task(ui, tr("Диски и точки монтирования"), "disk-info");
                 });
                 card(ui, |ui| {
                     design::title(ui, "FurrBoot", 20.);
+                    if Path::new("/sys/firmware/efi").is_dir() && !firmware::supports_furrboot() {
+                        ui.colored_label(WARN, tr("Для FurrBoot нужна 64-битная UEFI. Не меняй загрузчик через эту страницу, если прошивка 32-битная или её разрядность неизвестна."));
+                        return;
+                    }
                     ui.colored_label(DIM, tr(
                         "Проверка покажет план без записи на диск. Пересборка обновит меню ядер и снимков.",
                     ));
@@ -1590,15 +1624,17 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    if args.len() == 2 && args[1] == "--version" {
+        println!(
+            "furros-control-center {}",
+            include_str!("../../../../../VERSION").trim()
+        );
+        return Ok(());
+    }
     if args.len() == 2 && args[1] == "--tray" {
         use std::os::unix::process::CommandExt;
-        let err = Command::new("/usr/bin/python3")
-            .args([
-                "-I",
-                "-B",
-                "/usr/lib/furros/academy/furros_lapa.py",
-                "--center-tray",
-            ])
+        let err = Command::new("/usr/lib/furros/academy/furros-lapa")
+            .arg("--center-tray")
             .exec();
         eprintln!("Cannot start Lapa: {err}");
         std::process::exit(1);
@@ -1671,6 +1707,26 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn summary_reads_native_graphics_names_and_supports_older_installs() {
+        let names = graphics_cards(|cmd, args| {
+            assert_eq!(cmd, "/usr/lib/furros/drivers/furros-hardware");
+            assert_eq!(args, ["--gpu-names"]);
+            "AMD Radeon, NVIDIA GeForce GTX 1050".into()
+        });
+        assert_eq!(names, "AMD Radeon, NVIDIA GeForce GTX 1050");
+        let fallback = graphics_cards(|cmd, args| match cmd {
+            "/usr/lib/furros/drivers/furros-hardware" => String::new(),
+            "/usr/bin/lspci" => {
+                assert_eq!(args, ["-nn"]);
+                "00:02.0 VGA [0300]: Intel\n01:00.0 3D [0302]: NVIDIA\n01:00.1 Audio [0403]: HDMI\n02:00.0 Display [0380]: AMD".into()
+            }
+            _ => panic!("unexpected program {cmd}"),
+        });
+        assert_eq!(fallback, "Intel, NVIDIA, AMD");
+        assert!(graphics_cards(|_, _| String::new()).is_empty());
+    }
+
     #[test]
     fn snapshot_flag_is_a_whole_boot_parameter() {
         assert!(snapshot_boot("rw systemd.volatile=overlay\tquiet"));

@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
       draft_arch_sha256:
-        description: SHA-256 of Arch Lite and Offline repository tars in the 4.7 draft, separated by a space
+        description: SHA-256 of Arch Lite and Offline repository tars in the 4.7 RC2 draft, separated by a space
         type: string
         default: ''
       refresh_repository:
@@ -53,6 +53,14 @@ jobs:
       - run: node tools/test_academy.js
       - run: python3 tools/check-i18n.py
       - run: cargo test --locked --manifest-path src/installer/rust/Cargo.toml
+      - run: cargo test --locked --manifest-path src/session-tools/Cargo.toml --no-default-features --bin furros-session-report
+      - name: Check temporary GPT layouts on runners with sector size support
+        run: |
+          if [[ -x /usr/bin/sfdisk ]] && /usr/bin/sfdisk --help | grep -F -- --sector-size >/dev/null; then
+            cargo test --locked --manifest-path src/installer/rust/Cargo.toml probe::gpt_tests::real_sparse_gpt -- --ignored --exact
+          else
+            echo "sfdisk --sector-size unavailable, run the sparse disk check on the Arch builder"
+          fi
       - run: cargo test --locked --manifest-path src/installer/ui/Cargo.toml
       - run: cargo build --locked --manifest-path src/installer/rust/Cargo.toml
       - run: '"$RUNNER_TEMP/qa/bin/python" -m unittest discover -s src/update-center'
@@ -106,7 +114,7 @@ jobs:
           read -ra chain <<< "$VERSIONS"
           if [[ "$GITHUB_REF" == refs/tags/v* || "$SIGNED_BUILD" == true ]]; then
             chain+=(4.6)
-            if [[ "$GITHUB_REF" == refs/tags/v1.0-beta.4.7 ]]; then chain+=(4.7); fi
+            chain+=(4.7)
           fi
           docker run --rm --pull=never --mount "type=bind,source=$PWD/tools/migration/test_signed_chain.sh,target=/check.sh,readonly" \
             "$image" bash /check.sh --disposable-container "${chain[@]}"
@@ -132,7 +140,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Fetch and verify signed repositories from the 4.7 draft
+      - name: Fetch and verify signed repositories from the 4.7 RC2 draft
         if: inputs.draft_arch_sha256 != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -147,30 +155,12 @@ jobs:
             offline) expected=$offline ;;
             *) exit 2 ;;
           esac
-          archive="arch-$ISO_TARGET-4.7.tar"
-          gh release download v1.0-beta.4.7 --repo "$GITHUB_REPOSITORY" \
+          archive="arch-$ISO_TARGET-4.7-rc2.tar"
+          gh release download v1.0-beta.4.7-rc2 --repo "$GITHUB_REPOSITORY" \
             --pattern "$archive" --dir "$RUNNER_TEMP"
-          printf '%s  %s\n' "$expected" "$RUNNER_TEMP/$archive" | sha256sum --check
-          python3 - "$RUNNER_TEMP/$archive" "$RUNNER_TEMP/packages-$ISO_TARGET" <<'PY'
-          from pathlib import Path
-          import re
-          import sys
-          import tarfile
-
-          dest = Path(sys.argv[2])
-          dest.mkdir()
-          with tarfile.open(sys.argv[1]) as archive:
-              names = set()
-              for item in archive.getmembers():
-                  if (not item.isfile() or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,159}", item.name)
-                          or item.name in names):
-                      raise ValueError(f"Invalid repository archive entry: {item.name}")
-                  names.add(item.name)
-              if not {"furros.db", "furros.db.sig", "furros.files", "furros.files.sig",
-                      "furros.gpg", "furros.fingerprint"} <= names:
-                  raise ValueError("Missing signed repository metadata")
-              archive.extractall(dest, filter="data")
-          PY
+          cargo run --quiet --locked --release --manifest-path tools/rust-tools/Cargo.toml \
+            --target-dir "$RUNNER_TEMP/iso-tools" --bin arch_release -- \
+            --unpack-draft "$ISO_TARGET" "$RUNNER_TEMP/$archive" "$expected" "$RUNNER_TEMP/packages-$ISO_TARGET"
       - name: Build from a read-only checkout
         run: |
           set -euo pipefail
@@ -181,7 +171,11 @@ jobs:
             docker pull --platform linux/amd64 "$ARCH_IMAGE"
           fi
           printf 'ARCH_INSPECT_IMAGE=%s\n' "$ARCH_IMAGE" >> "$GITHUB_ENV"
-          test "$(tr -d '\r\n' < VERSION)" = 1.0-beta.4.7
+          test "$(tr -d '\r\n' < VERSION)" = 1.0-beta.4.7-rc2
+          inputs() {
+            cargo run --quiet --locked --manifest-path tools/rust-tools/Cargo.toml \
+              --target-dir "$RUNNER_TEMP/iso-tools" --bin arch_build_inputs -- "$@"
+          }
           editions=("$ISO_TARGET")
           if [[ "$ISO_TARGET" == both ]]; then editions=(lite offline); fi
           if [[ -d "$RUNNER_TEMP/packages-$ISO_TARGET" ]]; then
@@ -189,21 +183,22 @@ jobs:
           elif [[ "$REFRESH_REPOSITORY" == true ]]; then
             mode=signed
             for edition in "${editions[@]}"; do
-              python3 tools/arch_build_inputs.py "$edition" "$RUNNER_TEMP/packages-$edition" --release-47
+              inputs "$edition" "$RUNNER_TEMP/packages-$edition" --release-47
             done
           elif [[ "$SIGNED_BUILD" == true ]]; then
             mode=signed
             for edition in lite offline; do
-              python3 tools/arch_build_inputs.py "$edition" "$RUNNER_TEMP/packages-$edition" --release-47
+              inputs "$edition" "$RUNNER_TEMP/packages-$edition" --release-47
             done
           else
             mode=development
             # Reuse the pinned external packages. All FurrOS components still
             # build from this checkout, with a disposable development key.
-            python3 tools/arch_build_inputs.py offline "$RUNNER_TEMP/packages-offline" --release-47
+            inputs offline "$RUNNER_TEMP/packages-offline" --release-47 --external-only
             mkdir "$RUNNER_TEMP/packages-lite"
-            cp -- "$RUNNER_TEMP/packages-offline/"{linux-cachyos,mpvpaper,plasma6-wallpapers-smart-video-wallpaper-reborn,xwinwrap-git}-*.pkg.tar.zst \
-              "$RUNNER_TEMP/packages-lite/"
+            for pkg in "$RUNNER_TEMP/packages-offline/"{linux-cachyos,mpvpaper,plasma6-wallpapers-smart-video-wallpaper-reborn,xwinwrap-git}-*.pkg.tar.zst; do
+              cp -- "$pkg" "$pkg.sig" "$RUNNER_TEMP/packages-lite/"
+            done
             rustup target add x86_64-unknown-uefi
             cargo build --locked --release --target x86_64-unknown-uefi --manifest-path bootloader/furrboot/Cargo.toml
           fi
@@ -286,7 +281,9 @@ jobs:
       - name: Split verified ISO into release parts
         run: |
           shopt -s globstar nullglob
-          python3 tools/stage_preview.py build-parts "$RUNNER_TEMP/iso-parts" "$RUNNER_TEMP/furros-iso/"**/*.iso
+          cargo run --quiet --locked --release --manifest-path tools/rust-tools/Cargo.toml \
+            --target-dir "$RUNNER_TEMP/iso-tools" --bin build_parts -- \
+            "$RUNNER_TEMP/iso-parts" "$RUNNER_TEMP/furros-iso/"**/*.iso
       - name: Upload ISO parts for release signing
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

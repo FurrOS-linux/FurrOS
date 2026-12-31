@@ -18,7 +18,10 @@ mod flight;
 mod gestures;
 #[path = "pets/packs_ui.rs"]
 mod packs_ui;
+#[path = "pets/presence.rs"]
+mod presence;
 use behavior::Motion;
+use presence::Status;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Preferences {
@@ -368,11 +371,10 @@ pub(super) struct Panel {
     shipped: bool,
     message: String,
     child: Option<std::sync::mpsc::Receiver<io::Result<std::process::Output>>>,
-    running: bool,
-    restart: Option<Instant>,
+    monitor: presence::Monitor,
+    stopping: Option<(Instant, bool)>,
     prefs: Preferences,
     applied: Option<(usize, u32, u32, Preferences)>,
-    last: Instant,
 }
 impl Default for Panel {
     fn default() -> Self {
@@ -391,11 +393,10 @@ impl Default for Panel {
             shipped: false,
             message: String::new(),
             child: None,
-            running: false,
-            restart: None,
+            monitor: presence::Monitor::default(),
+            stopping: None,
             prefs: Preferences::default(),
             applied: None,
-            last: Instant::now() - Duration::from_secs(2),
         }
     }
 }
@@ -408,8 +409,18 @@ fn same_pack(path: &Path, candidate: &Path) -> bool {
         && path.to_str().and_then(|s| s.strip_suffix("-grid")) == candidate.to_str()
 }
 impl Panel {
+    fn stop(&mut self, restart: bool) {
+        match send(b"stop") {
+            Ok(()) => {
+                self.stopping = Some((Instant::now(), restart));
+                self.message.clear();
+            }
+            Err(e) => self.message = e.to_string(),
+        }
+    }
+
     fn start(&mut self) -> io::Result<()> {
-        if send(b"ping").is_ok() {
+        if self.child.is_some() || presence::occupied(&socket()?)? {
             return Err(io::Error::other(tr("Сначала останови чибика.")));
         }
         let settings = file().with_file_name("companion.json");
@@ -475,8 +486,7 @@ impl Panel {
         });
         self.child = Some(rx);
         self.applied = Some((self.selected, self.size, self.speed, self.prefs));
-        self.running = true;
-        self.last = Instant::now();
+        self.monitor.started(Instant::now());
         Ok(())
     }
     pub fn show(&mut self, ui: &mut egui::Ui) {
@@ -506,16 +516,12 @@ impl Panel {
             ui.spinner();
             return;
         }
-        if self.last.elapsed() > Duration::from_millis(750) {
-            self.running = send(b"ping").is_ok();
-            self.last = Instant::now();
-        }
         if let Some(rx) = &self.child {
             match rx.try_recv() {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 result => {
                     self.child = None;
-                    self.running = send(b"ping").is_ok();
+                    self.monitor = presence::Monitor::default();
                     match result {
                         Ok(Ok(o)) if !o.status.success() => {
                             self.message = String::from_utf8_lossy(&o.stderr).into_owned()
@@ -526,22 +532,34 @@ impl Panel {
                 }
             }
         }
-        if let Some(since) = self.restart {
-            if send(b"ping").is_err() {
-                self.restart = None;
-                self.message = self
-                    .start()
-                    .err()
-                    .map(|e| e.to_string())
-                    .unwrap_or_default();
+        if let Some((since, restart)) = self.stopping {
+            if self.child.is_none()
+                && socket()
+                    .and_then(|p| presence::occupied(&p))
+                    .is_ok_and(|v| !v)
+            {
+                self.stopping = None;
+                self.monitor = presence::Monitor::default();
+                if restart {
+                    self.message = self
+                        .start()
+                        .err()
+                        .map(|e| e.to_string())
+                        .unwrap_or_default();
+                }
             } else if since.elapsed() > Duration::from_secs(3) {
-                self.restart = None;
-                self.message = tr("Сначала останови чибика.").into();
+                self.stopping = None;
+                self.message = tr("Остановка чибика не подтверждена.").into();
             } else {
                 ui.ctx().request_repaint_after(Duration::from_millis(80));
             }
         }
-        ui.ctx().request_repaint_after(Duration::from_millis(500));
+        let now = Instant::now();
+        let status = socket()
+            .map(|p| self.monitor.poll(&p, now))
+            .unwrap_or(Status::Unconfirmed);
+        let idle = status == Status::Offline && self.child.is_none() && self.stopping.is_none();
+        ui.ctx().request_repaint_after(self.monitor.delay(now));
         let count = (ui.available_width() / 174.).floor().clamp(1., 4.) as usize;
         let ids: Vec<_> = (0..self.list.len()).collect();
         for row in ids.chunks(count.min(ids.len())) {
@@ -596,11 +614,14 @@ impl Panel {
         card(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 design::title(ui, tr("Настройки чибика"), 20.);
-                if self.running {
-                    design::badge(ui, tr("На рабочем столе"), AQUA);
+                match status {
+                    Status::Responding => design::badge(ui, tr("Чибик отвечает"), AQUA),
+                    Status::Checking => design::badge(ui, tr("Проверяем связь с чибиком…"), DIM),
+                    Status::Unconfirmed => design::badge(ui, tr("Чибик не отвечает"), WARN),
+                    Status::Offline => {}
                 }
             });
-            ui.add_enabled_ui(self.restart.is_none(), |ui| {
+            ui.add_enabled_ui(self.stopping.is_none(), |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.checkbox(
                         &mut self.prefs.float,
@@ -627,10 +648,11 @@ impl Panel {
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                if self.restart.is_some() {
+                if self.stopping.is_some() {
                     ui.spinner();
-                } else if self.running {
-                    if self.applied != Some((self.selected, self.size, self.speed, self.prefs))
+                } else if !idle {
+                    if status == Status::Responding
+                        && self.applied != Some((self.selected, self.size, self.speed, self.prefs))
                         && ui
                             .add_enabled(
                                 self.thumbs[self.selected].is_some(),
@@ -638,12 +660,10 @@ impl Panel {
                             )
                             .clicked()
                     {
-                        if send(b"stop").is_ok() {
-                            self.restart = Some(Instant::now());
-                        }
+                        self.stop(true);
                     }
                     if ui.add(design::button(tr("Остановить"), PINK)).clicked() {
-                        let _ = send(b"stop");
+                        self.stop(false);
                     }
                 } else if ui
                     .add_enabled(
@@ -682,7 +702,7 @@ impl Panel {
             }
             if ui
                 .add_enabled(
-                    !self.running && self.download.is_none(),
+                    idle && self.download.is_none(),
                     egui::Button::new(tr("Выбрать папку")),
                 )
                 .on_hover_text(tr(
@@ -694,7 +714,7 @@ impl Panel {
             }
             if ui
                 .add_enabled(
-                    !self.running && self.download.is_none(),
+                    idle && self.download.is_none(),
                     egui::Button::new(tr("Обновить список")),
                 )
                 .clicked()
@@ -718,14 +738,7 @@ fn pixels(img: &RgbaImage) -> Vec<u8> {
         .collect()
 }
 fn stopped(s: &UnixDatagram, m: &mut Motion) -> bool {
-    let mut b = [0; 16];
-    for _ in 0..32 {
-        let Ok(n) = s.recv(&mut b) else { break };
-        if &b[..n] == b"stop" {
-            return true;
-        }
-    }
-    m.stop
+    m.stop || presence::drain(s)
 }
 pub(super) fn run(args: &[String]) -> Result<()> {
     let [dir, size, speed] = args else {

@@ -41,6 +41,8 @@ if [[ -n ${FURROS_FURRBOOT_EFI:-} && -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
     echo 'Use FURROS_FURRBOOT_EFI when building a package repository. For a signed repository, include the signed FurrBoot package in that repository.' >&2
     exit 1
 fi
+# A disposable signer is local to the package build subshell below.
+repo_signer=${FURROS_REPO_SIGNER:-}
 local_repo=0
 if [[ $STAGE_PACKAGES == 0 && -z ${FURROS_REPO_SIGNER:-} ]]; then
     # Never turn a partially configured release into a locally trusted ISO.
@@ -83,10 +85,6 @@ if [[ -n $(find "$SRC/profile/airootfs" \( -name private-keys-v1.d -o -name secr
     echo 'Found a private-key path in the image overlay.' >&2
     exit 1
 fi
-if [[ $STAGE_PACKAGES == 0 && -z ${FURROS_SIGNED_REPO_DIR:-} ]]; then
-    export FURROS_CACHYOS_DIR="${FURROS_CACHYOS_DIR:-$SRC/kernel/linux-cachyos}"
-    python3 -I "$SRC/tools/cachyos_packages.py" "$FURROS_CACHYOS_DIR"
-fi
 # x11-dl embeds each optional library directory in its generated Rust code.
 # Missing .pc files otherwise silently change the Control Center executable.
 for pc in xext gl xcursor xxf86vm xft xinerama xi x11 x11-xcb xmu xrandr xtst xrender xpresent xscrnsaver xt; do
@@ -114,6 +112,11 @@ cleanup() {
     rm -rf --one-file-system -- "$WORK"
 }
 trap cleanup EXIT
+if [[ $STAGE_PACKAGES == 0 && -z ${FURROS_SIGNED_REPO_DIR:-} ]]; then
+    export FURROS_CACHYOS_DIR="${FURROS_CACHYOS_DIR:-$SRC/kernel/linux-cachyos}"
+    cargo run --quiet --locked --manifest-path "$SRC/tools/rust-tools/Cargo.toml" \
+        --target-dir "$WORK/check" --bin cachyos_packages -- "$FURROS_CACHYOS_DIR"
+fi
 PROFILE=$WORK/profile
 AIR=$PROFILE/airootfs
 
@@ -175,9 +178,9 @@ if [[ -n ${FURROS_ARCH_SNAPSHOT:-} ]]; then
         done
         archive="file://$snapshot"
     fi
-    printf 'Server = %s/$repo/os/$arch\n' "$archive" > "$WORK/mirrorlist"
+    printf "Server = %s/\$repo/os/\$arch\n" "$archive" > "$WORK/mirrorlist"
     sed -i "s|^[[:space:]]*Include *= */etc/pacman.d/mirrorlist$|Include = $WORK/mirrorlist|" "$PROFILE/pacman.conf"
-    expected=$(sed 's/^Server = //;s/\$repo/core/g;s/\$arch/x86_64/g' "$WORK/mirrorlist")
+    expected="$archive/core/os/x86_64"
     [[ $(pacman-conf --config "$PROFILE/pacman.conf" --repo core Server) == "$expected" ]] || {
         echo 'Arch snapshot was not selected by the releng configuration.' >&2
         exit 1
@@ -186,6 +189,8 @@ fi
 
 log "Overlay FurrOS files"
 cp -RT "$SRC/profile/airootfs" "$AIR"
+install -Dm755 "$SRC/tools/live-graphics.sh" "$AIR/usr/local/bin/furros-live-graphics"
+install -Dm755 "$SRC/tools/live-diagnostics.sh" "$AIR/usr/local/bin/furros-live-report"
 # Use the same vendor defaults in the Live system and on upgrades from 4.6.
 core_defaults=()
 for file in "$SRC/packages/core/usr/lib/systemd/"{*.conf.d,system/*.d,user/*.d}/20-furros*.conf; do
@@ -200,11 +205,12 @@ for event in desktop-login desktop-logout; do
     test -s "$sounds/$event.ogg"
     ln -sf "$event.ogg" "$sounds/$event.oga"
 done
-install -Dm644 "$SRC/src/furros_language.py" "$AIR/usr/lib/furros/furros_language.py"
-python3 "$SRC/tools/stage_update_center.py" "$AIR"
-for helper in update_safety.sh update_journal.py update_keys.py update_sources.py xorg_guard.py 03-furros-xorg.hook; do
+cargo run --quiet --locked --manifest-path "$SRC/tools/rust-tools/Cargo.toml" \
+    --target-dir "$WORK/check" --bin stage_update_center -- "$AIR"
+for helper in update_safety.sh 03-furros-xorg.hook; do
     cmp "$AIR/usr/lib/furros/update-center/$helper" "$SRC/src/update-center/$helper"
 done
+cmp "$AIR/usr/lib/furros/update-center/update_journal.py" "$SRC/src/update-center/legacy_journal.py"
 install -Dm755 "$AIR/usr/local/bin/furros-update" "$AIR/usr/lib/furros/update-center/furros-update-v1"
 # Archiso queues this local operation behind time-sync.target even without a network.
 # Keep the keyring mount and verification intact. Only change ordering in the Live image.
@@ -231,17 +237,17 @@ installer="$AIR/usr/lib/furros/installer"
     # The 4.6 manifest also recorded a legacy Rust target path. Starting with
     # 4.7, the archive manifest only pins repository files.
     if [[ $BUILD_VERSION == 1.0-beta.4.6 && -f $inputs ]]; then
-        FURROS_RUST_SOURCE_PREFIX=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["rust_source_prefix"])' < "$inputs")
-        [[ $FURROS_RUST_SOURCE_PREFIX == /usr/src/furros/target ||
-           $FURROS_RUST_SOURCE_PREFIX =~ ^/var/tmp/furros-build\.[[:alnum:]]{8}/rust$ ]] || {
-            echo 'Invalid Rust source prefix in Arch build inputs.' >&2
-            exit 1
-        }
+        FURROS_RUST_SOURCE_PREFIX=$(cargo run --quiet --locked --manifest-path "$SRC/tools/rust-tools/Cargo.toml" \
+            --target-dir "$WORK/check" --bin arch_build_inputs -- --rust-source-prefix)
     fi
     export FURROS_RUST_SOURCE_PREFIX
     export FURROS_RUST_WRAPPER=${RUSTC_WRAPPER:-}
     install -m 0755 "$SRC/tools/arch-rustc.sh" "$WORK/arch-rustc"
     export RUSTC_WRAPPER="$WORK/arch-rustc"
+    bash "$SRC/tools/build-native-tools.sh" arch "$AIR" "$WORK/rust"
+    cargo build --manifest-path "$SRC/tools/rust-tools/Cargo.toml" --locked --release \
+        --bin live_safe_entries --bin verify_live_boot --bin verify_release_payload --bin staged_packages --bin arch_release \
+        --bin verify_repository_index --bin verify_xorg_pair --target-dir "$WORK/rust"
     if [[ $STAGE_PACKAGES == 1 ]]; then
         cargo build --manifest-path "$SRC/src/installer/ui/Cargo.toml" --locked --release \
             --bin furros-control-center --bin prepare-previews --target-dir "$WORK/rust"
@@ -253,16 +259,13 @@ installer="$AIR/usr/lib/furros/installer"
         "$installer/furros-installer-backend" --verify-desktop-templates "$AIR/usr/share/furros/skel"
     fi
 )
-cp -R "$SRC/src/academy" "$AIR/usr/lib/furros/academy"
-cp -R "$SRC/src/drivers" "$AIR/usr/lib/furros/drivers"
+install -d "$AIR/usr/lib/furros/academy"
+cp -R "$SRC/src/academy/web" "$AIR/usr/lib/furros/academy/"
 (
     cd "$SRC/src/installer/rust/src"
     rustc --edition 2021 -C opt-level=2 -C strip=symbols driver_check.rs -o "$WORK/check-modules"
 )
 install -m755 "$WORK/check-modules" "$AIR/usr/lib/furros/drivers/check-modules"
-install -m 0644 "$SRC/tools/display_report.py" "$AIR/usr/lib/furros/drivers/display_report.py"
-cp -R "$SRC/src/wallpapers" "$AIR/usr/lib/furros/wallpapers"
-install -m 0644 -t "$AIR/usr/lib/furros/wallpapers" "$SRC/tools/furros_data/catalog.py" "$SRC/tools/furros_data/profile_config.py"
 find "$AIR/usr/lib/furros" -name __pycache__ -prune -exec rm -rf {} +
 # Normalize CRLF from Windows checkouts.
 while IFS= read -r -d '' file; do
@@ -295,45 +298,9 @@ if [[ -n ${FURROS_WALLPAPERS_DIR:-} ]]; then
         done
     fi
     read -r -a wallpaper_mirrors <<< "${FURROS_WALLPAPER_MIRRORS:-$default_mirrors}"
-    PYTHONPATH="$SRC/src/wallpapers:$SRC/tools/furros_data" python3 -B - "$FURROS_WALLPAPERS_DIR" "$backgrounds/animated/video-manifest.json" "${wallpaper_mirrors[@]}" <<'EOF'
-import hashlib
-import json
-import re
-import shutil
-import sys
-from pathlib import Path
-from furros_wallpaper_assets import load_video_manifest
-from catalog import ANIMATED_STEMS, HIDDEN_ANIMATED_STEMS
-
-source, target = map(Path, sys.argv[1:3])
-original = load_video_manifest(target)["videos"]
-for asset in source.glob("anim-*"):
-    if asset.suffix not in (".png", ".mp4") or asset.stem in HIDDEN_ANIMATED_STEMS:
-        continue
-    if asset.stem not in ANIMATED_STEMS:
-        raise SystemExit(f"Wallpaper outside the approved catalog: {asset.name}")
-    if asset.suffix == ".png" and asset.is_file():
-        frame = target.parent / asset.name
-        shutil.copyfile(asset, frame)
-        frame.chmod(0o644)
-videos = {}
-for video in sorted(source.glob("anim-*.mp4")):
-    if video.stem in HIDDEN_ANIMATED_STEMS:
-        continue
-    if not re.fullmatch(r"anim-[a-z0-9-]+\.mp4", video.name):
-        raise SystemExit(f"Invalid wallpaper filename: {video.name}")
-    if not video.with_suffix(".png").is_file() or video.with_suffix(".png").stat().st_size == 0:
-        raise SystemExit(f"Missing still frame for {video.name}")
-    with video.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    videos[video.name] = {"sha256": digest, "size": video.stat().st_size}
-
-if videos:
-    manifest = {"mirrors": sys.argv[3:], "videos": {**original, **videos}}
-    target.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    if load_video_manifest(target) != manifest:
-        raise SystemExit("Invalid video wallpaper manifest or mirror URLs")
-EOF
+    cargo run --quiet --locked --release --manifest-path "$SRC/src/system-tools/Cargo.toml" \
+        --target-dir "$WORK/rust" --bin stage-wallpapers -- arch "$FURROS_WALLPAPERS_DIR" \
+        "$backgrounds/animated/video-manifest.json" "${wallpaper_mirrors[@]}"
 fi
 "$WORK/rust/release/prepare-previews" "$AIR"
 # Keep the bundled previews usable as still wallpapers when no full-size frame is shipped.
@@ -350,6 +317,10 @@ mkdir -p "$SD/multi-user.target.wants" "$SD/sysinit.target.wants" "$SD/systemd-r
 ln -sf ../furros-live-identities.service "$SD/sysinit.target.wants/furros-live-identities.service"
 ln -sf /usr/lib/systemd/system/iscsi-init.service "$SD/systemd-remount-fs.service.wants/iscsi-init.service"
 ln -sf /usr/lib/systemd/system/sddm.service "$SD/display-manager.service"
+install -Dm644 "$SRC/tools/live-graphics-help.txt" "$AIR/usr/share/furros-live/graphics-help"
+install -Dm644 "$SRC/tools/furros-live-display-hint.service" "$SD/furros-live-display-hint.service"
+mkdir -p "$SD/graphical.target.wants"
+ln -sf ../furros-live-display-hint.service "$SD/graphical.target.wants/furros-live-display-hint.service"
 ln -sf /usr/lib/systemd/system/NetworkManager.service "$SD/multi-user.target.wants/NetworkManager.service"
 ln -sf /etc/systemd/system/furros-liveuser.service "$SD/multi-user.target.wants/furros-liveuser.service"
 ln -sf /usr/lib/systemd/system/vboxservice.service "$SD/multi-user.target.wants/vboxservice.service"
@@ -419,17 +390,21 @@ file_permissions+=(
   ["/usr/local/bin/furros-firstrun"]="0:0:755"
   ["/usr/local/bin/furros-wallpaper"]="0:0:755"
   ["/usr/local/bin/furros-dde-wm-guard"]="0:0:755"
+  ["/usr/lib/furros/furros-dde-dialog"]="0:0:755"
   ["/usr/local/bin/furros-set-wallpaper"]="0:0:755"
   ["/usr/local/bin/furros-wallpapers-app"]="0:0:755"
   ["/usr/local/bin/furros-customization"]="0:0:755"
   ["/usr/local/bin/furros-pacman-hint"]="0:0:755"
   ["/usr/local/bin/furros-hypr-lua"]="0:0:755"
   ["/usr/local/bin/furros-liveuser"]="0:0:755"
+  ["/usr/local/bin/furros-live-graphics"]="0:0:755"
+  ["/usr/local/bin/furros-live-report"]="0:0:755"
   ["/usr/lib/furros/live-identities"]="0:0:755"
   ["/usr/local/bin/furros-installer"]="0:0:755"
   ["/usr/local/bin/furros-control-center"]="0:0:755"
-  ["/usr/lib/furros/update-center/center.py"]="0:0:755"
-  ["/usr/lib/furros/update-center/release_channel.py"]="0:0:755"
+  ["/usr/lib/furros/update-center/center"]="0:0:755"
+  ["/usr/lib/furros/update-center/furros-update-dialog"]="0:0:755"
+  ["/usr/lib/furros/update-center/release_channel"]="0:0:755"
   ["/usr/local/bin/furros-labwc-fix"]="0:0:755"
   ["/usr/local/bin/furros-academy"]="0:0:755"
   ["/usr/local/bin/furros-welcome"]="0:0:755"
@@ -437,22 +412,27 @@ file_permissions+=(
   ["/usr/lib/furros/ssh-setup"]="0:0:755"
   ["/usr/local/bin/furros-about"]="0:0:755"
   ["/usr/local/bin/furros-lapa"]="0:0:755"
-  ["/usr/lib/furros/academy/furros_lapa.py"]="0:0:755"
+  ["/usr/lib/furros/academy/furros-lapa"]="0:0:755"
   ["/etc/grub.d/11_furros_safe_graphics"]="0:0:755"
   ["/etc/grub.d/45_furros_power"]="0:0:755"
-  ["/usr/lib/furros/academy/furros_welcome.py"]="0:0:755"
+  ["/usr/lib/furros/academy/furros-welcome"]="0:0:755"
   ["/usr/local/bin/furros-drivers"]="0:0:755"
   ["/usr/local/bin/furros-update"]="0:0:755"
-  ["/usr/lib/furros/academy/furros_achievements.py"]="0:0:755"
-  ["/usr/lib/furros/academy/furros_ssh_setup.py"]="0:0:755"
-  ["/usr/lib/furros/academy/refresh_tray.py"]="0:0:755"
-  ["/usr/lib/furros/drivers/display_report.py"]="0:0:755"
-  ["/usr/lib/furros/drivers/repair_x11.py"]="0:0:755"
+  ["/usr/lib/furros/academy/furros-achievements"]="0:0:755"
+  ["/usr/lib/furros/academy/furros-ssh-setup"]="0:0:755"
+  ["/usr/lib/furros/academy/furros-tray-refresh"]="0:0:755"
+  ["/usr/lib/furros/drivers/furros-display-report"]="0:0:755"
+  ["/usr/lib/furros/drivers/furros-repair-x11"]="0:0:755"
   ["/usr/lib/furros/update-center/furros-update-v1"]="0:0:755"
+  ["/usr/lib/furros/update-center/update_journal"]="0:0:755"
   ["/usr/lib/furros/update-center/update_journal.py"]="0:0:755"
-  ["/usr/lib/furros/update-center/update_keys.py"]="0:0:755"
-  ["/usr/lib/furros/update-center/update_sources.py"]="0:0:755"
-  ["/usr/lib/furros/wallpapers/furros_wallpaper_guard.py"]="0:0:755"
+  ["/usr/lib/furros/update-center/update_keys"]="0:0:755"
+  ["/usr/lib/furros/update-center/repair_mirrors"]="0:0:755"
+  ["/usr/lib/furros/update-center/update_sources"]="0:0:755"
+  ["/usr/lib/furros/furros-deepin-lock"]="0:0:755"
+  ["/usr/lib/furros/wallpapers/furros-profiles"]="0:0:755"
+  ["/usr/lib/furros/wallpapers/furros-wallpaper-assets"]="0:0:755"
+  ["/usr/lib/furros/wallpapers/furros-wallpaper-guard"]="0:0:755"
   ["/usr/lib/furros/snapshot-before-upgrade"]="0:0:755"
   ["/usr/local/bin/furros-session-report"]="0:0:755"
   ["/usr/local/bin/furros-report"]="0:0:755"
@@ -462,10 +442,13 @@ file_permissions+=(
   ["/usr/local/bin/furros-picom"]="0:0:755"
   ["/usr/lib/systemd/user-environment-generators/60-furros-vm-graphics"]="0:0:755"
   ["/usr/lib/furros/drivers/check-modules"]="0:0:755"
-  ["/usr/lib/furros/drivers/furros_hw.py"]="0:0:755"
+  ["/usr/lib/furros/drivers/furros-hardware"]="0:0:755"
+  ["/usr/lib/furros/update-center/xorg_guard"]="0:0:755"
   ["/usr/lib/furros/installer/furros-installer-backend"]="0:0:755"
   ["/usr/lib/furros/installer/furros-installer"]="0:0:755"
-  ["/usr/lib/furros/academy/furros_academy.py"]="0:0:755"
+  ["/usr/lib/furros/academy/furros-academy"]="0:0:755"
+  ["/usr/lib/furros/furros-artists"]="0:0:755"
+  ["/usr/lib/furros/academy/furros-web-reader"]="0:0:755"
 )
 EOF
 # mkarchiso aborts when a file_permissions entry points to a missing file.
@@ -494,18 +477,22 @@ printf '\nairootfs_image_type="squashfs"\nairootfs_image_tool_options=(-noappend
     "$compression_options" "$WORK/squashfs-excludes" >> "$P"
 
 log "Boot menus"
-for f in $(grep -rl "Arch Linux" "$PROFILE"/efiboot "$PROFILE"/grub "$PROFILE"/syslinux 2>/dev/null); do
-    sed -i 's/Arch Linux/FurrOS/g' "$f"
-done
-for f in $(grep -rl "archisobasedir=" "$PROFILE"/efiboot "$PROFILE"/grub "$PROFILE"/syslinux 2>/dev/null); do
-    sed -i '/archisobasedir=/ { /quiet splash/! s/$/ quiet splash/ }' "$f"
-done
+# Names in a local profile can contain spaces. Only edit text entries.
+while IFS= read -r -d '' f; do
+    sed -i -e 's/Arch Linux/FurrOS/g' \
+        -e '/archisobasedir=/ { /quiet splash/! s/$/ quiet splash/ }' "$f"
+done < <(grep -rlIZ -e 'Arch Linux' -e 'archisobasedir=' -- \
+    "$PROFILE"/efiboot "$PROFILE"/grub "$PROFILE"/syslinux 2>/dev/null)
 cp "$SRC/profile/airootfs/usr/share/furros/splash.png" "$PROFILE/syslinux/splash.png" 2>/dev/null || true
-# Keep the normal entry and add safe graphics and a recovery console.
+# Keep the normal entry and add software graphics with and without KMS, plus recovery.
 # Until 25.11 every live entry had nomodeset, and integrated GPUs on old BIOS laptops got no picture at all
 # (tester reports). UEFI entries, BIOS syslinux and the GRUB menus; English titles: firmware fonts often have
 # no Cyrillic. The installed system writes its own kernel command line (FurrBoot keeps its own safe entry).
-python3 "$SRC/tools/live_safe_entries.py" "$PROFILE" || { log "FAILED: live safe-graphics entries"; exit 1; }
+"$WORK/rust/release/live_safe_entries" "$PROFILE" || { log "FAILED: live safe-graphics entries"; exit 1; }
+for menu in "$PROFILE/grub/grub.cfg" "$PROFILE/grub/loopback.cfg"; do
+    [[ -f $menu ]] || continue
+    grub-script-check "$menu" || { log "FAILED: invalid Live GRUB menu: $menu"; exit 1; }
+done
 
 log "List of FurrOS files the installer copies to the new system"
 (
@@ -515,23 +502,23 @@ log "List of FurrOS files the installer copies to the new system"
   done
   for p in usr/share/licenses/furros-control-center/Thanatos-Familiar-MIT.txt usr/lib/furros/academy/* usr/lib/furros/drivers usr/local/bin/furros-drivers usr/local/bin/furros-update usr/local/bin/furros-report usr/local/bin/furros-session-report usr/local/bin/furros-report-gui usr/share/applications/furros-report.desktop usr/local/bin/furros-brand usr/local/bin/furros-clipboard usr/local/bin/furros-firstrun usr/local/bin/furros-wallpaper usr/local/bin/furros-set-wallpaper usr/local/bin/furros-wallpapers-app usr/local/bin/furros-customization usr/local/bin/furros-de usr/local/bin/furros-pacman-hint usr/lib/furros/wallpapers usr/local/bin/furros-academy usr/local/bin/furros-welcome usr/local/bin/furros-labwc-fix \
            usr/local/bin/furros-control-center usr/share/applications/furros-control-center.desktop usr/share/applications/furros-section-*.desktop \
-           usr/lib/furros/furros_language.py usr/lib/furros/xfce-wallpaper.sh usr/lib/furros/update-center/center.py usr/lib/furros/update-center/release_channel.py usr/lib/furros/update-center/update_safety.sh usr/lib/furros/update-center/update_journal.py usr/lib/furros/update-center/update_keys.py usr/lib/furros/update-center/xorg_guard.py usr/lib/furros/update-center/03-furros-xorg.hook usr/lib/furros/update-center/update_sources.py usr/lib/furros/update-center/furros-update-v1 usr/share/applications/furros-update-center.desktop \
+           usr/lib/furros/xfce-wallpaper.sh usr/lib/furros/x11-output.sh usr/lib/furros/update-center/center usr/lib/furros/update-center/furros-update-dialog usr/lib/furros/update-center/release_channel usr/lib/furros/update-center/update_safety.sh usr/lib/furros/update-center/update_journal usr/lib/furros/update-center/update_journal.py usr/lib/furros/update-center/update_keys usr/lib/furros/update-center/repair_mirrors usr/lib/furros/update-center/xorg_guard usr/lib/furros/update-center/03-furros-xorg.hook usr/lib/furros/update-center/update_sources usr/lib/furros/update-center/furros-update-v1 usr/share/applications/furros-update-center.desktop \
            usr/lib/furros/snapshot-before-upgrade etc/pacman.d/hooks/05-furros-snapshot.hook \
            usr/local/bin/furros-ssh-setup usr/lib/furros/ssh-setup usr/share/applications/furros-ssh-setup.desktop usr/share/polkit-1/actions/xyz.furros.ssh-setup.policy \
            usr/local/bin/furros-about usr/local/bin/furros-lapa usr/share/applications/furros-about.desktop etc/xdg/autostart/furros-lapa.desktop usr/share/furros-staya \
-           usr/share/furros/* usr/share/applications/furros-artists.desktop usr/share/backgrounds/furros usr/share/plymouth/themes/furros usr/share/grub/themes/furros \
+           usr/share/furros/* usr/lib/furros/furros-artists usr/share/applications/furros-artists.desktop usr/share/backgrounds/furros usr/share/plymouth/themes/furros usr/share/grub/themes/furros \
            usr/share/sddm/themes/furros usr/share/wayland-sessions/xfce-wayland-software.desktop usr/share/color-schemes/FurrOS.colors usr/share/konsole/FurrOS.profile \
            usr/share/konsole/FurrOS.colorscheme usr/share/fonts/furros usr/share/pixmaps/furros.png usr/share/pixmaps/furros-control-center.png \
            usr/share/applications/furros-academy.desktop usr/share/applications/furros-welcome.desktop usr/share/applications/furros-customization.desktop \
            usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/furros-defaults.js \
            etc/xdg/autostart/furros-firstrun.desktop etc/xdg/autostart/furros-polkit-agent.desktop etc/grub.d/11_furros_safe_graphics etc/grub.d/45_furros_power etc/xdg/fastfetch etc/xdg/konsolerc etc/xdg/ksplashrc etc/xdg/kcminputrc \
            usr/share/sounds/furros usr/lib/environment.d/50-furros-qt-fonts.conf etc/profile.d/furros-qt-fonts.sh etc/profile.d/furros-cursor.sh etc/profile.d/furros-terminal.sh etc/profile.d/furros-vm-graphics.sh etc/profile.d/furros-desktop.sh usr/local/bin/furros-desktop usr/lib/systemd/user-environment-generators/60-furros-vm-graphics usr/local/bin/furros-gpu-soft usr/local/bin/furros-picom usr/share/plasma/look-and-feel/org.furros.desktop etc/furros/bashrc \
-           usr/lib/furros/deepin_lock.py usr/share/libalpm/hooks/62-furros-deepin-lock.hook \
+           usr/lib/furros/furros-deepin-lock usr/share/libalpm/hooks/62-furros-deepin-lock.hook \
            etc/pacman.d/hooks/60-furros-branding.hook etc/pacman.d/hooks/61-furros-hyprland-lua.hook usr/local/bin/furros-hypr-lua usr/share/wallpapers/FurrOS* usr/share/plasma/avatars/furros-* usr/share/pixmaps/faces/furros-* \
            etc/dconf/db/gdm.d/01-furros etc/dconf/profile/gdm \
            "${core_defaults[@]}" \
            etc/systemd/user/furros-firstrun-dde.service etc/systemd/user/dde-session-core.target.wants \
-           etc/systemd/user/furros-dde-wm-guard.service etc/systemd/user/dde-session@x11.service.d usr/local/bin/furros-dde-wm-guard \
+           etc/systemd/user/furros-dde-wm-guard.service etc/systemd/user/dde-session@x11.service.d usr/local/bin/furros-dde-wm-guard usr/lib/furros/furros-dde-dialog \
            etc/systemd/user/furros-update-check.service etc/systemd/user/furros-update-check.timer etc/systemd/user/timers.target.wants \
            usr/share/libalpm/hooks/98-furros-lapa.hook etc/xdg/autostart/furros-wallpaper-cosmic.desktop etc/firefox/policies/policies.json; do
       case $p in
@@ -546,7 +533,7 @@ log "List of FurrOS files the installer copies to the new system"
 wc -l "$AIR/usr/share/furros/files.list"
 
 if [[ $STAGE_PACKAGES = 1 ]]; then
-    python3 "$SRC/tools/staged_packages.py" --validate "$AIR"
+    "$WORK/rust/release/staged_packages" --validate "$AIR"
     cp -a -- "$AIR" "$OUT/airootfs"
     log "Staged package inputs: $OUT/airootfs"
     exit 0
@@ -560,19 +547,14 @@ if [[ -n ${FURROS_REPO_PUBLIC_KEY:-} ]]; then
 elif [[ -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
     log 'Verifying and staging the signed FurrOS package repository'
     bash "$SRC/tools/repository.sh" stage "$FURROS_SIGNED_REPO_DIR" "$FURROS_REPO_SIGNER" \
-        "$AIR/usr/share/furros/revoked-signers" "$AIR/usr/share/furros/repo"
+        "$AIR/usr/share/furros/revoked-signers" "$AIR/usr/share/furros/repo" \
+        --index-tool "$WORK/rust/release/verify_repository_index"
     if [[ -n ${FURROS_PREVIOUS_REPO_DIR:-} ]]; then
-        python3 "$SRC/tools/staged_packages.py" --verify-revisions \
+        "$WORK/rust/release/staged_packages" --verify-revisions \
             "$FURROS_PREVIOUS_REPO_DIR" "$AIR/usr/share/furros/repo"
     fi
-    if [[ $REPOSITORY_VERSION == 1.0-beta.4.7 ]]; then
-        python3 -B - "$SRC/tools" "$AIR/usr/share/furros/repo" "$ISO_EDITION" <<'PY'
-from pathlib import Path
-import sys
-sys.path.insert(0, sys.argv[1])
-from arch_release import check_names
-check_names(sys.argv[3], [p.name for p in Path(sys.argv[2]).iterdir()])
-PY
+    if [[ $REPOSITORY_VERSION == 1.0-beta.4.7 || $REPOSITORY_VERSION == 1.0-beta.4.7-rc2 ]]; then
+        "$WORK/rust/release/arch_release" --check-names "$ISO_EDITION" "$AIR/usr/share/furros/repo"
     fi
     # The Live session reads the checkout, but installed systems get the signed package.
     academy_package=("$AIR"/usr/share/furros/repo/furros-academy-[0-9]*.pkg.tar.zst)
@@ -635,7 +617,7 @@ fi
 embedded_repo="$AIR/usr/share/furros/repo"
 log 'Checking embedded packages with the Live installer'
 "$installer/furros-installer-backend" --verify-repository "$embedded_repo"
-python3 "$SRC/tools/verify_release_payload.py" --root "$AIR" --version "$BUILD_VERSION" \
+"$WORK/rust/release/verify_release_payload" --checkout "$SRC" --root "$AIR" --version "$BUILD_VERSION" \
     --repository-version "$REPOSITORY_VERSION" --repository signed
 if [[ $local_repo == 0 || $ISO_EDITION == lite || -n ${FURROS_NVIDIA_580_DIR:-} ]]; then
     (
@@ -673,6 +655,11 @@ if [[ $ISO_EDITION == offline ]]; then
         fi
     done
     unshare --net "$installer/furros-installer-backend" --verify-offline-packages "$offline_repo" "$embedded_repo"
+    if [[ ${repo_signer^^} == 5F0751FABFB70AB57362FFB4B72F620D0762C85A ]]; then
+        log 'Checking the signed Offline NVIDIA 580xx module with its actual Xorg'
+        bash "$SRC/tools/check-xorg-pair.sh" "$offline_repo" "$embedded_repo" \
+            "$WORK/rust/release/verify_xorg_pair" | tee "$OUT/xorg-pair.txt"
+    fi
 fi
 
 if [[ -n ${FURROS_ARCH_SNAPSHOT:-} ]]; then
@@ -703,7 +690,7 @@ log 'Building the ISO'
 # gzip stream consumed by the BIOS hardware detection menu.
 # ISO directory records also need the release epoch instead of staging times.
 sed -e "/-name 'modules[.]alias' -print -exec gzip /s/ -print -exec gzip / -exec gzip /" \
-    -e '/^[[:space:]]*xorriso .* -as mkisofs /s| -as mkisofs | -as mkisofs --set_all_file_dates "=${SOURCE_DATE_EPOCH}" |' \
+    -e "/^[[:space:]]*xorriso .* -as mkisofs /s| -as mkisofs | -as mkisofs --set_all_file_dates \"=\${SOURCE_DATE_EPOCH}\" |" \
     "$(command -v mkarchiso)" > "$WORK/mkarchiso"
 # Release mkarchiso's scratch tree before extracting the finished image.
 # The separate staged profile stays available for the byte-for-byte comparison.
@@ -728,9 +715,13 @@ bash "$WORK/mkarchiso" -v -r -w "$WORK/work" -o "$OUT" "$PROFILE"
 ) > "$OUT/wallpapers.sha256"
 cd "$OUT"
 for iso in *.iso; do
+    if [[ $BUILD_VERSION == 1.0-beta.4.7-rc2 ]]; then
+        log "Checking BIOS and UEFI Live kernels, initramfs and media UUID"
+        TMPDIR="$WORK" "$WORK/rust/release/verify_live_boot" "$iso" "$BUILD_VERSION"
+    fi
     log "Checking packaged Live executable modes and signed payload"
-    # Extract the multi-GiB squashfs on the build volume, even with a small tmpfs at /tmp.
-    TMPDIR="$WORK" python3 "$SRC/tools/verify_release_payload.py" --iso "$iso" --version "$BUILD_VERSION" \
+    # Leave room for selected files and the fragmented-image fallback on the build volume.
+    TMPDIR="$WORK" "$WORK/rust/release/verify_release_payload" --checkout "$SRC" --iso "$iso" --version "$BUILD_VERSION" \
         --repository-version "$REPOSITORY_VERSION" --repository signed --against-checkout --against-staging "$AIR" \
         > "$WORK/payload.json"
     mv -- "$WORK/payload.json" "$iso.payload.json"
@@ -738,7 +729,6 @@ for iso in *.iso; do
     if [[ -n ${FURROS_ISO_SIGNER:-} ]]; then
         : "${FURROS_ISO_SIGNING_HOME:?Set the ISO signing GnuPG home}"
         grep -Fxiq -- "$FURROS_ISO_SIGNER" "$SRC/profile/airootfs/usr/share/furros/revoked-signers" && exit 1
-        repo_signer=${FURROS_REPO_SIGNER:-}
         [[ $FURROS_ISO_SIGNER =~ ^[A-Fa-f0-9]{40}$ && ${FURROS_ISO_SIGNER^^} != "${repo_signer^^}" ]] || exit 1
         gpg --homedir "$FURROS_ISO_SIGNING_HOME" --batch --detach-sign --local-user "$FURROS_ISO_SIGNER" -- "$iso"
     fi

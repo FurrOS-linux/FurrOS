@@ -36,7 +36,7 @@ if [ "$BIOS_DISK" = auto ]; then
     if [ -z "$ESP" ]; then
         for d in /boot/efi /efi /boot; do
             # an automounted partition is listed twice (autofs + vfat), so look for vfat among the lines
-            [ -f "$d/limine/limine-bios.sys" ] && findmnt -no FSTYPE "$d" 2>/dev/null | grep -qx vfat && { ESP=$d; break; }
+            [ -f "$d/limine/limine-bios.sys" ] && findmnt -no FSTYPE "$d" 2>/dev/null | grep -x vfat >/dev/null && { ESP=$d; break; }
         done
     fi
     [ -n "$ESP" ] || { log "Limine is not installed here: nothing to do"; exit 0; }
@@ -74,6 +74,13 @@ if [ -n "$BIOS_DISK" ]; then
     exit 0
 fi
 
+# FurrBoot is built for x86_64-unknown-uefi. A mixed-mode CPU can still be running IA32 EFI.
+if [[ -d /sys/firmware/efi ]]; then
+    if ! read -r width < /sys/firmware/efi/fw_platform_size || [[ $width != 64 ]]; then
+        echo "furrboot-install: this build requires 64-bit UEFI. Keep the existing boot loader." >&2
+        exit 1
+    fi
+fi
 EFI_SRC=${FURRBOOT_EFI:-/usr/lib/furrboot/furrboot.efi}
 [ -f "$EFI_SRC" ] || { echo "furrboot-install: $EFI_SRC is missing" >&2; exit 1; }
 [ -n "$ESP" ] || ESP=$(bootctl --print-esp-path 2>/dev/null || true)

@@ -6,7 +6,11 @@ pub const H: i32 = 110;
 
 pub(super) fn position(size: i32, width: i32, height: i32, x: i32, top: i32) -> (i32, i32) {
     let left = (x + (size - W) / 2).clamp(0, (width - W).max(0));
-    let y = if top >= H + 4 { top - H - 4 } else { top + size + 4 };
+    let y = if top >= H + 4 {
+        top - H - 4
+    } else {
+        top + size + 4
+    };
     (left, y.clamp(0, (height - H).max(0)))
 }
 
@@ -14,7 +18,10 @@ pub(super) fn position(size: i32, width: i32, height: i32, x: i32, top: i32) -> 
 fn bubble_tracks_the_sprite_and_flips_at_the_top_edge() {
     assert_eq!(position(96, 800, 600, 0, 0), (0, 100));
     assert_eq!(position(96, 800, 600, 704, 504), (800 - W, 504 - H - 4));
-    assert_eq!(position(96, 800, 600, 352, 240), ((800 - W) / 2, 240 - H - 4));
+    assert_eq!(
+        position(96, 800, 600, 352, 240),
+        ((800 - W) / 2, 240 - H - 4)
+    );
     assert_eq!(position(96, 200, 80, 0, 0), (0, 0));
 }
 #[derive(Default)]
@@ -148,7 +155,6 @@ impl Talk {
             self.left = self.duration;
             self.schedule();
         }
-
     }
 }
 pub fn bubble(text: &str) -> Vec<u8> {

@@ -93,21 +93,22 @@ EOF
     };
     let mut efi = Vec::new();
     if p["uefi"] == true {
+        let target = match p.get("efi_bits") {
+            None => "--target=x86_64-efi",
+            Some(v) if *v == 64 => "--target=x86_64-efi",
+            Some(v) if *v == 32 => "--target=i386-efi",
+            _ => return Err("unsupported EFI firmware width"),
+        };
         let path = format!("--efi-directory={dir}");
         efi.push(json!([
             "grub-install",
-            "--target=x86_64-efi",
+            target,
             path,
             "--bootloader-id=FurrOS"
         ]));
         // Missing information about another OS's fallback must never authorize replacement.
         if !protected && (!shared || p["fallback_exists"] == false) {
-            efi.push(json!([
-                "grub-install",
-                "--target=x86_64-efi",
-                path,
-                "--removable"
-            ]));
+            efi.push(json!(["grub-install", target, path, "--removable"]));
         }
     } else if shared {
         return Err("shared EFI requires UEFI");

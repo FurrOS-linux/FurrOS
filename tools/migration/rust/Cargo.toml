@@ -1,0 +1,15 @@
+[package]
+name = "furros-migration"
+version = "1.0.0-beta.4.7"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+
+default-run = "furros-migration"
+
+[dependencies]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+furros-update-tools = { path = "../../../src/update-center/rust", default-features = false }
+libc = "0.2"
+tempfile = "3"

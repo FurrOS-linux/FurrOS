@@ -12,7 +12,7 @@ done
 [ -n "$id" ] || exit 0
 echo "$id" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || fail "invalid partition"
 dev=/dev/disk/by-partuuid/$id
-for n in $(seq 1 30); do [ ! -b "$dev" ] || break; sleep 1; done
+for _ in $(seq 1 30); do [ ! -b "$dev" ] || break; sleep 1; done
 [ -b "$dev" ] || fail "Windows volume missing"
 mkdir -p /furros-win /run/furros-ram
 mount -t ntfs3 -o ro,nosuid,nodev,noexec "$dev" /furros-win ||

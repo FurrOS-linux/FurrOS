@@ -1,0 +1,7 @@
+
+FurrOS Live
+Safe graphics could not find a video device.
+
+If installation has not started, press Ctrl+Alt+Del to restart.
+Choose "software graphics (KMS)" in the boot menu.
+For text mode choose "recovery console".

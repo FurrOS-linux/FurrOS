@@ -30,8 +30,11 @@ fn decode(bytes: &[u8]) -> Option<String> {
         return None;
     }
     let words: Vec<_> = bytes[4..]
-        .chunks_exact(2)
-        .map(|p| u16::from_le_bytes([p[0], p[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .copied()
+        .map(u16::from_le_bytes)
         .collect();
     Some(
         String::from_utf16(&words)
@@ -78,12 +81,31 @@ pub(super) fn action(id: &str) -> Option<Vec<&'static str>> {
     }
 }
 
+fn compatible_efi(width: Option<&str>) -> bool {
+    width.is_some_and(|s| s.trim() == "64")
+}
+
+pub(super) fn supports_furrboot() -> bool {
+    compatible_efi(
+        fs::read_to_string("/sys/firmware/efi/fw_platform_size")
+            .ok()
+            .as_deref(),
+    )
+}
+
 pub(super) fn check(id: &str) -> io::Result<()> {
     let unavailable = || {
         io::Error::other(super::tr(
             "Действие недоступно для текущей системы или меню загрузки",
         ))
     };
+    if (action(id).is_some()
+        || id == "sprite"
+        || (matches!(id, "boot" | "boot-check") && Path::new("/sys/firmware/efi").is_dir()))
+        && !supports_furrboot()
+    {
+        return Err(unavailable());
+    }
     if id.starts_with("default-") || id.starts_with("timeout-") {
         let entries = loader_var("LoaderEntries");
         if !loader_var("LoaderInfo").starts_with("FurrBoot ") || entries.is_empty() {
@@ -142,7 +164,7 @@ fn timeout_from_config(text: &str) -> u32 {
         .filter_map(|line| line.trim().split_once(char::is_whitespace))
         .filter(|(key, _)| *key == "timeout")
         .map(|(_, v)| v.trim().parse().unwrap_or(10))
-        .last()
+        .next_back()
         .unwrap_or(10)
 }
 impl Settings {
@@ -163,7 +185,7 @@ impl Settings {
     }
 
     pub fn load() -> Self {
-        if !Path::new(EFI).is_dir() {
+        if !Path::new(EFI).is_dir() || !supports_furrboot() {
             return Self::default();
         }
         let mut data = Self {
@@ -207,6 +229,14 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_x64_efi_accepts_the_furrboot_image() {
+        assert!(compatible_efi(Some("64\n")));
+        for width in [Some("32\n"), Some("64 32"), Some(""), None] {
+            assert!(!compatible_efi(width));
+        }
+    }
+
     #[test]
     fn timer_reads_real_configuration() {
         assert_eq!(timeout_from_config("# timeout 4\ntimeout 18"), 18);

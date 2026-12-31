@@ -56,6 +56,13 @@ class TestRepair(unittest.TestCase):
                     r.repair(lambda: True)
         self.execute.assert_not_called()
 
+    def test_signed_desktop_release_loaders(self):
+        # Extracted from the reviewed 4.6 and 4.7 Arch packages.
+        for digest in ("b19531af9c88f8f3a8a2f18c8aef6de4100a4dbff3b8d3f94c55f13e45910af6",
+                       "0b8dd845fcd8f8c8a92ab61c10d854038d87d8d0428351e4cad90666c4181c16"):
+            self.assertIn(digest, r.KNOWN)
+        self.assertNotIn("0" * 64, r.KNOWN)
+
     def test_unknown_binary(self):
         self.trusted.return_value = False
         with patch.object(r, "snapshot", return_value=state()), self.assertRaises(ValueError):

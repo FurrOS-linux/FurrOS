@@ -246,12 +246,21 @@ pub fn apply(p: &Value, devices: &Value, dkms: bool, report: &mut impl Write) ->
                 "usr/share/applications/furros-control-center.desktop",
                 0o644,
             ),
-            ("usr/lib/furros/update-center/center.py", 0o755),
+            ("usr/lib/furros/update-center/center", 0o755),
+            ("usr/lib/furros/update-center/furros-update-dialog", 0o755),
             ("usr/share/applications/furros-update-center.desktop", 0o644),
             ("etc/pacman.d/hooks/05-furros-snapshot.hook", 0o644),
             ("usr/lib/furros/snapshot-before-upgrade", 0o755),
         ] {
             if root.join(path).is_file() {
+                continue;
+            }
+            if path.starts_with("usr/lib/furros/update-center/")
+                && root
+                    .join("usr/lib/furros/update-center/center.py")
+                    .is_file()
+                && !root.join("usr/lib/furros/update-center/center").is_file()
+            {
                 continue;
             }
             let contents =

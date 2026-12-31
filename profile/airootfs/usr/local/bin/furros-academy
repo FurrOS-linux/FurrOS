@@ -4,4 +4,4 @@ if [ -d /run/archiso ] || [ -f /usr/share/furros/ubuntu-live ]; then
     if [ -n "${DISPLAY:-}" ]; then export QT_QPA_PLATFORM=xcb; fi
     export QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu --disable-gpu-compositing"
 fi
-exec python3 /usr/lib/furros/academy/furros_academy.py "$@"
+exec /usr/lib/furros/academy/furros-academy "$@"

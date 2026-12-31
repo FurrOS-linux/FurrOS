@@ -1,6 +1,6 @@
 {
   "pkgver": "1.0.r202612260000",
-  "pkgrel": 9,
+  "pkgrel": 10,
   "description": "FurrOS system identity, session integration and first login",
   "dependencies": [
     "bash",
@@ -22,9 +22,9 @@
     "etc/systemd/user/furros-firstrun-dde.service",
     "etc/xdg/autostart/furros-firstrun.desktop",
     "etc/xdg/autostart/furros-polkit-agent.desktop",
-    "usr/lib/furros/academy/furros_achievements.py",
-    "usr/lib/furros/deepin_lock.py",
-    "usr/lib/furros/furros_language.py",
+    "usr/lib/furros/academy/furros-achievements",
+    "usr/lib/furros/furros-deepin-lock",
+    "usr/lib/furros/x11-output.sh",
     "usr/lib/furros/xfce-wallpaper.sh",
     "usr/lib/systemd/journald.conf.d/20-furros.conf",
     "usr/lib/systemd/system/-.slice.d/20-furros-oomd.conf",

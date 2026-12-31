@@ -419,8 +419,8 @@ window.CONTENT.de.levels = {
       lessons: [
         { title: "Die Bootkette", blocks: [
           { ol: [
-            "<b>UEFI</b> (die Firmware des Mainboards) findet die EFI-Partition und startet von dort den Bootloader.",
-            "<b>FurrBoot</b> zeigt das FurrOS-Menü und lädt den <b>Kernel</b> (vmlinuz) und das <b>initramfs</b> in den Speicher. Auf alten PCs ohne UEFI kommt stattdessen Limine zum Einsatz, und das Ersatz-GRUB steht immer im Bootmenü des Mainboards (F11/F12/F8).",
+            "<b>UEFI</b> liest den Bootloader von der EFI-Systempartition. Ältere Rechner mit <b>BIOS</b> starten auf einem anderen Weg.",
+            "Der Bootloader startet den Kernel mit der initramfs. UEFI x64 kann FurrBoot oder GRUB nutzen. UEFI IA32 benötigt einen 32-Bit-GRUB. Bei BIOS kommt Limine oder GRUB zum Einsatz. Die Menüeinträge hängen von der Installation ab.",
             "Das <b>initramfs</b> ist ein winziges temporäres System: Es enthält die Treiber, um die echte Root-Partition zu finden und einzuhängen (Btrfs, Verschlüsselung, NVMe).",
             "Der Kernel startet <b>systemd</b> (PID 1), und systemd startet jeden Dienst und den Anmeldebildschirm.",
           ] },
@@ -428,19 +428,19 @@ window.CONTENT.de.levels = {
           { cmd: "systemd-analyze blame | head", note: "Welche Dienste am längsten zum Starten brauchen." },
         ] },
         { title: "Kernel-Parameter und das initramfs", blocks: [
-          { p: "Die Kernel-Parameter stehen in <code>/etc/kernel/cmdline</code>. Aktualisiere nach dem Bearbeiten das Bootmenü:" },
-          { cmd: "sudo furrboot-update" },
-          { p: "Das Ersatz-GRUB hat eigene Einstellungen: <code>/etc/default/grub</code>, danach <code>sudo grub-mkconfig -o /boot/grub/grub.cfg</code>." },
+          { p: "FurrBoot liest Kerneloptionen aus <code>/etc/kernel/cmdline</code>. Sichere die Datei. Aktualisiere nach Änderungen das Menü im installierten System mit eingehängter Bootpartition." },
+          { cmd: "sudo furrboot-update", noRun: true },
+          { p: "Prüfe bei GRUB <code>/etc/default/grub</code> und den Speicherort von <code>/boot/grub/grub.cfg</code>. Bei diesem Aufbau führst du nach Änderungen <code>sudo grub-mkconfig -o /boot/grub/grub.cfg</code> aus." },
           { cmd: "cat /proc/cmdline", note: "Mit welchen Parametern der Kernel gerade gestartet wurde." },
           { p: "Was ins initramfs kommt, steht in <code>/etc/mkinitcpio.conf</code> (die Zeilen MODULES und HOOKS). Baue es nach dem Bearbeiten neu:" },
-          { cmd: "sudo mkinitcpio -P" },
-          { say: "Drücke einmal <kbd>E</kbd> im FurrBoot-Menü — du siehst die Startzeile und kannst einen Parameter nur für diesen Start hinzufügen. Das rettet den Tag, wenn das System mit neuen Einstellungen nicht startet. Und wenn ein neuer Kernel dreimal hintereinander nicht startet, startet FurrBoot von selbst den Ersatzkernel. Die Zitrone ist zufrieden 🍋" },
+          { cmd: "sudo mkinitcpio -P", noRun: true },
+          { say: "In FurrBoot ändert <kbd>E</kbd> die Optionen für einen Start. Falls der neue Kernel ausfällt, suche im Menü nach einem funktionierenden Kernel. Teste ihn, bevor du alte Dateien entfernst." },
         ] },
       ],
       quiz: [
         { q: "Was ist das initramfs?", a: ["Ein winziges temporäres System, das die echte Wurzel einhängt", "Eine Auslagerungsdatei", "Das Bootmenü"], ok: 0 },
         { q: "Was startet als erster Prozess (PID 1)?", a: ["systemd", "GRUB", "bash"], ok: 0 },
-        { q: "Was tust du nach dem Bearbeiten von /etc/kernel/cmdline?", a: ["sudo furrboot-update", "Nichts", "sudo pacman -Syu"], ok: 0 },
+        { q: "Wie aktualisierst du nach Änderungen an /etc/kernel/cmdline das FurrBoot-Menü?", a: ["sudo furrboot-update", "Nichts", "sudo pacman -Syu"], ok: 0 },
       ],
     },
     {
@@ -475,7 +475,7 @@ window.CONTENT.de.levels = {
       intro: "Subvolumes, Snapshots, Komprimierung, Scrub und wie viel Platz wirklich belegt ist.",
       lessons: [
         { title: "Subvolumes und Snapshots", blocks: [
-          { p: "FurrOS auf Btrfs legt <b>Subvolumes</b> an: <code>@</code> (das System), <code>@home</code>, <code>@log</code>, <code>@pkg</code>. Ein Snapshot wird pro Subvolume angelegt, sodass ein Rollback des Systems deine Dateien in home nicht berührt." },
+          { p: "Bei der üblichen Btrfs-Aufteilung von FurrOS liegt das System in <code>@</code> und die persönlichen Verzeichnisse in <code>@home</code>. Ein Snapshot von <code>@</code> enthält keine Dateien anderer Subvolumes. Prüfe <code>findmnt -T /home</code>. Bei anderer Aufteilung können persönliche Dateien im Snapshot enthalten sein. Sichere sie vor einer Wiederherstellung separat." },
           { cmd: "sudo btrfs subvolume list /" },
           { cmd: "sudo snapper -c root list", note: "System-Snapshots. Sie sind Copy-on-Write: Sie brauchen fast keinen Platz, bis sich Dateien ändern." },
           { cmd: "sudo snapper -c root create -d \"vor dem Experiment\"", note: "Ein manueller Snapshot vor riskanten Änderungen." },
@@ -491,7 +491,7 @@ window.CONTENT.de.levels = {
         ] },
       ],
       quiz: [
-        { q: "Warum berührt ein System-Rollback deine Dateien in home nicht?", a: ["home ist ein eigenes Subvolume, @home", "Snapper kann nicht zurücksetzen", "Dateien in home sind schreibgeschützt"], ok: 0 },
+        { q: "Warum fehlt /home bei der üblichen Btrfs-Aufteilung von FurrOS im Snapshot von @?", a: ["home ist ein eigenes Subvolume, @home", "Snapper kann nicht zurücksetzen", "Dateien in home sind schreibgeschützt"], ok: 0 },
         { q: "Was prüft Btrfs-Daten gegen ihre Prüfsummen?", a: ["btrfs scrub", "fsck.vfat", "rm -rf"], ok: 0 },
         { q: "Ersetzen Snapshots Backups?", a: ["Nein, Snapshots liegen auf demselben Datenträger", "Ja, vollständig", "Nur auf SSDs"], ok: 0 },
       ],
@@ -727,27 +727,27 @@ window.CONTENT.de.levels = {
     },
     {
       id: "d-rescue", mood: "grr", badge: "🍋 Wiederbeleber", title: "Knallharte Reparaturen",
-      intro: "Den Bootloader reparieren, die pacman-Sperre, ein unterbrochenes Update und rescue.target.",
+      intro: "Ermittle, wo der Start abbrach, prüfe das letzte Update und finde die verwendeten Partitionen.",
       lessons: [
         { title: "Typische Abstürze", blocks: [
           { table: { head: ["Problem", "Lösung"], rows: [
-            ["„unable to lock database“", "Läuft pacman nicht? Dann <code>sudo rm /var/lib/pacman/db.lck</code>"],
-            ["Ein Update wurde unterbrochen (Strom, Akku)", "Von der Konsole oder einem chroot: <code>sudo pacman -Syu</code>, danach <code>sudo mkinitcpio -P</code>"],
+            ["„unable to lock database“", "Prüfe, ob ein Installer oder Paketmanager läuft, und warte auf den Abschluss. Bleibt der Fehler bestehen, sichere das Protokoll und ermittle den Besitzer der Sperre."],
+            ["Ein Update wurde unterbrochen (Strom, Akku)", "Prüfe im installierten System <code>furros-update --history</code> und <code>/var/log/pacman.log</code>. Ermittle den unterbrochenen Schritt und prüfe vor dem nächsten Update die Bootpartitionen."],
             ["„invalid or corrupted package (PGP signature)“", "Den Schlüsselbund aktualisieren (siehe das vorige Kapitel)"],
-            ["Das FurrBoot-Menü ist nach Windows verschwunden", "Wähle «FurrOS» im Bootmenü des Mainboards (F11/F12/F8): Das ist das Ersatz-GRUB. Danach im System: <code>sudo furrboot-install</code>"],
-            ["Die Grafik startet nicht", "Strg+Alt+F3, das Protokoll: <code>journalctl -b -1 -p 3</code> (Fehler des vorigen Starts)"],
+            ["Das FurrBoot-Menü ist nach Windows verschwunden", "Prüfe Bootreihenfolge und Einträge im Firmwaremenü. Behalte den Windows-Eintrag. Fehlt FurrOS, starte das Live-System und prüfe vor der Reparatur die Partitionen."],
+            ["Die Grafik startet nicht", "Strg+Alt+F3. <code>journalctl -b -p 3</code> zeigt Fehler des aktuellen Starts und <code>journalctl -b -1 -p 3</code> die des vorigen, sofern das Protokoll noch vorliegt."],
           ] } },
-          { p: "Wenn du nicht einmal eine Konsole erreichst, drücke in FurrBoot <kbd>E</kbd> und hänge ans Ende der Parameter an: <code>systemd.unit=rescue.target</code>. Das System startet in einem minimalen Modus mit einer root-Konsole." },
+          { p: "Falls das Menü Änderungen für einen Start erlaubt, fordert <code>systemd.unit=rescue.target</code> den Rettungsmodus an. Das Root-Passwort kann erforderlich sein. Ist dieser Weg nicht verfügbar, nutze das Live-System und sichere vor der Reparatur das Protokoll." },
         ] },
-        { title: "Ein vollständiges chroot", blocks: [
-          { p: "Von einem FurrOS-USB-Stick. Für FurrOS auf Btrfs:" },
-          { cmd: "lsblk -f\nsudo mount -o subvol=@ /dev/nvme0n1p2 /mnt\nsudo mount /dev/nvme0n1p1 /mnt/boot/efi\nsudo arch-chroot /mnt", noRun: true, note: "Die Partitionsnamen entnimmst du lsblk. Die EFI-Partition kommt bei einer Btrfs-Installation nach /boot/efi, bei ext4 und verschlüsselten nach /boot. Öffne einen verschlüsselten Datenträger zuerst: cryptsetup open." },
-          { p: "Darin ist es, als wärst du in deinem eigenen System: aktualisieren, den Kernel neu installieren (<code>pacman -S linux</code>), das Bootmenü reparieren (<code>furrboot-install</code>), die fstab bearbeiten. Zum Verlassen: <code>exit</code>, dann <code>sudo umount -R /mnt</code>." },
-          { say: "Wenn du es bis hierher geschafft hast, schreckt dich ein kaputtes System nicht mehr. Du weißt, wie es funktioniert, also weißt du, wie man es zurückbringt. Das macht einen Meister aus 🍋" },
+        { title: "Vor dem Wechsel in eine chroot-Umgebung", blocks: [
+          { p: "Starte das Live-System. Prüfe Modell und Größe des Laufwerks. Die Reihenfolge der Geräte kann sich ändern. Ermittle zuerst Dateisystemtypen und UUIDs." },
+          { cmd: "lsblk -f", noRun: true, note: "Vergleiche die UUIDs mit der <code>/etc/fstab</code> des installierten Systems. Prüfe bei Btrfs das Root-Subvolume, üblicherweise <code>@</code>. ext4 hat keine Subvolumes. Der LUKS-Container und das darin liegende Dateisystem haben verschiedene UUIDs." },
+          { p: "Ermittle zuerst die Wurzel, dann gegebenenfalls das separate <code>/boot</code> und danach das darunter liegende <code>/boot/efi</code>. Manchmal ist die ESP direkt unter <code>/boot</code> eingehängt. Windows kann dieselbe Partition nutzen. Bewahre ihren Inhalt." },
+          { warn: "Eine chroot-Umgebung braucht die richtigen Einhängepunkte. Prüfe sie vor dem Schreiben. Ist die Aufteilung unklar, halte an, sichere deine Daten und bitte um Hilfe. Formatieren oder ein neuerstelltes initramfs-Abbild könnten den Start verhindern." },
         ] },
       ],
       quiz: [
-        { q: "pacman sagt „unable to lock database“, läuft aber nicht. Was nun?", a: ["/var/lib/pacman/db.lck löschen", "Das System neu installieren", "pacman entfernen"], ok: 0 },
+        { q: "Was prüfst du zuerst bei gesperrter pacman-Datenbank?", a: ["Ob gerade eine Installation oder ein Update läuft", "Das System neu installieren", "pacman entfernen"], ok: 0 },
         { q: "Wie startest du aus dem Bootmenü in einen minimalen Modus?", a: ["systemd.unit=rescue.target anhängen", "F12 drücken", "quiet anhängen"], ok: 0 },
         { q: "Wie siehst du Fehler des vorigen Starts?", a: ["journalctl -b -1 -p 3", "dmesg --future", "pacman -Qe"], ok: 0 },
       ],

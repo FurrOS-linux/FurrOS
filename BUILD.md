@@ -5,14 +5,16 @@
 Запускайте сборку на Arch Linux x86‑64 из проверенной копии исходников в отдельной сборочной среде. Каталог для ISO должен быть пустым. Для локальной сборки не загружайте настройки выпуска из `.env`.
 
 ```bash
-sudo pacman -Syu --needed archiso base-devel gnupg python gettext git rust python-fonttools libisoburn squashfs-tools \
+sudo pacman -Syu --needed archiso mkinitcpio base-devel gnupg python gettext git rust python-fonttools libisoburn squashfs-tools \
   curl bc binutils cpio glibc libelf libgcc openssl pahole perl rust-bindgen rust-src tar xxhash xz zlib zstd \
   libx11 libxext libglvnd libxcursor libxxf86vm libxft libxinerama libxi \
-  libxmu libxrandr libxtst libxrender libxpresent libxss libxt
+  libxmu libxrandr libxtst libxrender libxpresent libxss libxt qt6-base qt6-declarative qt6-webengine qt6-webchannel
 export FURROS_CACHYOS_DIR="$PWD/../cachy-pair"
 bash tools/build_cachyos.sh "$FURROS_CACHYOS_DIR"
 sudo --preserve-env=FURROS_CACHYOS_DIR bash tools/build.sh "$PWD" "$PWD/../out"
 ```
+
+Для Offline с подписью пакетного репозитория FurrOS установите в сборочной среде `xorg-server` и `bubblewrap`. До упаковки образа сборщик проверит вместе сервер из кэша Offline и модуль NVIDIA 580xx из подписанного репозитория. Результат останется в `xorg-pair.txt` рядом с ISO. Порядок ручной проверки есть в [заметках RC2](docs/4.7-rc2.md#xorg-и-nvidia-580xx).
 
 Установите библиотеки X11 и на сервере без графического окружения. При сборке Control Center библиотека `x11-dl` записывает пути из `pkg-config` в исполняемый файл. Для совпадения с подписанным пакетом все пути должны указывать на `/usr/lib`. Сборка проверяет их до запуска Cargo.
 
@@ -100,17 +102,37 @@ Workflow `Build FurrOS ISO` использует образ Arch по digest и 
 
 ### Проверка содержимого ISO
 
+В 4.7 RC2 перед выдачей контрольной суммы сборщик проверяет меню BIOS и UEFI, идентификатор ISO, ядра Linux и LTS, соответствие модулей в initramfs и копий на разделе EFI. Внутри Live сверяются файлы ядер, имена пакетов и наличие индексов модулей для каждой версии. Для отдельного запуска нужны Rust, xorriso, mtools, squashfs-tools и lsinitcpio из пакета mkinitcpio. Укажите свой файл вместо `out/furros.iso`.
+
+```bash
+cargo run --locked --manifest-path tools/rust-tools/Cargo.toml --bin verify_live_boot -- \
+  out/furros.iso "$(cat VERSION)"
+```
+
 Для проверки потребуются `xorriso`, `squashfs-tools`, `libarchive` с `bsdtar` и `gettext`. Команда сверяет SHA-512 SquashFS и читает файлы внутри образа. Она сравнивает обновлятор, переводы, файлы оформления и службы с checkout. При наличии встроенного подписанного репозитория она проверяет ссылки на выбранные архивы в обоих индексах, сравнивает установленную версию и содержимое пакета оформления с Live. Для FurrBoot проверяются версия пакета, скрипты, хуки и EFI из проверенной сборки, если передан его путь. Рабочий каталог для распаковки задаётся через `TMPDIR`.
 
 ```bash
-python3 tools/verify_release_payload.py --iso out/furros.iso --version "$(cat VERSION)" \
+cargo run --locked --release --manifest-path tools/rust-tools/Cargo.toml --bin verify_release_payload -- \
+  --iso out/furros.iso --version "$(cat VERSION)" \
   --repository signed --against-checkout --require-furrboot \
   --furrboot-efi /path/to/tested/furrboot.efi
 ```
 
+В RC2 и при отдельной проверке утилита читает непрерывный SquashFS прямо с носителя. Если его части расположены не подряд, утилита сохраняет копию в рабочем каталоге. В обоих случаях она читает файлы целиком, в том числе за пределами выбранной для распаковки части. Содержимое Live не исполняется. Для проверки готового ISO рядом со сверенным деревом сборки добавьте `--against-staging /path/to/airootfs`. Это также сравнит установщик, список отозванных ключей и набор пакетов с подписями. Для проверки меток программ используйте исходники, из которых собран образ.
+
+Для сравнения с прежней реализацией на тестовых данных запустите в корне репозитория на Linux
+
+```bash
+cargo build --locked --release --manifest-path tools/rust-tools/Cargo.toml \
+  --bin verify_release_payload --bin extract_live_root
+FURROS_TEST_PAYLOAD="$PWD/tools/rust-tools/target/release/verify_release_payload" \
+FURROS_TEST_EXTRACTOR="$PWD/tools/rust-tools/target/release/extract_live_root" \
+  python3 -B -m unittest discover -s tools -p 'test_payload_parity.py'
+```
+
 Для локального ISO без FurrBoot оставьте `--repository signed --against-checkout` и уберите оба аргумента FurrBoot. При проверке готового образа по умолчанию требуется подписанный репозиторий. Режим `--repository source` служит для диагностики старых образов без пакетов. Для тестового ISO со старыми пакетами передайте `--repository-version 1.0-beta.4.3.2`. Проверка содержимого дополняет проверку подписей репозитория на стадии сборки и проверку отдельной подписи ISO перед выпуском.
 
-Опубликуйте полный подписанный репозиторий Offline в `/repo/1.0-beta.4.7/x86_64`. Пакеты, общие с Lite, должны совпадать побайтно. Список драйверов для автономной установки входит только в Offline. После публикации повторите команду для обоих ISO с `--check-published`. Проверка сопоставит встроенные индексы с описью своей редакции, затем сверит `furros.db` и его подпись на всех зеркалах со значениями полного репозитория.
+Стабильная 4.7 использует полный подписанный репозиторий Offline в `/repo/1.0-beta.4.7/x86_64`. Для [4.7 RC2](docs/4.7-rc2.md) выделен путь `/repo/1.0-beta.4.7-rc2/x86_64`. Храните пакеты и индексы RC2 отдельно от стабильного канала. Пакеты, общие с Lite, должны совпадать побайтно. Список драйверов для автономной установки входит только в Offline. После публикации повторите команду для обоих ISO с `--check-published`. Проверка сопоставит встроенные индексы с описью своей редакции, затем сверит `furros.db` и его подпись на всех зеркалах со значениями полного репозитория.
 
 После разделения и подписи ISO сложите части, файлы `.sha256` и `.sig` обеих редакций в отдельный каталог. Запустите `python3 tools/release_downloads.py out/release --keyring ./furros-iso-signing.gpg` с независимо проверенным ключом ISO. Скрипт проверит нумерацию частей, SHA-256 и подпись потока данных каждой редакции, затем выведет таблицу ссылок для описания выпуска. Используется версия из `VERSION`. Перед открытием выпуска сверьте имена и хеши загруженных файлов с локальными.
 
@@ -128,9 +150,17 @@ bash tools/verify-release-builds.sh out/lite out/lite-rebuild out/offline out/of
 
 Подписывайте и публикуйте проверенные ISO только после успешной сверки. Вместе с ними публикуйте точный коммит, digest образа Arch, дату снимка и манифесты сборки. Публикуйте контрольные суммы дополнительных входных файлов и указывайте, где их получить для независимой пересборки. Сравнение ISO выполняется до подписи, так как отдельная подпись содержит время её создания.
 
-Проверка разрешения зависимостей наборов установщика запускается на Arch командой `sudo bash tools/check-packages.sh`. Проверка UEFI, BIOS, установки рядом с Windows и полного сценария на медленной сети требует отдельной виртуальной машины. Патчи Deepin из Arch соответствуют тегу `6.0.8-12`, коммиту `04fe41ee406e6b193948c0e8eda6f39d45ec6ffa`. `PKGBUILD` проверяет SHA‑512 всех патчей.
+На Arch запустите `sudo bash tools/check-packages.sh` для загрузки свежих баз во временный каталог. Для повторной проверки без обновления баз используйте `bash tools/check-packages.sh --cached /путь/к/sync`. Каталог должен содержать `core.db`, `extra.db` и `multilib.db`. Нужны Cargo и зависимости сборки установщика.
+
+Тест проверяет 17 профилей на пяти языках, для каждого отдельно берёт базовый набор и расширенный набор приложений. После разрешения зависимостей он сверяет объявленные конфликты с именами, версиями и виртуальными зависимостями в одной транзакции. Проверка не устанавливает пакеты. Подписи, содержимое файлов, пересечения путей и доступность пакетов FurrOS проверяйте отдельно.
+
+Проверка UEFI, BIOS, установки рядом с Windows и полного сценария на медленной сети требует отдельной виртуальной машины. Патчи Deepin из Arch соответствуют тегу `6.0.8-12`, коммиту `04fe41ee406e6b193948c0e8eda6f39d45ec6ffa`. `PKGBUILD` проверяет SHA‑512 всех патчей.
 
 Проверка ABI Deepin принимает путь к собранному пакету. Запуск в сборочной среде Arch выглядит так: `sudo bash tools/check-kwin-abi.sh /path/to/furros-deepin-kwin.pkg.tar.zst`.
+
+## Проверка установки Arch Lite
+
+В интерактивном мастере при нехватке места в Live пользователь отдельно решает, разрешать ли загрузку на целевой раздел после изменения разметки. В режиме `--install` по умолчанию такая установка завершится до разметки. Для одноразовой ВМ с проверенным тестовым диском `tools/qemu_smoke.py` задаёт в плане `"allow_deferred_download": true`. Этот параметр не подтверждает диалог графического мастера и не нужен в режиме Offline. После начала записи прерывание соединения в автоматическом режиме может оставить незавершённую установку.
 
 ## Упаковка загрузчика ISO
 

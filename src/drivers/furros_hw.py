@@ -154,14 +154,15 @@ def plan(cards=None, multilib=False, laptop=None, vm=None):
                     if multilib:
                         res["repo_packages"].append("lib32-nvidia-580xx-utils")
                     res["repo_card"] = c["name"]
-                    res["notes"].append(("ok", "{0}: фирменный драйвер NVIDIA 580 из репозитория FurrOS", [c["name"]]))
+                    res["notes"].append(("warn", "{0}: NVIDIA 580 требует проверки совместимости с Xorg. "
+                                         "Запасной драйвер — Nouveau.", [c["name"]]))
                 elif not mixed_nvidia:
                     res["notes"].append(("warn", "{0}: свободный драйвер nouveau для старой NVIDIA.", [c["name"]]))
         elif c["vendor"] == AMD:
             pk.append("vulkan-radeon")
             if multilib:
                 pk.append("lib32-vulkan-radeon")
-            res["notes"].append(("ok", "{0}: драйвер AMD (amdgpu)", [c["name"]]))
+            res["notes"].append(("ok", "{0}: драйвер AMD зависит от поколения карты.", [c["name"]]))
         elif c["vendor"] == INTEL:
             pk += ["vulkan-intel", "intel-media-driver", "libva-intel-driver"]
             if multilib:
@@ -368,7 +369,11 @@ NVIDIA_SLEEP_FIX = ("printf 'options nvidia NVreg_PreserveVideoMemoryAllocations
 def legacy_nvidia(argv):
     """Proprietary driver for Maxwell/Pascal cards: prebuilt in [furros] when available, otherwise from the AUR."""
     families = {nvidia_family(card["device"]) for card in gpus() if card["vendor"] == NVIDIA}
-    if families and families != {"legacy"}:
+    if not families:
+        print("Карта NVIDIA не обнаружена. Проверь вывод lspci -nn. / No NVIDIA GPU detected.",
+              file=sys.stderr)
+        return 2
+    if families != {"legacy"}:
         print("Обнаруженная конфигурация NVIDIA требует другой ветки драйвера. NVIDIA 580xx не установлен.",
               file=sys.stderr)
         return 2

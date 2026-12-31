@@ -22,7 +22,7 @@ echo '090a03d1b02b4a74fc92857ff108c94ac75389a7731dd40e82f01554d9f4e8a9  adw-gtk3
 target=$root/usr/share/themes/adw-gtk3-dark
 [[ ! -e $target && ! -L $target ]]
 install -d "$root/usr/share/themes"
-cp -r adw-gtk3-dark "$target"
+cp -R adw-gtk3-dark "$target"
 doc=$root/usr/share/doc/furros-branding/adw-gtk3
 install -Dm644 "$root/usr/share/common-licenses/LGPL-2.1" "$doc/COPYING"
 cat > "$doc/README" <<'EOF'

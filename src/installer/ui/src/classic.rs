@@ -65,6 +65,24 @@ pub fn button(ui: &mut egui::Ui, label: &str, w: f32, color: Color, enabled: boo
     enabled && response.clicked()
 }
 impl Wizard {
+    pub(super) fn navigation_tip(&self) -> &'static str {
+        match self.page {
+            4 if self.inventory.no_efi_vars => {
+                "Чтобы сохранить другие системы, выйди из установки. Попробуй загрузить Live без параметра efi=noruntime."
+            }
+            4 if self.f.disk_row(&self.inventory.disks).is_some_and(|d| !large_enough(d)) => {
+                DISK_TOO_SMALL
+            }
+            5 if self.f.offline && !ubuntu() => {
+                "Без сети доступен Xfce. Для других рабочих столов подключись к интернету и отключи автономную установку."
+            }
+            5 if self.f.prefer_xfce(self.inventory.ram) => {
+                "Для слабого ПК подойдёт Xfce. Если хочешь другой рабочий стол, выбери его здесь."
+            }
+            _ => s(&cat()["tip"][self.page]),
+        }
+    }
+
     pub fn shell(&mut self, ctx: &egui::Context) {
         let page = self.page;
         let mut go_back = None;
@@ -174,7 +192,7 @@ impl Wizard {
             let nw = width(next);
             let bw = width(tr(l, "Назад"));
             let image_width = if compact { 46. } else { 84. };
-            let tip = tr(l, s(&cat()["tip"][page]));
+            let tip = tr(l, self.navigation_tip());
             let pad = if compact { 10. } else { 20. };
             let tip_w =
                 (ctx.available_rect().width() - margin.sum().x - image_width - nw - bw - gap * 3.)
@@ -248,7 +266,11 @@ impl Wizard {
                     if compact { 24. } else { 30. },
                     FontFamily::Name("Black".into()),
                 )));
-                let sub = tr(l, s(&cat()["subtitle"][page]));
+                let sub = if page == 10 && self.question.is_some() {
+                    tr(l, "Чтобы продолжить, выбери действие.")
+                } else {
+                    tr(l, s(&cat()["subtitle"][page]))
+                };
                 if !sub.is_empty() {
                     ui.colored_label(DIM, sub);
                 }
@@ -382,6 +404,7 @@ impl Wizard {
                 .clicked()
             {
                 self.f = self.recover.take().unwrap();
+                recovery::remember_language(&self.f.lang, self.dry);
                 self.back_to(1);
                 return;
             }
@@ -403,6 +426,7 @@ impl Wizard {
                     true,
                 ) {
                     self.f.language(id);
+                    recovery::remember_language(id, self.dry);
                 }
             }
         });
@@ -466,7 +490,11 @@ impl Wizard {
                     let _ = std::process::Command::new("explorer.exe")
                         .arg(assets().join("artists.html"))
                         .spawn();
-                } else {
+                } else if std::process::Command::new("/usr/lib/furros/furros-artists")
+                    .arg(l)
+                    .spawn()
+                    .is_err()
+                {
                     let _ = std::process::Command::new("xdg-open")
                         .arg(assets().join("artists.html"))
                         .spawn();

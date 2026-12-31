@@ -76,7 +76,10 @@ mod tests {
         // Native language names are deliberately not translated.
         for value in include_str!("language.rs").split("tr(\"").skip(1) {
             let key = value.split('"').next().unwrap();
-            assert!(words.contains_key(key), "Missing language translation: {key}");
+            assert!(
+                words.contains_key(key),
+                "Missing language translation: {key}"
+            );
         }
         for file in [
             include_str!("../furros-control-center.rs"),

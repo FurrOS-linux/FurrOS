@@ -9,6 +9,7 @@ import tempfile
 
 import release_downloads as downloads
 from migration.channel_46 import preview_tag
+from target_47 import SUPPORTED
 
 VERSION = "1.0-beta.4.6"
 PART_BYTES = 700 * 1024**2
@@ -59,8 +60,9 @@ def build_parts(destination, images):
         stage = Path(tmp) / "parts"
         stage.mkdir()
         for image in images:
-            stable = image.name in {"furros-1.0-beta.4.7-x86_64.iso", "furros-offline-1.0-beta.4.7-x86_64.iso"}
-            split(image, stage, copy_signature=False, preview=not stable)
+            arch_release = any(image.name == f"{prefix}-{version}-x86_64.iso"
+                               for version in SUPPORTED for prefix in ("furros", "furros-offline"))
+            split(image, stage, copy_signature=False, preview=not arch_release)
         stage.rename(destination)
 
 

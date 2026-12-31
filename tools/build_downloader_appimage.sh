@@ -34,7 +34,7 @@ rm -rf build dist
 CHROOT
 A=$W/AppDir
 mkdir -p "$A/usr/lib" "$A/usr/share/icons/hicolor/256x256/apps"
-cp -r "$J/root/dl/dist/furros-downloader" "$A/usr/lib/"
+cp -R "$J/root/dl/dist/furros-downloader" "$A/usr/lib/"
 python - "$J/root/dl/assets/paw.png" "$A/furros-downloader.png" <<'EOF'
 import sys
 from PIL import Image

@@ -93,10 +93,10 @@ class UpdateTests(unittest.TestCase):
         script = UPDATE.read_text(encoding="utf-8")
         for absolute, fixture in {
             SAFETY_SOURCE: ":",
-            '/usr/bin/python3 -I "$guard" --hook-dirs': 'echo --hookdir=/test/hooks; exit "$GUARD_STATUS"',
-            "exec /usr/bin/python3 -I /usr/lib/furros/update-center/update_keys.py":
+            '"$guard" --hook-dirs': 'echo --hookdir=/test/hooks; exit "$GUARD_STATUS"',
+            "exec /usr/lib/furros/update-center/update_keys":
                 'echo checked-keyring; exit "$KEY_CHECK_RESULT"',
-            "/usr/lib/furros/update-center/update_sources.py": "fixture-update-sources.py",
+            "/usr/lib/furros/update-center/update_sources": "./fixture-update-sources",
             "/usr/share/pacman/keyrings/furros.gpg": "keyring",
             "/usr/share/pacman/keyrings/furros-trusted": "trusted",
             "/usr/share/furros/revoked-signers": "revoked",
@@ -140,6 +140,12 @@ class UpdateTests(unittest.TestCase):
             conf = Path(tmp)/"pacman.conf"
             conf.write_text(raw)
             functions = UPDATE.read_text().replace(SAFETY_SOURCE, ":").split("case ${1:-} in")[0]
+            call = '/usr/lib/furros/update-center/repair_mirrors "$1" < "$arch_config"'
+            self.assertIn(call, functions)
+            # Baseline for the portable 4.7 launcher. Rust compares the same
+            # fixtures with its built helper in the update-center suite.
+            legacy = Path(__file__).with_name("migration") / "legacy-mirrors.sh"
+            functions = functions.replace(call, legacy.read_text(encoding="utf-8"))
             script = functions + '\narch_config="$1"\narch_config_with_fallbacks print'
             for _ in range(2):
                 out = subprocess.check_output(["bash", "-c", script, "bash", str(conf)], text=True)
@@ -152,6 +158,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_legacy_nvidia_adds_only_managed_hooks(self):
         run = self.invoke(INSTALLED=" nvidia-580xx-utils ")
+        self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("transaction -Syu --hookdir=/test/hooks", run.stdout)
         self.assertNotIn("--hookdir", self.invoke(INSTALLED=" nvidia-utils ").stdout)
         run = self.invoke(INSTALLED=" nvidia-580xx-utils ", GUARD_STATUS="1")

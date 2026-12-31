@@ -31,9 +31,7 @@ try "alacritty.toml (alacritty migrate --dry-run)" alacritty migrate --dry-run -
 try "kitty.conf (kitty config loader)"      env "FURROS_KITTY_CONFIG=$SK/kitty/kitty.conf" kitty +runpy 'import os; from kitty.config import load_config; load_config(os.environ["FURROS_KITTY_CONFIG"])'
 # -dump-config prints every option, commented ones too ("on-menu-error"): only the uncommented lines can complain
 try "rofi config.rasi (rofi -dump-config)"  bash -o pipefail -c 'rofi -config "$1" -dump-config 2>&1 | sed "/^[[:space:]]*\/\*/d"' rofi "$SK/rofi/config.rasi"
-for p in "$TS"/bspwm/.config/polybar/config.ini; do
-    try "polybar config.ini (--dump)"       bash -o pipefail -c 'xvfb-run -a polybar -c "$1" --dump=height furros 2>&1 | sed "/|notice:/d"' polybar "$p"
-done
+try "polybar config.ini (--dump)"       bash -o pipefail -c 'xvfb-run -a polybar -c "$1" --dump=height furros 2>&1 | sed "/|notice:/d"' polybar "$TS"/bspwm/.config/polybar/config.ini
 # picom: the libconfig file must parse (picom itself needs an X display)
 try "picom.conf (libconfig parse)"          python3 - "$SK/picom.conf" <<'EOF'
 import re, sys

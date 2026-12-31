@@ -49,7 +49,7 @@ def manifest(assets):
             "samples": stage_preview.range_samples(paths, length, bundle.PART),
         }
     # EFI boot selects the matching pinned image by length.
-    bundle.entry(pins, True, "")
+    bundle.entry(pins, True, "", candidate.VERSION)
     return pins
 
 

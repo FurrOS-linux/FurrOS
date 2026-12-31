@@ -149,7 +149,9 @@ fn existing(disk: &Value, size: u64, lang: &str) -> Option<Vec<Segment>> {
     Some(result)
 }
 
-fn alongside_source(form: &Form, disk: &Value) -> Option<(Handle, u64)> {
+type Allocation = (Handle, u64);
+
+fn alongside_source(form: &Form, disk: &Value) -> Option<Allocation> {
     let free = disk["free"].as_u64().unwrap_or(0);
     if disk["gpt"] != true {
         return None;
@@ -213,7 +215,7 @@ fn planned(
     size: u64,
     before: &[Segment],
     uefi: bool,
-) -> Option<(Vec<Segment>, Option<(Handle, u64)>)> {
+) -> Option<(Vec<Segment>, Option<Allocation>)> {
     let root = |start, bytes| Segment::new(start, bytes, format!("FurrOS · / · {}", form.fs), AQUA);
     match form.mode.as_str() {
         "whole" if size >= MIN => {

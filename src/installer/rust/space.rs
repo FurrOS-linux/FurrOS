@@ -14,7 +14,9 @@ pub fn boot_bytes(ubuntu: bool) -> u64 {
 pub fn whole_root_bytes(disk: u64, ubuntu: bool, uefi: bool) -> Option<u64> {
     // GPT alignment at each end, plus the 1 MiB BIOS partition on legacy systems.
     let overhead = if uefi { 2 } else { 3 };
-    disk.checked_sub(boot_bytes(ubuntu) + (overhead << 20))
+    // sfdisk ends the last partition on a full MiB before the backup GPT.
+    let aligned_disk = disk & !((1 << 20) - 1);
+    aligned_disk.checked_sub(boot_bytes(ubuntu) + (overhead << 20))
 }
 
 pub fn estimate_mib(
@@ -65,6 +67,23 @@ fn dedicated_boot_space_by_edition() {
         Some(40_799_043_584)
     );
     assert_eq!(whole_root_bytes(2 << 30, false, false), None);
+}
+
+#[test]
+fn does_not_count_a_partial_mib_reserved_by_gpt() {
+    for ubuntu in [false, true] {
+        for uefi in [false, true] {
+            let disk = 20u64 << 30;
+            let root = whole_root_bytes(disk, ubuntu, uefi).unwrap();
+            for tail in [512, 4096, 16384, 20480] {
+                assert_eq!(whole_root_bytes(disk + tail, ubuntu, uefi), Some(root));
+            }
+            assert_eq!(
+                whole_root_bytes(disk + (1 << 20), ubuntu, uefi),
+                Some(root + (1 << 20))
+            );
+        }
+    }
 }
 
 #[test]

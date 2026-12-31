@@ -132,6 +132,7 @@ fn prepare(n: u64) -> Result<()> {
     }
     shared::windows(disk, None, &mut out)?;
     shared::inspect_esp(esp, &probe::info(efi)?, true)?;
+    crate::firmware::for_install()?.require_shared()?;
     shrink::resize(&plan, &mut targets, &mut out, Some(&source))?;
     let mut expected = source.clone();
     expected["size"] = json!(size - give);
@@ -164,7 +165,9 @@ pub fn start() -> Result<()> {
         return Err("resize already completed");
     }
     let cmd = std::fs::read_to_string("/proc/cmdline").map_err(|_| "missing cmdline")?;
-    prepare(requested(&cmd)?)?;
+    let size = requested(&cmd)?;
+    crate::firmware::for_install()?.require_shared()?;
+    prepare(size)?;
     std::fs::File::create_new(marker).map_err(|_| "cannot record completion")?;
     if crate::recovery::status()? == Some("windows-resize") {
         crate::recovery::clear()?;

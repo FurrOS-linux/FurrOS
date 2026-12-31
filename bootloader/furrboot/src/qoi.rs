@@ -4,10 +4,14 @@ use crate::gfx::Image;
 use alloc::vec::Vec;
 
 pub fn decode(data: &[u8]) -> Option<Image> {
-    if data.len() < 22 || &data[..4] != b"qoif" { return None; }
+    if data.len() < 22 || &data[..4] != b"qoif" {
+        return None;
+    }
     let w = u32::from_be_bytes([data[4], data[5], data[6], data[7]]) as usize;
     let h = u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize;
-    if w == 0 || h == 0 || w * h > 16_000_000 { return None; }
+    if w == 0 || h == 0 || w * h > 16_000_000 {
+        return None;
+    }
     let n = w * h;
     let mut out: Vec<u32> = Vec::with_capacity(n);
     let mut index = [[0u8; 4]; 64];
@@ -21,8 +25,16 @@ pub fn decode(data: &[u8]) -> Option<Image> {
             let b1 = *data.get(i)?;
             i += 1;
             match b1 {
-                0xFE => { p[0] = *data.get(i)?; p[1] = *data.get(i + 1)?; p[2] = *data.get(i + 2)?; i += 3; }
-                0xFF => { p.copy_from_slice(data.get(i..i + 4)?); i += 4; }
+                0xFE => {
+                    p[0] = *data.get(i)?;
+                    p[1] = *data.get(i + 1)?;
+                    p[2] = *data.get(i + 2)?;
+                    i += 3;
+                }
+                0xFF => {
+                    p.copy_from_slice(data.get(i..i + 4)?);
+                    i += 4;
+                }
                 _ => match b1 >> 6 {
                     0 => p = index[b1 as usize],
                     1 => {
@@ -42,7 +54,8 @@ pub fn decode(data: &[u8]) -> Option<Image> {
                 },
             }
         }
-        let h = (p[0] as usize * 3 + p[1] as usize * 5 + p[2] as usize * 7 + p[3] as usize * 11) % 64;
+        let h =
+            (p[0] as usize * 3 + p[1] as usize * 5 + p[2] as usize * 7 + p[3] as usize * 11) % 64;
         index[h] = p;
         out.push((p[3] as u32) << 24 | (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32);
     }

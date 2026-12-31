@@ -174,12 +174,14 @@ jobs:
           python-version: '3.13'
       - run: 'python -m pip install --only-binary=:all: -r src/downloader/requirements-build.txt'
       - run: python -m unittest discover -s src/downloader/tests
-      - name: Build the stable Arch downloader with its pinned boot template
+      - name: Build the Arch release candidate downloader with its pinned boot template
         id: package
         shell: pwsh
         run: |
           $version = (Get-Content src/downloader/VERSION.combined -Raw).Trim()
-          $name = "FurrOS-Downloader-4.7-$version"
+          $os = (Get-Content VERSION -Raw).Trim()
+          if ($os -cne "1.0-beta.4.7-rc2") { throw "Unexpected RC channel" }
+          $name = "FurrOS-Downloader-4.7-rc2-$version"
           $signing = @{}
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             if ($env:GITHUB_REF_NAME -cne "downloader-combined/v$version") {
@@ -192,6 +194,7 @@ jobs:
             "publisher=$env:COMBINED_PUBLISHER_SHA256" >> $env:GITHUB_OUTPUT
           }
           New-Item -ItemType Directory images | Out-Null
+          # Reuse only the pinned EFI boot template. The ISO and hash catalog must match the RC.
           $tag = 'v1.0-beta.4.7'
           $expected = '583a39fbeb8f787ec4f693b7f34740770e98e307fb3c37b432b356742c5d692e'
           foreach ($domain in 'furros.ru','furros.online','furros.xyz') {
@@ -274,7 +277,7 @@ jobs:
         run: |
           if ($env:GITHUB_REF_NAME -cnotmatch '^downloader-combined/v(\d+\.\d+\.\d+)$') { throw 'Invalid version' }
           $version = $Matches[1]
-          $expected = "FurrOS-Downloader-4.7-$version.exe"
+          $expected = "FurrOS-Downloader-4.7-rc2-$version.exe"
           $files = @(Get-ChildItem signed -File -Recurse)
           if ($files.Count -ne 1 -or $files[0].Name -cne $expected) { throw 'Unexpected signing output' }
           $file = $files[0]
@@ -321,7 +324,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF_NAME" =~ ^downloader-combined/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          name="FurrOS-Downloader-4.7-${GITHUB_REF_NAME#downloader-combined/v}.exe"
+          name="FurrOS-Downloader-4.7-rc2-${GITHUB_REF_NAME#downloader-combined/v}.exe"
           sha256sum --check "$name.sha256"
-          gh release create "$GITHUB_REF_NAME" "$name" "$name.sha256" --repo "$GITHUB_REPOSITORY" \
+          gh release create "$GITHUB_REF_NAME" "$name" "$name.sha256" --draft --prerelease --repo "$GITHUB_REPOSITORY" \
             --verify-tag --latest=false --title "$name" --generate-notes

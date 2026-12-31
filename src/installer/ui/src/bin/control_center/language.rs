@@ -251,8 +251,14 @@ mod tests {
             }
         }
         assert_eq!(select_mode(Base::Arch, true, false, false), Mode::ArchLive);
-        assert_eq!(select_mode(Base::Ubuntu, true, false, false), Mode::ReadOnly);
-        assert_eq!(select_mode(Base::Unknown, false, false, false), Mode::ReadOnly);
+        assert_eq!(
+            select_mode(Base::Ubuntu, true, false, false),
+            Mode::ReadOnly
+        );
+        assert_eq!(
+            select_mode(Base::Unknown, false, false, false),
+            Mode::ReadOnly
+        );
         for base in [Base::Arch, Base::Ubuntu] {
             assert_eq!(select_mode(base, false, false, false), Mode::Installed);
         }
@@ -275,7 +281,14 @@ mod tests {
         assert_eq!(live.get_program(), "/usr/bin/sudo");
         assert_eq!(
             live.get_args().collect::<Vec<_>>(),
-            ["-n", "--", CTL, "--no-ask-password", "set-locale", "LANG=en_US.UTF-8"]
+            [
+                "-n",
+                "--",
+                CTL,
+                "--no-ask-password",
+                "set-locale",
+                "LANG=en_US.UTF-8"
+            ]
         );
     }
 

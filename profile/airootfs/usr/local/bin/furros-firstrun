@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # FurrOS first login: apply the look for whichever desktop is running, then offer the welcome tour once.
-conf=/etc/furros/settings.conf
-[[ -f $conf ]] && . "$conf"
+[[ -f /etc/furros/settings.conf ]] && . /etc/furros/settings.conf
 WALL=/usr/share/backgrounds/furros/current.png
 [[ -e $WALL ]] || WALL=/usr/share/backgrounds/furros/furros-lapa-wave.png
 state="${XDG_CONFIG_HOME:-$HOME/.config}/furros"
@@ -11,6 +10,13 @@ mkdir -p "$state"
 desk=$(furros-desktop 2>/dev/null || printf '%s' "${XDG_CURRENT_DESKTOP:-}")
 desk=${desk,,}
 q() { "$@" >/dev/null 2>&1; }
+
+if [[ $EUID -ne 0 && -r /proc/cmdline && -r /usr/lib/furros/x11-output.sh ]]; then
+    # shellcheck source=/dev/null
+    if source /usr/lib/furros/x11-output.sh; then
+        furros_safe_session "$(< /proc/cmdline)" </dev/null >/dev/null 2>&1 &
+    fi
+fi
 
 xfce_backdrops() (
     # Selection and session startup can race during automatic login.

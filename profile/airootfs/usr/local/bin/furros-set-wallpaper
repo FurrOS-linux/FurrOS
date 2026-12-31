@@ -40,7 +40,8 @@ if [[ $desk == *xfce* ]]; then
 fi
 mv -fT -- "$config_tmp" "$conf/wallpaper.conf" || exit 1
 
-json_string() { python3 -c 'import json, sys; print(json.dumps(sys.argv[1], ensure_ascii=False))' "$1"; }
+assets=/usr/lib/furros/wallpapers/furros-wallpaper-assets
+json_string() { "$assets" --json-string "$1"; }
 
 gnome_like() {  # $1 = gsettings schema of the background
     q gsettings set "$1" picture-uri "file://$WALL"
@@ -53,10 +54,10 @@ case "$desk" in
 *kde* | *plasma*)
     plugin=luisbocanegra.smart.video.wallpaper.reborn
     if [[ -n $VIDEO && -d /usr/share/plasma/wallpapers/$plugin ]]; then
-        urls=$(python3 -c 'import json, sys; from pathlib import Path; print(json.dumps(json.dumps([{"filename": Path(sys.argv[1]).as_uri(), "enabled": True, "loop": True}])))' "$VIDEO")
+        urls=$("$assets" --plasma-video "$VIDEO") || exit 1
         js="for (const d of desktops()) { d.wallpaperPlugin = \"$plugin\"; d.currentConfigGroup = [\"Wallpaper\", \"$plugin\", \"General\"]; d.writeConfig(\"VideoUrls\", $urls); d.writeConfig(\"FillMode\", 2); }"
     else
-        picture=$(json_string "file://$WALL")
+        picture=$(json_string "file://$WALL") || exit 1
         js="for (const d of desktops()) { d.wallpaperPlugin = \"org.kde.image\"; d.currentConfigGroup = [\"Wallpaper\", \"org.kde.image\", \"General\"]; d.writeConfig(\"Image\", $picture); }"
     fi
     q dbus-send --session --print-reply --dest=org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "string:$js"
@@ -85,11 +86,12 @@ case "$desk" in
     ;;
 *cosmic*)
     # Support both shared and per-theme COSMIC backgrounds.
+    picture=$(json_string "$WALL") || exit 1
     for suffix in "" .Dark .Light; do
         bg="${XDG_CONFIG_HOME:-$HOME/.config}/cosmic/com.system76.CosmicBackground$suffix/v1"
         mkdir -p -- "$bg" || exit 1
         config_tmp=$(mktemp "$bg/.all.XXXXXXXX") || exit 1
-        printf '(output: "all", source: Path(%s), filter_by_theme: true, rotation_frequency: 300, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)\n' "$(json_string "$WALL")" > "$config_tmp" || exit 1
+        printf '(output: "all", source: Path(%s), filter_by_theme: true, rotation_frequency: 300, filter_method: Lanczos, scaling_mode: Zoom, sampling_method: Alphanumeric)\n' "$picture" > "$config_tmp" || exit 1
         mv -fT -- "$config_tmp" "$bg/all" || exit 1
         config_tmp=$(mktemp "$bg/.same.XXXXXXXX") || exit 1
         echo true > "$config_tmp" || exit 1

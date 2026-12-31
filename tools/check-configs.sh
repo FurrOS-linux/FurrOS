@@ -61,9 +61,7 @@ for variant in stock superspace; do
     try "$variant awesome -k"         "${config_env[@]}" awesome -k -c "$rc"
     try "$variant qtile check"        "${config_env[@]}" qtile check -c "$H/.config/qtile/config.py"
     try "$variant bspwmrc syntax"     bash -n "$H/.config/bspwm/bspwmrc"
-    for j in "$H"/.config/waybar/config.jsonc; do
-        try "$variant waybar json"    python3 -c 'import json,re,sys; t=open(sys.argv[1]).read(); t=re.sub(r"(?m)^\s*//.*$","",t); t=re.sub(r",(\s*[}\]])",r"\1",t); json.loads(t)' "$j"
-    done
+    try "$variant waybar json"    python3 -c 'import json,re,sys; t=open(sys.argv[1]).read(); t=re.sub(r"(?m)^\s*//.*$","",t); t=re.sub(r",(\s*[}\]])",r"\1",t); json.loads(t)' "$H"/.config/waybar/config.jsonc
     # Super+Space must not open anything in the superspace variant
     if [[ $variant == superspace ]]; then
         # the last alternative is Hyprland's Lua: hl.bind(mod .. " + Space", ...)

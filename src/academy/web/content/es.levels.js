@@ -419,8 +419,8 @@ window.CONTENT.es.levels = {
       lessons: [
         { title: "La cadena de arranque", blocks: [
           { ol: [
-            "<b>UEFI</b> (el firmware de la placa) encuentra la partición EFI y lanza desde ella el gestor de arranque.",
-            "<b>FurrBoot</b> muestra el menú de FurrOS y carga en memoria el <b>kernel</b> (vmlinuz) y el <b>initramfs</b>. Los PC antiguos sin UEFI usan Limine en su lugar, y el GRUB de reserva siempre está en el menú de arranque de la placa (F11/F12/F8).",
+            "<b>UEFI</b> lee el gestor de arranque de la partición del sistema EFI. Los equipos antiguos con <b>BIOS</b> arrancan de otra forma.",
+            "El gestor inicia el núcleo con su initramfs. UEFI x64 puede usar FurrBoot o GRUB. UEFI IA32 necesita GRUB de 32 bits. Las instalaciones con BIOS usan Limine o GRUB. Las opciones del menú dependen de la instalación.",
             "El <b>initramfs</b> es un sistema diminuto y temporal: lleva los controladores para encontrar y montar la partición raíz de verdad (Btrfs, cifrado, NVMe).",
             "El kernel lanza <b>systemd</b> (PID 1), y systemd arranca todos los servicios y la pantalla de inicio de sesión.",
           ] },
@@ -428,19 +428,19 @@ window.CONTENT.es.levels = {
           { cmd: "systemd-analyze blame | head", note: "Qué servicios tardan más en arrancar." },
         ] },
         { title: "Parámetros del kernel e initramfs", blocks: [
-          { p: "Los parámetros del kernel están en <code>/etc/kernel/cmdline</code>. Tras editarlo, actualiza el menú de arranque:" },
-          { cmd: "sudo furrboot-update" },
-          { p: "El GRUB de reserva tiene sus propios ajustes: <code>/etc/default/grub</code>, luego <code>sudo grub-mkconfig -o /boot/grub/grub.cfg</code>." },
+          { p: "FurrBoot lee las opciones del núcleo de <code>/etc/kernel/cmdline</code>. Guarda una copia. Tras editar el archivo, actualiza el menú desde el sistema instalado con la partición de arranque montada." },
+          { cmd: "sudo furrboot-update", noRun: true },
+          { p: "Para GRUB, revisa <code>/etc/default/grub</code> y la ubicación de <code>/boot/grub/grub.cfg</code>. Con este esquema, ejecuta <code>sudo grub-mkconfig -o /boot/grub/grub.cfg</code> tras editar." },
           { cmd: "cat /proc/cmdline", note: "Con qué parámetros arrancó el kernel ahora." },
           { p: "Lo que lleva el initramfs se define en <code>/etc/mkinitcpio.conf</code> (líneas MODULES y HOOKS). Tras editarlo, regenéralo:" },
-          { cmd: "sudo mkinitcpio -P" },
-          { say: "Pulsa una vez <kbd>E</kbd> en el menú de FurrBoot: verás la línea de arranque y podrás añadir un parámetro solo para esta vez. Te salva cuando el sistema no arranca con ajustes nuevos. Y si un kernel nuevo falla tres veces seguidas, FurrBoot arranca solo el de reserva. El limón lo aprueba 🍋" },
+          { cmd: "sudo mkinitcpio -P", noRun: true },
+          { say: "En FurrBoot, <kbd>E</kbd> cambia las opciones para un solo arranque. Si falla el nuevo núcleo, busca uno que funcione en el menú. Pruébalo antes de borrar archivos antiguos." },
         ] },
       ],
       quiz: [
         { q: "¿Qué es el initramfs?", a: ["Un sistema diminuto y temporal que monta la raíz de verdad", "Un archivo de intercambio", "El menú de arranque"], ok: 0 },
         { q: "¿Qué se lanza como primer proceso (PID 1)?", a: ["systemd", "GRUB", "bash"], ok: 0 },
-        { q: "¿Qué haces tras editar /etc/kernel/cmdline?", a: ["sudo furrboot-update", "Nada", "sudo pacman -Syu"], ok: 0 },
+        { q: "¿Cómo se actualiza el menú de FurrBoot tras editar /etc/kernel/cmdline?", a: ["sudo furrboot-update", "Nada", "sudo pacman -Syu"], ok: 0 },
       ],
     },
     {
@@ -475,7 +475,7 @@ window.CONTENT.es.levels = {
       intro: "Subvolúmenes, instantáneas, compresión, scrub y cuánto espacio se usa de verdad.",
       lessons: [
         { title: "Subvolúmenes e instantáneas", blocks: [
-          { p: "FurrOS sobre Btrfs crea <b>subvolúmenes</b>: <code>@</code> (el sistema), <code>@home</code>, <code>@log</code>, <code>@pkg</code>. La instantánea se hace por subvolumen, así que volver atrás el sistema no toca tus archivos de home." },
+          { p: "El esquema Btrfs habitual de FurrOS usa <code>@</code> para el sistema y <code>@home</code> para las carpetas personales. La instantánea de la raíz excluye los archivos de otros subvolúmenes. Comprueba <code>findmnt -T /home</code>. Con otro esquema puede incluir tus archivos. Guarda una copia aparte antes de restaurar." },
           { cmd: "sudo btrfs subvolume list /" },
           { cmd: "sudo snapper -c root list", note: "Instantáneas del sistema. Usan copia en escritura: casi no ocupan espacio mientras los archivos no cambien." },
           { cmd: "sudo snapper -c root create -d \"antes del experimento\"", note: "Una instantánea manual antes de cambios arriesgados." },
@@ -491,7 +491,7 @@ window.CONTENT.es.levels = {
         ] },
       ],
       quiz: [
-        { q: "¿Por qué volver atrás el sistema no toca tus archivos de home?", a: ["home es un subvolumen aparte, @home", "Snapper no sabe volver atrás", "Los archivos de home son de solo lectura"], ok: 0 },
+        { q: "¿Por qué una instantánea de @ excluye /home con el esquema Btrfs habitual de FurrOS?", a: ["home es un subvolumen aparte, @home", "Snapper no sabe volver atrás", "Los archivos de home son de solo lectura"], ok: 0 },
         { q: "¿Qué comprueba los datos de Btrfs con sus sumas?", a: ["btrfs scrub", "fsck.vfat", "rm -rf"], ok: 0 },
         { q: "¿Las instantáneas sustituyen a las copias de seguridad?", a: ["No, están en el mismo disco", "Sí, del todo", "Solo en SSD"], ok: 0 },
       ],
@@ -727,27 +727,27 @@ window.CONTENT.es.levels = {
     },
     {
       id: "d-rescue", mood: "grr", badge: "🍋 Reanimador", title: "Reparaciones extremas",
-      intro: "Arreglar el gestor de arranque, el bloqueo de pacman, una actualización cortada y rescue.target.",
+      intro: "Averigua dónde se detuvo el arranque, revisa la última actualización e identifica las particiones del sistema.",
       lessons: [
         { title: "Averías típicas", blocks: [
           { table: { head: ["Problema", "Solución"], rows: [
-            ["«unable to lock database»", "¿pacman no está en marcha? Entonces <code>sudo rm /var/lib/pacman/db.lck</code>"],
-            ["Una actualización se cortó (luz, batería)", "Desde la consola o un chroot: <code>sudo pacman -Syu</code>, luego <code>sudo mkinitcpio -P</code>"],
+            ["«unable to lock database»", "Comprueba si hay un instalador o gestor de paquetes activo. Espera a que termine. Si el error vuelve, guarda el registro e identifica quién mantiene el bloqueo."],
+            ["Una actualización se cortó (luz, batería)", "En el sistema instalado, consulta <code>furros-update --history</code> y <code>/var/log/pacman.log</code>. Localiza el paso interrumpido y comprueba las particiones de arranque antes de volver a actualizar."],
             ["«invalid or corrupted package (PGP signature)»", "Actualiza el keyring (ver el capítulo anterior)"],
-            ["Desapareció el menú de FurrBoot tras Windows", "Elige «FurrOS» en el menú de arranque de la placa (F11/F12/F8): es el GRUB de reserva. Luego en el sistema: <code>sudo furrboot-install</code>"],
-            ["No arrancan los gráficos", "Ctrl+Alt+F3, el registro: <code>journalctl -b -1 -p 3</code> (errores del arranque anterior)"],
+            ["Desapareció el menú de FurrBoot tras Windows", "Revisa el orden y las entradas de arranque del firmware. Conserva la entrada de Windows. Si falta FurrOS, inicia una sesión Live y comprueba las particiones antes de reparar."],
+            ["No arrancan los gráficos", "Ctrl+Alt+F3. Usa <code>journalctl -b -p 3</code> para este arranque y <code>journalctl -b -1 -p 3</code> para el anterior si se guardó el registro."],
           ] } },
-          { p: "Si ni siquiera llegas a una consola, pulsa <kbd>E</kbd> en FurrBoot y añade al final de los parámetros: <code>systemd.unit=rescue.target</code>. El sistema arranca en un modo mínimo con consola de root." },
+          { p: "Si el menú permite editar opciones para un arranque, <code>systemd.unit=rescue.target</code> solicita el modo de rescate. Puede pedir la contraseña de root. Si no está disponible, utiliza el sistema Live y guarda el registro antes de reparar." },
         ] },
-        { title: "Un chroot completo", blocks: [
-          { p: "Desde un USB de FurrOS. Para FurrOS sobre Btrfs:" },
-          { cmd: "lsblk -f\nsudo mount -o subvol=@ /dev/nvme0n1p2 /mnt\nsudo mount /dev/nvme0n1p1 /mnt/boot/efi\nsudo arch-chroot /mnt", noRun: true, note: "Toma los nombres de las particiones de lsblk. La partición EFI va a /boot/efi en una instalación Btrfs, a /boot en ext4 y cifrada. Un disco cifrado se abre antes: cryptsetup open." },
-          { p: "Dentro es como estar en tu sistema: actualiza, reinstala el kernel (<code>pacman -S linux</code>), arregla el menú de arranque (<code>furrboot-install</code>), corrige fstab. Para salir: <code>exit</code>, luego <code>sudo umount -R /mnt</code>." },
-          { say: "Si has llegado hasta aquí, un sistema roto ya no te asusta. Sabes cómo funciona, así que sabes cómo levantarlo. Eso es ser maestro 🍋" },
+        { title: "Antes de entrar en chroot", blocks: [
+          { p: "Inicia una sesión Live. Confirma el modelo y la capacidad del disco. El orden de los dispositivos puede cambiar. Consulta primero los tipos de sistemas de archivos y sus UUID." },
+          { cmd: "lsblk -f", noRun: true, note: "Compara los UUID con <code>/etc/fstab</code> del sistema instalado. En Btrfs comprueba el subvolumen raíz, normalmente <code>@</code>. ext4 no tiene subvolúmenes. El contenedor LUKS y su sistema de archivos interno tienen UUID distintos." },
+          { p: "Identifica primero la raíz, después <code>/boot</code> si va aparte y luego <code>/boot/efi</code> si está anidado. En algunos sistemas la ESP se monta en <code>/boot</code>. Windows puede compartir esa partición. Conserva su contenido." },
+          { warn: "Chroot requiere puntos de montaje correctos. Compruébalos antes de escribir. Si hay dudas, detente, guarda tus datos y pide ayuda. Formatear o regenerar el initramfs podría impedir el arranque." },
         ] },
       ],
       quiz: [
-        { q: "pacman dice «unable to lock database» pero no está en marcha. ¿Qué haces?", a: ["Borrar /var/lib/pacman/db.lck", "Reinstalar el sistema", "Desinstalar pacman"], ok: 0 },
+        { q: "¿Qué haces primero si la base de datos de pacman está bloqueada?", a: ["Comprobar si se está instalando o actualizando algo", "Reinstalar el sistema", "Desinstalar pacman"], ok: 0 },
         { q: "¿Cómo arrancas en modo mínimo desde el menú de arranque?", a: ["Añadiendo systemd.unit=rescue.target", "Pulsando F12", "Añadiendo quiet"], ok: 0 },
         { q: "¿Cómo ves los errores del arranque anterior?", a: ["journalctl -b -1 -p 3", "dmesg --future", "pacman -Qe"], ok: 0 },
       ],

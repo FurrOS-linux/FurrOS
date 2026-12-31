@@ -12,7 +12,7 @@ if (( EUID == 0 )); then
 [Desktop Entry]
 Name=FurrOS Safe Graphics
 Type=Application
-Exec=/usr/bin/env LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software QT_QPA_PLATFORM=xcb /usr/bin/openbox --startup /usr/local/bin/furros-installer
+Exec=/usr/bin/env LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software QT_QPA_PLATFORM=xcb /usr/bin/openbox --startup /usr/local/bin/furros-live-graphics
 EOF
     fi
     # Casper 15autologin writes /etc/sddm.conf after the image is built.

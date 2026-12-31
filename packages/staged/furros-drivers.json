@@ -1,11 +1,12 @@
 {
   "pkgver": "1.0.r202612260000",
-  "pkgrel": 6,
+  "pkgrel": 7,
   "description": "FurrOS graphics hardware detection and driver setup",
   "dependencies": [
     "furros-core>=1.0.r202612260000-1",
-    "furros-update>=1.0.r202612260000-6",
-    "python",
+    "furros-update>=1.0.r202612260000-12",
+    "curl",
+    "gnupg",
     "kmod",
     "sudo",
     "pciutils"
