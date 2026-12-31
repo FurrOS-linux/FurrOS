@@ -77,7 +77,7 @@ fn inventory(path: &Path) -> Result<Vec<Iso>> {
             next = start + SAMPLE;
             samples.push((start, arch::sha(&row[1])?.to_owned()));
         }
-        let label = format!("{} · {edition}", v.trim_start_matches("1.0-beta."));
+        let label = format!("Стабильный канал · {edition}");
         list.push(Iso {
             label,
             name,
@@ -144,11 +144,11 @@ fn publish(dir: &Path, images: &[Iso], entries: &[State]) -> Result<()> {
         rows.push_str("</tr>");
     }
     let header = HOSTS.map(|host| format!("<th>{host}</th>")).concat();
-    let time = utc("+%d.%m.%Y %H:%M|%s%3N")?;
-    let (date, epoch) = time.split_once('|').context("Missing UTC date")?;
-    let millis = epoch.parse::<u64>()?;
+    let time = utc();
+    let date = time.format("%d.%m.%Y %H:%M").to_string();
+    let millis = u64::try_from(time.timestamp_millis())?;
     let html = include_str!("status.html")
-        .replace("{{utc}}", date)
+        .replace("{{utc}}", &date)
         .replace("{{epoch}}", &millis.to_string())
         .replace("{{header}}", &header)
         .replace("{{rows}}", &rows);
@@ -199,7 +199,9 @@ mod tests {
         use State::*;
         publish(dir, &pair, &[Ok, Full, Mismatch, Bad, Ok, Ok]).unwrap();
         let page = fs::read_to_string(&target).unwrap();
-        assert!(page.contains("4.7 · Arch Lite") && page.contains("4.7 · Arch Offline"));
+        assert!(page.contains("Стабильный канал · Arch Lite"));
+        assert!(page.contains("Стабильный канал · Arch Offline"));
+        assert!(!page.contains(arch::STABLE));
         assert!(!page.contains("{{") && !page.contains("previous"));
         for cls in ["ok", "full", "mismatch", "bad"] {
             assert!(page.contains(&format!("class=\"{cls}\"")))

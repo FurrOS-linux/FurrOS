@@ -123,7 +123,7 @@ impl Plan {
                 add(arch::STABLE, &expected, false);
                 add("rolling", &expected, false);
                 if matches!(channel, Channel::Candidate) {
-                    ensure!(arch::version()? == arch::BETA, "Expected an Beta 5 checkout");
+                    ensure!(arch::version()? == arch::BETA, "Expected a Beta 5 checkout");
                     let candidate = inputs::read_manifest(candidate_path)
                         .context("Approved Beta 5 inventory required")?;
                     arch::validate(&candidate)?;

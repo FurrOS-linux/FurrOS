@@ -265,6 +265,8 @@ pub fn inspect(root: &Path, opts: &Options, iso: bool) -> Result<Value> {
 }
 
 fn workspace(iso: &Path) -> PathBuf {
+    #[cfg(not(target_os = "linux"))]
+    let _ = iso;
     // Honor the build workspace even if it is smaller than /var/tmp.
     for name in ["TMPDIR", "TMP", "TEMP"] {
         if let Some(dir) = std::env::var_os(name).filter(|s| !s.is_empty()) {

@@ -11,11 +11,11 @@ use std::env;
 
 const USAGE: &str =
     "Usage: verify_update_mirrors [--host HOST | --local-port PORT] [--metadata-only]
-       [--rollout PREVIOUS | --stable-47 | --candidate-47]
+       [--rollout PREVIOUS | --stable | --beta5]
 
-Default: historical Arch and Ubuntu 4.6 feeds. --rollout verifies both Arch refreshes.
---stable-47 checks the archived 4.7 Arch files on stable and rolling paths.
---candidate-47 also checks the separate, approved Beta 5 inventory.
+Default: historical Arch and Ubuntu feeds. --rollout verifies both Arch refreshes.
+--stable checks the approved Arch files on archived and rolling paths.
+--beta5 also checks the separate, approved Beta 5 inventory.
 --local-port connects only to a staging server on 127.0.0.1.";
 fn run() -> Result<()> {
     let mut args = env::args().skip(1);
@@ -37,8 +37,8 @@ fn run() -> Result<()> {
                 server = Some(("127.0.0.1".into(), Endpoint::local(port)?))
             }
             "--metadata-only" => subset = true,
-            "--stable-47" if !candidate && rollout.is_none() => stable = true,
-            "--candidate-47" if !stable && rollout.is_none() => candidate = true,
+            "--stable" | "--stable-47" if !candidate && rollout.is_none() => stable = true,
+            "--beta5" | "--candidate-47" if !stable && rollout.is_none() => candidate = true,
             "--rollout" if !stable && !candidate && rollout.is_none() => {
                 rollout = Some(args.next().context(USAGE)?)
             }

@@ -49,12 +49,8 @@ pub(crate) fn require_curl(protocol: &str) -> Result<()> {
     check_curl(&output, protocol)
 }
 
-fn utc(format: &str) -> Result<String> {
-    Ok(
-        command_text(Command::new("date").env("LC_ALL", "C").args(["-u", format]))?
-            .trim()
-            .to_owned(),
-    )
+fn utc() -> chrono::DateTime<chrono::Utc> {
+    std::time::SystemTime::now().into()
 }
 enum Request {
     File { conditional: bool },
@@ -79,6 +75,22 @@ impl Response {
         ))
     }
 }
+fn parse_write_out(output: &[u8]) -> Result<(u16, Value)> {
+    let split = output
+        .iter()
+        .position(|b| *b == b'\n')
+        .context("Missing HTTP status")?;
+    // curl on Windows writes a CRLF even when --write-out requests one LF.
+    let line = &output[..split];
+    let digits = line.strip_suffix(b"\r").unwrap_or(line);
+    ensure!(
+        digits.len() == 3 && digits.iter().all(u8::is_ascii_digit),
+        "Malformed HTTP status"
+    );
+    let status = std::str::from_utf8(digits)?.parse()?;
+    Ok((status, strict_json::object(&output[split + 1..])?))
+}
+
 fn read(endpoint: &Endpoint, path: &str, request: Request) -> Result<Response> {
     let mut curl = Command::new("curl");
     let body = NamedTempFile::new()?;
@@ -110,7 +122,7 @@ fn read(endpoint: &Endpoint, path: &str, request: Request) -> Result<Response> {
         Request::File { conditional } => {
             curl.args([
                 "--user-agent",
-                "FurrOS-Mirror-Check/4.7",
+                "FurrOS-Mirror-Check/1.0",
                 "--max-time",
                 "300",
                 "--speed-limit",
@@ -119,7 +131,7 @@ fn read(endpoint: &Endpoint, path: &str, request: Request) -> Result<Response> {
                 "30",
             ]);
             if conditional {
-                let now = utc("+%a, %d %b %Y %H:%M:%S GMT")?;
+                let now = utc().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
                 curl.arg("--header")
                     .arg(format!("If-Modified-Since: {now}"));
             }
@@ -158,13 +170,7 @@ fn read(endpoint: &Endpoint, path: &str, request: Request) -> Result<Response> {
             String::from_utf8_lossy(&reply.stderr).trim()
         );
     }
-    let split = reply
-        .stdout
-        .iter()
-        .position(|b| *b == b'\n')
-        .context("Missing HTTP status")?;
-    let status = std::str::from_utf8(&reply.stdout[..split])?.parse()?;
-    let headers = strict_json::object(&reply.stdout[split + 1..])?;
+    let (status, headers) = parse_write_out(&reply.stdout)?;
     let res = Response {
         status,
         headers,

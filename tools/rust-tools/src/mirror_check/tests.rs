@@ -12,6 +12,27 @@ use std::{
 };
 
 #[test]
+fn curl_status_accepts_lf_and_crlf_without_relaxing_header_checks() {
+    for ending in ["\n", "\r\n"] {
+        let out = format!("206{ending}{{\"etag\":[\"test\"]}}{ending}");
+        let (status, headers) = super::parse_write_out(out.as_bytes()).unwrap();
+        assert_eq!(status, 206);
+        assert_eq!(headers["etag"][0], "test");
+    }
+    for invalid in [
+        "200",
+        " 200\n{}",
+        "+200\n{}",
+        "20\n{}",
+        "200\r\r\n{}",
+        "200\r\n[]",
+        "200\r\n{\"etag\":[],\"etag\":[]}",
+    ] {
+        assert!(super::parse_write_out(invalid.as_bytes()).is_err());
+    }
+}
+
+#[test]
 fn refuse_a_local_tool_error_before_publishing_mirror_status() {
     for version in [
         "curl 7.88.1",
@@ -143,6 +164,14 @@ fn mutable_index_needs_fresh_bytes_even_with_a_newer_local_timestamp() {
         .verify(&endpoint);
         let req = server.join().unwrap();
         assert_eq!(req.contains("if-modified-since: "), conditional);
+        if conditional {
+            let date = req
+                .lines()
+                .find_map(|line| line.strip_prefix("if-modified-since: "))
+                .unwrap();
+            assert!(date.ends_with(" gmt"), "{date}");
+            chrono::DateTime::parse_from_rfc2822(&date.to_ascii_uppercase()).unwrap();
+        }
         if error.is_empty() {
             result.unwrap()
         } else {
