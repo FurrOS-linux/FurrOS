@@ -538,11 +538,12 @@ impl Wizard {
                 let disks: Vec<_> = inv
                     .suitable()
                     .map(|d| {
-                        format!(
-                            "{} ({})",
-                            d["model"].as_str().unwrap_or(s(&d["path"])).trim(),
-                            volume_size(&d["size"])
-                        )
+                        let model = d["model"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|model| !model.is_empty())
+                            .unwrap_or_else(|| s(&d["path"]));
+                        format!("{} ({})", model, volume_size(&d["size"]))
                     })
                     .collect();
                 if !inv.recovery.is_empty() {
@@ -584,26 +585,12 @@ impl Wizard {
                     },
                 );
                 let inv = &self.inventory;
-                if inv.recovery.is_empty() && inv.disks.iter().any(|d| d["furros_signatures"] == true) {
-                    ui.colored_label(WARN, tr(l, "На диске найдены метки FurrOS. Они могут остаться после сбоя. Проверь содержимое диска до разметки."));
-                    recovery::show_summary(
-                        ui,
-                        l,
-                        inv,
-                        self.uefi,
-                        (!self.dry).then_some(&mut self.report),
-                    );
-                }
+                let marked = inv.recovery.is_empty()
+                    && inv.disks.iter().any(|d| d["furros_signatures"] == true);
                 let disk_msg = if !inv.error.is_empty() || disks.is_empty() {
-                    format!(
-                        "{}\n{}",
-                        tr(l, inv.disk_problem()),
-                        tr(l, "Для помощи пришли вывод команды: {0}")
-                            .replace("{0}", "lsblk -o NAME,TYPE,SIZE,RO,TRAN,MODEL,FSTYPE")
-                    )
+                    tr(l, inv.disk_problem()).to_owned()
                 } else {
-                    tr(l, "Нашла {0} шт.: ").replace("{0}", &disks.len().to_string())
-                        + &disks.join(", ")
+                    disks.join("\n")
                 };
                 let (ram, msg) = if inv.ram < crate::ram::MIN_MIB {
                     (Bad, "{0}: слишком мало, нужно хотя бы 2 ГБ")
@@ -680,6 +667,8 @@ impl Wizard {
                         "Подходящий диск",
                         if disks.is_empty() || !inv.error.is_empty() {
                             Bad
+                        } else if marked {
+                            Warn
                         } else {
                             Ok
                         },
@@ -713,7 +702,12 @@ impl Wizard {
                         tr(l, title),
                         if busy { Wait } else { state },
                         if busy { tr(l, "Проверяю…") } else { &detail },
-                        |_| {},
+                        |ui| {
+                            if title == "Подходящий диск" && !busy && marked {
+                                ui.add_space(5.);
+                                ui.colored_label(WARN, tr(l, "На диске найдены метки FurrOS. Они могут остаться после сбоя. Проверь содержимое диска до разметки."));
+                            }
+                        },
                     );
                 }
                 if !busy && !inv.error.is_empty() {
@@ -732,10 +726,17 @@ impl Wizard {
                 {
                     self.f.edition(true);
                 }
-                if classic::button(ui, tr(l, "Повторить все проверки"), 244., CARD, !busy)
-                {
+                if classic::button(
+                    ui,
+                    tr(l, "Проверить снова"),
+                    244.,
+                    CARD,
+                    !busy && !self.report.busy(),
+                ) {
                     self.f.clear_disk();
                     self.scan = Some(process::scan(ui.ctx().clone(), self.dry));
+                } else if !busy && inv.recovery.is_empty() && !self.dry {
+                    recovery::preflight_support(ui, l, inv, self.uefi, &mut self.report);
                 }
             }
             3 => {

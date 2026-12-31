@@ -32,6 +32,55 @@ fn wifi_action_stays_visible_with_previous_disk_signatures() {
 }
 
 #[test]
+fn routine_check_keeps_export_under_support_and_keeps_warnings_visible() {
+    let size = egui::vec2(1440., 1080.);
+    for lang in ["ru", "en", "de", "es", "pl"] {
+        let ctx = egui::Context::default();
+        ctx.style_mut(|s| s.animation_time = 0.);
+        let mut wizard = Wizard::new(&ctx, true, lang);
+        wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+        wizard.page = 2;
+        wizard.dry = false;
+        wizard.inventory.disks[0]["furros_signatures"] = serde_json::json!(true);
+        let labels = |out: &egui::FullOutput, text: &str| {
+            out.shapes.iter().filter(|s| {
+                matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == tr(lang, text))
+            }).count()
+        };
+        frame(&ctx, &mut wizard, size, vec![]);
+        let out = frame(&ctx, &mut wizard, size, vec![]);
+        let pos = locate(&out, tr(lang, "Сводка для поддержки"), size);
+        assert!(pos.y > locate(&out, tr(lang, "Питание"), size).y);
+        assert!(pos.y > locate(&out, tr(lang, "Проверить снова"), size).y);
+        assert_eq!(labels(&out, "Сохранить сводку"), 0);
+        assert_eq!(labels(&out, "Скопировать сводку"), 0);
+        assert_eq!(labels(&out, "На диске найдены метки FurrOS. Они могут остаться после сбоя. Проверь содержимое диска до разметки."), 1);
+        frame(&ctx, &mut wizard, size, vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            let click = egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(&ctx, &mut wizard, size, vec![click]);
+        }
+        frame(&ctx, &mut wizard, size, vec![]);
+        let out = frame(&ctx, &mut wizard, size, vec![]);
+        for key in ["Сохранить сводку", "Скопировать сводку", "Метки на разделах"] {
+            assert_eq!(labels(&out, key), 1, "{lang}: {key}");
+        }
+        // A failed previous attempt must show the export actions even before
+        // the user expands any optional information.
+        wizard.inventory.recovery = "interrupted".to_owned();
+        let out = frame(&ctx, &mut wizard, size, vec![]);
+        assert!(locate(&out, tr(lang, "Сохранить сводку"), size).y
+            < locate(&out, tr(lang, "Интернет"), size).y);
+        assert_eq!(labels(&out, "Скопировать сводку"), 1);
+    }
+}
+
+#[test]
 fn finish_keeps_portrait_and_actions_visible_with_a_long_journal() {
     for lang in ["ru", "en", "de", "es", "pl"] {
         let ctx = egui::Context::default();

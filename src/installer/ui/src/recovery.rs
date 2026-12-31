@@ -75,10 +75,11 @@ fn support_summary(inv: &Inventory, uefi: bool) -> String {
         .filter(|d| d["furros_signatures"] == true)
         .count();
     format!(
-        "FurrOS {} · {base}\n{firmware} · {} MiB{vars}\nphase={phase}\ncompleted={step}\ndrives={} · FurrOS={marked}",
+        "FurrOS {} · {base}\n{firmware} · {} MiB{vars}\nphase={phase}\ncompleted={step}\ndrives={} · FurrOS={marked}\nscan={}",
         env!("CARGO_PKG_VERSION"),
         inv.ram,
-        inv.disks.len()
+        inv.disks.len(),
+        inv.disk_status().0,
     )
 }
 
@@ -92,6 +93,25 @@ fn confirmed(inv: &Inventory) -> Option<Step> {
         }
         _ => None,
     }
+}
+
+/// During a normal scan, diagnostics are optional. A recovery in progress
+/// keeps its last confirmed step and export actions visible in show_summary.
+pub fn preflight_support(
+    ui: &mut egui::Ui,
+    lang: &str,
+    inv: &Inventory,
+    uefi: bool,
+    export: &mut Export,
+) {
+    egui::CollapsingHeader::new(tr(lang, "Сводка для поддержки"))
+        .id_salt("preflight-support")
+        .show(ui, |ui| {
+            let summary = support_summary(inv, uefi);
+            ui.monospace(&summary);
+            export.show(ui, lang, &summary, false, None);
+            report_partitions(ui, lang, inv);
+        });
 }
 
 pub fn show_summary(
@@ -116,6 +136,29 @@ pub fn show_summary(
     ui.collapsing(tr(lang, "Сводка для поддержки"), |ui| {
         ui.monospace(&summary);
     });
+}
+
+#[test]
+fn disk_scan_summary_uses_status_codes_without_raw_diagnostics() {
+    let mut inv = Inventory::default();
+    assert!(support_summary(&inv, true).ends_with("scan=none"));
+    inv.live_media = true;
+    assert!(support_summary(&inv, true).ends_with("scan=live-only"));
+    inv.read_only = true;
+    assert!(support_summary(&inv, true).ends_with("scan=read-only"));
+    inv.disks.push(json!({"size": 19 * GIB}));
+    assert!(support_summary(&inv, true).ends_with("scan=too-small"));
+    inv.disks.push(json!({"size": 20 * GIB}));
+    assert!(support_summary(&inv, true).ends_with("scan=ready"));
+    for (error, code) in [
+        ("personal info · Live medium unavailable", "missing-source"),
+        ("personal info · lsblk failed", "scan-error"),
+    ] {
+        inv.error = error.to_owned();
+        let summary = support_summary(&inv, true);
+        assert!(summary.ends_with(&format!("scan={code}")));
+        assert!(!summary.contains("personal info"));
+    }
 }
 
 #[test]

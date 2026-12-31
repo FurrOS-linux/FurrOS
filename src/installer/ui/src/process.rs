@@ -31,20 +31,26 @@ impl Inventory {
             || self.ia32_runtime_error
             || (shared && self.no_efi_vars))
     }
-    pub fn disk_problem(&self) -> &'static str {
+    // The exported status is a fixed code. Never copy device names or raw scan errors.
+    pub fn disk_status(&self) -> (&'static str, &'static str) {
         if self.error.ends_with("Live medium unavailable") {
-            "Не удалось определить установочный носитель. Оставь его подключённым и нажми «Проверить снова». Форматировать диск не нужно."
+            ("missing-source", "Не удалось определить установочный носитель. Оставь его подключённым и нажми «Проверить снова». Форматировать диск не нужно.")
         } else if !self.error.is_empty() {
-            "Не удалось получить список дисков. Нажми «Проверить снова»."
+            ("scan-error", "Не удалось получить список дисков. Нажми «Проверить снова».")
+        } else if self.suitable().next().is_some() {
+            ("ready", "")
         } else if !self.disks.is_empty() {
-            "Доступные для записи диски меньше 20 ГиБ. Это размер всего диска."
+            ("too-small", "Доступные для записи диски меньше 20 ГиБ. Это размер всего диска.")
         } else if self.read_only {
-            "Диски найдены, но доступны только для чтения. Проверь подключение диска."
+            ("read-only", "Диски найдены, но доступны только для чтения. Проверь подключение диска.")
         } else if self.live_media {
-            "Вижу только установочный носитель. Проверь, виден ли внутренний диск в UEFI."
+            ("live-only", "Вижу только установочный носитель. Проверь, виден ли внутренний диск в UEFI.")
         } else {
-            "Linux не видит дисков. Проверь, виден ли внутренний диск в UEFI."
+            ("none", "Linux не видит дисков. Проверь, виден ли внутренний диск в UEFI.")
         }
+    }
+    pub fn disk_problem(&self) -> &'static str {
+        self.disk_status().1
     }
     pub fn suitable(&self) -> impl Iterator<Item = &Value> {
         self.disks.iter().filter(|d| large_enough(d))
