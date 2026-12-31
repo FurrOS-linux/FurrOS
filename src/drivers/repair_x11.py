@@ -65,11 +65,11 @@ MESSAGES = {
         "Starte das installierte System.",
     ),
     "scope": (
-        "Только для FurrOS 4.6 и 4.7 на Arch x86_64.",
-        "Only for FurrOS 4.6 and 4.7 on Arch x86_64.",
-        "Tylko dla FurrOS 4.6 i 4.7 na Arch x86_64.",
-        "Solo para FurrOS 4.6 y 4.7 en Arch x86_64.",
-        "Nur für FurrOS 4.6 und 4.7 auf Arch x86_64.",
+        "Только для FurrOS на Arch x86_64.",
+        "Only for FurrOS on Arch x86_64.",
+        "Tylko dla FurrOS na Arch x86_64.",
+        "Solo para FurrOS en Arch x86_64.",
+        "Nur für FurrOS auf Arch x86_64.",
     ),
     "trust": (
         "Проверь LocalFileSigLevel и доверие к ключам Arch.",

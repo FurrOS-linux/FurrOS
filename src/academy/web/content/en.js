@@ -267,7 +267,7 @@ window.CONTENT.en = {
             ["Which package owns a file", "<code>pacman -Qo /path/to/file</code>"],
           ] } },
           { cmd: "sudo pacman -S gimp", note: "Example: install the GIMP image editor." },
-          { cmd: "furros-control-center --section apps", note: "In FurrOS 4.7, Apps shows what’s already installed. Search for a program and check its source before installing it." },
+          { cmd: "furros-control-center --section apps", note: "In FurrOS, Apps shows what’s already installed. Search for a program and check its source before installing it." },
           { cmd: "furros-control-center --section desktops", note: "To try another desktop, install it here, sign out and choose the new session on the login screen. Your previous session stays available." },
         ] },
         { title: "Practice", blocks: [
@@ -297,7 +297,7 @@ window.CONTENT.en = {
         { title: "Regular updates", blocks: [
           { p: "FurrOS is a “rolling release”: no big yearly versions, the system updates a little every day. The best rhythm is to update <b>once a week</b>." },
           { p: "On Arch, furros-update runs a full pacman upgrade, then checks the AUR via yay and Flatpak apps if those tools are installed." },
-          { p: "On FurrOS 4.7 for Arch, furros-core provides shared files, journal settings and memory pressure policies. The command furros-update works without a desktop. The furros-control-center package includes Lapa and FurrFX. Click the paw in the tray to open System." },
+          { p: "On FurrOS for Arch, furros-core provides shared files, journal settings and memory pressure policies. The command furros-update works without a desktop. The furros-control-center package includes Lapa and FurrFX. Click the paw in the tray to open System." },
           { cmd: "systemd-analyze cat-config systemd/journald.conf && journalctl --disk-usage", note: "Show journal settings and disk usage. Updating the package leaves your settings in /etc/systemd in place." },
           { cmd: "furros-update --plan", note: "Preview system packages without installing anything. This list excludes AUR and Flatpak apps." },
           { cmd: "furros-update --sources", note: "Check pacman, AUR via yay and both Flatpak installations. An unavailable source has not been checked." },
@@ -309,7 +309,7 @@ window.CONTENT.en = {
           { cmd: "furros-drivers --repair-x11 --check", note: "Read-only check for Arch. If findmnt -no FSTYPE / shows overlay, save files elsewhere and boot the regular FurrOS entry. A temporary fix is available for NVIDIA 580.196.11 with Xorg 26.1.0-4. Only for an exact package match, run furros-drivers --repair-x11 as your regular user in a text console." },
           { cmd: "furros-update --verify-keys", note: "Check pacman keys and look for pending .pacnew repository settings. A retired key can be absent if the active signer is trusted." },
           { cmd: "furros-update --history", note: "See recent runs and the last stage reached. If you see recovery-required, fix the reported issue and run furros-update --verify-boot before rebooting." },
-          { cmd: "furros-control-center --section updates", note: "In FurrOS 4.7 you can also open Updates in the Control Center. Review the list of packages before you confirm installation." },
+          { cmd: "furros-control-center --section updates", note: "In FurrOS you can also open Updates in the Control Center. Review the list of packages before you confirm installation." },
           { p: "Under the hood it's plain pacman:" },
           { cmd: "sudo pacman -Syu" },
           { ul: [
