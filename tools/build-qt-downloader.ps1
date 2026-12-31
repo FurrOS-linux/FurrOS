@@ -2,7 +2,11 @@
 [CmdletBinding(DefaultParameterSetName='Demo')]
 param(
     [Parameter(Mandatory, ParameterSetName='Demo')][switch]$Demo,
+    [Parameter(Mandatory, ParameterSetName='Full')][switch]$FullKit,
+    [Parameter(Mandatory, ParameterSetName='Full')][string]$LocalManifest,
+    [Parameter(Mandatory, ParameterSetName='Full')]
     [Parameter(Mandatory, ParameterSetName='Candidate')][string]$LiveTemplate,
+    [Parameter(Mandatory, ParameterSetName='Full')]
     [Parameter(Mandatory, ParameterSetName='Candidate')][string]$Images,
     [Parameter(Mandatory, ParameterSetName='Offline')][string]$OfflineIso,
     [Parameter(Mandatory, ParameterSetName='Lite')][string]$LiteIso,
@@ -18,7 +22,10 @@ if (-not [Environment]::Is64BitProcess -or $env:OS -ne 'Windows_NT') { throw 'Re
 if (Test-Path -LiteralPath $Destination) { throw 'Use an unused output folder' }
 $demoBuild = $PSCmdlet.ParameterSetName -eq 'Demo'
 $liteBuild = $PSCmdlet.ParameterSetName -eq 'Lite'
-$localBuild = $PSCmdlet.ParameterSetName -in @('Offline','Lite')
+$fullBuild = $PSCmdlet.ParameterSetName -eq 'Full'
+if ($fullBuild -and -not $FullKit) { throw 'Select -FullKit with the verified pair of local images' }
+$singleBuild = $PSCmdlet.ParameterSetName -in @('Offline','Lite')
+$localBuild = $singleBuild -or $fullBuild
 if ($demoBuild -and -not $Demo) { throw 'Select -Demo or provide the candidate inputs' }
 $root = Split-Path -Parent $PSScriptRoot
 $os = (Get-Content -Raw -LiteralPath "$root\VERSION").Trim()
@@ -32,6 +39,8 @@ $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($
 $kit = $out
 if ($localBuild) {
     $out = Join-Path $kit 'runtime'
+}
+if ($singleBuild) {
     $imagePath = if ($liteBuild) { $LiteIso } else { $OfflineIso }
     $imageName = if ($liteBuild) { "furros-$os-x86_64.iso" } else { "furros-offline-$os-x86_64.iso" }
     $iso = Get-Item -LiteralPath $imagePath -Force
@@ -62,13 +71,17 @@ try {
     $env:QT_ROOT = $qt
     $env:PATH = "$qt\bin;$env:PATH"
     $features = 'demo-only'
-    if ($localBuild) {
+    if ($singleBuild) {
         $env:FURROS_LOCAL_ISO_EDITION = if ($liteBuild) { 'lite' } else { 'offline' }
         $env:FURROS_LOCAL_ISO_SIZE = [string]$iso.Length
         $env:FURROS_LOCAL_ISO_SHA256 = $digest
         $features = 'local-offline'
     } elseif (-not $demoBuild) {
-        $reviewed = (Resolve-Path -LiteralPath "$root\tools\images-$os.json").Path
+        $reviewed = if ($fullBuild) {
+            (Resolve-Path -LiteralPath $LocalManifest).Path
+        } else {
+            (Resolve-Path -LiteralPath "$root\tools\images-$os.json").Path
+        }
         $efi = (Resolve-Path -LiteralPath $LiveTemplate).Path
         $dir = (Resolve-Path -LiteralPath $Images).Path
         $hash = (Get-Content -Raw -LiteralPath "$root\src\downloader\rust\src\live\template.sha256").Trim()
@@ -78,7 +91,7 @@ try {
         if ($LASTEXITCODE) { throw 'The verified release inputs do not match' }
         $env:FURROS_DL_MANIFEST = $reviewed
         $env:FURROS_DL_EFI = $efi
-        $features = 'qt,windows-live'
+        $features = if ($fullBuild) { 'full-kit' } else { 'qt,windows-live' }
     }
     $source = Get-QtExecutable 'furros-downloader-qt' $features
     $info = (Get-Item -LiteralPath $source).VersionInfo
@@ -132,19 +145,31 @@ try {
     $sums | Set-Content -LiteralPath "$out\SHA256SUMS" -Encoding ASCII
     if ($localBuild) {
         $env:FURROS_QT_BUNDLE = $out
-        $launcher = Get-QtExecutable 'furros-offline-kit' 'portable-kit'
-        $name = if ($liteBuild) { 'FurrOS-Downloader-beta5-Lite.exe' } else { 'FurrOS-Downloader-beta5.exe' }
+        $launcherFeatures = if ($fullBuild) { 'portable-kit,full-kit' } else { 'portable-kit' }
+        $launcher = Get-QtExecutable 'furros-offline-kit' $launcherFeatures
+        $name = if ($fullBuild) { 'FurrOS-Downloader-beta5-Full.exe' } elseif ($liteBuild) { 'FurrOS-Downloader-beta5-Lite.exe' } else { 'FurrOS-Downloader-beta5.exe' }
         $app = Join-Path $kit $name
         Copy-Item -LiteralPath $launcher -Destination $app
         $env:QT_PLUGIN_PATH = $null
         $env:QT_QPA_PLATFORM_PLUGIN_PATH = $null
         $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-        & $app --check-iso $iso.FullName | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Portable EXE rejected the matching ISO' }
+        $isoSums = @()
+        if ($fullBuild) {
+            $pins = Get-Content -LiteralPath $reviewed -Raw | ConvertFrom-Json
+            foreach ($imageName in @("furros-$os-x86_64.iso", "furros-offline-$os-x86_64.iso")) {
+                & $app --check-iso (Join-Path $dir $imageName) | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "Full EXE rejected $imageName" }
+                $isoSums += "$($pins.PSObject.Properties[$imageName].Value.sha256)  $imageName"
+            }
+        } else {
+            & $app --check-iso $iso.FullName | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Portable EXE rejected the matching ISO' }
+            $isoSums += "$IsoSha256  $($iso.Name)"
+        }
         & $app --check-iso $app | Out-Null
         if ($LASTEXITCODE -ne 1) { throw 'Portable EXE did not reject a different file' }
         $appHash = (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash.ToLowerInvariant()
-        $pair = @("$appHash  $name", "$IsoSha256  $($iso.Name)")
+        $pair = @("$appHash  $name") + $isoSums
         $pair | Set-Content -LiteralPath "$kit\SHA256SUMS" -Encoding ASCII
     }
     Write-Output $app

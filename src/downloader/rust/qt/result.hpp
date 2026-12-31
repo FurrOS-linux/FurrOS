@@ -57,7 +57,7 @@ public:
             dialog->handle(event);
     }
 
-    explicit Done(Flow &f) : Page(f.t), flow(f) {
+    explicit Done(Flow &f, std::function<void()> inspect) : Page(f.t), flow(f) {
         auto outer = new QVBoxLayout(this);
         outer->setContentsMargins(56, 44, 56, 30);
         title = label(t("ready"), "title");
@@ -74,9 +74,13 @@ public:
         live = button(flow.liveMessage("offer"), "go");
         live->hide();
         outer->addWidget(live, 0, Qt::AlignHCenter);
-        connect(live, &QPushButton::clicked, this, [this] {
-            if (flow.canLive() && live->isVisible())
+        connect(live, &QPushButton::clicked, this, [this, inspect] {
+            if (!live->isVisible() || !flow.verified() || flow.written)
+                return;
+            if (flow.canLive())
                 flow.display("live");
+            else if (flow.liveState == "unavailable")
+                inspect();
         });
         row = new QHBoxLayout;
         row->addStretch();
@@ -125,9 +129,13 @@ public:
     }
 
     void offer() {
-        live->setVisible(flow.canLive());
-        if (flow.canLive())
-            next->setText(flow.liveMessage("either"));
+        const bool check = flow.options["live_capable"].toBool() && flow.verified() && !flow.written;
+        const bool blocked = check && flow.liveState == "unavailable";
+        live->setVisible(flow.canLive() || check);
+        live->setEnabled(flow.canLive() || blocked);
+        live->setText(flow.liveMessage(blocked ? "why" : "offer"));
+        if (flow.canLive() || check)
+            next->setText(flow.liveMessage(flow.canLive() ? "either" : blocked ? "unavailable" : "scanning"));
         flow.fit();
     }
 

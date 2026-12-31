@@ -110,8 +110,12 @@ fn text(s: &str) -> Vec<u8> {
 }
 impl Target {
     pub(super) fn option(&self) -> Vec<u8> {
+        self.option_in(EFI_DIR)
+    }
+
+    pub(super) fn option_in(&self, dir: &str) -> Vec<u8> {
         // EFI_LOAD_OPTION, one GPT disk partition, one file, end of path.
-        let name = text(r"\EFI\FurrOS-Live\live.efi");
+        let name = text(&format!(r"\EFI\{dir}\live.efi"));
         let mut path = vec![4, 1, 42, 0];
         path.extend(self.number.to_le_bytes());
         path.extend(self.start.to_le_bytes());

@@ -31,6 +31,10 @@ class Setup final : public Page {
     bool ready = false;
     QString repo;
 
+    bool fullKit() const { return flow.options["full_kit"].toBool() && !flow.demo(); }
+
+    QString localHint() const { return fullKit() ? flow.liveMessage("local_pair_hint") : t("local_hint"); }
+
     bool mediaKit() const { return !flow.options["media_dir"].toString().isEmpty(); }
 
     QString folderPath() const {
@@ -89,14 +93,14 @@ class Setup final : public Page {
         offline->setVisible(choice);
         offline->setChecked(isOffline);
         hint->setVisible(choice || isOffline || mediaKit());
-        hint->setText(t(!isOffline ? "lite" : choice ? "space_lite" : "offline_only"));
+        hint->setText(t(!isOffline ? "lite" : choice && !fullKit() ? "space_lite" : "offline_only"));
         go->setEnabled(true);
         existing->setEnabled(!flow.demo());
         queue();
         flow.fit();
         QTimer::singleShot(500, this, [this, next] {
             if (isVisible() && index == next && room())
-                bubble->say(lapa, t("lapa"), t(mediaKit() ? "local_hint" : "found"));
+                bubble->say(lapa, t("lapa"), mediaKit() ? localHint() : t("found"));
         });
     }
 
@@ -106,7 +110,7 @@ class Setup final : public Page {
             return;
         if (mediaKit()) {
             go->setText(t("verify_kit"));
-            saved->setText(t("local_hint"));
+            saved->setText(localHint());
             saved->show();
             return;
         }
@@ -138,6 +142,18 @@ class Setup final : public Page {
             else
                 this->local();
             return;
+        }
+        // Pick the edition of a manually selected image, including a renamed
+        // file. Size is unique in the manifest. Rust still checks the full hash.
+        if (fullKit() && !local.isEmpty()) {
+            const auto bytes = QFileInfo(local).size();
+            for (const auto &item : builds) {
+                const auto edition = item.toObject();
+                if (edition["size"].toInteger() == bytes) {
+                    selectBase(edition["base"].toString(), edition["offline"].toBool());
+                    break;
+                }
+            }
         }
         resume = false;
         if (!flow.demo() && local.isEmpty()) {
@@ -361,14 +377,14 @@ public:
         go->setCursor(Qt::PointingHandCursor);
         connect(go, &QPushButton::clicked, this, [this] { start(); });
         outer->addWidget(go, 0, Qt::AlignLeft);
-        existing = button(t("existing"));
+        existing = button(fullKit() ? flow.liveMessage("local_pick") : t("existing"));
         existing->setEnabled(false);
         downloadActions = {where, folder, pick, go, existing, sizeText};
         connect(existing, &QPushButton::clicked, this, &Setup::local);
         auto options = new QHBoxLayout;
         options->addWidget(existing);
         compatibility = button(conditionText(flow)["title"].toString());
-        compatibility->setVisible(flow.options["windows"].toBool() && !flow.demo() && channel != "preview");
+        compatibility->setVisible(flow.options["windows"].toBool() && !flow.demo() && (channel != "preview" || flow.options["live_capable"].toBool()));
         connect(compatibility, &QPushButton::clicked, this, &Setup::showConditions);
         options->addWidget(compatibility);
         options->addStretch();
@@ -416,7 +432,18 @@ public:
             resume = false;
             base = first["base"].toString();
         }
-        selectBase(base, !flow.demo() && settings.value("offline", true).toBool());
+        bool full = !flow.demo() && settings.value("offline", true).toBool();
+        if (fullKit()) {
+            // Prefer the ISO next to the portable EXE. Default to Lite when
+            // both are present or when the user will select one elsewhere.
+            auto present = [&](bool offline) {
+                const auto i = findBuild(base, offline);
+                return i >= 0 && QFileInfo(QDir(folderPath()).filePath(
+                           builds.at(i).toObject()["name"].toString())).isFile();
+            };
+            full = !present(false) && present(true);
+        }
+        selectBase(base, full);
         autoCheck();
     }
 

@@ -271,7 +271,7 @@ impl Controller {
         #[cfg(feature = "local-offline")]
         {
             self.start("release", |_, _| {
-                Ok(Finished::Release(vec![furros_downloader::local_image::build()?]))
+                Ok(Finished::Release(furros_downloader::local_image::editions()?))
             })
         }
         #[cfg(not(feature = "local-offline"))]

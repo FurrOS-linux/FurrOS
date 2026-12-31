@@ -38,6 +38,7 @@ impl Controller {
         {
             return;
         }
+        let source = image.clone();
         let image = image.clone();
         let send = self.send.clone();
         self.live_scan = std::thread::Builder::new()
@@ -47,6 +48,9 @@ impl Controller {
                 let _ = send.send(super::Event::Offer(image, offered));
             })
             .ok();
+        if self.live_scan.is_none() {
+            let _ = self.send.send(super::Event::Offer(source, false));
+        }
     }
     pub(super) fn live_result(&mut self, source: &Image, offered: bool) -> Option<Value> {
         if let Some(worker) = self.live_scan.take() {
@@ -60,8 +64,11 @@ impl Controller {
             self.live_offer(&active);
             return None;
         }
-        if !offered || self.access != Access::Unavailable {
+        if self.access != Access::Unavailable {
             return None;
+        }
+        if !offered {
+            return Some(json!({"event":"live_unavailable"}));
         }
         self.access = Access::Offered;
         Some(json!({"event":"live_offer"}))

@@ -33,6 +33,7 @@ sha2 = "0.10"
 default = []
 qt = []
 local-offline = ["qt"]
+full-kit = ["local-offline", "windows-live"]
 portable-kit = ["local-offline"]
 bundled = []
 windows-live = ["bundled"]

@@ -36,7 +36,15 @@ fn old_option_format_at_both_sector_sizes() {
             disk.windows.to_string(),
             "99998888-7777-6666-5555-444433332222"
         );
-        assert_eq!(hash(&disk.option()), sha);
+        assert_eq!(hash(&disk.option_in("FurrOS-Live")), sha);
+        if cfg!(feature = "full-kit") {
+            let path: Vec<u8> = r"\EFI\FurrOS-Beta\live.efi".encode_utf16()
+                .flat_map(u16::to_le_bytes).collect();
+            assert!(disk.option().windows(path.len()).any(|p| p == path));
+            assert_ne!(hash(&disk.option()), sha);
+        } else {
+            assert_eq!(hash(&disk.option()), sha);
+        }
     }
 }
 #[test]
@@ -391,6 +399,72 @@ fn full_desktop_pair_in_temp_only() -> Result<()> {
         "Verified {len} bytes against {} with two condition checks",
         bundle.hash(len)?
     );
+    dir.close()?;
+    Ok(())
+}
+
+#[cfg(feature = "full-kit")]
+fn isolated_pair() -> Result<Bundle<'static>> {
+    // Exercise the same embedded inputs as the elevated installer without
+    // opening the host system partition or firmware.
+    static CHANNEL: std::sync::OnceLock<Channel> = std::sync::OnceLock::new();
+    let channel = CHANNEL.get_or_init(|| crate::channel::bundled().unwrap());
+    assert_eq!(channel.tag(), "v1.0-beta5");
+    let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/arch.efi"));
+    Bundle::reviewed(channel, bytes)
+}
+
+#[test]
+#[cfg(feature = "full-kit")]
+fn full_kit_uses_separate_boot_files_and_the_new_iso_path() -> Result<()> {
+    let bundle = isolated_pair()?;
+    let loader = bundle.loader(target().windows)?;
+    assert_eq!(hash(&loader), "eb47ac12aef6c6561e3a196c15832c33c89345218a8e60dad66e239c04a743fd");
+    let cfg = String::from_utf8_lossy(&loader);
+    assert_eq!(cfg.matches("FurrOS-Beta5/live.iso").count(), 3);
+    assert!(cfg.contains("img_loop=FurrOS-Beta5/live.iso copytoram=y"));
+    assert!(cfg.contains("/EFI/FurrOS-Beta"));
+    assert!(!cfg.contains("FurrOS/live.iso"));
+    assert!(!cfg.contains("furros_keep_windows="));
+    assert_ne!(EFI_DIR, "FurrOS-Live");
+    let mut broken = bundle.template.to_vec();
+    broken[2048] ^= 1;
+    assert!(Bundle::reviewed(&crate::channel::bundled()?, &broken).is_err());
+    Ok(())
+}
+
+#[test]
+#[cfg(feature = "full-kit")]
+#[ignore = "reads a real local ISO, copies it only inside a temporary test directory"]
+fn full_kit_temp_staging_preserves_previous_installation() -> Result<()> {
+    let bundle = isolated_pair()?;
+    let src = PathBuf::from(std::env::var_os("FURROS_DL_TEST_ISO").context("test image")?);
+    let len = src.metadata()?.len();
+    let dir = tempfile::tempdir()?;
+    let old_image = dir.path().join("FurrOS");
+    let old_esp = dir.path().join("EFI").join("FurrOS-Live");
+    fs::create_dir(&old_image)?;
+    fs::create_dir_all(&old_esp)?;
+    fs::write(old_image.join(ISO_NAME), b"previous ISO")?;
+    fs::write(old_esp.join(EFI_NAME), b"previous loader")?;
+    let dest = Destination {
+        images: dir.path().join("FurrOS-Beta5"),
+        loaders: dir.path().join("EFI").join(EFI_DIR),
+        boot: target(),
+    };
+    let probes = Cell::new(0);
+    assert!(stage::available(&dest.images, &bundle)?);
+    let result = stage::prepare(&src, len, &dest, &bundle, || {
+        probes.set(probes.get() + 1);
+        Ok(())
+    })?;
+    assert_eq!(result, stage::Staged::Ready);
+    assert_eq!(probes.get(), 2);
+    drop(stage::verify(&dest, &bundle, Some(len))?);
+    assert_eq!(hash(&fs::read(dest.loaders.join(EFI_NAME))?), "eb47ac12aef6c6561e3a196c15832c33c89345218a8e60dad66e239c04a743fd");
+    assert_eq!(fs::read(old_image.join(ISO_NAME))?, b"previous ISO");
+    assert_eq!(fs::read(old_esp.join(EFI_NAME))?, b"previous loader");
+    println!("Verified isolated Live files for {} ({len} bytes)", bundle.hash(len)?);
     dir.close()?;
     Ok(())
 }

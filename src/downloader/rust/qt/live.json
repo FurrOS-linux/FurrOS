@@ -1,4 +1,39 @@
 {
+  "local_pair_hint": {
+    "ru": "Выбери ISO. После проверки можно запустить Live без флешки или записать USB.",
+    "en": "Choose an ISO. Once verified, start Live without a USB drive or write a USB drive.",
+    "pl": "Wybierz ISO. Po sprawdzeniu uruchom Live bez pendrive’a lub zapisz obraz na USB.",
+    "es": "Elige un ISO. Tras verificarlo, inicia Live sin USB o graba la imagen en una unidad USB.",
+    "de": "Wähle die ISO aus. Starte Live nach der Prüfung ohne USB-Stick oder beschreibe einen Stick."
+  },
+  "scanning": {
+    "ru": "Проверяю, можно ли запустить FurrOS Live без флешки…",
+    "en": "Checking if FurrOS Live can start without a USB drive…",
+    "pl": "Sprawdzam możliwość uruchomienia FurrOS Live bez pendrive’a…",
+    "es": "Comprobando si FurrOS Live puede iniciarse sin USB…",
+    "de": "Prüfe, ob FurrOS Live ohne USB-Stick starten kann…"
+  },
+  "why": {
+    "ru": "Без флешки · проверить совместимость",
+    "en": "Without USB · check compatibility",
+    "pl": "Bez pendrive’a · sprawdź zgodność",
+    "es": "Sin USB · comprobar compatibilidad",
+    "de": "Ohne USB-Stick · Kompatibilität prüfen"
+  },
+  "unavailable": {
+    "ru": "Запуск без флешки пока недоступен. Проверь условия Windows и путь к ISO.",
+    "en": "Live without USB is unavailable. Check Windows compatibility and the ISO location.",
+    "pl": "Tryb bez pendrive’a jest niedostępny. Sprawdź zgodność z Windows i lokalizację ISO.",
+    "es": "Live sin USB no está disponible. Comprueba Windows y la ubicación del ISO.",
+    "de": "Live ohne USB-Stick ist nicht verfügbar. Prüfe Windows und den ISO-Speicherort."
+  },
+  "local_pick": {
+    "ru": "Выбрать ISO с диска…",
+    "en": "Choose ISO from disk…",
+    "pl": "Wybierz ISO z dysku…",
+    "es": "Elegir ISO del disco…",
+    "de": "ISO von Festplatte auswählen…"
+  },
   "where": {
     "ru": "Разметка в установщике FurrOS",
     "en": "Partition in the FurrOS installer",

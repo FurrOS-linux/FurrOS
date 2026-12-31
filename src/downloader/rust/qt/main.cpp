@@ -61,9 +61,9 @@ class Window final : public QWidget {
             repairResult(this, flow, event["code"].toInt(1));
             return;
         }
-        if (name == "live_offer") {
+        if (name == "live_offer" || name == "live_unavailable") {
             if (!flow.written && flow.verified()) {
-                flow.liveState = "offered";
+                flow.liveState = name == "live_offer" ? "offered" : "unavailable";
                 if (currentPage == "done")
                     done->offer();
             }
@@ -186,7 +186,7 @@ class Window final : public QWidget {
         add("setup", setup);
         add("download", download);
         usb = new Usb(flow);
-        done = new Done(flow);
+        done = new Done(flow, [this] { setup->showConditions(true); });
         error = new ErrorPage(flow);
         live = new Live(flow, [this] { setup->showConditions(true); });
         add("live", live);

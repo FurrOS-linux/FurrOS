@@ -371,7 +371,29 @@ class Scenario final {
             wait(50);
         expect(w.currentPage == "done" && w.flow.verified(), "ISO did not pass validation");
         expect(buttonFor("usb") && buttonFor("usb")->isEnabled(), "No USB action");
-        capture("done");
+        if (w.options["full_kit"].toBool()) {
+            expect(w.setup->offline->isChecked() == full, "Wrong selected kit edition");
+            expect(!w.setup->compatibility->isHidden(), "Missing Windows compatibility check");
+            expect(!w.done->live->isHidden(), "No Live status after ISO verification");
+            capture("done", "live-check");
+            // Wait for the real, read-only host assessment. Never authorize
+            // staging, device writes or a restart in this scenario.
+            for (int i = 0; i < 1400 && w.flow.liveState.isEmpty(); ++i)
+                wait(50);
+            expect(w.flow.liveState == "offered" || w.flow.liveState == "unavailable",
+                   "No verdict on Live boot");
+            expect(w.done->live->isEnabled(), "No way to check why Live is unavailable");
+            expect(w.done->live->text() == w.flow.liveMessage(w.flow.canLive() ? "offer" : "why"),
+                   "Live button does not reflect the assessment");
+            capture("done");
+            if (w.flow.canLive()) {
+                key(w.done->live, Qt::Key_Space);
+                expect(w.currentPage == "live" && w.live->go->isEnabled(), "Missing Live preparation");
+                capture("live");
+            }
+        } else {
+            capture("done");
+        }
     }
 
     void pages() {

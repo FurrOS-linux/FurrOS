@@ -87,7 +87,7 @@ fn main() -> anyhow::Result<()> {
     #[cfg(feature = "local-offline")]
     if let Some(path) = &a.check_iso {
         use furros_downloader::{local_image, Http, Transfer};
-        let build = local_image::build()?;
+        let build = local_image::for_size(path.metadata()?.len())?;
         let http = Http::new(None)?;
         let hash = http.expected_hash(&build, None)?;
         let stop = std::sync::atomic::AtomicBool::new(false);
@@ -138,7 +138,7 @@ fn main() -> anyhow::Result<()> {
             )
         })
         .collect::<serde_json::Map<String, serde_json::Value>>();
-    let options=CString::new(json!({"media_dir":media_dir,"updates":controller::updates::enabled(&a),"preflight":controls,"windows":cfg!(windows),"usb":cfg!(any(windows,target_os="linux")),"app":env!("CARGO_PKG_VERSION"),"repo":a.repo,"version":version,"channel":channel,"lang":a.lang,"demo":a.demo,"no_intro":a.no_intro,"snapshot":snapshot,"qa":qa}).to_string())?;
+    let options=CString::new(json!({"full_kit":cfg!(feature = "full-kit"),"live_capable":cfg!(all(windows, feature = "windows-live")) && !a.demo && a.sha256.is_none(),"media_dir":media_dir,"updates":controller::updates::enabled(&a),"preflight":controls,"windows":cfg!(windows),"usb":cfg!(any(windows,target_os="linux")),"app":env!("CARGO_PKG_VERSION"),"repo":a.repo,"version":version,"channel":channel,"lang":a.lang,"demo":a.demo,"no_intro":a.no_intro,"snapshot":snapshot,"qa":qa}).to_string())?;
     let mut controller = Controller::new(a, furros_downloader::Http::new(None)?);
     let code = unsafe {
         downloader_ui(

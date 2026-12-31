@@ -1,3 +1,5 @@
+#[path = "packaging/live_kit.rs"]
+mod live_kit;
 #[path = "packaging/windows.rs"]
 mod windows;
 use std::process::Command;
@@ -92,6 +94,14 @@ fn live() {
         include_str!("src/live/template.sha256").trim(),
         "Unreviewed Arch Live template"
     );
+    println!("cargo:rerun-if-changed=packaging/live_kit.rs");
+    println!("cargo:rerun-if-changed=src/live/template.sha256");
+    println!("cargo:rerun-if-changed=src/live/kit.sha256");
+    let bytes = if env::var_os("CARGO_FEATURE_FULL_KIT").is_some() {
+        live_kit::isolate(bytes)
+    } else {
+        bytes
+    };
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("arch.efi");
     fs::write(out, bytes).expect("Cannot embed arch.efi");
 }

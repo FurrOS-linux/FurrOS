@@ -41,12 +41,15 @@ struct Flow {
     bool repairBusy = false, updateBusy = false;
 
     bool canLive() const {
-        return verified() && !written && options["windows"].toBool() && !liveState.isEmpty();
+        return verified() && !written && options["windows"].toBool() && (liveState == "offered" || liveState == "ready");
     }
 
     QString liveMessage(const QString &key) const {
         static const auto ui = QJsonDocument::fromJson(resource("live.json")).object();
-        return ui[key].toObject()[t.code].toString(key);
+        auto message = ui[key].toObject()[t.code].toString(key);
+        if (key == "stage" && options["full_kit"].toBool())
+            message.replace("C:\\FurrOS", "C:\\FurrOS-Beta5");
+        return message;
     }
 
     bool demo() const { return options["demo"].toBool(); }

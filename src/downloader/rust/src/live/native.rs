@@ -19,7 +19,11 @@ const UNCERTAIN: u32 = 412;
 const RECOVERY: u32 = 413;
 const BACKUP: u32 = 414;
 const BLOCKED: u32 = 2;
-const IMAGES: &str = r"C:\FurrOS";
+const IMAGES: &str = if cfg!(feature = "full-kit") {
+    r"C:\FurrOS-Beta5"
+} else {
+    r"C:\FurrOS"
+};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -54,7 +58,7 @@ fn pins() -> Result<Bundle<'static>> {
 fn destination() -> Result<Destination> {
     let bytes = query(include_str!("target.ps1"), 20, 8192)?;
     let (volume, boot) = esp::decode(&bytes)?;
-    let loaders = PathBuf::from(format!(r"\\?\Volume{{{volume}}}\EFI\FurrOS-Live"));
+    let loaders = PathBuf::from(format!(r"\\?\Volume{{{volume}}}\EFI\{EFI_DIR}"));
     stage::plain(loaders.parent().context("Missing EFI directory")?, true)?;
     Ok(Destination {
         images: IMAGES.into(),
@@ -121,7 +125,7 @@ fn confirmation(job: &Job) -> Result<bool> {
     let (title, details) = match job.action {
         Action::Prepare => (
             t("prepare")?,
-            format!("{}\n\n{}", t("stage")?, t("replace")?),
+            format!("{}\n\n{}", t("stage")?.replace(r"C:\FurrOS", IMAGES), t("replace")?),
         ),
         Action::Restart => (t("restart")?, t("one")?.to_owned()),
     };
