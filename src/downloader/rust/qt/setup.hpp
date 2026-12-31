@@ -88,8 +88,8 @@ class Setup final : public Page {
         QSignalBlocker block(offline);
         offline->setVisible(choice);
         offline->setChecked(isOffline);
-        hint->setVisible(choice || isOffline);
-        hint->setText(t(!choice ? "offline_only" : isOffline ? "space_lite" : "lite"));
+        hint->setVisible(choice || isOffline || mediaKit());
+        hint->setText(t(!isOffline ? "lite" : choice ? "space_lite" : "offline_only"));
         go->setEnabled(true);
         existing->setEnabled(!flow.demo());
         queue();

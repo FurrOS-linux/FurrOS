@@ -352,7 +352,12 @@ class Scenario final {
         }
         key(w.pages["intro"], Qt::Key_Escape);
         until([&] { return w.currentPage == "setup" && w.setup->go->isEnabled()
-                          && w.flow.edition["offline"].toBool(); }, "Local edition was not selected");
+                          && w.flow.edition.contains("offline"); }, "Local edition was not selected");
+        const bool full = w.flow.edition["offline"].toBool();
+        expect(w.flow.edition["name"].toString().startsWith(full ? "furros-offline-" : "furros-1."),
+               "Wrong local ISO edition");
+        expect(w.setup->hint->isVisible() && w.setup->hint->text() == w.t(full ? "offline_only" : "lite"),
+               "Missing installation network requirement");
         expect(w.setup->go->text() == w.t("verify_kit") && w.setup->update->isHidden(), "Online controls visible");
         const auto image = QDir(w.setup->folder->text()).filePath(w.flow.edition["name"].toString());
         expect(QFileInfo(image).isFile(), "Missing paired ISO");

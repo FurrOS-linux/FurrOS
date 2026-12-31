@@ -2,7 +2,7 @@
 
 <img src="brand/furros-logo.png" alt="FurrOS" width="120" />
 
-# FurrOS 1.0 Beta 4.7
+# FurrOS 1.0-beta5
 
 [Русский](README.md) · [English](README.en.md) · **Deutsch** · [Polski](README.pl.md) · [Español](README.es.md)
 
@@ -10,6 +10,9 @@
 
 FurrOS ist eine Linux-Distribution für x86_64-PCs. In der Live-Sitzung kannst du deine Hardware testen und im Installationsprogramm die gewünschte Desktop-Umgebung auswählen.
 
+**OFFENER BETATEST** · [Änderungen und Installationstests (Russisch)](docs/1.0-beta5.md)
+
+In diesem Zweig bereiten wir 1.0-beta5 vor. Die folgenden Downloads führen zur veröffentlichten Version 4.7.
 
 **Stabile Ausgabe der Betareihe FurrOS 1.0** · [Neuerungen in 4.7](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.7) · [Installation und Signaturprüfung](INSTALL.md)
 

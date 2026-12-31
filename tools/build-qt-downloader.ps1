@@ -5,6 +5,8 @@ param(
     [Parameter(Mandatory, ParameterSetName='Candidate')][string]$LiveTemplate,
     [Parameter(Mandatory, ParameterSetName='Candidate')][string]$Images,
     [Parameter(Mandatory, ParameterSetName='Offline')][string]$OfflineIso,
+    [Parameter(Mandatory, ParameterSetName='Lite')][string]$LiteIso,
+    [Parameter(Mandatory, ParameterSetName='Lite')]
     [Parameter(Mandatory, ParameterSetName='Offline')][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$IsoSha256,
     [Parameter(Mandatory)][string]$Destination,
     [Parameter(Mandatory)][string]$RuntimeDir,
@@ -15,7 +17,8 @@ Set-StrictMode -Version Latest
 if (-not [Environment]::Is64BitProcess -or $env:OS -ne 'Windows_NT') { throw 'Requires Windows x64' }
 if (Test-Path -LiteralPath $Destination) { throw 'Use an unused output folder' }
 $demoBuild = $PSCmdlet.ParameterSetName -eq 'Demo'
-$offlineBuild = $PSCmdlet.ParameterSetName -eq 'Offline'
+$liteBuild = $PSCmdlet.ParameterSetName -eq 'Lite'
+$localBuild = $PSCmdlet.ParameterSetName -in @('Offline','Lite')
 if ($demoBuild -and -not $Demo) { throw 'Select -Demo or provide the candidate inputs' }
 $root = Split-Path -Parent $PSScriptRoot
 $os = (Get-Content -Raw -LiteralPath "$root\VERSION").Trim()
@@ -27,16 +30,18 @@ $version = (Get-Content -Raw -LiteralPath "$root\src\downloader\VERSION.combined
 $expected = if ($demoBuild) { 'FurrOS-Downloader-beta5-Demo.exe' } else { "FurrOS-Downloader-beta5-$version.exe" }
 $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 $kit = $out
-if ($offlineBuild) {
+if ($localBuild) {
     $out = Join-Path $kit 'runtime'
-    $iso = Get-Item -LiteralPath $OfflineIso -Force
-    if ($iso.PSIsContainer -or $iso.Name -cne "furros-offline-$os-x86_64.iso" -or
-        $iso.Length -lt 1048576 -or $iso.Length % 512 -ne 0) { throw 'Expected an aligned Beta 5 Offline ISO' }
+    $imagePath = if ($liteBuild) { $LiteIso } else { $OfflineIso }
+    $imageName = if ($liteBuild) { "furros-$os-x86_64.iso" } else { "furros-offline-$os-x86_64.iso" }
+    $iso = Get-Item -LiteralPath $imagePath -Force
+    if ($iso.PSIsContainer -or $iso.Name -cne $imageName -or
+        $iso.Length -lt 1048576 -or $iso.Length % 512 -ne 0) { throw "Expected an aligned $imageName" }
     $digest = (Get-FileHash -LiteralPath $iso.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($digest -ne $IsoSha256) { throw 'The verified Offline SHA-256 does not match' }
+    if ($digest -ne $IsoSha256) { throw 'The verified ISO SHA-256 does not match' }
 }
 $saved = @{}
-foreach ($key in @('QT_ROOT','PATH','FURROS_LOCAL_ISO_SIZE','FURROS_LOCAL_ISO_SHA256','FURROS_QT_BUNDLE','FURROS_DL_MANIFEST','FURROS_DL_EFI','QT_QPA_PLATFORM','QT_PLUGIN_PATH','QT_QPA_PLATFORM_PLUGIN_PATH')) {
+foreach ($key in @('QT_ROOT','PATH','FURROS_LOCAL_ISO_EDITION','FURROS_LOCAL_ISO_SIZE','FURROS_LOCAL_ISO_SHA256','FURROS_QT_BUNDLE','FURROS_DL_MANIFEST','FURROS_DL_EFI','QT_QPA_PLATFORM','QT_PLUGIN_PATH','QT_QPA_PLATFORM_PLUGIN_PATH')) {
     $saved[$key] = [Environment]::GetEnvironmentVariable($key,'Process')
 }
 function Get-QtExecutable([string]$Binary,[string]$Features) {
@@ -57,7 +62,8 @@ try {
     $env:QT_ROOT = $qt
     $env:PATH = "$qt\bin;$env:PATH"
     $features = 'demo-only'
-    if ($offlineBuild) {
+    if ($localBuild) {
+        $env:FURROS_LOCAL_ISO_EDITION = if ($liteBuild) { 'lite' } else { 'offline' }
         $env:FURROS_LOCAL_ISO_SIZE = [string]$iso.Length
         $env:FURROS_LOCAL_ISO_SHA256 = $digest
         $features = 'local-offline'
@@ -81,7 +87,7 @@ try {
         throw 'Unexpected client version metadata'
     }
 
-    if ($offlineBuild) {
+    if ($localBuild) {
         New-Item -ItemType Directory -Path $kit | Out-Null
         $expected = 'FurrOS-Downloader.exe'
     }
@@ -98,7 +104,7 @@ try {
     Copy-Item -LiteralPath "$qt\plugins\platforms\qwindows.dll" -Destination $plugins
     Copy-Item -LiteralPath "$root\LICENSE","$root\LICENSE-ART.md" -Destination $out
     @('[Paths]','Prefix=.','Plugins=.') | Set-Content -LiteralPath "$out\qt.conf" -Encoding ASCII
-    if ($demoBuild -or $offlineBuild) {
+    if ($demoBuild -or $localBuild) {
         Copy-Item -LiteralPath "$qt\plugins\platforms\qoffscreen.dll" -Destination $plugins
     }
     if ($demoBuild) {
@@ -124,10 +130,10 @@ try {
         "$digest  $rel"
     }
     $sums | Set-Content -LiteralPath "$out\SHA256SUMS" -Encoding ASCII
-    if ($offlineBuild) {
+    if ($localBuild) {
         $env:FURROS_QT_BUNDLE = $out
         $launcher = Get-QtExecutable 'furros-offline-kit' 'portable-kit'
-        $name = 'FurrOS-Downloader-beta5.exe'
+        $name = if ($liteBuild) { 'FurrOS-Downloader-beta5-Lite.exe' } else { 'FurrOS-Downloader-beta5.exe' }
         $app = Join-Path $kit $name
         Copy-Item -LiteralPath $launcher -Destination $app
         $env:QT_PLUGIN_PATH = $null

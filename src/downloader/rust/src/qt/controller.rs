@@ -313,7 +313,7 @@ impl Controller {
         let b = self.builds.get(index).context("Unknown edition")?.clone();
         let http = self.http.clone();
         #[cfg(feature = "local-offline")]
-        ensure!(local.is_some(), "Choose the ISO from the offline kit");
+        ensure!(local.is_some(), "Choose the ISO from this kit");
         let expected = self.opts.sha256.clone();
         self.start("download", move |send, stop| {
             let digest = http.expected_hash(&b, expected.as_deref())?;

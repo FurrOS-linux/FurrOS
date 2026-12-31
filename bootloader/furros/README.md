@@ -62,3 +62,19 @@ then run `sudo furrboot-install`.
 
 FurrBoot speaks the systemd Boot Loader Interface, so `bootctl status` and
 `systemctl reboot --boot-loader-entry=` work.
+
+## Portraits in FurrBoot
+
+The UEFI menu and Control Center share [the preset list and defaults](../furrboot/src/portraits.rs).
+Entries appear when FurrBoot finds the corresponding boot targets. An existing per-entry picture or hidden setting takes precedence.
+
+| Entry | Default | Configuration |
+| --- | --- | --- |
+| FurrOS | Yuki | `art-main yuki` |
+| System snapshots | Pixie | `art-snapshots pixie` |
+| Windows | Mimi | `art-windows mimi` |
+| Safe graphics | Danyok · Sketch | `art-safe danyok-sketch` |
+| Other kernel | Velvet 2 | `art-kernels velvet-2` |
+| Other Linux | Velvet | `art-linux velvet` |
+
+Use Control Center to choose a different picture, hide it, or reset the selected entry. A `sprite-*.rgba` override takes precedence over `art-*` in `loader/furrboot.conf`.

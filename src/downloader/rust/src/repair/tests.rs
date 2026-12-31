@@ -213,7 +213,7 @@ fn rejects_empty_or_unrecognized_images() {
 #[ignore = "reads EFI files extracted from signed FurrBoot packages"]
 fn matches_signed_images_and_rejects_each_modified_copy() {
     let root = std::path::PathBuf::from(std::env::var_os("FURROS_DL_REPAIR_TEST").unwrap());
-    for version in [11, 14, 19] {
+    for version in [11, 14, 19, 21] {
         let mut bytes = std::fs::read(root.join(format!("fb{version}.efi"))).unwrap();
         assert!(known(&bytes).is_ok());
         let n = bytes.len() / 2;

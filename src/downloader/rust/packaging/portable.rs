@@ -65,7 +65,7 @@ fn main() -> std::process::ExitCode {
         Ok(0) => std::process::ExitCode::SUCCESS,
         Ok(_) => std::process::ExitCode::FAILURE,
         Err(error) => {
-            let title: Vec<_> = "FurrOS Offline\0".encode_utf16().collect();
+            let title: Vec<_> = "FurrOS Downloader\0".encode_utf16().collect();
             let message: Vec<_> = format!("{error:#}\0").encode_utf16().collect();
             unsafe {
                 MessageBoxW(
