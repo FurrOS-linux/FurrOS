@@ -352,7 +352,7 @@ mod tests {
         f.pass = "sensitive".into();
         f.disk = "/dev/vda".into();
         f.ntfs = "/dev/vda3".into();
-        f.confirmed = true;
+        f.confirm_disk(&demo(), true);
         f.accepted = true;
         let mut data = preferences(&f, "45");
         assert!(!data.to_string().contains("sensitive"));
@@ -360,7 +360,7 @@ mod tests {
         let restored = restore(&data, "45", true, true).unwrap();
         assert_eq!(restored.mode, "alongside");
         assert!(restored.keep_windows && restored.disk.is_empty());
-        assert!(!restored.confirmed && !restored.accepted);
+        assert!(!restored.disk_confirmed(&demo(), true) && !restored.accepted);
         assert!(restore(&data, "46", true, false).is_none());
         data["apps"] = json!(["unknown"]);
         assert!(restore(&data, "45", true, false).is_none());
@@ -372,9 +372,9 @@ mod tests {
         w.scan = None;
         w.page = 11;
         w.error = "failed".into();
-        w.f.confirmed = true;
         w.f.typed = "/dev/vda".into();
         w.f.disk = w.f.typed.clone();
+        w.f.confirm_disk(&demo(), true);
         for phase in ["interrupted", "downloading", "windows-resize"] {
             w.inventory.recovery = phase.into();
             w.retry(&ctx);
@@ -383,6 +383,7 @@ mod tests {
         w.inventory.recovery.clear();
         w.retry(&ctx);
         assert_eq!(w.page, 2);
-        assert!(w.scan.is_some() && w.f.disk.is_empty() && w.f.typed.is_empty() && !w.f.confirmed);
+        assert!(w.scan.is_some() && w.f.disk.is_empty() && w.f.typed.is_empty());
+        assert!(!w.f.disk_confirmed(&demo(), true));
     }
 }

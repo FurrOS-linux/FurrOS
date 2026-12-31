@@ -6,6 +6,124 @@ const PROMPT: &str = r#"@@C {"action":"retry","title":"Arch Lite","detail":"Ск
 const MIRRORS: &str = "No online FurrOS repository enabled. Check the project mirrors.";
 const DRIVER: &str = "NVIDIA 580xx: cannot determine Xorg video driver ABI. Fallback: nouveau.";
 
+#[test]
+fn finish_keeps_portrait_and_actions_visible_with_a_long_journal() {
+    for lang in ["ru", "en", "de", "es", "pl"] {
+        let ctx = egui::Context::default();
+        let mut wizard = Wizard::new(&ctx, true, lang);
+        wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+        wizard.page = 11;
+        wizard.dry = false;
+        wizard.f.mode = "manual".into();
+        wizard.f.academy = true;
+        wizard.warnings.push(MIRRORS.to_owned());
+        wizard.log = (0..100).map(|i| format!("test line {i}")).collect();
+        for size in [
+            MIN_LAYOUT_SIZE,
+            egui::vec2(800., 600.),
+            egui::vec2(1024., 690.),
+            egui::vec2(1280., 749.),
+            egui::vec2(1920., 1080.),
+        ] {
+            let mut last_position = None;
+            for expanded in [false, true] {
+                wizard.show_log = expanded;
+                wizard.report = if expanded {
+                    recovery::Export::Saved("/home/demo/Desktop/FurrOS-install-01.txt".into(), true)
+                } else {
+                    recovery::Export::default()
+                };
+                frame(&ctx, &mut wizard, size, vec![]);
+                let out = frame(&ctx, &mut wizard, size, vec![]);
+                let title = locate(&out, tr(lang, s(&cat()["titles"][11])), size);
+                let exit = locate(&out, tr(lang, "Выйти"), size);
+                let reboot = locate(&out, tr(lang, "Перезагрузить"), size);
+                let save = locate(&out, tr(lang, "Сохранить журнал"), size);
+                assert!(exit.x < reboot.x && reboot.y > save.y && save.y > title.y);
+                let texture = wizard.textures["mascot/yuki-small.png"].id();
+                let portrait = out
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Mesh(m) if m.texture_id == texture => {
+                            let r = m.calc_bounds();
+                            assert!(
+                                s.clip_rect.expand(1.).contains_rect(r),
+                                "{lang} {size:?} {r:?}"
+                            );
+                            Some(r)
+                        }
+                        _ => None,
+                    })
+                    .expect("missing Yuki");
+                assert!(portrait.bottom() < save.y && portrait.left() > title.x);
+                if let Some(position) = last_position {
+                    assert_eq!((title, portrait, exit, reboot), position);
+                }
+                last_position = Some((title, portrait, exit, reboot));
+            }
+        }
+    }
+}
+
+#[test]
+fn finish_never_offers_restart_on_failure_or_preview() {
+    let ctx = egui::Context::default();
+    let mut wizard = Wizard::new(&ctx, true, "ru");
+    wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+    wizard.page = 11;
+    for (dry, error) in [(true, ""), (true, "disk"), (false, "disk")] {
+        wizard.dry = dry;
+        wizard.error = error.to_owned();
+        let out = frame(&ctx, &mut wizard, MIN_LAYOUT_SIZE, vec![]);
+        locate(&out, "Выйти", MIN_LAYOUT_SIZE);
+        assert!(!out.shapes.iter().any(|s| {
+            matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "Перезагрузить")
+        }));
+        if !error.is_empty() {
+            locate(&out, "Установка остановлена", MIN_LAYOUT_SIZE);
+        }
+    }
+}
+
+#[test]
+fn finish_does_not_close_during_a_log_write() {
+    let ctx = egui::Context::default();
+    let mut wizard = Wizard::new(&ctx, true, "ru");
+    wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+    wizard.page = 11;
+    wizard.dry = false;
+    let (_tx, rx) = channel();
+    wizard.report = recovery::Export::Saving(rx);
+    for busy in [true, false] {
+        if !busy {
+            wizard.report = recovery::Export::default();
+        }
+        let out = frame(&ctx, &mut wizard, MIN_LAYOUT_SIZE, vec![]);
+        let pos = locate(&out, "Выйти", MIN_LAYOUT_SIZE);
+        frame(
+            &ctx,
+            &mut wizard,
+            MIN_LAYOUT_SIZE,
+            vec![egui::Event::PointerMoved(pos)],
+        );
+        for pressed in [true, false] {
+            let click = egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let out = frame(&ctx, &mut wizard, MIN_LAYOUT_SIZE, vec![click]);
+            let closed = out.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .iter()
+                .any(|cmd| matches!(cmd, egui::ViewportCommand::Close));
+            assert_eq!(closed, !busy && !pressed);
+        }
+    }
+}
+
 fn frame(
     ctx: &egui::Context,
     wizard: &mut Wizard,

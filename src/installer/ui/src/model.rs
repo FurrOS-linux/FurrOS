@@ -45,6 +45,13 @@ pub fn select(list: &mut Vec<String>, id: &str, yes: bool) {
         list.push(id.into());
     }
 }
+// A device path can be reused. Keep consent local to the exact inventory and
+// partitioning choices displayed to the user. Never persist it in preferences.
+struct DiskConfirmation {
+    disk: Value,
+    choices: Value,
+}
+
 #[derive(Default)]
 pub struct Form {
     pub lang: String,
@@ -84,7 +91,7 @@ pub struct Form {
     pub again: String,
     pub auto: bool,
     pub lock: bool,
-    pub confirmed: bool,
+    confirmation: Option<DiskConfirmation>,
     pub typed: String,
 }
 #[test]
@@ -181,8 +188,7 @@ impl Form {
         self.boot.clear();
         self.esp.clear();
         self.ntfs.clear();
-        self.confirmed = false;
-        self.typed.clear();
+        self.clear_confirmation();
         self.give = 20;
         self.allocation_gib = None;
     }
@@ -261,6 +267,39 @@ impl Form {
             &self.disk
         }
     }
+    fn disk_choices(&self, uefi: bool) -> Value {
+        json!({
+            "uefi": uefi, "mode": self.mode, "keep_windows": self.keep_windows,
+            "root": self.root, "esp": self.esp, "boot": self.boot,
+            "ntfs": self.ntfs, "shrink_gib": self.give, "free_gib": self.allocation_gib,
+            "filesystem": self.fs, "encrypt": self.encrypt,
+        })
+    }
+
+    pub fn clear_confirmation(&mut self) {
+        self.confirmation = None;
+        self.typed.clear();
+    }
+
+    pub fn confirm_disk(&mut self, disks: &[Value], uefi: bool) {
+        self.confirmation = self.disk_row(disks).map(|d| DiskConfirmation {
+            disk: d.clone(),
+            choices: self.disk_choices(uefi),
+        });
+    }
+
+    pub fn disk_confirmed(&self, disks: &[Value], uefi: bool) -> bool {
+        self.confirmation.as_ref().is_some_and(|c| {
+            self.disk_row(disks) == Some(&c.disk) && self.disk_choices(uefi) == c.choices
+        })
+    }
+
+    pub fn invalidate_stale_confirmation(&mut self, disks: &[Value], uefi: bool) {
+        if self.confirmation.is_some() && !self.disk_confirmed(disks, uefi) {
+            self.clear_confirmation();
+        }
+    }
+
     pub fn is_esp(part: &Value) -> bool {
         s(&part["parttype"]).eq_ignore_ascii_case(ESP)
             && s(&part["fstype"]).eq_ignore_ascii_case("vfat")
@@ -389,7 +428,12 @@ impl Form {
                     let remaining = row["size"].as_u64()?.checked_sub(bytes)?;
                     (
                         bytes,
-                        format!("{} NTFS → {}   ·   ", self.ntfs, disk_size(remaining)),
+                        format!(
+                            "{} NTFS · {} {}   ·   ",
+                            self.ntfs,
+                            tr(&self.lang, "Уменьшить до"),
+                            disk_size(remaining)
+                        ),
                     )
                 };
                 let (boot, root) = if self.fs == "btrfs" && !self.encrypt {
@@ -476,7 +520,7 @@ impl Form {
     }
     pub fn plan(&self, disks: &[Value], uefi: bool) -> Option<Value> {
         if !self.accepted
-            || !self.confirmed
+            || !self.disk_confirmed(disks, uefi)
             || self.typed != self.target()
             || !self.account_valid()
             || !self.disk_valid(disks, uefi)
@@ -573,7 +617,7 @@ mod tests {
         f.password = "test-pass".into();
         f.again = f.password.clone();
         f.accepted = true;
-        f.confirmed = true;
+        f.confirm_disk(&demo(), true);
         f.typed = f.disk.clone();
         f
     }
@@ -684,6 +728,7 @@ mod tests {
         let mut f = ready();
         f.swap = "file".into();
         f.swap_mb = 256 * 1024;
+        f.confirm_disk(&demo(), true);
         assert!(f.plan(&demo(), true).is_none());
     }
     #[test]
@@ -696,6 +741,57 @@ mod tests {
         f.accepted = false;
         assert!(f.plan(&demo(), true).is_none());
     }
+    #[test]
+    fn consent_never_follows_a_reused_device_path_or_edited_layout() {
+        let mut f = ready();
+        let mut disks = demo();
+        f.mode = "manual".into();
+        f.root = "/dev/vda3".into();
+        f.esp = "/dev/vda1".into();
+        f.typed = f.root.clone();
+        assert!(f.plan(&disks, true).is_none());
+        f.confirm_disk(&disks, true);
+        assert!(f.plan(&disks, true).is_some());
+        for field in ["seq", "partuuid", "size", "start", "esp", "mounted"] {
+            let mut changed = disks.clone();
+            let d = &mut changed[0];
+            match field {
+                "seq" => d["seq"] = json!("2"),
+                "partuuid" => d["parts"][2]["partuuid"] = json!("recreated"),
+                "size" => d["parts"][2]["size"] = json!(99 * GIB),
+                "start" => d["parts"][2]["start"] = json!(121 * GIB / 512 + 4096),
+                "esp" => d["parts"][0]["partuuid"] = json!("substituted"),
+                _ => d["parts"][2]["mountpoint"] = json!("/media/test"),
+            }
+            assert!(!f.disk_confirmed(&changed, true), "{field}");
+            assert!(f.plan(&changed, true).is_none(), "{field}");
+        }
+        disks.swap(0, 1);
+        assert!(f.disk_confirmed(&disks, true));
+        assert!(!f.disk_confirmed(&disks, false));
+        f.fs = "ext4".into();
+        assert!(f.plan(&disks, true).is_none());
+        f.invalidate_stale_confirmation(&disks, true);
+        f.fs = "btrfs".into();
+        assert!(f.typed.is_empty() && !f.disk_confirmed(&disks, true));
+    }
+
+    #[test]
+    fn changed_free_extent_requires_a_new_confirmation() {
+        let mut f = ready();
+        let mut disks = demo();
+        f.disk = "/dev/sdb".into();
+        f.mode = "alongside".into();
+        f.esp = "/dev/sdb1".into();
+        f.typed = f.disk.clone();
+        f.confirm_disk(&disks, true);
+        assert!(f.plan(&disks, true).is_some());
+        disks[2]["gap"]["range"][0] = json!(477 * GIB / 512 + 2048);
+        assert!(f.plan(&disks, true).is_none());
+        f.invalidate_stale_confirmation(&disks, true);
+        assert!(f.typed.is_empty());
+    }
+
     #[test]
     fn partition_preview_tracks_current_limits() {
         let mut f = ready();
@@ -715,18 +811,23 @@ mod tests {
         f.fs = "ext4".into();
         let layout = f.layout_preview(&disks[0], true).unwrap();
         assert!(
-            layout.contains("NTFS → 80.0 GiB")
+            layout.contains("NTFS · Уменьшить до 80.0 GiB")
                 && layout.contains("/boot 2 GiB")
                 && layout.contains("38.0 GiB")
         );
         assert_eq!(f.estimated_root_bytes(&disks[0], true), Some(38 * GIB));
         disks[0]["parts"][1]["room"] = json!(25 * GIB);
         assert!(f.layout_preview(&disks[0], true).is_none());
+        f.confirm_disk(&disks, true);
         assert!(f.plan(&disks, true).is_none());
         f.give = 25;
+        assert!(f.plan(&disks, true).is_none());
+        f.confirm_disk(&disks, true);
         assert_eq!(f.plan(&disks, true).unwrap()["shrink"]["bytes"], 25 * GIB);
         disks[0]["free"] = json!(40 * GIB);
         assert!(!f.layout_preview(&disks[0], true).unwrap().contains("NTFS"));
+        assert!(f.plan(&disks, true).is_none());
+        f.confirm_disk(&disks, true);
         assert!(f.plan(&disks, true).unwrap().get("shrink").is_none());
     }
     #[test]
@@ -770,6 +871,7 @@ mod tests {
     fn edition_change_clears_optional_apps() {
         let mut f = ready();
         f.fs = "ext4".into();
+        f.confirm_disk(&demo(), true);
         for offline in [false, true, false] {
             f.edition(offline);
             for name in ["bypass-zapret2", "bypass-tgwsproxy"] {
@@ -794,11 +896,13 @@ mod tests {
         f.esp = "/dev/vda1".into();
         f.ntfs = "/dev/vda2".into();
         f.give = 30;
+        f.confirm_disk(&demo(), true);
         assert!(f.plan(&demo(), false).is_none());
         let p = f.plan(&demo(), true).unwrap();
         assert_eq!(p["shrink"]["bytes"], 30 * GIB);
         assert_eq!(p["confirmed_devices"].as_object().unwrap().len(), 3);
         f.give = 61;
+        f.confirm_disk(&demo(), true);
         assert!(f.plan(&demo(), true).is_none());
     }
     #[test]
@@ -861,27 +965,34 @@ mod tests {
         let mut f = ready();
         f.keep_windows = true;
         assert!(!f.mode_allowed("manual", true));
+        f.confirm_disk(&demo(), true);
         assert!(f.plan(&demo(), true).is_none());
         f.mode = "alongside".into();
         f.esp = "/dev/vda1".into();
         f.ntfs = "/dev/vda2".into();
+        f.confirm_disk(&demo(), true);
         assert!(f.plan(&demo(), true).is_none());
         f.ntfs.clear();
+        f.confirm_disk(&demo(), true);
         assert!(f.plan(&demo(), true).is_none());
         let mut disks = demo();
         disks[0]["free"] = json!(30 * GIB);
+        f.confirm_disk(&disks, true);
         let plan = f.plan(&disks, true).unwrap();
         assert_eq!(plan["mode"], "alongside");
         assert!(plan.get("shrink").is_none());
         assert_eq!(plan["allocation_bytes"], 30 * GIB);
         disks[0]["gap"] = json!({"unit":512,"range":[2048,62916607],"bytes":30*GIB});
         f.allocation_gib = Some(24);
+        assert!(f.plan(&disks, true).is_none());
+        f.confirm_disk(&disks, true);
         let partial = f.plan(&disks, true).unwrap();
         assert_eq!(partial["allocation_bytes"], 24 * GIB);
         assert_eq!(partial["confirmed_gap"], disks[0]["gap"]);
         assert!(f.layout_preview(&disks[0], true).is_some());
         for invalid in [19, 31, u64::MAX] {
             f.allocation_gib = Some(invalid);
+            f.confirm_disk(&disks, true);
             assert!(f.plan(&disks, true).is_none());
             assert!(f.layout_preview(&disks[0], true).is_none());
         }
@@ -899,11 +1010,15 @@ mod tests {
         f.encrypt = true;
         f.pass = "test-key".into();
         f.repeat = f.pass.clone();
+        f.confirm_disk(&demo(), true);
         assert!(f.plan(&demo(), true).is_none());
         f.boot = "/dev/vda4".into();
+        f.confirm_disk(&demo(), true);
         let p = f.plan(&demo(), true).unwrap();
         assert_eq!(p["manual_luks_format"], json!([f.root, f.boot]));
         f.encrypt = false;
+        assert!(f.plan(&demo(), true).is_none());
+        f.confirm_disk(&demo(), true);
         let p = f.plan(&demo(), true).unwrap();
         assert!(p.get("encrypt_password").is_none());
         assert!(p.get("boot_part").is_none());

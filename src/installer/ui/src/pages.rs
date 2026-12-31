@@ -1,5 +1,6 @@
 use super::*;
 use classic::{bold, normal};
+mod confirmation;
 
 pub(super) const IA32_RUNTIME_ERROR: &str = "Ошибка служб UEFI 32 бит. Перезагрузи Live через «32-bit UEFI compatibility». В этом режиме нельзя установить систему на общий EFI-раздел. Сохрани свои данные.";
 pub(super) const EFI_VARIABLES: &str = "Нет доступа к записям загрузки UEFI. Для установки рядом с другой системой или на свои разделы запусти Live в обычном режиме UEFI. «Весь диск» удалит данные.";
@@ -1736,7 +1737,6 @@ impl Wizard {
         }
         let f = &mut self.f;
         let l = f.lang.as_str();
-        let target = f.target().to_owned();
         let disk = f.disk_row(&self.inventory.disks);
         software_estimate(ui, l, f, disk, self.uefi);
         let mode = match f.mode.as_str() {
@@ -1745,7 +1745,6 @@ impl Wizard {
             _ => "Весь диск",
         };
         let size = disk.map(|d| volume_size(&d["size"])).unwrap_or_default();
-        let model = disk.map(|d| s(&d["model"]).trim()).unwrap_or_default();
         let app_names = rows(&cat()["apps"])
             .iter()
             .filter(|a| f.apps.iter().any(|id| *id == a["id"]))
@@ -1907,97 +1906,7 @@ impl Wizard {
                     });
                 });
         }
-        let allocation = disk.and_then(|d| f.free_allocation(d));
-        let danger = Color::from_rgb(59, 20, 24);
-        egui::Frame::NONE
-            .fill(danger)
-            .corner_radius(16)
-            .inner_margin(14)
-            .stroke(egui::Stroke::new(3_f32, Color::from_rgb(226, 58, 68)))
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                let confirm = match f.mode.as_str() {
-                    "manual" => {
-                        ui.colored_label(
-                            BAD,
-                            format!(
-                                "{} · / {}  {}\nEFI {} · {}",
-                                tr(l, "Форматировать"),
-                                f.root,
-                                if f.encrypt {
-                                    format!("/boot {}", f.boot)
-                                } else {
-                                    String::new()
-                                },
-                                f.esp,
-                                tr(l,"Без форматирования")
-                            ),
-                        );
-                        if f.encrypt {
-                            "Я подтверждаю форматирование корневого раздела и /boot"
-                        } else {
-                            "Я проверил(а) раздел и готов(а) его отформатировать"
-                        }
-                    }
-                    "alongside" => {
-                        ui.colored_label(
-                            WARN,
-                            format!(
-                                "{} · {} {} · EFI {}",
-                                tr(l, "Рядом с Windows"),
-                                model,
-                                target,
-                                f.esp
-                            ),
-                        );
-                        if let Some(d) = disk {
-                            if let Some(amount) = allocation {
-                                let left = d["free"].as_u64().unwrap_or_default() - amount;
-                                ui.label(format!(
-                                    "FurrOS · {} · {} · {}",
-                                    disk_size(amount),
-                                    tr(l, "Нераспределено"),
-                                    disk_size(left)
-                                ));
-                            }
-                        }
-                        if !f.ntfs.is_empty()
-                            && disk
-                                .is_some_and(|d| d["free"].as_u64().unwrap_or_default() < 20 * GIB)
-                        {
-                            ui.colored_label(
-                                WARN,
-                                format!(
-                                    "{} · {} {} GiB",
-                                    f.ntfs,
-                                    tr(l, "Уменьшить NTFS на"),
-                                    f.give
-                                ),
-                            );
-                        }
-                        "Я сделал(а) копию важных файлов и готов(а) ставить рядом с Windows"
-                    }
-                    _ => {
-                        ui.label(
-                            Text::new(format!(
-                                "{model} ({target}, {size}) · {}",
-                                tr(l, "Все данные на диске будут удалены")
-                            ))
-                            .color(BAD)
-                            .font(bold(17.)),
-                        );
-                        "Я понимаю, что все данные на этом диске будут удалены"
-                    }
-                };
-                ui.checkbox(&mut f.confirmed, tr(l, confirm));
-                account_input(
-                    ui,
-                    &tr(l, "Введи {0} для подтверждения").replace("{0}", &target),
-                    &target,
-                    &mut f.typed,
-                    false,
-                );
-            });
+        confirmation::show(ui, f, &self.inventory.disks, self.uefi);
         if let Some((page, focus_kernel)) = jump {
             self.back_to(page);
             self.focus_kernel = focus_kernel;
@@ -2162,23 +2071,6 @@ impl Wizard {
                     });
                 });
             }
-        } else if self.error.is_empty() {
-            ui.columns(2,|c|{
-                let ui=&mut c[0];
-                if self.dry {ui.label(tr(l,"Проверочный режим"));}
-                else{
-                    let message = tr(l,"Ура! Система готова. Вытащи установочную флешку (или диск из виртуальной машины) и перезагрузись.<br><br>После входа тебя встретит Юки, а потом я покажу, где тут что, в «Школе Лапы». <b>Гав!</b>");
-                    let welcome = if self.f.academy && self.f.desktop != "console" {
-                        message
-                    } else {
-                        message.split("<br><br>").next().unwrap_or(message)
-                    };
-                    ui.label(welcome.replace("<br>", "\n").replace("<b>", "").replace("</b>", ""));
-                    if self.uefi && self.f.mode != "whole"{ui.label(tr(l,"Если после перезагрузки откроется Windows, войди в UEFI и поставь запись FurrOS или FurrBoot первой в порядке загрузки."));}
-                }
-                let w=c[1].available_width().min(330.);
-                self.picture(&mut c[1],"mascot/yuki-small.png",w);
-            });
         }
         if !self.error.is_empty() {
             if let Some(message) = feedback::advice(l, &self.error) {
@@ -2271,21 +2163,6 @@ impl Wizard {
         }
         if self.show_log {
             recovery::journal::display(ui,l,&self.log);
-        }
-        if self.page == 11 && !self.report.busy() {
-            ui.horizontal_wrapped(|ui| {
-                if ui.button(tr(l, "Выйти")).ripple(ui).clicked() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-                if !self.dry
-                    && self.error.is_empty()
-                    && ui.button(tr(l, "Перезагрузить")).ripple(ui).clicked()
-                {
-                    let _ = std::process::Command::new("systemctl")
-                        .arg("reboot")
-                        .spawn();
-                }
-            });
         }
     }
 }

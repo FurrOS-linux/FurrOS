@@ -300,7 +300,9 @@ impl Wizard {
                 !f.requires_network(ubuntu()) || (self.recheck.is_none() && self.inventory.network)
             }
             9 => {
-                self.inventory.recovery.is_empty()
+                self.scan.is_none()
+                    && self.tool.is_none()
+                    && self.inventory.recovery.is_empty()
                     && self.inventory.boot_allowed(f.mode != "whole")
                     && (!f.requires_network(ubuntu())
                         || (self.recheck.is_none() && self.inventory.network))
@@ -329,6 +331,8 @@ impl Wizard {
             }),
         }) {
             self.inventory = v;
+            // Even an identical-looking list may come from a newly attached disk.
+            self.f.clear_confirmation();
             if self.page != 11 && !self.report.busy() {
                 self.report = recovery::Export::default();
             }
@@ -430,8 +434,7 @@ impl Wizard {
         self.show_passwords = false;
         self.recheck = None;
         self.page = page;
-        self.f.confirmed = false;
-        self.f.typed.clear();
+        self.f.clear_confirmation();
     }
     fn advance(&mut self, ctx: &egui::Context) {
         if !self.valid() {
@@ -768,10 +771,10 @@ mod tests {
         f.username = "tester".into();
         f.password = "test-pass".into();
         f.again = f.password.clone();
-        f.confirmed = true;
         for mode in ["alongside", "manual", "whole"] {
             wizard.f.mode = mode.into();
             wizard.f.typed = wizard.f.target().into();
+            wizard.f.confirm_disk(&wizard.inventory.disks, wizard.uefi);
             for page in [4, 9] {
                 wizard.page = page;
                 wizard.inventory.no_efi_vars = false;
@@ -786,6 +789,47 @@ mod tests {
         }
     }
     #[test]
+    fn summary_rechecks_consent_after_a_rescan_or_going_back() {
+        let ctx = egui::Context::default();
+        let mut wizard = Wizard::new(&ctx, true, "ru");
+        wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+        wizard.page = 9;
+        wizard.f.edition(true);
+        wizard.f.mode = "manual".into();
+        wizard.f.disk = "/dev/vda".into();
+        wizard.f.root = "/dev/vda3".into();
+        wizard.f.esp = "/dev/vda1".into();
+        wizard.f.username = "tester".into();
+        wizard.f.password = "test-pass".into();
+        wizard.f.again = wizard.f.password.clone();
+        wizard.f.accepted = true;
+        for rescan in [true, false] {
+            wizard.f.typed = wizard.f.target().to_owned();
+            wizard.f.confirm_disk(&wizard.inventory.disks, wizard.uefi);
+            assert!(wizard.valid());
+            if rescan {
+                let (send, receive) = std::sync::mpsc::channel();
+                wizard.scan = Some(receive);
+                assert!(!wizard.valid());
+                send.send(Inventory {
+                    disks: demo(),
+                    ..Default::default()
+                })
+                .unwrap();
+                wizard.poll(&ctx);
+            } else {
+                wizard.back_to(8);
+                wizard.page = 9;
+            }
+            assert!(!wizard.valid());
+            assert!(wizard.f.typed.is_empty());
+            assert!(!wizard
+                .f
+                .disk_confirmed(&wizard.inventory.disks, wizard.uefi));
+        }
+    }
+
+    #[test]
     fn summary_requires_a_current_mirror_check() {
         let ctx = egui::Context::default();
         let mut wizard = Wizard::new(&ctx, true, "en");
@@ -799,7 +843,7 @@ mod tests {
         f.password = "test-pass".into();
         f.again = f.password.clone();
         f.accepted = true;
-        f.confirmed = true;
+        f.confirm_disk(&wizard.inventory.disks, wizard.uefi);
         f.typed = f.disk.clone();
         wizard.inventory.network = true;
         assert!(wizard.valid());

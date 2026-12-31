@@ -1,4 +1,22 @@
 {
+    "Перезагрузи компьютер, чтобы войти в FurrOS.": {
+        "en": "Restart your computer to start using FurrOS.",
+        "de": "Starte den Computer neu, um FurrOS zu verwenden.",
+        "es": "Reinicia el equipo para entrar en FurrOS.",
+        "pl": "Uruchom ponownie komputer, aby wejść do FurrOS."
+    },
+    "Если загружался с флешки, вынь её при перезагрузке.": {
+        "en": "If you booted from a USB drive, remove it during the restart.",
+        "de": "Wenn du von einem USB-Stick gestartet hast, zieh ihn beim Neustart ab.",
+        "es": "Si arrancaste desde una memoria USB, retírala durante el reinicio.",
+        "pl": "Jeśli uruchomiono system z pendrive’a, wyjmij go podczas restartu."
+    },
+    "При первом входе откроется «Школа Лапы».": {
+        "en": "Paw Academy will open when you first sign in.",
+        "de": "Die Pfotenschule öffnet sich bei der ersten Anmeldung.",
+        "es": "La Escuela de la Pata se abrirá al iniciar sesión por primera vez.",
+        "pl": "Przy pierwszym logowaniu otworzy się Szkoła Łapy."
+    },
     "Не удалось определить установочный носитель. Оставь его подключённым и нажми «Проверить снова». Форматировать диск не нужно.": {
         "en": "Could not identify the installation media. Leave it connected and select “Check again”. There is no need to format the disk.",
         "de": "Das Installationsmedium wurde nicht erkannt. Lass es angeschlossen und wähle „Erneut prüfen“. Du musst den Datenträger nicht formatieren.",

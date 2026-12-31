@@ -65,6 +65,103 @@ pub fn button(ui: &mut egui::Ui, label: &str, w: f32, color: Color, enabled: boo
     enabled && response.clicked()
 }
 impl Wizard {
+    // Keep completion status outside the journal's scroll area. Its artwork is
+    // bounded by height as well as width, even on a short laptop display.
+    fn finish_banner(&mut self, ui: &mut egui::Ui, lang: &str, compact: bool) {
+        let portrait = if compact {
+            102.
+        } else {
+            (ui.ctx().screen_rect().height() * 0.23).clamp(150., 230.)
+        };
+        egui::Frame::NONE
+            .fill(SURFACE)
+            .corner_radius(16)
+            .inner_margin(egui::Margin::symmetric(if compact { 14 } else { 22 }, 10))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let width = ui.available_width() - portrait - ui.spacing().item_spacing.x;
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        ui.spacing_mut().item_spacing.y = if compact { 4. } else { 8. };
+                        ui.label(
+                            Text::new(tr(lang, s(&cat()["titles"][11])))
+                                .font(FontId::new(
+                                    if compact { 25. } else { 32. },
+                                    FontFamily::Name("Black".into()),
+                                ))
+                                .color(AQUA),
+                        );
+                        if self.dry {
+                            ui.colored_label(WARN, tr(lang, "Проверочный режим"));
+                        } else {
+                            ui.label(
+                                Text::new(tr(lang, "Перезагрузи компьютер, чтобы войти в FurrOS."))
+                                    .font(bold(if compact { 15. } else { 18. })),
+                            );
+                            ui.colored_label(
+                                DIM,
+                                tr(lang, "Если загружался с флешки, вынь её при перезагрузке."),
+                            );
+                            if !compact && self.f.academy && self.f.desktop != "console" {
+                                ui.colored_label(
+                                    DIM,
+                                    tr(lang, "При первом входе откроется «Школа Лапы»."),
+                                );
+                            }
+                        }
+                    });
+                    let rect = ui
+                        .allocate_exact_size(vec2(portrait, portrait), egui::Sense::hover())
+                        .0;
+                    self.fit_image(ui, "mascot/yuki-small.png", rect);
+                });
+            });
+        let windows_remains =
+            self.inventory.disks.iter().any(|d| {
+                d["windows"] == true && (self.f.mode != "whole" || d["path"] != self.f.disk)
+            });
+        if !self.dry && self.uefi && windows_remains {
+            ui.colored_label(DIM, tr(lang, "Если после перезагрузки откроется Windows, войди в UEFI и поставь запись FurrOS или FurrBoot первой в порядке загрузки."));
+        }
+    }
+
+    fn finish_actions(&self, ctx: &egui::Context, lang: &str, compact: bool) {
+        let ready = !self.report.busy() && self.job.is_none();
+        let can_reboot = !self.dry && self.error.is_empty();
+        egui::TopBottomPanel::bottom("finish-actions")
+            .show_separator_line(false)
+            .exact_height(if compact { 67. } else { 86. })
+            .frame(
+                egui::Frame::NONE
+                    .fill(BG)
+                    .inner_margin(egui::Margin::symmetric(if compact { 20 } else { 34 }, 8)),
+            )
+            .show(ctx, |ui| {
+                ui.painter().hline(
+                    ui.max_rect().x_range(),
+                    ui.min_rect().top(),
+                    Stroke::new(1_f32, CARD),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if can_reboot && button(ui, tr(lang, "Перезагрузить"), 190., AQUA, ready)
+                    {
+                        let _ = std::process::Command::new("systemctl")
+                            .arg("reboot")
+                            .spawn();
+                    }
+                    if button(
+                        ui,
+                        tr(lang, "Выйти"),
+                        125.,
+                        if can_reboot { CARD } else { AQUA },
+                        ready,
+                    ) {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
+            });
+    }
+
     pub(super) fn navigation_tip(&self) -> &'static str {
         match self.page {
             4 if self.inventory.no_efi_vars => {
@@ -253,6 +350,8 @@ impl Wizard {
                         },
                     );
                 });
+        } else if page == 11 {
+            self.finish_actions(ctx, l, compact);
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(BG).inner_margin(egui::Margin {
@@ -263,15 +362,19 @@ impl Wizard {
             }))
             .show(ctx, |ui| {
                 self.page_fade.apply(ui, page, self.capture.is_some());
-                let key = if page == 11 && !self.error.is_empty() {
-                    "Установка остановлена"
+                if page == 11 && self.error.is_empty() {
+                    self.finish_banner(ui, l, compact);
                 } else {
-                    s(&cat()["titles"][page])
-                };
-                ui.label(Text::new(tr(l, key)).font(FontId::new(
-                    if compact { 24. } else { 30. },
-                    FontFamily::Name("Black".into()),
-                )));
+                    let key = if page == 11 {
+                        "Установка остановлена"
+                    } else {
+                        s(&cat()["titles"][page])
+                    };
+                    ui.label(Text::new(tr(l, key)).font(FontId::new(
+                        if compact { 24. } else { 30. },
+                        FontFamily::Name("Black".into()),
+                    )));
+                }
                 let sub = if page == 10 && self.question.is_some() {
                     tr(l, "Чтобы продолжить, выбери действие.")
                 } else {
@@ -280,7 +383,7 @@ impl Wizard {
                 if !sub.is_empty() {
                     ui.colored_label(DIM, sub);
                 }
-                if self.dry && self.capture.is_none() {
+                if self.dry && self.capture.is_none() && !(page == 11 && self.error.is_empty()) {
                     ui.colored_label(WARN, tr(l, "Проверочный режим"));
                 }
                 ui.visuals_mut().widgets.inactive.bg_fill = MAROON;
@@ -321,10 +424,14 @@ impl Wizard {
                             ui.checkbox(&mut self.f.accepted, text);
                         });
                 }
+                let finished = page == 11 && self.error.is_empty();
                 egui::ScrollArea::vertical()
                     .id_salt(page)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        if finished {
+                            ui.spacing_mut().item_spacing.y = if compact { 6. } else { 10. };
+                        }
                         egui::Frame::NONE
                             .inner_margin(egui::Margin {
                                 left: 4,
