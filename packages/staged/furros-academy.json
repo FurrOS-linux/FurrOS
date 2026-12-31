@@ -1,15 +1,15 @@
 {
-  "pkgver": "1.0.r202612260000",
-  "pkgrel": 10,
+  "pkgver": "1.0.r202612310000",
+  "pkgrel": 1,
   "description": "Lapa's School, tutorials and setup lessons",
   "dependencies": [
-    "furros-core>=1.0.r202612260000-10",
+    "furros-core>=1.0.r202612310000-1",
     "libx11",
     "qt6-base",
     "qt6-declarative",
     "qt6-webchannel",
     "qt6-webengine",
-    "furros-staya>=1.0.r202612260000-1",
+    "furros-staya>=1.0.r202612310000-1",
     "openssh",
     "polkit",
     "ufw"

@@ -65,12 +65,12 @@ def _has_arch_pair():
 PINNED_VERSION = None
 BRANCH = "main"
 VERSION_URL = f"https://raw.githubusercontent.com/{core.REPO}/{BRANCH}/VERSION"
-VERSION_PATTERN = re.compile(r"1\.0-beta\.4\.(?:3\.2\.[1-9][0-9]{0,5}|[567]|7-rc2)")
+VERSION_PATTERN = re.compile(r"1\.0-beta(?:5|\.4\.(?:3\.2\.[1-9][0-9]{0,5}|[567]|7-rc2))")
 
 
 def _allowed_version(version):
     return bool(VERSION_PATTERN.fullmatch(version)) and (
-        version == ARCH_PREVIEW_VERSION or not version.startswith("1.0-beta.4.7"))
+        version == ARCH_PREVIEW_VERSION or not version.startswith(("1.0-beta.4.7", "1.0-beta5")))
 
 
 def unavailable():

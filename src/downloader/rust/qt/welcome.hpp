@@ -4,13 +4,13 @@
 
 namespace view {
 class Languages final : public Page {
-    Actor *lapa;
+    Actor *yuki;
     QList<QPushButton *> buttons;
     QSpacerItem *gap;
 
-    bool room() const { return width() >= layout()->contentsMargins().left() + 320 + lapa->width() + 90; }
+    bool room() const { return width() >= layout()->contentsMargins().left() + 320 + yuki->width() + 90; }
 
-    QPoint resting() const { return {width() - lapa->width() - 70, height() - lapa->height() - 20}; }
+    QPoint resting() const { return {width() - yuki->width() - 70, height() - yuki->height() - 20}; }
 
 public:
     Languages(Language &lang, std::function<void(QString)> choose) : Page(lang) {
@@ -42,7 +42,7 @@ public:
                 glow(b);
         }
         outer->addStretch();
-        lapa = new Actor("lapa-wave-ny.png", 360, this);
+        yuki = new Actor("yuki.png", 360, this);
     }
 
     void fit(int w, int h) override {
@@ -59,14 +59,14 @@ public:
         if (!room())
             return;
         auto end = resting();
-        lapa->enter({width() + 20, end.y()}, end);
-        QTimer::singleShot(900, lapa, [this] { lapa->hop(); });
+        yuki->enter({width() + 20, end.y()}, end);
+        QTimer::singleShot(900, yuki, [this] { yuki->hop(); });
     }
 
 protected:
     void resizeEvent(QResizeEvent *) override {
-        lapa->setVisible(room());
-        lapa->place(resting());
+        yuki->setVisible(room());
+        yuki->place(resting());
     }
 };
 

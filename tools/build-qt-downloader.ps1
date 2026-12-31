@@ -19,19 +19,19 @@ $offlineBuild = $PSCmdlet.ParameterSetName -eq 'Offline'
 if ($demoBuild -and -not $Demo) { throw 'Select -Demo or provide the candidate inputs' }
 $root = Split-Path -Parent $PSScriptRoot
 $os = (Get-Content -Raw -LiteralPath "$root\VERSION").Trim()
-if ($os -cne '1.0-beta.4.7-rc2') { throw 'Expected the RC2 source tree' }
+if ($os -cne '1.0-beta5') { throw 'Expected the Beta 5 source tree' }
 $qt = (Resolve-Path -LiteralPath $QtDir).Path
 $runtime = (Resolve-Path -LiteralPath $RuntimeDir).Path
 $manifest = Join-Path $root 'src\downloader\rust\Cargo.toml'
 $version = (Get-Content -Raw -LiteralPath "$root\src\downloader\VERSION.combined").Trim()
-$expected = if ($demoBuild) { 'FurrOS-Downloader-4.7-rc2-Demo.exe' } else { "FurrOS-Downloader-4.7-rc2-$version.exe" }
+$expected = if ($demoBuild) { 'FurrOS-Downloader-beta5-Demo.exe' } else { "FurrOS-Downloader-beta5-$version.exe" }
 $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 $kit = $out
 if ($offlineBuild) {
     $out = Join-Path $kit 'runtime'
     $iso = Get-Item -LiteralPath $OfflineIso -Force
     if ($iso.PSIsContainer -or $iso.Name -cne "furros-offline-$os-x86_64.iso" -or
-        $iso.Length -lt 1048576 -or $iso.Length % 512 -ne 0) { throw 'Expected an aligned RC2 Offline ISO' }
+        $iso.Length -lt 1048576 -or $iso.Length % 512 -ne 0) { throw 'Expected an aligned Beta 5 Offline ISO' }
     $digest = (Get-FileHash -LiteralPath $iso.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($digest -ne $IsoSha256) { throw 'The verified Offline SHA-256 does not match' }
 }
@@ -127,7 +127,7 @@ try {
     if ($offlineBuild) {
         $env:FURROS_QT_BUNDLE = $out
         $launcher = Get-QtExecutable 'furros-offline-kit' 'portable-kit'
-        $name = 'FurrOS-Downloader-4.7-RC2.exe'
+        $name = 'FurrOS-Downloader-beta5.exe'
         $app = Join-Path $kit $name
         Copy-Item -LiteralPath $launcher -Destination $app
         $env:QT_PLUGIN_PATH = $null

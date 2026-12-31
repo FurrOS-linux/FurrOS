@@ -31,6 +31,11 @@ fn routes_match_python_matrix() {
     );
     assert!(stage_47(&arch("4.3.2"), false, false, false).is_err());
     assert!(stage_47(&arch("4.8"), false, false, true).is_err());
+    let beta = "ID=furros\nID_LIKE=arch\nVERSION_ID=1.0-beta5";
+    for (journal, complete) in [(false, false), (true, false), (true, true)] {
+        assert!(stage_46(beta, journal, complete, true).is_err());
+        assert!(stage_47(beta, journal, complete, true).is_err());
+    }
     assert_eq!(
         stage_47("ID=arch", true, false, false).unwrap(),
         Stage::Legacy

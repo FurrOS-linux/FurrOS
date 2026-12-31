@@ -22,6 +22,9 @@ h1{font-size:clamp(34px,6vw,65px);letter-spacing:-.048em;line-height:1.04;margin
 h2{font-size:clamp(22px,3vw,31px);letter-spacing:-.025em;line-height:1.2}
 p{color:#dec9d0}
 .hero{margin:26px 0 34px;border-radius:26px;display:grid;grid-template-columns:1fr 32%;overflow:hidden;background:radial-gradient(circle at 87% 90%,#ffb96d,transparent 35%),repeating-linear-gradient(130deg,#ffe199 0 14px,#ffdb88 14px 28px);color:#291522;position:relative}
+.hero.yuki{background:radial-gradient(circle at 85% 90%,#ffb788,transparent 33%),repeating-linear-gradient(130deg,#ffb5c6 0 14px,#ffacbf 14px 28px);margin-bottom:16px}
+.hero.yuki+.hero{margin-top:0}
+.hero.yuki a{text-decoration-color:#78203b}
 .hero section{padding:clamp(24px,4vw,48px);padding-right:0;align-self:center}
 .hero h2{font-size:clamp(42px,6vw,66px);margin:3px 0 14px;letter-spacing:-.05em}
 .hero img{height:268px;width:100%;object-fit:contain;object-position:bottom;padding-top:12px;filter:drop-shadow(5px 5px 0 #57242f44)}
@@ -50,34 +53,39 @@ footer p{max-width:660px}
 <select aria-label="Язык / Language" id="lang"><option value="ru">Русский</option><option value="en">English</option><option value="pl">Polski</option><option value="es">Español</option><option value="de">Deutsch</option></select></header>
 <h1 data-i="0">Художники FurrOS</h1>
 <p data-i="1">Спасибо тем, кто нарисовал наших героев и оживил рабочий стол.</p>
+<div class="hero yuki">
+<section><small data-i="2">Маскот FurrOS</small><h2 data-i="3">Юки</h2>
+<div class="authors"><a href="https://t.me/pritonworkshop">essagod</a><a href="https://t.me/RenyDraw">Reny</a><a href="https://t.me/cryjovnic">крыжовник</a></div></section>
+<img src="mascot/yuki-small.png" alt="">
+</div>
 <div class="hero">
-<section><small data-i="2">Персонаж FurrOS</small><h2 data-i="3">Данёк</h2>
-<strong data-i="4">Иллюстрации с Даньком</strong>
+<section><small data-i="4">Персонаж FurrOS</small><h2 data-i="5">Данёк</h2>
+<strong data-i="6">Иллюстрации с Даньком</strong>
 <div class="authors"><a href="https://t.me/dentolabasment">Dentola</a><span>cobac228_16982</span><span>Chromeble2S</span></div></section>
 <img src="mascot/mascot-small.png" alt="">
 </div>
-<h2 data-i="5">Персонажи и иллюстрации</h2>
+<h2 data-i="7">Персонажи и иллюстрации</h2>
 <div class="cards">
-<article><img src="avatars/furros-lapa.png" alt=""><div><h3 data-i="6">Лапа</h3><a href="https://x.com/lapalilpup">LapaLilPup</a></div></article>
-<article><img src="avatars/furros-mimi.png" alt=""><div><h3 data-i="7">Мими</h3><a href="https://x.com/crispytyph">Typh · crispytyph</a></div></article>
-<article><img class="wide" src="pixie/pixie-lying-small.png" alt=""><div><h3 data-i="8">Пикси</h3><span>dentola69</span></div></article>
+<article><img src="avatars/furros-lapa.png" alt=""><div><h3 data-i="8">Лапа</h3><a href="https://x.com/lapalilpup">LapaLilPup</a></div></article>
+<article><img src="avatars/furros-mimi.png" alt=""><div><h3 data-i="9">Мими</h3><a href="https://x.com/crispytyph">Typh · crispytyph</a></div></article>
+<article><img class="wide" src="pixie/pixie-lying-small.png" alt=""><div><h3 data-i="10">Пикси</h3><span>dentola69</span></div></article>
 </div>
 <section class="videos">
-<h2 data-i="9">Живые обои</h2>
+<h2 data-i="11">Живые обои</h2>
 <div><a href="https://www.youtube.com/channel/UCdARcqAEmGmU9ppAx8KHiVQ">Typh</a><p>Better Luck Next Time · Close Eyes · Contact · Do Not Push · I Wish We Never Met · If I Take You Home · Kismet · Kiss Me · Namida · Number · Paper Planes · Pretty Cvnt · You Got Curves</p></div>
 <div><a href="https://www.youtube.com/watch?v=dlXCt6INwe4">Oniixide</a><p>Basshunter Dota · Ch4insaww · Mommy · Nasty Dog</p></div>
 <div><strong>Witness</strong><p>Emo Boy</p></div>
 <div><a href="https://www.youtube.com/watch?v=P5X4CP_0vL0">RIGOR MORT1S</a><p>Gallery Piece</p></div>
-<p data-i="10">Авторы анимаций указаны по титрам и открытым публикациям. Некоторые совпадения ещё проверяем.</p>
+<p data-i="12">Авторы анимаций указаны по титрам и открытым публикациям. Некоторые совпадения ещё проверяем.</p>
 </section>
-<footer><p data-i="11">Права на работы остаются у их правообладателей. Если мы ошиблись в подписи или вы хотите убрать работу, напишите нам.</p><a href="mailto:dmca@furros.ru">dmca@furros.ru</a></footer>
+<footer><p data-i="13">Права на работы остаются у их правообладателей. Если мы ошиблись в подписи или вы хотите убрать работу, напишите нам.</p><a href="mailto:dmca@furros.ru">dmca@furros.ru</a></footer>
 </main>
 <script>
 const texts = {
- en:["FurrOS artists","Thank you to the artists who drew our characters and brought the desktop to life.","FurrOS character","Danyok","Illustrations of Danyok","Characters and illustrations","Lapa","Mimi","Pixie","Live wallpapers","Animation credits are based on titles and public posts. Some matches are still being checked.","All rights remain with their respective holders. Please contact us about corrections or removal."],
- pl:["Artyści FurrOS","Dziękujemy artystom, którzy narysowali nasze postacie i ożywili pulpit.","Postać FurrOS","Danyok","Ilustracje z Danyokiem","Postacie i ilustracje","Łapa","Mimi","Pixie","Animowane tapety","Autorów animacji podajemy na podstawie napisów i publikacji. Niektóre przypisania jeszcze sprawdzamy.","Prawa do prac pozostają przy ich właścicielach. Napisz do nas, aby poprawić podpis lub poprosić o usunięcie pracy."],
- es:["Artistas de FurrOS","Gracias a quienes dibujaron nuestros personajes y dieron vida al escritorio.","Personaje de FurrOS","Danyok","Ilustraciones de Danyok","Personajes e ilustraciones","Lapa","Mimi","Pixie","Fondos animados","Los créditos de las animaciones se basan en los títulos y las publicaciones. Algunas atribuciones siguen en revisión.","Los derechos pertenecen a sus titulares. Escríbenos para corregir un crédito o solicitar que retiremos una obra."],
- de:["FurrOS-Künstler","Danke an alle, die unsere Figuren gezeichnet und den Desktop zum Leben erweckt haben.","FurrOS-Figur","Danyok","Illustrationen mit Danyok","Figuren und Illustrationen","Lapa","Mimi","Pixie","Animierte Hintergründe","Die Urheber der Animationen sind nach Titeln und öffentlichen Beiträgen angegeben. Manche Zuordnungen prüfen wir noch.","Die Rechte an den Werken verbleiben bei ihren Inhabern. Wenn uns bei einer Angabe ein Fehler unterlaufen ist oder du ein Werk entfernen lassen möchtest, schreib uns."]
+ en:["FurrOS artists","Thank you to the artists who drew our characters and brought the desktop to life.","FurrOS mascot","Yuki","FurrOS character","Danyok","Illustrations of Danyok","Characters and illustrations","Lapa","Mimi","Pixie","Live wallpapers","Animation credits are based on titles and public posts. Some matches are still being checked.","All rights remain with their respective holders. Please contact us about corrections or removal."],
+ pl:["Artyści FurrOS","Dziękujemy artystom, którzy narysowali nasze postacie i ożywili pulpit.","Maskotka FurrOS","Yuki","Postać FurrOS","Danyok","Ilustracje z Danyokiem","Postacie i ilustracje","Łapa","Mimi","Pixie","Animowane tapety","Autorów animacji podajemy na podstawie napisów i publikacji. Niektóre przypisania jeszcze sprawdzamy.","Prawa do prac pozostają przy ich właścicielach. Napisz do nas, aby poprawić podpis lub poprosić o usunięcie pracy."],
+ es:["Artistas de FurrOS","Gracias a quienes dibujaron nuestros personajes y dieron vida al escritorio.","Mascota de FurrOS","Yuki","Personaje de FurrOS","Danyok","Ilustraciones de Danyok","Personajes e ilustraciones","Lapa","Mimi","Pixie","Fondos animados","Los créditos de las animaciones se basan en los títulos y las publicaciones. Algunas atribuciones siguen en revisión.","Los derechos pertenecen a sus titulares. Escríbenos para corregir un crédito o solicitar que retiremos una obra."],
+ de:["FurrOS-Künstler","Danke an alle, die unsere Figuren gezeichnet und den Desktop zum Leben erweckt haben.","FurrOS-Maskottchen","Yuki","FurrOS-Figur","Danyok","Illustrationen mit Danyok","Figuren und Illustrationen","Lapa","Mimi","Pixie","Animierte Hintergründe","Die Urheber der Animationen sind nach Titeln und öffentlichen Beiträgen angegeben. Manche Zuordnungen prüfen wir noch.","Die Rechte an den Werken verbleiben bei ihren Inhabern. Wenn uns bei einer Angabe ein Fehler unterlaufen ist oder du ein Werk entfernen lassen möchtest, schreib uns."]
 };
 const nodes = [...document.querySelectorAll("[data-i]")];
 texts.ru = nodes.map(n=>n.textContent);

@@ -298,8 +298,16 @@ def compare_version(base, a, b):
     return 0
 
 
+def repository_tag(url):
+    return url.removeprefix(GITHUB) if url.startswith(GITHUB) else url.partition("/repo/")[2].split("/")[0]
+
+
+def open_beta(url):
+    return repository_tag(url) in {"v1.0-beta5", "1.0-beta5"}
+
+
 def release_order(url):
-    tag = url.removeprefix(GITHUB) if url.startswith(GITHUB) else url.partition("/repo/")[2].split("/")[0]
+    tag = "1.0-beta.5" if open_beta(url) else repository_tag(url)
     match = re.fullmatch(r"v?(\d+(?:\.\d+)*)(?:-beta(?:\.(\d+(?:\.\d+)*))?)?(?:-(rc|r)(\d+))?", tag)
     if match is None:
         return (), False, (), 0, 0
@@ -320,6 +328,10 @@ def newest(base, configured, codename=""):
     if base == "arch":
         for host in HOSTS:
             candidates.setdefault(f"https://{host}/repo/x86_64", None)
+    # A Beta 5 install must never fall back to an older unversioned mirror.
+    # Older installs must not opt in simply because a prerelease was published.
+    beta = any(map(open_beta, configured))
+    candidates = {url: data for url, data in candidates.items() if open_beta(url) == beta}
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(lambda item: probe(base, *item[1], item[0], codename),
                                 enumerate(candidates.items())))

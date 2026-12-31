@@ -53,7 +53,7 @@ fn tag(version: &str) -> Result<String> {
     let extra = match version {
         "1.0-beta.4.3.2.1" => "-r4",
         "1.0-beta.4.6" => "-rc4",
-        "1.0-beta.4.7" | "1.0-beta.4.7-rc2" => "",
+        "1.0-beta.4.7" | "1.0-beta.4.7-rc2" | "1.0-beta5" => "",
         _ => bail!("Unsupported image version"),
     };
     Ok(format!("v{version}{extra}"))

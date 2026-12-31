@@ -65,6 +65,8 @@ def verify_live_modes(root, *, split=False, native=False):
 
 
 def release_series(version):
+    if version == "1.0-beta5":
+        return (5, 0)
     # The RC and metadata suffixes do not change the required set of files.
     series = re.split(r"[-+]", version.removeprefix("1.0-beta."), maxsplit=1)[0].split(".")
     if len(series) < 2 or not all(n.isdigit() for n in series[:2]):
@@ -340,12 +342,12 @@ def check_stable_mirrors():
 
 
 def package_mirrors(path, version):
-    if version == "1.0-beta.4.7-rc2":
+    if version in {"1.0-beta.4.7-rc2", "1.0-beta5"}:
         # Read the actual URLs without expanding aliases. An RC must not replace
         # the generic repository used by existing installations.
         mirrors = read_mirrorlist(path)
         if set(mirrors) != {f"https://{host}/repo/{version}/x86_64" for host in PROJECT_HOSTS}:
-            raise ValueError("RC packages require three versioned project mirrors")
+            raise ValueError("Prerelease packages require three versioned project mirrors")
         return mirrors
     return read_mirrorlist(path, project_version=version)
 
@@ -707,8 +709,8 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
                 raise ValueError(f"Project package URL {mirror} does not match repository version {declared_version}")
     else:
         mirrors = []
-    if declared_version == "1.0-beta.4.7-rc2" and not mirrors and published:
-        raise ValueError("RC packages require three versioned project mirrors")
+    if declared_version in {"1.0-beta.4.7-rc2", "1.0-beta5"} and not mirrors and published:
+        raise ValueError("Prerelease packages require three versioned project mirrors")
     if against_checkout and managed_center(version) and mirrors and len({urlsplit(m).hostname for m in mirrors}) < 3:
         raise ValueError("Expected three independent FurrOS mirror hosts")
     report["update_mirrors"] = mirrors
@@ -716,10 +718,10 @@ def inspect(root, version, repository_version=None, *, checkout=CHECKOUT, reposi
         if expected_repository != image_version:
             raise ValueError("The ISO explicitly uses an older repository version for compatibility testing")
         pins = None
-        if expected_repository in {"1.0-beta.4.7", "1.0-beta.4.7-rc2"}:
+        if expected_repository in {"1.0-beta.4.7", "1.0-beta.4.7-rc2", "1.0-beta5"}:
             pins = published_index_pins(repo, checkout / f"tools/arch-inputs-{expected_repository}.json")
         check_published(repo, mirrors, pins=pins)
-        if expected_repository == "1.0-beta.4.7-rc2":
+        if expected_repository in {"1.0-beta.4.7-rc2", "1.0-beta5"}:
             report["unchanged_stable_mirrors"] = check_stable_mirrors()
         report["published_indexes_match"] = True
     return report

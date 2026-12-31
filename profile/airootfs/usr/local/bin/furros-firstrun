@@ -2,7 +2,7 @@
 # FurrOS first login: apply the look for whichever desktop is running, then offer the welcome tour once.
 [[ -f /etc/furros/settings.conf ]] && . /etc/furros/settings.conf
 WALL=/usr/share/backgrounds/furros/current.png
-[[ -e $WALL ]] || WALL=/usr/share/backgrounds/furros/furros-lapa-wave.png
+[[ -e $WALL ]] || WALL=/usr/share/backgrounds/furros/furros-yuki.png
 state="${XDG_CONFIG_HOME:-$HOME/.config}/furros"
 mkdir -p "$state"
 # XDG_CURRENT_DESKTOP is unset in some sessions (Qtile, i3, Awesome): furros-desktop also checks the

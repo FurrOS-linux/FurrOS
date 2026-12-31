@@ -59,7 +59,7 @@ pub struct Plan {
 }
 impl Plan {
     pub fn new(channel: Channel<'_>, metadata_only: bool) -> Result<Self> {
-        let path = checkout().join(format!("tools/arch-inputs-{}.json", arch::RC2));
+        let path = checkout().join(format!("tools/arch-inputs-{}.json", arch::BETA));
         Self::with_manifest(channel, metadata_only, &path)
     }
 
@@ -123,16 +123,16 @@ impl Plan {
                 add(arch::STABLE, &expected, false);
                 add("rolling", &expected, false);
                 if matches!(channel, Channel::Candidate) {
-                    ensure!(arch::version()? == arch::RC2, "Expected an RC2 checkout");
+                    ensure!(arch::version()? == arch::BETA, "Expected an Beta 5 checkout");
                     let candidate = inputs::read_manifest(candidate_path)
-                        .context("Approved RC2 inventory required")?;
+                        .context("Approved Beta 5 inventory required")?;
                     arch::validate(&candidate)?;
                     add(
-                        arch::RC2,
+                        arch::BETA,
                         &inputs::pins(&candidate["offline"]["files"])?,
                         false,
                     );
-                    arch::RC2.to_owned()
+                    arch::BETA.to_owned()
                 } else {
                     arch::STABLE.to_owned()
                 }
@@ -187,26 +187,26 @@ mod tests {
                 }
             }
         }
-        assert!(Plan::new(Channel::Legacy(Some(arch::RC2)), true).is_err());
+        assert!(Plan::new(Channel::Legacy(Some(arch::BETA)), true).is_err());
     }
     #[test]
     #[ignore = "requires signed-repositories.sh"]
     fn signed_candidate_paths() {
         let path = std::path::PathBuf::from(std::env::var_os("FURROS_TEST_REPOS").unwrap())
-            .join(format!("native/arch-inputs-{}.json", arch::RC2));
+            .join(format!("native/arch-inputs-{}.json", arch::BETA));
         let manifest = inputs::read_manifest(&path).unwrap();
         let pins = inputs::pins(&manifest["offline"]["files"]).unwrap();
         for metadata in [false, true] {
             let stable = Plan::new(Channel::Stable, metadata).unwrap();
             let plan = Plan::with_manifest(Channel::Candidate, metadata, &path).unwrap();
-            assert_eq!(plan.label, arch::RC2);
+            assert_eq!(plan.label, arch::BETA);
             let (deployed, upcoming) = plan.checks.split_at(stable.checks.len());
             for (known, probe) in stable.checks.iter().zip(deployed) {
                 assert_eq!(known.path, probe.path);
                 assert_eq!(known.conditional, probe.conditional);
                 assert_eq!(known.sha, probe.sha);
             }
-            let prefix = format!("/repo/{}/x86_64/", arch::RC2);
+            let prefix = format!("/repo/{}/x86_64/", arch::BETA);
             for check in upcoming {
                 let name = check.path.strip_prefix(&prefix).unwrap();
                 assert_eq!(check.sha, pins[name]);
@@ -221,7 +221,7 @@ mod tests {
                     && !deployed.iter().any(|old| old.sha == probe.sha)
             }));
             eprintln!(
-                "{} probes for stable, rolling and RC2, metadata only: {metadata}",
+                "{} probes for stable, rolling and Beta 5, metadata only: {metadata}",
                 plan.checks.len()
             );
         }
@@ -238,7 +238,7 @@ mod tests {
             assert!(plan.checks[i + 10].path.starts_with("/repo/x86_64/"));
             assert_eq!(plan.checks[i].sha, plan.checks[i + 10].sha);
         }
-        let manifest = checkout().join(format!("tools/arch-inputs-{}.json", arch::RC2));
+        let manifest = checkout().join(format!("tools/arch-inputs-{}.json", arch::BETA));
         if !manifest.is_file() {
             assert!(Plan::new(Channel::Candidate, true).is_err());
         }

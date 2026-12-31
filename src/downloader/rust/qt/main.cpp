@@ -3,6 +3,9 @@
 #include "live.hpp"
 #include "download.hpp"
 #include "usb.hpp"
+#ifdef Q_OS_WIN
+#include <QtCore/qt_windows.h>
+#endif
 
 static void initResources() {
     Q_INIT_RESOURCE(downloader);
@@ -231,6 +234,25 @@ public:
     }
 
 protected:
+#ifdef Q_OS_WIN
+    bool nativeEvent(const QByteArray &type, void *message, qintptr *result) override {
+        // Use the ALT context captured when the key was pressed. The modifier
+        // may already be released by the time the event loop handles the key.
+        if (type == "windows_generic_MSG" && message && isEnabled() &&
+            !QApplication::activeModalWidget() && !QApplication::activePopupWidget()) {
+            const auto &msg = *static_cast<const MSG *>(message);
+            if (msg.message == WM_SYSKEYDOWN && msg.wParam == VK_F4 && (msg.lParam & (1L << 29))) {
+                if (!(msg.lParam & (1L << 30)))
+                    close(); // the same worker / active USB write checks as the title bar
+                if (result)
+                    *result = 0;
+                return true;
+            }
+        }
+        return QWidget::nativeEvent(type, message, result);
+    }
+#endif
+
     void closeEvent(QCloseEvent *e) override {
         if (closeReady) {
             e->accept();

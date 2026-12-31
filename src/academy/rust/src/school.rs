@@ -52,8 +52,45 @@ fn desktop(current: &str, settings: &str) -> String {
         .into()
 }
 
+// A hybrid laptop can report Intel as its boot VGA while Chromium still
+// tries the GeForce. Check all PCI display functions, including 3D controllers.
+fn has_310m(root: &Path) -> bool {
+    let Ok(devices) = fs::read_dir(root.join("sys/bus/pci/devices")) else {
+        return false;
+    };
+    devices.flatten().any(|item| {
+        let field = |key| fs::read_to_string(item.path().join(key)).unwrap_or_default();
+        field("class").trim().starts_with("0x03")
+            && field("vendor").trim() == "0x10de"
+            && matches!(field("device").trim(), "0x0a70" | "0x0a72" | "0x0a75")
+    })
+}
+
+fn renderer_flags(root: &Path, mut flags: std::ffi::OsString) -> Option<std::ffi::OsString> {
+    if !has_310m(root)
+        || flags
+            .to_string_lossy()
+            .split_ascii_whitespace()
+            .any(|arg| arg == "--disable-gpu")
+    {
+        return None;
+    }
+    if !flags.is_empty() {
+        flags.push(" ");
+    }
+    flags.push("--disable-gpu");
+    Some(flags)
+}
+
 pub fn use_reader(root: &Path) -> bool {
     if root.join("run/archiso").is_dir() || root.join("usr/share/furros/ubuntu-live").is_file() {
+        return true;
+    }
+    if fs::read_to_string(root.join("proc/cmdline"))
+        .unwrap_or_default()
+        .split_ascii_whitespace()
+        .any(|word| matches!(word, "nomodeset" | "furros.live=safe"))
+    {
         return true;
     }
     [
@@ -70,9 +107,20 @@ pub fn use_reader(root: &Path) -> bool {
     })
 }
 
-pub fn web_reader() -> Option<PathBuf> {
+pub fn web_reader() -> Option<Command> {
+    let root = Path::new("/");
     let p = env::current_exe().ok()?.with_file_name("furros-web-reader");
-    (unsafe { libc::geteuid() } != 0 && !use_reader(Path::new("/")) && p.is_file()).then_some(p)
+    if unsafe { libc::geteuid() } == 0 || use_reader(root) || !p.is_file() {
+        return None;
+    }
+    // Only the school helper inherits this override. Leave the user's other
+    // Qt applications and browser alone.
+    let mut command = Command::new(p);
+    let key = "QTWEBENGINE_CHROMIUM_FLAGS";
+    if let Some(flags) = renderer_flags(root, env::var_os(key).unwrap_or_default()) {
+        command.env(key, flags);
+    }
+    Some(command)
 }
 
 fn terminal_script(cmd: &str) -> String {
@@ -479,6 +527,58 @@ mod tests {
         assert_eq!(desktop("", "DESKTOP=awesome\nUSER=user"), "awesome");
         assert_eq!(desktop("unknown", ""), "kde");
     }
+    #[test]
+    fn explicit_safe_boot_uses_widgets_and_low_ram_alone_keeps_the_full_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("proc")).unwrap();
+        fs::write(root.join("proc/meminfo"), "MemTotal: 3881276 kB\n").unwrap();
+        for (command, native) in [
+            ("quiet splash", false),
+            ("quiet nomodeset root=test", true),
+            ("furros.live=safe", true),
+            ("debug=nomodeset furros.live=safety", false),
+        ] {
+            fs::write(root.join("proc/cmdline"), command).unwrap();
+            assert_eq!(use_reader(root), native, "{command}");
+        }
+    }
+
+    #[test]
+    fn hybrid_310m_keeps_the_full_layout_with_software_rendering() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let add = |name: &str, class: &str, vendor: &str, device: &str| {
+            let at = root.join("sys/bus/pci/devices").join(name);
+            fs::create_dir_all(&at).unwrap();
+            for (file, value) in [("class", class), ("vendor", vendor), ("device", device)] {
+                fs::write(at.join(file), format!("{value}\n")).unwrap();
+            }
+        };
+        add("0000:00:02.0", "0x030000", "0x8086", "0x0046");
+        add("0000:01:00.1", "0x040300", "0x10de", "0x0a70");
+        add("0000:00:03.0", "0x030000", "0x8086", "0x0a72");
+        assert_eq!(renderer_flags(root, "".into()), None);
+        for id in ["0x0a70", "0x0a72", "0x0a75"] {
+            for class in ["0x030000", "0x030200"] {
+                add("0000:01:00.0", class, "0x10de", id);
+                assert!(!use_reader(root));
+                assert_eq!(
+                    renderer_flags(root, "".into()),
+                    Some("--disable-gpu".into()),
+                    "{class} {id}"
+                );
+                assert_eq!(
+                    renderer_flags(root, "--disable-gpu-compositing".into()),
+                    Some("--disable-gpu-compositing --disable-gpu".into())
+                );
+                assert_eq!(renderer_flags(root, "--disable-gpu --foo".into()), None);
+            }
+        }
+        add("0000:01:00.0", "0x030000", "0x10de", "0x1c81");
+        assert_eq!(renderer_flags(root, "".into()), None);
+    }
+
     #[test]
     fn live_and_restricted_sessions_use_the_low_memory_reader() {
         let dir = tempfile::tempdir().unwrap();

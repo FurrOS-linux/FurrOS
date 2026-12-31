@@ -106,7 +106,7 @@ fn system() -> Result<()> {
     require(
         matches!(
             release,
-            "1.0-beta.4.6" | "1.0-beta.4.7" | "1.0-beta.4.7-rc2"
+            "1.0-beta.4.6" | "1.0-beta.4.7" | "1.0-beta.4.7-rc2" | "1.0-beta5"
         ) && env::consts::ARCH == "x86_64"
             && Path::new(PACMAN).is_file(),
         "scope",

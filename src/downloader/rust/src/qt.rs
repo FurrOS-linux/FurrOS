@@ -121,7 +121,7 @@ fn main() -> anyhow::Result<()> {
     let channel = if cfg!(feature = "demo-only") {
         "demo_build"
     } else if cfg!(any(feature = "bundled", feature = "local-offline")) {
-        if version.contains("-rc") {
+        if version == "1.0-beta5" || version.contains("-rc") {
             "preview"
         } else {
             "stable"

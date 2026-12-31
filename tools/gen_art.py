@@ -26,6 +26,10 @@ F_UI = r"C:\Windows\Fonts\segoeuib.ttf"
 
 
 def font(path, size):
+    if path in (F_TITLE, F_UI) and not Path(path).exists():
+        # The Windows artwork uses Segoe. Linux can use the shipped Nunito weights.
+        name = "Nunito-900.ttf" if path == F_TITLE else "Nunito-800.ttf"
+        path = str(REPO / "src/installer/ui/resources" / name)
     return ImageFont.truetype(path, size)
 
 
@@ -385,6 +389,124 @@ def lapa_assets():
         bg.convert("RGB").save(OUT / f"furros-lapa-{pose}.png")
 
 
+def yuki_portrait():
+    """Waist-up crop from the original transparent drawing, including both ears and the belt."""
+    with Image.open(ART / "yuki" / "full.png") as original:
+        return original.convert("RGBA").crop((570, 60, 1152, 924))
+
+
+def yuki_assets(output):
+    """Use the original drawings for the desktop, login, welcome and boot menus."""
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "avatars").mkdir(exist_ok=True)
+    portrait = yuki_portrait()
+    cut = sticker(portrait, border=10, ink=3)
+    w, h = 1920, 1080
+    bg = dalmatian_bg(w, h, seed=25)
+    k = (h * 0.94) / portrait.height
+    layer = cut.resize((round(cut.width * k), round(cut.height * k)), Image.LANCZOS)
+    left = w - layer.width + 2
+    bg.alpha_composite(layer, (left, 60))
+    lk = lockup(int(h * 0.11))
+    # Centre the visible lockup in the empty area to the left of the sticker.
+    edge = left + layer.getchannel("A").getbbox()[0]
+    paste_center(bg, lk.crop(lk.getbbox()), edge / 2, h / 2)
+    bg.convert("RGB").save(output / "furros-yuki.png")
+
+    face = portrait.crop((104, 0, 536, 432))
+    avatar = gradient(512, 512, (120, 28, 44), (38, 13, 27)).convert("RGBA")
+    avatar.alpha_composite(sticker(face.resize((500, 500), Image.LANCZOS), border=7, ink=2), (-33, -16))
+    avatar.convert("RGB").save(output / "avatars" / "furros-yuki.png")
+
+    # Give the sticker the same 20px margin and height as the other upright boot sprites.
+    scaled = portrait.resize((round(640 * portrait.width / portrait.height), 640), Image.LANCZOS)
+    framed = sticker(scaled, border=10, ink=3)
+    framed = framed.crop((23, 23, framed.width - 23, framed.height - 23))
+    framed.save(output / "yuki-boot.png")
+    framed.thumbnail((520, 520), Image.LANCZOS)
+    framed.save(output / "yuki-small.png")
+    excited_wallpaper(output / "furros-yuki-danyok.png")
+
+
+def excited_wallpaper(path, w=1920, h=1080):
+    """Keep the artists' edge-to-edge framing, with the original sprites facing each other."""
+    base = dalmatian_bg(w, h, seed=25)
+    # The artists' transparent sheet, framed to match the supplied 2560×1440 reference.
+    with Image.open(ART / "yuki" / "excited.png") as original:
+        if original.mode != "RGBA" or original.size != (6061, 3445):
+            raise ValueError("Expected the original transparent 6061×3445 character sheet")
+        for character, box in (("yuki", (0, 0, 1884, 3445)), ("danyok", (4145, 123, 6061, 2855))):
+            sprite = original.crop(box)
+            sprite.save(path.parent / f"excited-{character}.png")
+            layer = sprite.resize((round(sprite.width * h / 2708), round(sprite.height * h / 2708)), Image.LANCZOS)
+            x = round((box[0] - 592) * h / 2708)
+            if character == "danyok":
+                x += w - round(4814 * h / 2708)
+            y = round((box[1] - 123) * h / 2708)
+            cut = sticker(layer, border=10, ink=3)
+            base.alpha_composite(cut, (x - (cut.width - layer.width) // 2, y - (cut.height - layer.height) // 2))
+    lk = lockup(int(h * 0.11))
+    paste_center(base, lk.crop(lk.getbbox()), w / 2, h * 0.46)
+    d = ImageDraw.Draw(base)
+    d.text((w // 2, round(h * 0.59)), "Данёк немного взволнован  •  Danyok is excited",
+           fill=CREAM, font=font(F_UI, round(h / 36)), anchor="mm", stroke_width=3, stroke_fill=BLACK)
+    base.convert("RGB").save(path)
+
+
+def boot_sheet(path):
+    """Reference sheet made only from the QOI assets embedded in FurrBoot."""
+    assets = REPO / "bootloader/furrboot/assets"
+    items = (
+        ("yuki", "Юки"), ("lapa", "Лапа"), ("pixie_lying", "Пикси"), ("danyok", "Данёк"),
+        ("danyok_sketch", "Данёк · скетч"), ("mimi", "Мими"), ("velvet", "Вельвет"),
+        ("velvet-2", "Вельвет · 2"),
+    )
+    sheet = dalmatian_bg(1620, 1200, seed=25)
+    draw = ImageDraw.Draw(sheet)
+    with Image.open(assets / "logo.qoi") as logo:
+        sheet.alpha_composite(logo.convert("RGBA"), (43, 29))
+    draw.text((124, 56), "FurrBoot", font=font(F_TITLE, 50), anchor="lm", fill=CREAM)
+    draw.text((1574, 60), "СПРАВОЧНИК СПРАЙТОВ", font=font(F_UI, 23), anchor="rm", fill=CYAN)
+    for i, (name, title) in enumerate(items):
+        x, y = 40 + (i % 4) * 390, 122 + (i // 4) * 527
+        draw.rounded_rectangle((x + 5, y + 6, x + 372, y + 505), 26, fill=(11, 6, 9))
+        draw.rounded_rectangle((x, y, x + 367, y + 499), 26, fill=(53, 32, 43), outline=(91, 52, 69), width=2)
+        with Image.open(assets / (name + ".qoi")) as image:
+            sprite = image.convert("RGBA")
+            sprite = sprite.crop(sprite.getchannel("A").getbbox())
+            sprite.thumbnail((328, 342), Image.LANCZOS)
+            paste_center(sheet, sprite, x + 184, y + 207)
+        draw.rounded_rectangle((x + 20, y + 17, x + 75, y + 58), 16, fill=CYAN)
+        draw.text((x + 48, y + 35), str(i + 1), font=font(F_TITLE, 26), anchor="mm", fill=BLACK)
+        draw.text((x + 184, y + 417), title, font=font(F_TITLE, 32), anchor="mm", fill=CREAM)
+        key = name.replace("_lying", "").replace("_", "-")
+        draw.text((x + 184, y + 462), key, font=font(F_UI, 22), anchor="mm", fill=PINK)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.convert("RGB").save(path)
+
+
+def yuki_announcement(path):
+    """Render a separate announcement without changing the shipped backgrounds."""
+    w, h = 1600, 1200
+    bg = dalmatian_bg(w, h, seed=25)
+    portrait = sticker(yuki_portrait(), border=10, ink=3)
+    scale = 1110 / 864
+    layer = portrait.resize((round(portrait.width * scale), round(portrait.height * scale)), Image.LANCZOS)
+    bg.alpha_composite(layer, (w - layer.width - 6, 70))
+    bg.alpha_composite(lockup(109), (65, 158))
+    d = ImageDraw.Draw(bg)
+    d.text((98, 436), "Знакомьтесь, Юки!", font=font(F_TITLE, 74),
+           fill=WHITE, stroke_width=5, stroke_fill=BLACK)
+    d.text((102, 547), "Новый маскот FurrOS", font=font(F_UI, 50),
+           fill=CREAM, stroke_width=3, stroke_fill=BLACK)
+    d.rounded_rectangle((101, 804, 345, 876), radius=16, fill=RED)
+    d.text((223, 837), "1.0-beta5", font=font(F_TITLE, 42), fill=WHITE, anchor="mm")
+    d.text((370, 838), "ОТКРЫТЫЙ БЕТА-ТЕСТ", font=font(F_UI, 38), fill=CREAM, anchor="lm")
+    d.text((102, 903), "В новогоднюю ночь", font=font(F_UI, 46),
+           fill=WHITE, stroke_width=3, stroke_fill=BLACK)
+    bg.convert("RGB").save(path)
+
+
 def syslinux_splash():
     w, h = 640, 480
     img = gradient(w, h, (40, 10, 22), BLACK).convert("RGBA")
@@ -419,10 +541,28 @@ def icons():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        import argparse
+
+        parser = argparse.ArgumentParser(description=__doc__)
+        mode = parser.add_mutually_exclusive_group(required=True)
+        mode.add_argument("--yuki-announcement", type=Path, metavar="PNG")
+        mode.add_argument("--boot-sheet", type=Path, metavar="PNG")
+        mode.add_argument("--yuki", type=Path, metavar="OUTPUT")
+        args = parser.parse_args()
+        if args.yuki:
+            yuki_assets(args.yuki)
+        elif args.boot_sheet:
+            boot_sheet(args.boot_sheet)
+        else:
+            yuki_announcement(args.yuki_announcement)
+        sys.exit(0)
+
     icons()
     wall_default()
     wall_pink()
     lapa_assets()
+    yuki_assets(OUT)
     # any extra art the user drops into art/taro becomes a wallpaper too
     for folder in ("taro",):
         files = sorted((ART / folder).glob("*.*")) if (ART / folder).exists() else []

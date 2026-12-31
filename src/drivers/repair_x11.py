@@ -221,7 +221,7 @@ def system():
                read("/usr/bin/findmnt", "-nro", "OPTIONS", "/"))
     require(not Path("/run/archiso").exists(), message("live"))
     release = Path("/usr/share/furros/build-version").read_text().strip()
-    require(release in {"1.0-beta.4.6", "1.0-beta.4.7", "1.0-beta.4.7-rc2"} and os.uname().machine == "x86_64"
+    require(release in {"1.0-beta.4.6", "1.0-beta.4.7", "1.0-beta.4.7-rc2", "1.0-beta5"} and os.uname().machine == "x86_64"
             and Path(PACMAN).is_file(), message("scope"))
     print("FurrOS", release, "·", os.uname().release)
 

@@ -77,37 +77,10 @@ const SLOTS: [(&str, &str); 6] = [
     ("linux", "Другие системы Linux"),
 ];
 const HIDDEN: &[u8] = b"hidden";
-const DEFAULTS: [usize; 6] = [0, 1, 1, 2, 2, 2];
-const PRESETS: [(&str, &[u8]); 7] = [
-    (
-        "Danyok",
-        include_bytes!("../../../../../../bootloader/furrboot/assets/danyok.qoi"),
-    ),
-    (
-        "Pixie",
-        include_bytes!("../../../../../../bootloader/furrboot/assets/pixie_lying.qoi"),
-    ),
-    (
-        "Danyok · Sketch",
-        include_bytes!("../../../../../../bootloader/furrboot/assets/danyok_sketch.qoi"),
-    ),
-    (
-        "Mimi",
-        include_bytes!("../../../../../../bootloader/furrboot/assets/mimi.qoi"),
-    ),
-    (
-        "Lapa",
-        include_bytes!("../../../../../../bootloader/furrboot/assets/lapa.qoi"),
-    ),
-    (
-        "Velvet",
-        include_bytes!("../../../../../../bootloader/furrboot/assets/velvet.qoi"),
-    ),
-    (
-        "Velvet-2",
-        include_bytes!("../../../../../../bootloader/furrboot/assets/velvet-2.qoi"),
-    ),
-];
+#[path = "../../../../../../bootloader/furrboot/src/portraits.rs"]
+mod portraits;
+use portraits::{DEFAULTS, KEYS, PRESETS};
+
 fn original(i: usize) -> image::DynamicImage {
     let img = qoi::decode(PRESETS[i].1).expect("FurrBoot asset");
     let data = img
@@ -184,18 +157,7 @@ fn active(dir: &Path, slot: usize) -> ActiveSprite {
         if art == "none" {
             return Ok(Some(HIDDEN.to_vec()));
         }
-        if let Some(i) = [
-            "danyok",
-            "pixie",
-            "danyok-sketch",
-            "mimi",
-            "lapa",
-            "velvet",
-            "velvet-2",
-        ]
-        .iter()
-        .position(|k| *k == art)
-        {
+        if let Some(i) = KEYS.iter().position(|k| *k == art) {
             if let Output::Frame(data) = sprite(original(i))? {
                 return Ok(Some(data));
             }
@@ -649,6 +611,18 @@ mod tests {
         assert_eq!(panel.choice, Some(2));
     }
 
+    #[test]
+    fn main_menu_portrait_matches_furrboot() {
+        assert_eq!(
+            DEFAULTS.map(|i| KEYS[i]),
+            ["yuki", "pixie", "mimi", "danyok-sketch", "velvet-2", "velvet"]
+        );
+        let (name, data) = PRESETS[DEFAULTS[0]];
+        assert_eq!(name, "Yuki");
+        let art = qoi::decode(data).unwrap();
+        assert_eq!(art.h, 680);
+        assert!(art.w < 512);
+    }
     #[test]
     fn builtins_and_scale() {
         assert_eq!(scaled(HIDDEN, 65), HIDDEN);

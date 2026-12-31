@@ -712,6 +712,9 @@ mod tests {
         click(&mut wizard, 6, "Офис");
         assert_eq!(wizard.f.kernel, "linux-cachyos");
         assert!(!wizard.f.apps.iter().any(|a| a == "office"));
+        assert_eq!(wizard.f.wall, "furros-yuki.png");
+        click(&mut wizard, 7, "Юки и Данёк");
+        assert_eq!(wizard.f.wall, "furros-yuki-danyok.png");
         click(&mut wizard, 7, "Пикси: лежит");
         assert_eq!(wizard.f.wall, "furros-pixie-lying.png");
         click(&mut wizard, 7, "FurrOS");

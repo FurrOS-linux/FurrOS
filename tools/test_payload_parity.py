@@ -15,7 +15,7 @@ import verify_release_payload as gate
 
 ELF = b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\x00"
 CHECKER = os.environ.get("FURROS_TEST_PAYLOAD")
-VERSION = "1.0-beta.4.7-rc2"
+VERSION = "1.0-beta5"
 
 
 @unittest.skipUnless(os.name == "posix" and CHECKER, "set FURROS_TEST_PAYLOAD on Linux")

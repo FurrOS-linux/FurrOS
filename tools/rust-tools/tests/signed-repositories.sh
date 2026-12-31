@@ -38,7 +38,7 @@ for dest in lite offline; do
     cp "$test_root/qa.gpg" "$test_root/$dest/furros.gpg"
     printf '%s\n' "$pin" >"$test_root/$dest/furros.fingerprint"
 done
-test "$(cat VERSION)" = '1.0-beta.4.7-rc2' || test "$(cat VERSION)" = '1.0-beta.4.7'
+test "$(cat VERSION)" = '1.0-beta5' || test "$(cat VERSION)" = '1.0-beta.4.7'
 recipe=$(sha256sum kernel/linux-cachyos/PKGBUILD | cut -d' ' -f1)
 pkg() {
     local dir=$1 name=$2 revision=$3 base=$2
@@ -116,11 +116,11 @@ PY
 diff -qr "$test_root/reference" "$test_root/native"
 "$tool_dir/arch_release" --validate "$test_root/native/arch-inputs-$(cat VERSION).json"
 echo "Archives and manifest match the reference byte for byte"
-if [[ $(cat VERSION) == 1.0-beta.4.7-rc2 ]]; then
+if [[ $(cat VERSION) == 1.0-beta5 ]]; then
     cargo test --locked --offline --manifest-path "$manifest" --lib mirror_check::packages::tests::signed_candidate_paths -- --ignored --exact --nocapture
     cargo test --locked --offline --manifest-path "$manifest" --lib payload::mirrors::tests::both_editions_use_the_offline_index -- --ignored --exact --nocapture
     for edition in lite offline; do
-        snapshot="$test_root/native/arch-$edition-4.7-rc2.tar"
+        snapshot="$test_root/native/arch-$edition-beta5.tar"
         checksum=$(sha256sum "$snapshot")
         other=offline
         if [[ $edition == offline ]]; then other=lite; fi

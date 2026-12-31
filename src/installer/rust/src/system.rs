@@ -10,7 +10,7 @@ pub fn account(p: &Value) -> Result<Value> {
     if full.contains(':') || full.chars().any(char::is_control) {
         return Err("invalid account name");
     }
-    let avatar = "/usr/share/furros/avatars/furros-danyok.png";
+    let avatar = "/usr/share/furros/avatars/furros-yuki.png";
     let icon = format!("/var/lib/AccountsService/icons/{u}");
     Ok(json!({
         "create":["useradd","-m","-G",if super::ubuntu::active() {"sudo,audio,video"}else{"wheel,audio,video,input,storage"},"-s","/bin/bash","-c",full,u],

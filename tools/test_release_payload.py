@@ -24,7 +24,7 @@ BASH = os.environ.get("FURRBOOT_TEST_BASH") or (shutil.which("bash") if os.name 
 
 class ReleasePayloadTest(unittest.TestCase):
     def test_candidate_repo_does_not_publish_to_stable_sources(self):
-        version = "1.0-beta.4.7-rc2"
+        version = "1.0-beta5"
         urls = [f"https://{host}/repo/{version}/x86_64" for host in sorted(gate.PROJECT_HOSTS)]
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "mirrorlist"
@@ -35,7 +35,7 @@ class ReleasePayloadTest(unittest.TestCase):
             write(urls)
             self.assertEqual(gate.package_mirrors(path, version), urls)
             for mirrors in [urls[1:], [url.replace(version + "/", "") for url in urls],
-                            [url.replace("-rc2", "") for url in urls],
+                            [url.replace(version, "1.0-beta.4.7") for url in urls],
                             [*urls, f"https://github.com/FurrOS-linux/FurrOS/releases/download/v{version}"]]:
                 write(mirrors)
                 with self.assertRaisesRegex(ValueError, "versioned project mirrors"):
@@ -89,7 +89,7 @@ class ReleasePayloadTest(unittest.TestCase):
         path.write_text(content, encoding="utf-8", newline="\n")
 
     def test_live_labels_after_pacstrap(self):
-        version = "1.0-beta.4.7-rc2"
+        version = "1.0-beta5"
         gate.verify_live_identity(self.root, CURRENT)
         with self.assertRaises(FileNotFoundError):
             gate.verify_live_identity(self.root, version)

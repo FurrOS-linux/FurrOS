@@ -46,8 +46,8 @@ class DownloadTests(unittest.TestCase):
 
     def test_ci_parts_are_accepted_by_the_release_reader(self):
         for prefix in ("furros", "furros-offline", "furros-ubuntu"):
-            for version in ("4.6", "4.7", "4.7-rc2"):
-                name = f"{prefix}-1.0-beta.{version}-x86_64.iso"
+            for version in ("1.0-beta.4.6", "1.0-beta.4.7", "1.0-beta.4.7-rc2", "1.0-beta5"):
+                name = f"{prefix}-{version}-x86_64.iso"
                 with self.subTest(name=name):
                     image = self.folder / name
                     image.write_bytes(b"ISO")
@@ -55,7 +55,7 @@ class DownloadTests(unittest.TestCase):
                     self.folder.joinpath(name + ".sha256").write_text(f"{checksum}  {name}\n")
                     stage = self.folder / (name + ".stage")
                     stage_preview.build_parts(stage, [image])
-                    parts = downloads.parts(stage, name, preview=version == "4.6")
+                    parts = downloads.parts(stage, name, preview=version == "1.0-beta.4.6")
                     self.assertEqual([p.read_bytes() for p in parts], [b"ISO"])
                     self.assertFalse((stage / (name + ".sig")).exists())
 

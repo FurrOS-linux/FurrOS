@@ -16,3 +16,12 @@ Terminal=false
 Categories=Education;
 Keywords=help;tutorial;furros;lapa;
 StartupWMClass=furros-academy
+Actions=Native;
+
+[Desktop Action Native]
+Name=Open without Chromium
+Name[ru]=Открыть без Chromium
+Name[de]=Ohne Chromium öffnen
+Name[pl]=Otwórz bez Chromium
+Name[es]=Abrir sin Chromium
+Exec=furros-academy --native

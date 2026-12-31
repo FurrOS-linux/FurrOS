@@ -13,6 +13,9 @@ pub(super) enum Layout {
 }
 impl Layout {
     pub fn from(version: &str) -> Self {
+        if version == crate::arch::BETA {
+            return Self::Native;
+        }
         let v = version.strip_prefix("1.0-beta.").unwrap_or(version);
         let mut parts = v.split(['-', '+']).next().unwrap_or("").split('.');
         let mut number = || {

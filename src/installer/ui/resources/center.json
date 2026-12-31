@@ -1882,5 +1882,29 @@
     "de": "Der Stopp des Begleiters wurde nicht bestätigt.",
     "pl": "Nie potwierdzono zatrzymania towarzysza.",
     "es": "No se ha podido confirmar que se haya detenido el compañero."
+  },
+  "Юки": {
+    "en": "Yuki",
+    "pl": "Yuki",
+    "es": "Yuki",
+    "de": "Yuki"
+  },
+  "Юки и Данёк": {
+    "en": "Yuki and Danyok",
+    "pl": "Yuki i Danyok",
+    "es": "Yuki y Danyok",
+    "de": "Yuki und Danyok"
+  },
+  "ОТКРЫТЫЙ БЕТА-ТЕСТ": {
+    "en": "OPEN BETA TEST",
+    "pl": "OTWARTE BETA TESTY",
+    "es": "BETA ABIERTA",
+    "de": "OFFENER BETATEST"
+  },
+  "essagod · Reny · крыжовник": {
+    "en": "essagod · Reny · крыжовник",
+    "de": "essagod · Reny · крыжовник",
+    "pl": "essagod · Reny · крыжовник",
+    "es": "essagod · Reny · крыжовник"
   }
 }

@@ -22,7 +22,7 @@ pub fn plan() -> Result<Value> {
         "Invalid downloader version"
     );
     let v = arch::version()?;
-    let label = v.trim_start_matches("1.0-beta.");
+    let label = arch::label(v);
     let candidate = v != arch::STABLE;
     let repository = if candidate {
         json!(["lite", "offline"].map(|edition| format!("arch-{edition}-{label}.tar")))
@@ -31,6 +31,7 @@ pub fn plan() -> Result<Value> {
     };
     Ok(json!({
         "version": v,
+        "title": if candidate { "FurrOS 1.0-beta5 · ОТКРЫТЫЙ БЕТА-ТЕСТ" } else { "FurrOS 1.0 Beta 4.7" },
         "images": images()?,
         "repository": repository,
         "migration": (!candidate).then_some("FurrOS-Migrate-to-4.7.sh"),

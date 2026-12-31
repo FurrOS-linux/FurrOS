@@ -15,8 +15,8 @@ $root = Split-Path $PSScriptRoot
 $src = Join-Path $root 'src/downloader'
 $local = $PSBoundParameters.ContainsKey('LocalIso')
 $osVersion = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
-$archPreview = $osVersion -cin @('1.0-beta.4.7', '1.0-beta.4.7-rc2')
-$series = if ($archPreview) { $osVersion.Substring('1.0-beta.'.Length) } else { '4.3.2.1-4.6' }
+$archPreview = $osVersion -cin @('1.0-beta.4.7', '1.0-beta.4.7-rc2', '1.0-beta5')
+$series = if ($osVersion -ceq '1.0-beta5') { 'beta5' } elseif ($archPreview) { $osVersion.Substring('1.0-beta.'.Length) } else { '4.3.2.1-4.6' }
 if ($CombinedChannels -and (-not $PublicChannel -or -not $LiveBundle -or (-not $archPreview -and -not $LiveEfiTemplate))) {
     throw 'CombinedChannels requires PublicChannel, LiveBundle, and the required EFI templates'
 }
@@ -32,13 +32,15 @@ if ($PublicChannel) {
         throw 'Expected a three-part downloader version'
     }
     $numbers = @($version.Split('.') | ForEach-Object { [int]$_ }) + 0
-    $flags = 0
+    $flags = if ($CombinedChannels -and $osVersion -ceq '1.0-beta5') { 2 } else { 0 }
     $name = if ($CombinedPublisherSha256 -or ($CombinedChannels -and $archPreview)) { "FurrOS-Downloader-$series-$version" }
     elseif ($CombinedChannels) { "FurrOS-Downloader-$series" }
     else { "FurrOS-Downloader-$version" }
 } else {
     $version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
-    if ($archPreview) {
+    if ($osVersion -ceq '1.0-beta5') {
+        $numbers = @(5, 0, 0, 0)
+    } elseif ($archPreview) {
         $numbers = @(4, 7, 0, 0)
     } elseif ($version -eq '1.0-beta.4.6') {
         $numbers = @(4, 6, 0, 0)

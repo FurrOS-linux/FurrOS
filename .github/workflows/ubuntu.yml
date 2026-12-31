@@ -66,7 +66,7 @@ jobs:
           [[ "$RELEASE_SHA256" =~ ^[0-9a-f]{64}$ ]]
           dir="$RUNNER_TEMP/iso-refresh-apt"
           version=$(tr -d '\r\n' <VERSION)
-          [[ "$version" == 1.0-beta.4.7-rc2 ]]
+          [[ "$version" == 1.0-beta5 ]]
           gh release download "v$version" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
             --pattern 'furros-*.deb' --pattern 'furrboot_*.deb' \
             --pattern Packages --pattern Packages.gz --pattern Release --pattern Release.gpg \

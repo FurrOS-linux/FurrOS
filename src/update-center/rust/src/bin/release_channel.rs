@@ -354,15 +354,25 @@ struct Repository {
     digest: String,
     order: usize,
 }
-fn release_order(url: &str) -> (Vec<u64>, bool, Vec<u64>, u8, u64) {
-    let t = url.strip_prefix(GITHUB).unwrap_or_else(|| {
+fn repository_tag(url: &str) -> &str {
+    url.strip_prefix(GITHUB).unwrap_or_else(|| {
         url.split("/repo/")
             .nth(1)
             .unwrap_or("")
             .split('/')
             .next()
             .unwrap_or("")
-    });
+    })
+}
+fn open_beta(url: &str) -> bool {
+    matches!(repository_tag(url), "1.0-beta5" | "v1.0-beta5")
+}
+fn release_order(url: &str) -> (Vec<u64>, bool, Vec<u64>, u8, u64) {
+    let t = if open_beta(url) {
+        "1.0-beta.5"
+    } else {
+        repository_tag(url)
+    };
     let r = Regex::new(r"^v?(\d+(?:\.\d+)*)(?:-beta(?:\.(\d+(?:\.\d+)*))?)?(?:-(rc|r)(\d+))?$")
         .unwrap();
     let Some(c) = r.captures(t) else {
@@ -426,6 +436,9 @@ fn newest(
             }
         }
     }
+    // Keep Beta 5 opt-in, including when a versioned mirror is unavailable.
+    let beta = configured.iter().any(|url| open_beta(url));
+    candidates.retain(|(url, _)| open_beta(url) == beta);
     let mut available = vec![];
     for (offset, batch) in candidates.chunks(8).enumerate() {
         std::thread::scope(|s| {
@@ -729,6 +742,17 @@ mod tests {
     }
     #[test]
     fn orders() {
+        let beta = format!("{GITHUB}v1.0-beta5");
+        let mirror = "https://furros.ru/repo/1.0-beta5/x86_64";
+        assert!(open_beta(&beta) && open_beta(mirror));
+        assert_eq!(release_order(&beta), release_order(mirror));
+        assert!(release_order(&beta) > release_order(&format!("{GITHUB}v1.0-beta.4.7")));
+        assert!(release_order(&beta) < release_order(&format!("{GITHUB}v1.0")));
+        for bad in ["1.0-beta50", "1.0-beta5x", "1.0-beta5-rc1"] {
+            let url = format!("{GITHUB}v{bad}");
+            assert!(!open_beta(&url));
+            assert!(release_order(&url).0.is_empty());
+        }
         assert!(
             release_order(&format!("{GITHUB}v1.0-beta.4.7"))
                 > release_order(&format!("{GITHUB}v1.0-beta.4.6-rc4"))

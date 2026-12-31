@@ -122,11 +122,11 @@
       "de": "Stabil · {0}"
     },
     "preview": {
-      "ru": "Предрелизный · {0}",
-      "en": "Preview · {0}",
-      "pl": "Testowy · {0}",
-      "es": "Preliminar · {0}",
-      "de": "Vorschau · {0}"
+      "ru": "ОТКРЫТЫЙ БЕТА-ТЕСТ · {0}",
+      "en": "OPEN BETA TEST · {0}",
+      "pl": "OTWARTE BETA TESTY · {0}",
+      "es": "BETA ABIERTA · {0}",
+      "de": "OFFENER BETATEST · {0}"
     },
     "retry": {
       "ru": "Попробовать снова",

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""FurrOS welcome popup: a small tour with Danyok on the first login after installation (like GNOME Tour).
+"""FurrOS welcome popup: a small tour with Yuki on the first login after installation (like GNOME Tour).
 The last page offers Lapa's School.   furros-welcome [--no-school] [--screenshot out.png [page]]"""
 import os
 import shutil
@@ -27,8 +27,8 @@ UPDATE_LABEL = {
 # (image, title, text) per page; the last page also gets the Discord / Telegram links
 T = {
     "ru": {"pages": [
-        ("mascot/mascot-small.png", "Добро пожаловать в FurrOS!",
-         "Привет, я <b>Данёк</b>! 🐾 Система установлена и готова к работе. Давай я быстро покажу, что тут есть."),
+        ("mascot/yuki-small.png", "Добро пожаловать в FurrOS!",
+         "Привет, я <b>Юки</b>! 🐾 Система установлена и готова к работе. Давай я быстро покажу, что тут есть."),
         (None, "Всё уже настроено",
          "⟳ &nbsp;<b>Обновления</b> одной командой <code>furros-update</code>. Снимок перед обновлением пакетов доступен на Btrfs с настроенным профилем root в Snapper.<br>"
          "⏪ &nbsp;Через меню можно <b>временно проверить снимок</b>, если он там есть. Отдельные разделы сохраняют изменения.<br>"
@@ -42,8 +42,8 @@ T = {
     ], "back": "Назад", "next": "Далее", "done": "Открыть Школу Лапы", "skip": "Пропустить",
         "help": "Вопросы? Мы в <a style='color:#FF8CBE' href='{d}'>Discord</a> и <a style='color:#FF8CBE' href='{t}'>Telegram</a>"},
     "en": {"pages": [
-        ("mascot/mascot-small.png", "Welcome to FurrOS!",
-         "Hi, I'm <b>Danyok</b>! 🐾 The system is installed and ready. Let me quickly show you around."),
+        ("mascot/yuki-small.png", "Welcome to FurrOS!",
+         "Hi, I'm <b>Yuki</b>! 🐾 The system is installed and ready. Let me quickly show you around."),
         (None, "Everything is already set up",
          "⟳ &nbsp;<b>Updates</b> with one command, <code>furros-update</code>. Pre-upgrade snapshots require Btrfs and the root profile in Snapper.<br>"
          "⏪ &nbsp;If the menu offers a <b>snapshot</b>, boot it temporarily to test. Changes on separate volumes can persist.<br>"
@@ -57,8 +57,8 @@ T = {
     ], "back": "Back", "next": "Next", "done": "Open Lapa's School", "skip": "Skip",
         "help": "Questions? We're on <a style='color:#FF8CBE' href='{d}'>Discord</a> and <a style='color:#FF8CBE' href='{t}'>Telegram</a>"},
     "pl": {"pages": [
-        ("mascot/mascot-small.png", "Witaj w FurrOS!",
-         "Cześć, jestem <b>Danyok</b>! 🐾 System jest zainstalowany i gotowy. Pokażę ci szybko, co tu jest."),
+        ("mascot/yuki-small.png", "Witaj w FurrOS!",
+         "Cześć, jestem <b>Yuki</b>! 🐾 System jest zainstalowany i gotowy. Pokażę ci szybko, co tu jest."),
         (None, "Wszystko jest już ustawione",
          "⟳ &nbsp;<b>Aktualizacje</b> jednym poleceniem <code>furros-update</code>. Migawka przed aktualizacją wymaga Btrfs i profilu root w Snapperze.<br>"
          "⏪ &nbsp;Jeśli w menu jest <b>migawka</b>, uruchom ją tymczasowo. Zmiany na innych woluminach mogą pozostać.<br>"
@@ -72,8 +72,8 @@ T = {
     ], "back": "Wstecz", "next": "Dalej", "done": "Otwórz Szkołę Łapy", "skip": "Pomiń",
         "help": "Pytania? Jesteśmy na <a style='color:#FF8CBE' href='{d}'>Discordzie</a> i <a style='color:#FF8CBE' href='{t}'>Telegramie</a>"},
     "es": {"pages": [
-        ("mascot/mascot-small.png", "¡Bienvenido a FurrOS!",
-         "¡Hola, soy <b>Danyok</b>! 🐾 El sistema está instalado y listo. Te enseño rápido lo que hay."),
+        ("mascot/yuki-small.png", "¡Bienvenido a FurrOS!",
+         "¡Hola, soy <b>Yuki</b>! 🐾 El sistema está instalado y listo. Te enseño rápido lo que hay."),
         (None, "Todo está ya configurado",
          "⟳ &nbsp;<b>Actualizaciones</b> con un solo comando, <code>furros-update</code>. Las instantáneas previas requieren Btrfs y el perfil root de Snapper.<br>"
          "⏪ &nbsp;Si el menú ofrece una <b>instantánea</b>, puedes probarla temporalmente. Los cambios en otros volúmenes pueden conservarse.<br>"
@@ -87,8 +87,8 @@ T = {
     ], "back": "Atrás", "next": "Siguiente", "done": "Abrir la Escuela de Lapa", "skip": "Saltar",
         "help": "¿Preguntas? Estamos en <a style='color:#FF8CBE' href='{d}'>Discord</a> y <a style='color:#FF8CBE' href='{t}'>Telegram</a>"},
     "de": {"pages": [
-        ("mascot/mascot-small.png", "Willkommen bei FurrOS!",
-         "Hallo, ich bin <b>Danyok</b>! 🐾 Das System ist installiert und startklar. Ich zeige dir kurz, was es hier gibt."),
+        ("mascot/yuki-small.png", "Willkommen bei FurrOS!",
+         "Hallo, ich bin <b>Yuki</b>! 🐾 Das System ist installiert und startklar. Ich zeige dir kurz, was es hier gibt."),
         (None, "Alles ist schon eingerichtet",
          "⟳ &nbsp;<b>Updates</b> mit einem Befehl: <code>furros-update</code>. Snapshots vor Updates setzen Btrfs und das root-Profil in Snapper voraus.<br>"
          "⏪ &nbsp;Falls vorhanden, kannst du einen <b>Schnappschuss</b> probeweise starten. Änderungen auf getrennten Partitionen können bleiben.<br>"

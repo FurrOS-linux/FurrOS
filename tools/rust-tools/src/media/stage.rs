@@ -20,7 +20,7 @@ use std::{
 fn suffix(name: &str, index: u64, count: u64) -> String {
     if name.starts_with("furros-ubuntu-") {
         format!(".ubuntu.part{index}-of-{count}")
-    } else if [arch::STABLE, arch::RC2].iter().any(|v| {
+    } else if [arch::STABLE, arch::BETA, "1.0-beta.4.7-rc2"].iter().any(|v| {
         ["furros", "furros-offline"]
             .iter()
             .any(|p| name == format!("{p}-{v}-x86_64.iso"))

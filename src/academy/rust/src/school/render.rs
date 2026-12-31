@@ -91,10 +91,13 @@ impl<'a> Page<'a> {
         let prefix = if self.done(ch) { "✓ " } else { "" };
         format!("{prefix}{}", txt(&ch["title"]))
     }
-    fn link(&self, label: &str, action: Action) -> String {
+    fn register(&self, action: Action) -> usize {
         let mut actions = self.actions.borrow_mut();
-        let index = actions.len();
         actions.push(action);
+        actions.len() - 1
+    }
+    fn link(&self, label: &str, action: Action) -> String {
+        let index = self.register(action);
         format!("<a href=\"action:{index}\">{}</a>", escape(label))
     }
     fn open(&self, label: &str, page: &str) -> String {
@@ -109,7 +112,7 @@ impl<'a> Page<'a> {
                 .iter()
                 .map(|ch| {
                     json!({
-                        "page":ch["id"],"text":self.chapter_name(ch)
+                        "page":ch["id"],"text":ch["title"],"done":self.done(ch)
                     })
                 })
                 .collect::<Vec<_>>();
@@ -139,26 +142,26 @@ impl<'a> Page<'a> {
             image(&self.teacher(level,mood),130))
     }
 
-    fn next_link(&self, levels: &[&str]) -> String {
+    fn next_destination(&self, levels: &[&str]) -> (String, String) {
         for id in levels {
             if let Some(ch) = self.c.chapters(id).iter().find(|c| !self.done(c)) {
                 let started = self.s.data["done"]
                     .as_object()
                     .is_some_and(|o| !o.is_empty());
-                return self.open(
-                    &(self.t(if started { "continue" } else { "start" }) + " →"),
-                    txt(&ch["id"]),
+                return (
+                    self.t(if started { "continue" } else { "start" }) + " →",
+                    txt(&ch["id"]).to_owned(),
                 );
             }
         }
-        self.open(&self.t("diplomaBtn"), "diploma")
+        (self.t("diplomaBtn"), "diploma".to_owned())
     }
-    fn home(&self) -> String {
-        let mut out = self.hero(&self.t("homeTitle"), &self.t("homeIntro"), "lapa", "wave");
-        let mut levels = vec![self.s.level.as_str()];
-        levels.extend(LEVELS.into_iter().filter(|&id| id != self.s.level));
-        out += &self.next_link(&levels);
-        write!(out, "<h2>{}</h2>", self.t("quickTitle")).unwrap();
+
+    fn home(&self) -> Value {
+        let mut order = vec![self.s.level.as_str()];
+        order.extend(LEVELS.into_iter().filter(|&id| id != self.s.level));
+        let (next, page) = self.next_destination(&order);
+        let mut cards = Vec::new();
         for (key, target) in [
             ("update", "furros-update"),
             ("drivers", "furros-drivers"),
@@ -167,37 +170,40 @@ impl<'a> Page<'a> {
             ("discord", "https://discord.gg/ZA3GuBYKwG"),
             ("telegram", "https://t.me/FurrOS_Linux"),
         ] {
-            let action = if target.starts_with("https://") {
+            let url = target.starts_with("https://");
+            let action = if url {
                 Action::External(target.into())
             } else {
                 Action::Terminal(target.into())
             };
-            write!(
-                out,
-                "<p><b>{}</b><br>{}</p>",
-                self.link(&self.t(&format!("q_{key}")), action),
-                self.t(&format!("q_{key}_d"))
-            )
-            .unwrap();
+            cards.push(json!({
+                "key":key, "title":self.t(&format!("q_{key}")),
+                "description":self.t(&format!("q_{key}_d")),
+                "command":if url { "" } else { target },
+                "index":self.register(action)
+            }));
         }
-        write!(
-            out,
-            "<h2>{}</h2><p>{}</p>",
-            self.t("levelsTitle"),
-            self.t("levelsIntro")
-        )
-        .unwrap();
-        for level in LEVELS {
-            write!(
-                out,
-                "<p>{} · {}</p>",
-                self.open(&self.level_name(level), &format!("level-{level}")),
-                self.t(&format!("lvlIntro_{level}"))
-            )
-            .unwrap();
-        }
-        write!(out, "<p>{}</p>", self.link(&self.t("reset"), Action::Reset)).unwrap();
-        out
+        json!({
+            "title":self.t("homeTitle"), "intro":self.t("homeIntro"),
+            "next":next, "nextAction":self.register(Action::Open(page)),
+            "keys":self.t("keysTitle"), "keysAction":self.register(Action::Open("keys".into())),
+            "quickTitle":self.t("quickTitle"), "quick":cards,
+            "levelsTitle":self.t("levelsTitle"), "levelsIntro":self.t("levelsIntro"),
+            "reset":self.t("reset"), "resetAction":self.register(Action::Reset)
+        })
+    }
+
+    fn teachers(&self) -> Vec<Value> {
+        LEVELS.iter().map(|id| {
+            let total = self.c.chapters(id).len();
+            let done = self.completed(id);
+            json!({
+                "title":self.level_name(id), "description":self.t(&format!("lvlIntro_{id}")),
+                "page":format!("level-{id}"), "active":*id == self.s.level,
+                "image":self.teacher(id, "wave"), "done":done, "total":total,
+                "progress":self.t("progress").replace("{0}", &done.to_string()).replace("{1}", &total.to_string())
+            })
+        }).collect()
     }
 
     fn level(&self) -> String {
@@ -221,10 +227,11 @@ impl<'a> Page<'a> {
                 .unwrap();
             }
         }
+        let (title, page) = self.next_destination(&[level]);
         write!(
             out,
             "{}<h2>{}</h2>",
-            self.next_link(&[level]),
+            self.open(&title, &page),
             self.t("badges")
         )
         .unwrap();
@@ -505,22 +512,24 @@ impl<'a> Page<'a> {
     }
 
     pub fn render(&self, scroll: bool, notice: String) -> Value {
+        let teachers = self.teachers();
+        let active = &teachers[self.level_index()];
+        let mut result = json!({
+            "title":self.t("school"), "subtitle":self.t("sub"), "chapters":self.t("chaptersTitle"),
+            "language":self.t("language"), "current":self.s.current, "progress":active["progress"],
+            "teachers":teachers, "tree":self.tree(), "scroll":scroll, "notice":notice, "ms":4000
+        });
         let body = match self.s.current.as_str() {
-            "keys" => self.keys(),
-            "diploma" => self.diploma(),
-            name if name.starts_with("level-") => self.level(),
-            _ => self
-                .c
-                .chapter(self.s)
-                .map(|ch| self.lesson(ch))
-                .unwrap_or_else(|| self.home()),
+            "keys" => Some(self.keys()),
+            "diploma" => Some(self.diploma()),
+            name if name.starts_with("level-") => Some(self.level()),
+            _ => self.c.chapter(self.s).map(|ch| self.lesson(ch)),
         };
-        let level = &self.s.level;
-        let progress = self
-            .t("progress")
-            .replace("{0}", &self.completed(level).to_string())
-            .replace("{1}", &self.c.chapters(level).len().to_string());
-        json!({"title":self.t("school"),"chapters":self.t("chaptersTitle"),"language":self.t("language"),
-          "current":self.s.current,"progress":progress,"tree":self.tree(),"html":body,"scroll":scroll,"notice":notice,"ms":4000})
+        if let Some(html) = body {
+            result["html"] = Value::String(html);
+        } else {
+            result["home"] = self.home();
+        }
+        result
     }
 }

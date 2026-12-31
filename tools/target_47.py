@@ -1,18 +1,18 @@
-"""One source of truth for the Arch 4.7 build and its isolated RC channel."""
+"""One source of truth for the stable Arch build and its isolated open beta."""
 import hashlib
 import json
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 STABLE = "1.0-beta.4.7"
-RC2 = STABLE + "-rc2"
-SUPPORTED = {STABLE, RC2}
+BETA = "1.0-beta5"
+SUPPORTED = {STABLE, BETA}
 
 
 def label(version):
     if version not in SUPPORTED:
-        raise ValueError(f"Unknown Arch 4.7 target: {version}")
-    return version.removeprefix("1.0-beta.")
+        raise ValueError(f"Unknown Arch target: {version}")
+    return "beta5" if version == BETA else version.removeprefix("1.0-beta.")
 
 
 VERSION = (HERE.parent / "VERSION").read_text(encoding="ascii").strip()

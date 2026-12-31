@@ -1,4 +1,6 @@
 #include "school_style.hpp"
+#include "school_home.hpp"
+#include <QStackedWidget>
 #include "view.hpp"
 #include <QClipboard>
 #include <QComboBox>
@@ -23,6 +25,7 @@
 #include <QTextBlock>
 #include <QTextBrowser>
 #include <QTreeWidget>
+#include <QStyledItemDelegate>
 #include <QVariantAnimation>
 #include <cmath>
 
@@ -227,6 +230,23 @@ class Terminal final : public QDialog {
     void notice(const QString &text) { message->setText(text); }
 };
 
+// Reserve room for the badge and the scrollbar before measuring a chapter.
+// The standard tree delegate measures a single line even with wordWrap set.
+class ChapterDelegate final : public QStyledItemDelegate {
+    QTreeWidget *tree;
+
+  public:
+    explicit ChapterDelegate(QTreeWidget *tree) : QStyledItemDelegate(tree), tree(tree) {}
+    QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &index) const override {
+        const int width = qMax(100, tree->width() - 64);
+        const auto text = index.data().toString();
+        const int lines = QFontMetrics(tree->font())
+                              .boundingRect(QRect(0, 0, width, 2048), Qt::TextWordWrap, text)
+                              .height();
+        return QSize(width + 48, qMax(44, lines + 16));
+    }
+};
+
 class Reader final : public QMainWindow {
     Callbacks send;
     QJSEngine engine;
@@ -236,39 +256,44 @@ class Reader final : public QMainWindow {
     QHash<QString, QJsonObject> languages;
     QComboBox *language = new QComboBox;
     QLabel *brand = new QLabel;
+    QLabel *subtitle = new QLabel;
     QLabel *progress = new QLabel;
+    QLabel *smallProgress = new QLabel;
+    QProgressBar *bar = school::meter();
+    QWidget *sidebar = new QWidget;
+    QWidget *compactBar = new QWidget;
+    QHBoxLayout *portraits = new QHBoxLayout;
+    QStackedWidget *pages = new QStackedWidget;
+    QScrollArea *landing = new QScrollArea;
     QTreeWidget *tree = new QTreeWidget;
     LessonBrowser *reader = nullptr;
-    QSplitter *splitter = new QSplitter;
     QPushButton *chapters = new QPushButton;
     QString chapterLabel;
     bool compact = false;
 
     void showContents(bool open) {
-        tree->setVisible(!compact || open);
-        reader->setVisible(!compact || !open);
-        if (!compact)
-            splitter->setSizes({255, 850});
+        sidebar->setVisible(!compact || open);
+        pages->setVisible(!compact || !open);
         if (isVisible()) {
             if (open)
                 tree->setFocus();
             else
-                reader->setFocus();
+                pages->currentWidget()->setFocus();
         }
     }
 
     void updateLayout() {
         const bool narrow = width() < 850;
-        const auto text =
-            width() < 560 ? QStringLiteral("☰") : QStringLiteral("☰  ") + chapterLabel;
-        chapters->setText(text);
+        chapters->setText(width() < 560 ? QStringLiteral("☰") : QStringLiteral("☰  ") + chapterLabel);
         chapters->setShortcut(QKeySequence(Qt::Key_F6));
-        reader->document()->setDocumentMargin(width() < 720 ? 8 : 24);
+        reader->document()->setDocumentMargin(width() < 720 ? 16 : 30);
+        const int side = width() < 1050 ? 240 : 268;
+        sidebar->setMinimumWidth(narrow ? 0 : side);
+        sidebar->setMaximumWidth(narrow ? QWIDGETSIZE_MAX : side);
         if (compact == narrow)
             return;
         compact = narrow;
-        brand->setVisible(!compact);
-        chapters->setVisible(compact);
+        compactBar->setVisible(compact);
         chapters->setChecked(false);
         showContents(false);
     }
@@ -342,33 +367,69 @@ class Reader final : public QMainWindow {
         if (url.scheme() == "https" || url.scheme() == "http" || url.scheme() == "mailto")
             QDesktopServices::openUrl(url);
     }
-    void rebuild(const QJsonArray &nodes, const QString &page) {
-        QSet<QString> expanded;
-        for (int i = 0; i < tree->topLevelItemCount(); ++i) {
-            auto *item = tree->topLevelItem(i);
-            if (item->isExpanded())
-                expanded.insert(item->data(0, Qt::UserRole).toString());
-        }
+    void navigate(const QString &page) {
+        if (compact) chapters->setChecked(false);
+        apply(send("page", {{"page", page}}));
+    }
+
+    void rebuild(const QJsonArray &nodes, const QString &page, const QJsonArray &teachers) {
         const QSignalBlocker block(tree);
+        auto *scroll = tree->verticalScrollBar();
+        const int previous = scroll->value();
         tree->clear();
-        auto fill = [&](QTreeWidgetItem *item, const QJsonObject &node) {
-            auto id = node.value("page").toString();
-            auto label = node.value("text").toString();
-            item->setText(0, label);
+        // Keep the focus chain stable when a lesson or quiz answer changes.
+        QString active;
+        for (int i = 0; i < teachers.size(); ++i) {
+            const auto v = teachers.at(i).toObject();
+            QToolButton *button;
+            if (i == portraits->count()) {
+                button = new QToolButton;
+                button->setObjectName("teacher");
+                button->setCursor(Qt::PointingHandCursor);
+                button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+                button->setFixedHeight(52);
+                button->setIconSize(QSize(62, 46));
+                button->setCheckable(true);
+                button->setFocusPolicy(Qt::StrongFocus);
+                button->setIcon(QIcon(school::portrait(v, 62, 46)));
+                connect(button, &QToolButton::clicked, this, [this, button] {
+                    navigate(button->property("page").toString());
+                });
+                portraits->addWidget(button);
+            } else {
+                button = static_cast<QToolButton *>(portraits->itemAt(i)->widget());
+            }
+            button->setProperty("page", v.value("page").toString());
+            button->setToolTip(v.value("title").toString() + " · " + v.value("progress").toString());
+            button->setAccessibleName(v.value("title").toString());
+            button->setChecked(v.value("active").toBool());
+            if (button->isChecked()) {
+                active = v.value("page").toString();
+                bar->setRange(0, qMax(1, v.value("total").toInt()));
+                bar->setValue(v.value("done").toInt());
+            }
+        }
+        auto add = [&](const QJsonObject &node, const QString &symbol) {
+            auto *item = new QTreeWidgetItem(tree);
+            const auto id = node.value("page").toString();
+            const auto text = node.value("text").toString();
+            item->setText(0, text);
             item->setData(0, Qt::UserRole, id);
-            item->setToolTip(0, label);
-            if (page == id)
-                tree->setCurrentItem(item);
+            item->setIcon(0, school::badge(symbol, node.value("done").toBool()));
+            item->setToolTip(0, text);
+            if (id == page) tree->setCurrentItem(item);
         };
         for (const auto &value : nodes) {
-            auto node = value.toObject();
-            auto *item = new QTreeWidgetItem(tree);
-            fill(item, node);
+            const auto node = value.toObject();
+            const auto id = node.value("page").toString();
+            if (id.startsWith("level-") && id != active) continue;
+            add(node, id == "home" ? "⌂" : id == "keys" ? "⌨" : id == "diploma" ? "✓" : "★");
+            int number = 0;
             for (const auto &child : node.value("children").toArray())
-                fill(new QTreeWidgetItem(item), child.toObject());
-            item->setExpanded(node.value("open").toBool() ||
-                              expanded.contains(node.value("page").toString()));
+                add(child.toObject(), QString::number(++number));
         }
+        scroll->setValue(previous);
+        if (tree->currentItem()) tree->scrollToItem(tree->currentItem());
     }
 
     void apply(const QJsonObject &r) {
@@ -381,10 +442,11 @@ class Reader final : public QMainWindow {
             external(QUrl(value("external")));
         if (!value("notice").isEmpty())
             statusBar()->showMessage(value("notice"), r.value("ms").toInt());
-        if (!r.contains("html"))
+        if (!r.contains("html") && !r.contains("home"))
             return;
         setWindowTitle(value("title") + " · FurrOS");
         brand->setText(value("title"));
+        subtitle->setText(value("subtitle"));
         chapterLabel = value("chapters");
         tree->setAccessibleName(chapterLabel);
         chapters->setAccessibleName(chapterLabel);
@@ -392,10 +454,25 @@ class Reader final : public QMainWindow {
         updateLayout();
         language->setAccessibleName(value("language"));
         progress->setText(value("progress"));
-        int y = r.value("scroll").toBool() ? reader->verticalScrollBar()->value() : 0;
-        reader->setHtml(value("html"));
-        reader->verticalScrollBar()->setValue(y);
-        rebuild(r.value("tree").toArray(), value("current"));
+        smallProgress->setText(value("progress"));
+        bar->setAccessibleName(value("progress"));
+        if (r.contains("home")) {
+            if (auto *old = landing->takeWidget()) {
+                old->hide();
+                old->deleteLater();
+            }
+            landing->setWidget(new school::Home(
+                r, [this](int index) { apply(send("action", {{"index", index}})); },
+                [this](const QString &id) { navigate(id); }));
+            pages->setCurrentWidget(landing);
+            landing->verticalScrollBar()->setValue(0);
+        } else {
+            pages->setCurrentWidget(reader);
+            int y = r.value("scroll").toBool() ? reader->verticalScrollBar()->value() : 0;
+            reader->setHtml(value("html"));
+            reader->verticalScrollBar()->setValue(y);
+        }
+        rebuild(r.value("tree").toArray(), value("current"), r.value("teachers").toArray());
     }
 
   public:
@@ -406,23 +483,66 @@ class Reader final : public QMainWindow {
         if (!runFile("keys.js"))
             return;
         keys = object("window.FURROS_KEYS");
-        setStyleSheet(STYLE);
         auto assets = config.value("assets").toString();
+        QFontDatabase::addApplicationFont(assets + "/../fonts/furros/Nunito.ttf");
+        setFont(school::font(16, QFont::Medium));
+        setStyleSheet(STYLE);
         setWindowIcon(QIcon(assets + "/furros-logo.png"));
-        resize(1130, 770);
+        resize(1280, 860);
         auto *root = new QWidget;
         root->setObjectName("school");
         auto *layout = new QVBoxLayout(root);
-        layout->setContentsMargins(14, 14, 14, 10);
-        auto *header = new QHBoxLayout;
-        brand->setObjectName("brand");
-        header->addWidget(brand);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(0);
+        compactBar->setObjectName("compactBar");
+        auto *top = new QHBoxLayout(compactBar);
+        top->setContentsMargins(13, 6, 14, 6);
         chapters->setCheckable(true);
-        chapters->hide();
-        header->addWidget(chapters);
+        top->addWidget(chapters);
+        top->addStretch();
+        smallProgress->setObjectName("muted");
+        smallProgress->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        smallProgress->setWordWrap(true);
+        top->addWidget(smallProgress);
+        layout->addWidget(compactBar);
+        compactBar->hide();
         connect(chapters, &QPushButton::toggled, this, &Reader::showContents);
-        header->addStretch();
-        header->addWidget(progress);
+        auto *panels = new QHBoxLayout;
+        panels->setSpacing(0);
+        layout->addLayout(panels, 1);
+        sidebar->setObjectName("sidebar");
+        auto *menu = new QVBoxLayout(sidebar);
+        menu->setContentsMargins(13, 19, 14, 13);
+        menu->setSpacing(0);
+        auto *heading = new QHBoxLayout;
+        auto *logo = new QLabel;
+        logo->setPixmap(windowIcon().pixmap(45, 45));
+        heading->addWidget(logo);
+        heading->addSpacing(10);
+        auto *titles = new QVBoxLayout;
+        brand->setObjectName("brand");
+        subtitle->setObjectName("subtitle");
+        for (auto *label : {brand, subtitle}) {
+            label->setWordWrap(true);
+            label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+            titles->addWidget(label);
+        }
+        heading->addLayout(titles, 1);
+        menu->addLayout(heading);
+        menu->addSpacing(16);
+        menu->addWidget(bar);
+        menu->addSpacing(6);
+        progress->setObjectName("muted");
+        progress->setWordWrap(true);
+        menu->addWidget(progress);
+        menu->addSpacing(14);
+        portraits->setSpacing(6);
+        menu->addLayout(portraits);
+        menu->addSpacing(9);
+        menu->addWidget(tree, 1);
+        menu->addSpacing(9);
+        menu->addWidget(language);
+        panels->addWidget(sidebar);
         language->addItem("Русский", "ru");
         language->addItem("English", "en");
         language->addItem("Polski", "pl");
@@ -433,18 +553,30 @@ class Reader final : public QMainWindow {
             if (!load())
                 statusBar()->showMessage("Could not read the selected lessons.", 4000);
         });
-        header->addWidget(language);
-        layout->addLayout(header);
         tree->setHeaderHidden(true);
-        tree->setMinimumWidth(180);
+        tree->setIconSize(QSize(26, 26));
+        tree->setRootIsDecorated(false);
+        tree->setIndentation(0);
+        tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        tree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        tree->setItemDelegate(new ChapterDelegate(tree));
+        tree->setTextElideMode(Qt::ElideNone);
+        tree->setWordWrap(true);
+        tree->setMouseTracking(true);
+        tree->setCursor(Qt::PointingHandCursor);
         connect(tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
-            if (!compact && item)
-                apply(send("page", {{"page", item->data(0, Qt::UserRole).toString()}}));
+            if (compact || !item)
+                return;
+            const auto page = item->data(0, Qt::UserRole).toString();
+            // The page rebuild clears the tree. Let Qt dispatch the original event first.
+            QTimer::singleShot(0, this, [this, page] {
+                auto *selected = tree->currentItem();
+                if (!compact && selected && selected->data(0, Qt::UserRole).toString() == page)
+                    navigate(page);
+            });
         });
         connect(tree, &QTreeWidget::itemClicked, this, &Reader::chooseChapter);
         connect(tree, &QTreeWidget::itemActivated, this, &Reader::chooseChapter);
-        splitter->setChildrenCollapsible(false);
-        splitter->addWidget(tree);
         reader = new LessonBrowser(assets, web);
         connect(reader, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
             if (url.scheme() != "action") {
@@ -456,10 +588,12 @@ class Reader final : public QMainWindow {
             if (valid && index >= 0)
                 apply(send("action", {{"index", index}}));
         });
-        splitter->addWidget(reader);
-        splitter->setStretchFactor(1, 1);
-        splitter->setSizes({255, 850});
-        layout->addWidget(splitter, 1);
+        landing->setWidgetResizable(true);
+        landing->setFrameShape(QFrame::NoFrame);
+        landing->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        pages->addWidget(landing);
+        pages->addWidget(reader);
+        panels->addWidget(pages, 1);
         setCentralWidget(root);
         ready = load();
     }
@@ -479,7 +613,7 @@ extern "C" int school_reader(Callbacks send) {
         qWarning("furros-academy: could not read lessons");
         return 1;
     }
-    fit(school, 1130, 770);
+    fit(school, 1280, 860);
     school.show();
     const auto path = config.value("screenshot").toString();
     if (!path.isEmpty())

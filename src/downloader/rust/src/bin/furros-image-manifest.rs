@@ -91,7 +91,7 @@ fn run(a: Args) -> Result<String> {
         .as_deref()
         .unwrap_or(include_str!("../../../../../VERSION").trim());
     ensure!(
-        matches!(version, "1.0-beta.4.7" | "1.0-beta.4.7-rc2"),
+        matches!(version, "1.0-beta.4.7" | "1.0-beta.4.7-rc2" | "1.0-beta5"),
         "Unsupported Arch release"
     );
     let mut entries = BTreeMap::new();
@@ -160,7 +160,7 @@ mod tests {
     fn a_stable_manifest_cannot_be_substituted_for_a_candidate() {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tools/images-1.0-beta.4.7.json");
-        for (v, ok) in [("1.0-beta.4.7", true), ("1.0-beta.4.7-rc2", false)] {
+        for (v, ok) in [("1.0-beta.4.7", true), ("1.0-beta.4.7-rc2", false), ("1.0-beta5", false)] {
             assert_eq!(
                 run(Args {
                     series: Some(v.to_owned()),

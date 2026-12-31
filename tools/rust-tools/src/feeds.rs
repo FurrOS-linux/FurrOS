@@ -104,7 +104,7 @@ mod tests {
             all.values().filter(|v| v.starts_with("sha256:")).count(),
             43
         );
-        assert!(expected_assets(&format!("v{}", arch::RC2)).is_err());
+        assert!(expected_assets(&format!("v{}", arch::BETA)).is_err());
     }
     #[test]
     #[ignore = "requires disposable signed repositories"]

@@ -15,7 +15,7 @@ fn build_names_match_each_reader() {
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
     for prefix in ["furros", "furros-offline", "furros-ubuntu"] {
-        for version in [arch::STABLE, arch::RC2, "1.0-beta.4.6"] {
+        for version in [arch::STABLE, arch::BETA, "1.0-beta.4.7-rc2", "1.0-beta.4.6"] {
             let name = format!("{prefix}-{version}-x86_64.iso");
             for size in [1, 4, 5, 8, 39, 40, 41] {
                 let bytes = (0..size).collect::<Vec<u8>>();

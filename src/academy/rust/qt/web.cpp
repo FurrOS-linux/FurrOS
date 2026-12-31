@@ -90,8 +90,16 @@ extern "C" int school_web(Callbacks send) {
     };
     window.setCentralWidget(view);
     window.show();
+    // A stalled GPU process may never send loadFinished or a crash signal.
+    // Only the first local load is timed. The launcher handles exit 2 by
+    // opening the native reader with the original arguments and progress.
+    QTimer startup;
+    startup.setSingleShot(true);
+    QObject::connect(&startup, &QTimer::timeout, &window, [] { QCoreApplication::exit(2); });
+    startup.start(15000);
     bool loaded = false;
-    QObject::connect(page, &QWebEnginePage::loadFinished, &window, [=, &loaded](bool ok) {
+    QObject::connect(page, &QWebEnginePage::loadFinished, &window, [=, &loaded, &startup](bool ok) {
+        startup.stop();
         // Ignore the document's placeholder title until the selected language is ready.
         if (ok && !loaded) {
             setTitle(page->title());

@@ -85,7 +85,7 @@ fn unique_offset(bytes: &[u8], needle: &[u8]) -> Result<usize> {
 impl<'a> Bundle<'a> {
     fn reviewed(channel: &'a crate::channel::Channel, template: &'a [u8]) -> Result<Self> {
         ensure!(
-            matches!(channel.tag(), "v1.0-beta.4.7" | "v1.0-beta.4.7-rc2"),
+            matches!(channel.tag(), "v1.0-beta.4.7" | "v1.0-beta.4.7-rc2" | "v1.0-beta5"),
             "Not a Live Arch channel"
         );
         ensure!(

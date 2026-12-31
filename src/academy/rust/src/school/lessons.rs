@@ -13,7 +13,19 @@ fn follow(school: &mut School, match_action: impl Fn(&Action) -> bool) -> Value 
 fn visit(school: &mut School, page: &str) -> Value {
     let reply = school.event("page", json!({"page":page}));
     assert_eq!(reply["current"], page);
-    assert!(!txt(&reply["html"]).is_empty());
+    if page == "home" {
+        let home = &reply["home"];
+        assert!(!txt(&home["title"]).is_empty());
+        assert_eq!(array(&home["quick"]).len(), 6);
+        for card in array(&home["quick"]) {
+            let i = card["index"].as_u64().unwrap() as usize;
+            assert!(matches!(school.actions[i], Action::External(_) | Action::Terminal(_)));
+            assert!(!txt(&card["title"]).is_empty());
+        }
+        assert_eq!(array(&reply["teachers"]).len(), LEVELS.len());
+    } else {
+        assert!(!txt(&reply["html"]).is_empty());
+    }
     reply
 }
 

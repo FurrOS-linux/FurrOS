@@ -145,7 +145,7 @@ mod tests {
     }
     #[test]
     fn a_preview_cannot_request_a_stable_update() {
-        if cfg!(feature = "bundled") && include_str!("../../../../../../VERSION").contains("-rc") {
+        if cfg!(feature = "bundled") && include_str!("../../../../../../VERSION").trim() != "1.0-beta.4.7" {
             assert!(!available());
         }
     }

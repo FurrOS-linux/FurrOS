@@ -93,6 +93,31 @@ class ReleaseChannelTests(unittest.TestCase):
         ):
             self.assertEqual(channel.newest("arch", [older]), ([final], "9"))
 
+    def test_open_beta_version_order_and_channel_isolation(self):
+        stable = channel.GITHUB + "v1.0-beta.4.7"
+        beta = channel.GITHUB + "v1.0-beta5"
+        mirror = "https://furros.ru/repo/1.0-beta5/x86_64"
+        self.assertEqual(channel.release_order(beta), channel.release_order(mirror))
+        self.assertGreater(channel.release_order(beta), channel.release_order(stable))
+        self.assertLess(channel.release_order(beta), channel.release_order(channel.GITHUB + "v1.0"))
+        for bad in ("v1.0-beta50", "1.0-beta5x", "v1.0-beta5-rc1"):
+            self.assertFalse(channel.open_beta(channel.GITHUB + bad))
+            self.assertFalse(channel.release_order(channel.GITHUB + bad)[0])
+
+        with (
+            patch.object(channel, "published_repositories", return_value={stable: set(), beta: set()}),
+            patch.object(channel, "probe", return_value=None) as probe,
+        ):
+            for configured in [[stable], [mirror], [beta], [stable, mirror]]:
+                probe.reset_mock()
+                self.assertEqual(channel.newest("arch", configured), ([], None))
+                seen = {call.args[1] for call in probe.call_args_list}
+                if configured == [stable]:
+                    self.assertIn(stable, seen)
+                    self.assertNotIn(beta, seen)
+                else:
+                    self.assertEqual(seen, {beta, mirror} if mirror in configured else {beta})
+
     def test_offline_registry_retains_verifiable_current_source(self):
         url = channel.GITHUB + "v1.0-beta.4.6-rc2"
         def verify(base, endpoint, assets, order, codename):

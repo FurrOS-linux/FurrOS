@@ -99,6 +99,21 @@ def fit_screen(window, width, height):
     window.resize(width, height)
 
 
+def has_310m(root=Path("/")):
+    try:
+        for card in (root / "sys/bus/pci/devices").iterdir():
+            try:
+                if ((card / "class").read_text().strip().startswith("0x03")
+                        and (card / "vendor").read_text().strip() == "0x10de"
+                        and (card / "device").read_text().strip() in {"0x0a70", "0x0a72", "0x0a75"}):
+                    return True
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return False
+
+
 def needs_native_reader(root=Path("/")):
     """Choose the Qt reader before Chromium tries to create its sandbox."""
     if not LINUX:
@@ -106,6 +121,12 @@ def needs_native_reader(root=Path("/")):
     # Keep both Live desktops light enough to run alongside the installer.
     if (root / "run/archiso").is_dir() or (root / "usr/share/furros/ubuntu-live").is_file():
         return True
+    try:
+        boot = (root / "proc/cmdline").read_text().split()
+        if "nomodeset" in boot or "furros.live=safe" in boot:
+            return True
+    except OSError:
+        pass
     # On a restricted desktop WebEngine can abort the entire Python process
     # before it emits a page failure. Do not relax the host's sandbox policy.
     for setting, restricted in (
@@ -151,6 +172,9 @@ def main():
 
     if "--native" in sys.argv or needs_native_reader() or (LINUX and os.geteuid() == 0):
         return run_native()
+    flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+    if LINUX and "--disable-gpu" not in flags.split() and has_310m():
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (flags + " --disable-gpu").strip()
     try:
         from PySide6.QtCore import QIODevice, QObject, QSaveFile, QUrl, Slot
         from PySide6.QtGui import QIcon, QGuiApplication, QDesktopServices
@@ -256,8 +280,14 @@ def main():
                 fallback = native_window()
                 win.close()
 
+        startup = QTimer(win)
+        startup.setSingleShot(True)
+        startup.timeout.connect(recover_reader)
+        startup.start(15000)
+
         def on_load(ok):
             nonlocal loaded
+            startup.stop()
             if ok:
                 loaded = True
             elif not loaded:

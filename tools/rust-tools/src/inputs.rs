@@ -114,8 +114,8 @@ fn extract(
 // available. The signed build rechecks the repository in the Arch container.
 pub fn unpack_draft(archive: &Path, edition: &str, hash: &str, dest: &Path) -> Result<()> {
     ensure!(
-        arch::version()? == arch::RC2 && arch::EDITIONS.contains(&edition),
-        "Expected an RC2 edition"
+        arch::version()? == arch::BETA && arch::EDITIONS.contains(&edition),
+        "Expected a Beta 5 edition"
     );
     regular(archive)?;
     let size = archive.metadata()?.len();
@@ -147,9 +147,7 @@ fn materialize(
     } else {
         arch::version()?
     };
-    let label = version
-        .strip_prefix("1.0-beta.")
-        .context("Unknown target")?;
+    let label = arch::label(version);
     let name = format!("arch-{edition}-{label}.tar");
     let selection = if external {
         Some(external_pairs(edition, &row["files"])?)

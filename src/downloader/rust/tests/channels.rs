@@ -43,7 +43,7 @@ fn release(c: &Channel) -> Value {
         );
         assets.push(json!({"name":format!("{name}.sig"),"state":"uploaded","browser_download_url":format!("{root}{name}.sig")}));
     }
-    json!({"tag_name":c.tag(),"prerelease":c.tag().contains("-rc"),"draft":false,"assets":assets})
+    json!({"tag_name":c.tag(),"prerelease":c.tag().contains("-rc") || c.tag() == "v1.0-beta5","draft":false,"assets":assets})
 }
 fn rejects(c: &Channel, r: &Value) {
     assert!(c.select(&serde_json::to_vec(r).unwrap()).is_err())
@@ -72,6 +72,24 @@ fn separate_complete_channels() {
             assert_eq!(b.offline, b.iso_name.contains("-offline-"));
         }
     }
+}
+
+#[test]
+fn beta5_requires_a_matching_published_prerelease() {
+    const VERSION5: &str = "1.0-beta5";
+    let c = Channel::from_manifest(VERSION5, STABLE.replace(VERSION, VERSION5).as_bytes()).unwrap();
+    let mut r = release(&c);
+    assert_eq!(c.tag(), "v1.0-beta5");
+    assert_eq!(c.select(&serde_json::to_vec(&r).unwrap()).unwrap().len(), 2);
+    for other in [stable(), rc()] {
+        rejects(&c, &release(&other));
+        rejects(&other, &r);
+    }
+    r["draft"] = json!(true);
+    rejects(&c, &r);
+    r["draft"] = json!(false);
+    r["prerelease"] = json!(false);
+    rejects(&c, &r);
 }
 
 #[test]

@@ -31,8 +31,8 @@ class StageArchMedia(unittest.TestCase):
         self.assertEqual(self.verify.call_args.args[1], stage.candidate.VERSION)
         self.assertEqual(self.verify.call_args.kwargs, {"preview": False})
         self.assertEqual(set(result), {"tag", *stage.candidate.IMAGES})
-        self.assertEqual(result["tag"], "v1.0-beta.4.7-rc2")
-        pins = self.out / "images-1.0-beta.4.7-rc2.json"
+        self.assertEqual(result["tag"], "v1.0-beta5")
+        pins = self.out / "images-1.0-beta5.json"
         self.assertEqual(json.loads(pins.read_text()), result)
         self.assertEqual(result, stage.bundle.measure(self.source, stage.candidate.VERSION))
         assets = self.out / "assets"

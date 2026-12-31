@@ -1,6 +1,6 @@
 {
-  "pkgver": "1.0.r202612260000",
-  "pkgrel": 2,
+  "pkgver": "1.0.r202612310000",
+  "pkgrel": 1,
   "description": "FurrOS pacman repository mirrors",
   "dependencies": [],
   "paths": []

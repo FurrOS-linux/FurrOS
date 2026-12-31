@@ -2,9 +2,9 @@
   "ru": {
     "pages": [
       [
-        "mascot/mascot-small.png",
+        "mascot/yuki-small.png",
         "Добро пожаловать в FurrOS!",
-        "Привет, я <b>Данёк</b>! 🐾 Система установлена и готова к работе. Давай я быстро покажу, что тут есть."
+        "Привет, я <b>Юки</b>! 🐾 Система установлена и готова к работе. Давай я быстро покажу, что тут есть."
       ],
       [
         null,
@@ -31,9 +31,9 @@
   "en": {
     "pages": [
       [
-        "mascot/mascot-small.png",
+        "mascot/yuki-small.png",
         "Welcome to FurrOS!",
-        "Hi, I'm <b>Danyok</b>! 🐾 The system is installed and ready. Let me quickly show you around."
+        "Hi, I'm <b>Yuki</b>! 🐾 The system is installed and ready. Let me quickly show you around."
       ],
       [
         null,
@@ -60,9 +60,9 @@
   "pl": {
     "pages": [
       [
-        "mascot/mascot-small.png",
+        "mascot/yuki-small.png",
         "Witaj w FurrOS!",
-        "Cześć, jestem <b>Danyok</b>! 🐾 System jest zainstalowany i gotowy. Pokażę ci szybko, co tu jest."
+        "Cześć, jestem <b>Yuki</b>! 🐾 System jest zainstalowany i gotowy. Pokażę ci szybko, co tu jest."
       ],
       [
         null,
@@ -89,9 +89,9 @@
   "es": {
     "pages": [
       [
-        "mascot/mascot-small.png",
+        "mascot/yuki-small.png",
         "¡Bienvenido a FurrOS!",
-        "¡Hola, soy <b>Danyok</b>! 🐾 El sistema está instalado y listo. Te enseño rápido lo que hay."
+        "¡Hola, soy <b>Yuki</b>! 🐾 El sistema está instalado y listo. Te enseño rápido lo que hay."
       ],
       [
         null,
@@ -118,9 +118,9 @@
   "de": {
     "pages": [
       [
-        "mascot/mascot-small.png",
+        "mascot/yuki-small.png",
         "Willkommen bei FurrOS!",
-        "Hallo, ich bin <b>Danyok</b>! 🐾 Das System ist installiert und startklar. Ich zeige dir kurz, was es hier gibt."
+        "Hallo, ich bin <b>Yuki</b>! 🐾 Das System ist installiert und startklar. Ich zeige dir kurz, was es hier gibt."
       ],
       [
         null,

@@ -42,7 +42,7 @@ def make(root, signer):
         shutil.copyfile(archive, assets / archive.name)
     files = {f.name: "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest() for f in assets.iterdir()}
     api = dict(id=765, url="https://api.github.com/repos/FurrOS-linux/FurrOS/releases/765",
-               target_commitish="a"*40, name="FurrOS 4.7 RC2", body="Проверка двух образов\nСборка для испытаний",
+               target_commitish="a"*40, name=draft.candidate.plan()["title"], body="Проверка двух образов\nСборка для испытаний",
                draft=True, prerelease=True, tag_name=draft.arch.TAG,
                assets=[dict(name=f.name, state="uploaded", size=f.stat().st_size, digest=files[f.name])
                        for f in sorted(assets.iterdir())])

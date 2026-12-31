@@ -1,6 +1,6 @@
 [package]
 name = "furros-system-tools"
-version = "1.0.0-beta.4.7-rc2"
+version = "1.0.0-beta5"
 edition = "2021"
 publish = false
 license = "GPL-3.0-or-later"

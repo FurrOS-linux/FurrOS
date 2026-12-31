@@ -5,6 +5,7 @@
         <file alias="furrboot.json">../../assets/furrboot.json</file>
         <file>style.qss</file>
         <file>scroll.qss</file>
+        <file alias="yuki.png">../../assets/yuki.png</file>
         <file alias="danyok.png">../../assets/danyok.png</file>
         <file alias="lapa-grr.png">../../assets/lapa-grr.png</file>
         <file alias="lapa-heart-ny.png">../../assets/lapa-heart-ny.png</file>

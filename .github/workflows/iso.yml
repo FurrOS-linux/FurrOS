@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
       draft_arch_sha256:
-        description: SHA-256 of Arch Lite and Offline repository tars in the 4.7 RC2 draft, separated by a space
+        description: SHA-256 of Arch Lite and Offline repository tars in the Beta 5 draft, separated by a space
         type: string
         default: ''
       refresh_repository:
@@ -140,7 +140,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Fetch and verify signed repositories from the 4.7 RC2 draft
+      - name: Fetch and verify signed repositories from the Beta 5 draft
         if: inputs.draft_arch_sha256 != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -155,8 +155,8 @@ jobs:
             offline) expected=$offline ;;
             *) exit 2 ;;
           esac
-          archive="arch-$ISO_TARGET-4.7-rc2.tar"
-          gh release download v1.0-beta.4.7-rc2 --repo "$GITHUB_REPOSITORY" \
+          archive="arch-$ISO_TARGET-beta5.tar"
+          gh release download v1.0-beta5 --repo "$GITHUB_REPOSITORY" \
             --pattern "$archive" --dir "$RUNNER_TEMP"
           cargo run --quiet --locked --release --manifest-path tools/rust-tools/Cargo.toml \
             --target-dir "$RUNNER_TEMP/iso-tools" --bin arch_release -- \
@@ -171,7 +171,7 @@ jobs:
             docker pull --platform linux/amd64 "$ARCH_IMAGE"
           fi
           printf 'ARCH_INSPECT_IMAGE=%s\n' "$ARCH_IMAGE" >> "$GITHUB_ENV"
-          test "$(tr -d '\r\n' < VERSION)" = 1.0-beta.4.7-rc2
+          test "$(tr -d '\r\n' < VERSION)" = 1.0-beta5
           inputs() {
             cargo run --quiet --locked --manifest-path tools/rust-tools/Cargo.toml \
               --target-dir "$RUNNER_TEMP/iso-tools" --bin arch_build_inputs -- "$@"

@@ -61,13 +61,14 @@ pub(super) fn servers(
     against_checkout: bool,
     published: bool,
 ) -> Result<Vec<String>> {
+    let versioned_only = matches!(version, arch::BETA | "1.0-beta.4.7-rc2");
     if text
         .lines()
         .all(|l| l.trim().is_empty() || l.trim_start().starts_with('#'))
     {
         ensure!(
-            !published || version != arch::RC2,
-            "RC packages require three versioned project mirrors"
+            !published || !versioned_only,
+            "Prerelease packages require three versioned project mirrors"
         );
         ensure!(
             !published,
@@ -75,12 +76,12 @@ pub(super) fn servers(
         );
         return Ok(vec![]);
     }
-    let urls = repo_urls::parse_mirrorlist(text, (version != arch::RC2).then_some(version))?;
-    if version == arch::RC2 {
+    let urls = repo_urls::parse_mirrorlist(text, (!versioned_only).then_some(version))?;
+    if versioned_only {
         let expected = fetch::HOSTS.map(|host| format!("https://{host}/repo/{version}/x86_64"));
         ensure!(
             urls.len() == expected.len() && expected.iter().all(|u| urls.contains(u)),
-            "RC packages require three versioned project mirrors"
+            "Prerelease packages require three versioned project mirrors"
         );
     }
     let mut hosts = BTreeSet::new();
@@ -116,7 +117,7 @@ fn pins(value: &Value) -> Result<Pins> {
 }
 
 fn published_pins(repo: &Path, checkout: &Path, version: &str) -> Result<Pins> {
-    if !matches!(version, arch::STABLE | arch::RC2) {
+    if !matches!(version, arch::STABLE | arch::BETA) {
         return UPDATE_INDEX
             .into_iter()
             .map(|name| Ok((name, digest(&repo.join(name))?)))
@@ -124,7 +125,7 @@ fn published_pins(repo: &Path, checkout: &Path, version: &str) -> Result<Pins> {
     }
     let config =
         inputs::read_manifest(&checkout.join(format!("tools/arch-inputs-{version}.json")))?;
-    if version == arch::STABLE && arch::version()? == arch::RC2 {
+    if version == arch::STABLE && arch::version()? == arch::BETA {
         ensure!(
             config == inputs::archived_inputs()?,
             "Wrong archive for the stable 4.7 release"
@@ -201,7 +202,7 @@ pub(super) fn published(
     let target = published_pins(repo, checkout, version)?;
     mirror_check::require_curl("https")?;
     verify_indexes(servers, &target)?;
-    if version != arch::RC2 {
+    if version != arch::BETA {
         return Ok(None);
     }
     let mut stable = vec![];
@@ -225,7 +226,7 @@ mod tests {
         let base = Path::new(&base);
         let work = tempfile::tempdir().unwrap();
         let tree = work.path();
-        let name = format!("arch-inputs-{}.json", arch::RC2);
+        let name = format!("arch-inputs-{}.json", arch::BETA);
         fs::create_dir(tree.join("tools")).unwrap();
         let manifest = tree.join("tools").join(&name);
         fs::copy(base.join("native").join(&name), &manifest).unwrap();
@@ -237,7 +238,7 @@ mod tests {
         );
         for edition in arch::EDITIONS {
             let repo = base.join(edition);
-            assert_eq!(published_pins(&repo, tree, arch::RC2).unwrap(), pins);
+            assert_eq!(published_pins(&repo, tree, arch::BETA).unwrap(), pins);
         }
         let mixed = tree.join("mixed");
         fs::create_dir(&mixed).unwrap();
@@ -249,11 +250,11 @@ mod tests {
             };
             fs::copy(base.join(edition).join(name), mixed.join(name)).unwrap();
         }
-        assert!(published_pins(&mixed, tree, arch::RC2).is_err());
+        assert!(published_pins(&mixed, tree, arch::BETA).is_err());
         let mut wrong = reference;
         wrong["tag"] = serde_json::json!(format!("v{}", arch::STABLE));
         fs::write(&manifest, serde_json::to_vec(&wrong).unwrap()).unwrap();
-        assert!(published_pins(&base.join("lite"), tree, arch::RC2).is_err());
+        assert!(published_pins(&base.join("lite"), tree, arch::BETA).is_err());
     }
 
     #[test]
@@ -272,23 +273,23 @@ mod tests {
         assert!(count(&format!("{conf}\n[multilib]\n# {include}"), &entries).is_err());
     }
     #[test]
-    fn rc_cannot_use_an_alias() {
+    fn prerelease_cannot_use_an_alias() {
         let valid = fetch::HOSTS
-            .map(|h| format!("Server = https://{h}/repo/{}/x86_64", arch::RC2))
+            .map(|h| format!("Server = https://{h}/repo/{}/x86_64", arch::BETA))
             .join("\n");
-        assert_eq!(servers(&valid, arch::RC2, true, true).unwrap().len(), 3);
-        let alias = valid.replace(&format!("{}/", arch::RC2), "");
-        assert!(servers(&alias, arch::RC2, false, false).is_err());
-        assert!(servers(&valid.replace("-rc2", ""), arch::RC2, true, true).is_err());
+        assert_eq!(servers(&valid, arch::BETA, true, true).unwrap().len(), 3);
+        let alias = valid.replace(&format!("{}/", arch::BETA), "");
+        assert!(servers(&alias, arch::BETA, false, false).is_err());
+        assert!(servers(&valid.replace(arch::BETA, arch::STABLE), arch::BETA, true, true).is_err());
         assert!(servers(
             &format!("{valid}\nServer = https://example.com"),
-            arch::RC2,
+            arch::BETA,
             false,
             true
         )
         .is_err());
-        assert!(servers("# disabled", arch::RC2, true, true).is_err());
-        assert!(servers("# disabled", arch::RC2, true, false)
+        assert!(servers("# disabled", arch::BETA, true, true).is_err());
+        assert!(servers("# disabled", arch::BETA, true, false)
             .unwrap()
             .is_empty());
         assert_eq!(servers(&alias, arch::STABLE, true, true).unwrap().len(), 3);

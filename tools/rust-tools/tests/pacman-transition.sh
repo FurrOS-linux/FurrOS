@@ -115,7 +115,7 @@ install_packages upgrade "${upgrade[@]}"
 grep -Fxq 'test marker' "$root/etc/local-setting"
 rm "$root/etc/local-setting"
 test -z "$(find "$root" -name '*.pacnew')"
-grep -q '4.7-rc2' "$root/etc/pacman.d/furros-mirrorlist"
+grep -q 'beta5' "$root/etc/pacman.d/furros-mirrorlist"
 payload >upgrade.tree
 target fresh
 install_packages clean "${new[@]}"

@@ -34,7 +34,9 @@ class AcademyRuntime(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(self.entry, "LINUX", True):
             root = Path(directory)
             self.assertFalse(self.entry.needs_native_reader(root))
-            for name, value in (("usr/share/furros/ubuntu-live", "1.0-beta.4.6"),
+            for name, value in (("proc/cmdline", "quiet nomodeset"),
+                                ("proc/cmdline", "furros.live=safe"),
+                                ("usr/share/furros/ubuntu-live", "1.0-beta.4.6"),
                                 ("proc/sys/kernel/apparmor_restrict_unprivileged_userns", "1"),
                                 ("proc/sys/kernel/unprivileged_userns_clone", "0"),
                                 ("proc/sys/user/max_user_namespaces", "0")):
@@ -43,6 +45,16 @@ class AcademyRuntime(unittest.TestCase):
                 path.write_text(value + "\n", encoding="ascii")
                 self.assertTrue(self.entry.needs_native_reader(root), name)
                 path.unlink()
+            card = root / "sys/bus/pci/devices/0000:01:00.0"
+            card.mkdir(parents=True)
+            (card / "class").write_text("0x030200\n")
+            (card / "vendor").write_text("0x10de\n")
+            for device in ("0x0a70", "0x0a72", "0x0a75"):
+                (card / "device").write_text(device + "\n")
+                self.assertTrue(self.entry.has_310m(root), device)
+                self.assertFalse(self.entry.needs_native_reader(root), device)
+            (card / "device").write_text("0x1c81\n")
+            self.assertFalse(self.entry.has_310m(root))
             (root / "run/archiso").mkdir(parents=True)
             self.assertTrue(self.entry.needs_native_reader(root))
 

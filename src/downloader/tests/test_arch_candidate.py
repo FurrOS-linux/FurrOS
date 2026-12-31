@@ -35,8 +35,8 @@ class ArchCandidateTests(unittest.TestCase):
         self.enterContext(patch.object(core, "BUNDLED_HASHES", self.hashes))
         self.enterContext(patch.object(live, "PINS", self.pins))
 
-    def test_rc2_executable_cannot_switch_to_stable(self):
-        rc = "1.0-beta.4.7-rc2"
+    def test_beta5_executable_cannot_switch_to_stable(self):
+        rc = "1.0-beta5"
         def rename(value):
             if isinstance(value, dict):
                 return {rename(k): rename(v) for k, v in value.items()}

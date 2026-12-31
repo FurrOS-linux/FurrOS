@@ -309,7 +309,7 @@ for frame in "$AIR"/usr/share/furros/thumbs/anim-*.png; do
     target="$backgrounds/animated/${frame##*/}"
     [[ -f $target ]] || install -m 0644 "$frame" "$target"
 done
-wallpaper=furros-lapa-wave.png
+wallpaper=furros-yuki.png
 [[ -f $backgrounds/$wallpaper ]] || wallpaper=furros-default.png
 ln -sf "$wallpaper" "$backgrounds/current.png"
 SD=$AIR/etc/systemd/system
@@ -553,7 +553,7 @@ elif [[ -n ${FURROS_SIGNED_REPO_DIR:-} ]]; then
         "$WORK/rust/release/staged_packages" --verify-revisions \
             "$FURROS_PREVIOUS_REPO_DIR" "$AIR/usr/share/furros/repo"
     fi
-    if [[ $REPOSITORY_VERSION == 1.0-beta.4.7 || $REPOSITORY_VERSION == 1.0-beta.4.7-rc2 ]]; then
+    if [[ $REPOSITORY_VERSION == 1.0-beta.4.7 || $REPOSITORY_VERSION == 1.0-beta5 ]]; then
         "$WORK/rust/release/arch_release" --check-names "$ISO_EDITION" "$AIR/usr/share/furros/repo"
     fi
     # The Live session reads the checkout, but installed systems get the signed package.
@@ -715,7 +715,7 @@ bash "$WORK/mkarchiso" -v -r -w "$WORK/work" -o "$OUT" "$PROFILE"
 ) > "$OUT/wallpapers.sha256"
 cd "$OUT"
 for iso in *.iso; do
-    if [[ $BUILD_VERSION == 1.0-beta.4.7-rc2 ]]; then
+    if [[ $BUILD_VERSION == 1.0-beta5 ]]; then
         log "Checking BIOS and UEFI Live kernels, initramfs and media UUID"
         TMPDIR="$WORK" "$WORK/rust/release/verify_live_boot" "$iso" "$BUILD_VERSION"
     fi

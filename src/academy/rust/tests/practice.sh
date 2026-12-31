@@ -18,6 +18,8 @@ if [[ ${1:-} == --web ]]; then
     read -r -a flags <<< "$(pkg-config --cflags Qt6WebEngineWidgets)"
     read -r -a libs <<< "$(pkg-config --libs Qt6WebEngineWidgets)"
     "${CXX:-c++}" -std=c++17 -fPIC "${flags[@]}" web.cpp -o "$work/web" "${libs[@]}"
+    # Match the software WebEngine path used on legacy GPUs. This X server has no GLX.
+    QTWEBENGINE_CHROMIUM_FLAGS="${QTWEBENGINE_CHROMIUM_FLAGS:-} --disable-gpu" \
     QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 640x444x24 -extension RANDR -extension GLX -nolisten tcp" \
         "$work/web" ../../web
 fi

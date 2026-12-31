@@ -14,11 +14,11 @@ import target_47 as channel
 
 class CandidateChannel(unittest.TestCase):
     def test_isolated_version_and_required_pins(self):
-        self.assertEqual(candidate.VERSION, "1.0-beta.4.7-rc2")
-        self.assertEqual(repository.TAG, "v1.0-beta.4.7-rc2")
-        self.assertEqual(repository.MANIFEST.name, "arch-inputs-1.0-beta.4.7-rc2.json")
+        self.assertEqual(candidate.VERSION, "1.0-beta5")
+        self.assertEqual(repository.TAG, "v1.0-beta5")
+        self.assertEqual(repository.MANIFEST.name, "arch-inputs-1.0-beta5.json")
         self.assertEqual(downloader.names(candidate.VERSION), list(candidate.IMAGES))
-        for bad in ["4.7", "1.0-beta.4.7-rc02", "1.0-beta.4.7-rc2-local", "../4.7-rc2"]:
+        for bad in ["4.7", "1.0-beta.4.7-rc2", "1.0-beta.5", "1.0-beta50", "1.0-beta.4.7-rc02", "1.0-beta5-local", "../beta5"]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 channel.label(bad)
         with tempfile.TemporaryDirectory() as work, patch.object(repository, "MANIFEST", Path(work) / "missing"):
@@ -61,7 +61,7 @@ class CandidateChannel(unittest.TestCase):
         with patch.object(candidate, "PRERELEASE", False), patch.object(candidate, "LABEL", "4.7"):
             plan = candidate.plan()
             self.assertEqual(plan["migration"], "FurrOS-Migrate-to-4.7.sh")
-            self.assertNotIn("-rc2-", plan["downloader_name"])
+            self.assertNotIn("-beta5-", plan["downloader_name"])
 
     def test_no_downgrade_to_old_downloader_catalog(self):
         stable = downloader.manifest(channel.STABLE)

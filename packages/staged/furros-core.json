@@ -1,6 +1,6 @@
 {
-  "pkgver": "1.0.r202612260000",
-  "pkgrel": 10,
+  "pkgver": "1.0.r202612310000",
+  "pkgrel": 1,
   "description": "FurrOS system identity, session integration and first login",
   "dependencies": [
     "bash",

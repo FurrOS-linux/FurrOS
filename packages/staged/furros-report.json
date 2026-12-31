@@ -1,9 +1,9 @@
 {
-  "pkgver": "1.0.r202612260000",
-  "pkgrel": 6,
+  "pkgver": "1.0.r202612310000",
+  "pkgrel": 1,
   "description": "Local FurrOS diagnostic reports and preview",
   "dependencies": [
-    "furros-core>=1.0.r202612260000-10",
+    "furros-core>=1.0.r202612310000-1",
     "qt6-base",
     "curl"
   ],

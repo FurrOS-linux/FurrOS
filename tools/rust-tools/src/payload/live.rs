@@ -231,7 +231,7 @@ mod tests {
         let root = t.path();
         fs::create_dir(root.join("etc")).unwrap();
         fs::create_dir_all(root.join("usr/lib")).unwrap();
-        let ver = crate::arch::RC2;
+        let ver = crate::arch::BETA;
         fs::write(
             root.join("usr/lib/os-release"),
             format!("VERSION_ID=\"{ver}\"\n"),

@@ -31,7 +31,7 @@ Rectangle {
         "de": ["Herunterfahren", "Neustart", "Ruhezustand", "Hallo", "Passwort", "Anmelden →",
                "Grr! Falsches Passwort", "Ich schnüffle am Passwort…", "Das ist dein FurrOS. Melde dich an, los geht's!", "Wuff! 🐾"] })
     readonly property var labels: words[Qt.locale().name.substring(0, 2)] || words["en"]
-    readonly property string fallbackAvatar: "/usr/share/furros/avatars/furros-danyok.png"
+    readonly property string fallbackAvatar: "/usr/share/furros/avatars/furros-yuki.png"
 
     // userModel gives each user's picture as the "icon" role: collect them to show the selected one
     Repeater {

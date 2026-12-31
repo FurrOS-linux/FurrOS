@@ -1,11 +1,11 @@
 {
-  "pkgver": "1.0.r202612260000",
-  "pkgrel": 12,
+  "pkgver": "1.0.r202612310000",
+  "pkgrel": 1,
   "description": "FurrOS terminal updates, release channels, boot checks and history",
   "dependencies": [
-    "furros-core>=1.0.r202612260000-1",
-    "furros-keyring>=1.0.r202612260000-2",
-    "furros-mirrorlist>=1.0.r202612260000-1",
+    "furros-core>=1.0.r202612310000-1",
+    "furros-keyring>=1.0.r202612310000-1",
+    "furros-mirrorlist>=1.0.r202612310000-1",
     "bash",
     "pacman",
     "pacman-contrib",

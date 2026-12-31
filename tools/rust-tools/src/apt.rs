@@ -284,16 +284,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut release = format!(
             "Codename: resolute\nOrigin: FurrOS\nVersion: {}\nSHA256:\n",
-            arch::RC2
+            arch::BETA
         );
         for name in ["Packages", "Packages.gz"] {
             let path = dir.path().join(name);
             fs::write(&path, b"test").unwrap();
             release.push_str(&format!(" {} 4 {name}\n", digest(&path).unwrap()));
         }
-        let good = |s: &str| verify_release(dir.path(), s, arch::RC2).is_ok();
+        let good = |s: &str| verify_release(dir.path(), s, arch::BETA).is_ok();
         assert!(good(&release));
-        assert!(!good(&release.replace(arch::RC2, legacy_feeds::TARGET)));
+        assert!(!good(&release.replace(arch::BETA, legacy_feeds::TARGET)));
         assert!(!good(&release.replace(" 4 Packages\n", " 9 Packages\n")));
         assert!(!good(&release.replace("Packages.gz", "Packages")));
         assert!(!good(&format!("{release}Origin: FurrOS\n")));

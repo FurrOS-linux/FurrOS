@@ -17,9 +17,7 @@ use libm::sinf;
 
 pub struct Art {
     pub logo: Image,
-    pub danyok: Image,
-    pub pixie_lying: Image,
-    pub danyok_sketch: Image,
+    pub portraits: [Image; 6],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,7 +66,6 @@ pub struct App {
     pub lang: Lang,
     pub art: Art,
     bg: Vec<u32>,
-    sprites: [Option<Image>; 6],
     pub cfg: Config,
     screen: Screen,
     items: Vec<Item>,
@@ -130,7 +127,6 @@ fn back(t: f32) -> f32 {
 impl App {
     pub fn new(cv: Canvas, fonts: Fonts, th: Theme, lang: Lang, art: Art, cfg: Config, firmware_ui: bool, clock: Clock) -> Self {
         let bg = draw::background(cv.w, cv.h, cv.s, &th);
-        let sprites = core::array::from_fn(|i| crate::config::sprite(cfg.volume, i, cv.s));
         let mut items = Vec::new();
         if cfg.main_entry().is_some() { items.push(Item::Main); }
         if !cfg.of(Kind::Snapshot).is_empty() { items.push(Item::Snapshots); }
@@ -162,7 +158,7 @@ impl App {
         let toast = if cfg.unreadable > 0 { Some((st.unreadable.into(), 1.0e9, true)) } else { toast };
         let festive = match cfg.season { 2 => true, 1 => false, _ => (clock.mo == 12 && clock.d >= 15) || (clock.mo == 1 && clock.d <= 15) };
         Self {
-            cv, fonts, th, st: crate::i18n::get(lang), lang, art, bg, sprites, cfg, screen: Screen::Main, items, btns,
+            cv, fonts, th, st: crate::i18n::get(lang), lang, art, bg, cfg, screen: Screen::Main, items, btns,
             row, sel: sel0, prev_sel: sel0, auto, sel_t: -10000.0, btn_sel: 0, list_sel: 0, list_top: 0, modal: Modal::None,
             countdown_ms, last_second: -1, tick_t: -10000.0, intro_t: 0.0, screen_t: -10000.0, launching: None,
             toast, mouse: None, mouse_down: false, clock, diag: Vec::new(), render_ms: 0.0, present_ms: 0.0, sent_share: 1.0, out_info: String::new(),
@@ -606,29 +602,25 @@ impl App {
         self.fonts.draw(&mut self.cv, Face::N700, 22.0, 1850.0, 122.0, Align::Right, th.dim, &date);
     }
 
-    /// What to show in the splash for an item: title, caption, line the character says, which art.
-    fn splash_content(&self, it: Item) -> (String, String, &'static str, u8) {
+    /// What to show in the splash for an item: title, caption, line the character says.
+    fn splash_content(&self, it: Item) -> (String, String, &'static str) {
         let st = self.st;
         match it {
             Item::Main => {
                 let e = self.cfg.main_entry();
                 let title = e.map(|e| e.title.clone()).unwrap_or_else(|| "FurrOS".into());
                 let cap = e.map(|e| e.subtitle.replace(" · ", ", ")).unwrap_or_default();
-                (title, cap, if self.festive { st.say_newyear } else { st.say_main }, b'd')  // the mascot: Danyok (25.11.2026)
+                (title, cap, if self.festive { st.say_newyear } else { st.say_main })
             }
-            Item::Snapshots => (st.snapshots.into(), self.snap_summary(), st.say_snap, b'l'),
-            Item::Windows => (st.windows.into(), self.windows_sub(), st.say_win, b'l'),
-            Item::Safe => (st.safe.into(), st.cap_safe.into(), st.say_safe, b's'),
-            Item::OtherLinux => (st.other_linux.into(), st.linux_choose.into(), st.linux_note[0], b's'),
+            Item::Snapshots => (st.snapshots.into(), self.snap_summary(), st.say_snap),
+            Item::Windows => (st.windows.into(), self.windows_sub(), st.say_win),
+            Item::Safe => (st.safe.into(), st.cap_safe.into(), st.say_safe),
+            Item::OtherLinux => (st.other_linux.into(), st.linux_choose.into(), st.linux_note[0]),
             Item::Kernels => {
                 let names: Vec<&str> = self.cfg.kernels().into_iter().map(Entry::kernel_title).collect();
-                (st.other_kernel.into(), names.join(", "), st.say_kern, b's')
+                (st.other_kernel.into(), names.join(", "), st.say_kern)
             }
         }
-    }
-
-    fn art_for(&self, which: u8) -> &Image {
-        match which { b'l' => &self.art.pixie_lying, b'd' => &self.art.danyok, _ => &self.art.danyok_sketch }
     }
 
     fn item_label(&self, it: Item) -> (String, String) {
@@ -673,25 +665,27 @@ impl App {
             let k = ease((now - self.sel_t) / 320.0);
             let item = self.items[self.sel.min(self.items.len() - 1)];
             let prev = self.items[self.prev_sel.min(self.items.len() - 1)];
-            let (title, cap, say, which) = self.splash_content(item);
+            let (title, cap, say) = self.splash_content(item);
+            let portrait = &self.art.portraits[item as usize];
+            let landscape = portrait.w > portrait.h;
+            let wide = landscape || portrait.w as f32 > 460.0 * self.cv.s;
             // character: the old one drops out, the new one slides in and lands; it breaks out of the top of the frame
             let floor = SPLASH.y + SPLASH.h - 6.0;
             let breath = sinf(now / 1000.0 * 2.2) * 3.0;
             let drop_in = if t_in < 900.0 { (1.0 - back((t_in - 250.0) / 600.0)) * 260.0 } else { 0.0 };
             self.cv.set_clip(0.0, 0.0, 1920.0, floor);
             if k < 1.0 && prev != item {
-                let (_, _, _, pw) = self.splash_content(prev);
-                self.draw_art(prev, pw, floor + 120.0 * k, 1.0 - k, 0.0);
+                self.draw_art(prev, floor + 120.0 * k, 1.0 - k, 0.0);
             }
             let slide = (1.0 - back(k)) * 140.0;
-            self.draw_art(item, which, floor + drop_in - breath.max(0.0) * 0.0, k.max(0.25), slide);
+            self.draw_art(item, floor + drop_in - breath.max(0.0) * 0.0, k.max(0.25), slide);
             self.cv.reset_clip();
             let _ = breath;
 
             // title + caption, left part of the splash
             let tx = SPLASH.left_at(SPLASH.y + 190.0) + 60.0 - (1.0 - k) * 30.0;
             // a short name gets the big size on one line; a long one wraps onto two smaller lines
-            let max_w = if which == b'l' { 480.0 } else { 540.0 };
+            let max_w = if wide { 480.0 } else { 540.0 };
             let (tsize, tlines) = if self.fonts.width(&self.cv, Face::Dela, 104.0, &title) <= max_w {
                 (104.0, alloc::vec![title.clone()])
             } else {
@@ -721,9 +715,9 @@ impl App {
             let bubble_k = back(((now - self.sel_t) - 120.0) / 300.0).max(0.0).min(1.05);
             let bubble_k = if t_in < 700.0 { back((t_in - 450.0) / 300.0).max(0.0) } else { bubble_k };
             let (bx, by) = (SPLASH.left_at(SPLASH.y + 440.0) + 60.0, SPLASH.y + 372.0);
-            let (spx, spy) = match which { b'l' => (SPLASH.x + 660.0, SPLASH.y + 330.0), _ => (SPLASH.x + 690.0, SPLASH.y + 250.0) };
-            if !self.sprites[item as usize].as_ref().is_some_and(|img| img.w == 0) {
-                comic::speech(&mut self.cv, &mut self.fonts, &th, bx, by, if which == b'l' { 500.0 } else { 560.0 }, say, spx, spy, if focus { bubble_k } else { 0.0 });
+            let (spx, spy) = if landscape { (SPLASH.x + 660.0, SPLASH.y + 330.0) } else { (SPLASH.x + 690.0, SPLASH.y + 250.0) };
+            if self.art.portraits[item as usize].w > 0 {
+                comic::speech(&mut self.cv, &mut self.fonts, &th, bx, by, if wide { 500.0 } else { 560.0 }, say, spx, spy, if focus { bubble_k } else { 0.0 });
             }
 
             // countdown burst on the top-right corner of the splash (breaks the frame too)
@@ -821,16 +815,15 @@ impl App {
     }
 
     /// Draw the splash character standing on `floor` (its bottom edge), slid right by `dx`.
-    fn draw_art(&mut self, item: Item, which: u8, floor: f32, opacity: f32, dx: f32) {
-        let img = self.sprites[item as usize].as_ref().unwrap_or_else(|| self.art_for(which));
+    fn draw_art(&mut self, item: Item, floor: f32, opacity: f32, dx: f32) {
+        let img = &self.art.portraits[item as usize];
         let (w, h) = (img.w as f32 / self.cv.s, img.h as f32 / self.cv.s);
         let cx = SPLASH.x + 820.0;
         let x = cx - w / 2.0 + dx;
         // the lying pose rests on the floor; standing characters are cut by it (they "stand" in the panel)
-        let y = match which { b'l' => floor - h - 10.0, _ => floor - h + 40.0 };
+        let y = if w > h { floor - h - 10.0 } else { floor - h + 40.0 };
         let (px, py) = (self.cv.x(x) as i32, self.cv.y(y) as i32);
-        let img: *const Image = img;
-        self.cv.image_px(unsafe { &*img }, px, py, opacity);
+        self.cv.image_px(img, px, py, opacity);
     }
 
     fn hints_left(&mut self, items: &[(&str, &str)]) {
@@ -982,10 +975,8 @@ impl App {
             self.cv.comic_box(bx, by, bw, 64.0, 12.0, th.cyan, th.ink, 4.0, None);
             self.fonts.draw(&mut self.cv, Face::N900, 25.0, bx + bw / 2.0, by + 32.0, Align::Center, th.ink, label);
             // the character sits on the top edge of the panel
-            let which = if snaps { b'l' } else { b's' };
             let item = if snaps { Item::Snapshots } else if win { Item::Windows } else if foreign { Item::OtherLinux } else { Item::Kernels };
-            let img: *const Image = self.sprites[item as usize].as_ref().unwrap_or_else(|| self.art_for(which));
-            let img = unsafe { &*img };
+            let img = &self.art.portraits[item as usize];
             let (w, h) = (img.w as f32 / self.cv.s, img.h as f32 / self.cv.s);
             let (ax, ay) = if snaps { (dp.x + dp.w - w + 40.0, dp.y - h + 46.0) } else { (dp.left_at(dp.y) + dp.w - w - 30.0, dp.y - 290.0) };
             if snaps {

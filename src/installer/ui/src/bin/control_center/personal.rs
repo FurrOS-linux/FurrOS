@@ -254,6 +254,52 @@ fn gallery_does_not_upscale_small_previews() {
     }
 }
 
+const PACKS: [(&str, &str, &str, egui::Color32); 6] = [
+    ("yuki", "Юки", "essagod · Reny · крыжовник", PINK),
+    ("lapa", "Лапа", "LapaLilPup", AQUA),
+    ("danyok", "Данёк", "FurrOS", PINK),
+    ("mimi", "Мими", "crispytyph", WARN),
+    ("pixie", "Пикси", "dentola69", PINK),
+    ("", "FurrOS", "", AQUA),
+];
+
+// A single background may belong to more than one character's collection.
+fn in_pack(path: &str, key: &str, animated: bool) -> bool {
+    if animated {
+        return key.is_empty();
+    }
+    let stem = Path::new(path)
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let has = |tag: &str| stem.split('-').any(|word| word == tag);
+    if key.is_empty() {
+        !PACKS.iter().any(|(tag, ..)| !tag.is_empty() && has(tag))
+    } else {
+        has(key)
+    }
+}
+
+#[test]
+fn shared_wallpaper_is_listed_in_both_character_collections() {
+    let groups = |path, animated| {
+        PACKS
+            .iter()
+            .filter(|(key, ..)| in_pack(path, key, animated))
+            .map(|p| p.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(groups("furros-yuki.png", false), ["yuki"]);
+    assert_eq!(
+        groups("/usr/share/backgrounds/furros/furros-yuki-danyok.png", false),
+        ["yuki", "danyok"]
+    );
+    assert_eq!(groups("furros-danyok-lemon.png", false), ["danyok"]);
+    assert_eq!(groups("furros-pixie-lying.png", false), ["pixie"]);
+    assert_eq!(groups("/yuki/furros-default.png", false), [""]);
+    assert_eq!(groups("furros-yuki-danyok.mp4", true), [""]);
+}
+
 fn gallery(animated: bool) -> WallpaperList {
     let mut entries = vec![];
     if animated {
@@ -296,8 +342,8 @@ fn gallery(animated: bool) -> WallpaperList {
                 .iter()
                 .find(|v| v[0] == name.as_ref())
                 .and_then(|v| v[1].as_str())
-                .filter(|_| i18n::locale() == "ru")
-                .map(str::to_owned)
+                .filter(|s| i18n::locale() == "ru" || tr(s) != *s)
+                .map(|s| tr(s).to_owned())
                 .unwrap_or_else(|| {
                     name.trim_start_matches("furros-")
                         .trim_end_matches(".png")
@@ -525,27 +571,11 @@ impl Panel {
         if entries.is_empty() {
             ui.weak(tr("Совпадений нет."));
         }
-        let packs = [
-            ("lapa", "Лапа", "LapaLilPup", AQUA),
-            ("danyok", "Данёк", "FurrOS", PINK),
-            ("mimi", "Мими", "crispytyph", WARN),
-            ("pixie", "Пикси", "dentola69", PINK),
-            ("", "FurrOS", "", AQUA),
-        ];
         let cols = (ui.available_width() / 230.).floor().clamp(1., 3.) as usize;
-        for (key, label, credit, color) in packs {
+        for (key, label, credit, color) in PACKS {
             let group: Vec<_> = entries
                 .iter()
-                .filter(|(p, ..)| {
-                    if self.animated {
-                        key.is_empty()
-                    } else {
-                        packs
-                            .iter()
-                            .find(|(k, ..)| p.contains(k))
-                            .is_some_and(|t| t.0 == key)
-                    }
-                })
+                .filter(|(p, ..)| in_pack(p, key, self.animated))
                 .collect();
             if group.is_empty() {
                 continue;
@@ -583,7 +613,7 @@ impl Panel {
                                 ui.spacing_mut().item_spacing.y = 1.;
                                 design::title(ui, tr(label), 20.);
                                 if !credit.is_empty() {
-                                    ui.colored_label(DIM, credit);
+                                    ui.colored_label(DIM, tr(credit));
                                 }
                             });
                             ui.with_layout(

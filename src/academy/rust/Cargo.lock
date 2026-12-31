@@ -122,7 +122,7 @@ dependencies = [
 
 [[package]]
 name = "furros-academy"
-version = "1.0.0-beta.4.7-rc2"
+version = "1.0.0-beta5"
 dependencies = [
  "base64",
  "cc",
@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "furros-locale"
-version = "1.0.0-beta.4.7"
+version = "1.0.0-beta5"
 
 [[package]]
 name = "generic-array"

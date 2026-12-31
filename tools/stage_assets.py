@@ -13,7 +13,20 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools/furros_data"))
 from catalog import ANIMATED_STEMS, WALLPAPER_ARTISTS  # noqa: E402
 
-BRAND = REPO / "brand"
+YUKI_ONLY = len(sys.argv) > 1
+if YUKI_ONLY:
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--yuki", type=Path, required=True, metavar="DIRECTORY")
+    BRAND = parser.parse_args().yuki
+    required = ("furros-yuki.png", "furros-yuki-danyok.png", "avatars/furros-yuki.png",
+                "yuki-small.png", "yuki-boot.png")
+    for asset in required:
+        if not (BRAND / asset).is_file():
+            parser.error(f"{asset} is missing, run gen_art.py --yuki DIRECTORY first")
+else:
+    BRAND = REPO / "brand"
 ROOT = REPO / "profile/airootfs"
 SHARE = ROOT / "usr/share/furros"
 BG = ROOT / "usr/share/backgrounds/furros"
@@ -25,6 +38,8 @@ for d in (SHARE / "lapa", SHARE / "thumbs", SHARE / "previews", BG, ROOT / "usr/
 
 # wallpapers: plain files for every desktop + Plasma wallpaper packages
 for p in sorted(BRAND.glob("furros-*.png")):
+    if YUKI_ONLY and p.name not in required:
+        continue
     if p.name.startswith(("furros-logo", "furros-lockup", "furros-velvet")) or p.stem in (
             "furros-pitbull-terrier", "furros-just-be-competent", "furros-bothered"):
         continue  # these became animated wallpapers
@@ -41,25 +56,37 @@ for p in sorted(BRAND.glob("furros-*.png")):
     if artist := WALLPAPER_ARTISTS.get(p.name):
         authors.append({"Name": artist})
     info = {"Id": pkg, "Name": pkg.replace("-", " "), "Authors": authors, "License": "Personal"}
-    (WALLS / pkg / "metadata.json").write_text(json.dumps({"KPlugin": info}) + "\n", encoding="utf-8")
+    (WALLS / pkg / "metadata.json").write_text(json.dumps({"KPlugin": info}) + "\n", encoding="utf-8", newline="\n")
 
-for p in (BRAND.parent / "art" / "anim-out").glob("anim-*.png"):
+for p in (() if YUKI_ONLY else (BRAND.parent / "art" / "anim-out").glob("anim-*.png")):
     if p.stem not in ANIMATED_STEMS:
         continue
     t = Image.open(p).convert("RGB")
     t.thumbnail((360, 203), Image.LANCZOS)
     t.save(SHARE / "thumbs" / p.name)
 
-for p in (BRAND / "lapa").glob("*.png"):
+for p in (() if YUKI_ONLY else (BRAND / "lapa").glob("*.png")):
     shutil.copy2(p, SHARE / "lapa" / p.name)
 # Avatars for desktop settings and Danyok.
 for d in (SHARE / "avatars", SHARE / "mascot", ROOT / "usr/share/plasma/avatars", ROOT / "usr/share/pixmaps/faces"):
     d.mkdir(parents=True, exist_ok=True)
 for p in (BRAND / "avatars").glob("furros-*.png"):
+    if YUKI_ONLY and f"avatars/{p.name}" not in required:
+        continue
     if p.name == "furros-velvet.png":
         continue
     for d in (SHARE / "avatars", ROOT / "usr/share/plasma/avatars", ROOT / "usr/share/pixmaps/faces"):
         shutil.copy2(p, d / p.name)
+if (BRAND / "yuki-small.png").exists():
+    shutil.copy2(BRAND / "yuki-small.png", SHARE / "mascot" / "yuki-small.png")
+    shutil.copy2(BRAND / "yuki-small.png", REPO / "src/downloader/assets/yuki.png")
+    sys.path.insert(0, str(REPO / "bootloader" / "assets"))
+    from build_assets import qoi
+
+    with Image.open(BRAND / "yuki-boot.png") as boot:
+        qoi(boot, REPO / "bootloader" / "furrboot" / "assets" / "yuki.qoi")
+if YUKI_ONLY:
+    sys.exit(0)
 shutil.copy2(BRAND.parent / "src/academy/web/img/danyok.png", SHARE / "mascot" / "mascot-small.png")
 # Pixie (mascot by dentola69): stickers for the welcome window; the source drawing stays out of the system
 (SHARE / "pixie").mkdir(exist_ok=True)

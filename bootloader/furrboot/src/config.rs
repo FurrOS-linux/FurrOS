@@ -373,17 +373,14 @@ pub fn sprite(volume: Option<Handle>, slot: usize, scale: f32) -> Option<crate::
             let config = read_text(&mut fs, r"\loader\furrboot.conf")?;
             let key = ["art-main", "art-snapshots", "art-windows", "art-safe", "art-kernels", "art-linux"][slot];
             let art = config.lines().filter_map(kv).filter(|(k,_)| *k == key).last()?.1;
-            let source: &[u8] = match art {
-                "none" => return Some(crate::gfx::Image { w: 0, h: 0, px: Vec::new() }),
-                "mimi" => include_bytes!("../assets/mimi.qoi"),
-                "lapa" => include_bytes!("../assets/lapa.qoi"),
-                "velvet" => include_bytes!("../assets/velvet.qoi"),
-                "velvet-2" => include_bytes!("../assets/velvet-2.qoi"),
-                "pixie" => include_bytes!("../assets/pixie_lying.qoi"),
-                "danyok" => include_bytes!("../assets/danyok.qoi"),
-                "danyok-sketch" => include_bytes!("../assets/danyok_sketch.qoi"),
-                _ => return None,
-            };
+            if art == "none" {
+                return Some(crate::gfx::Image { w: 0, h: 0, px: Vec::new() });
+            }
+            use crate::portraits::{DEFAULTS, KEYS, PRESETS};
+            let preset = KEYS.iter().position(|key| *key == art)?;
+            // An explicit choice of the default also uses its original dimensions.
+            if preset == DEFAULTS[slot] { return None; }
+            let source = PRESETS[preset].1;
             let img = crate::qoi::decode(source)?;
             let factor = (512.0 * scale).clamp(1.0, 768.0) / img.w.max(img.h) as f32;
             return Some(img.scaled((img.w as f32 * factor) as usize, (img.h as f32 * factor) as usize));

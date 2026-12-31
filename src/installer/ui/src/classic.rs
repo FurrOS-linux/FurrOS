@@ -364,7 +364,7 @@ impl Wizard {
             );
             self.fit_image(
                 ui,
-                "lapa/lapa-wave-ny.png",
+                "mascot/yuki-small.png",
                 area.shrink2(vec2(0., ((area.height() - 430.) / 2.).max(0.))),
             );
         }
@@ -394,6 +394,9 @@ impl Wizard {
                     if name { AQUA } else { DIM },
                 ),
             );
+        }
+        if self.version == "1.0-beta5" {
+            ui.label(egui::RichText::new(tr(l, "ОТКРЫТЫЙ БЕТА-ТЕСТ")).font(bold(15.)).color(PINK));
         }
         ui.label(text);
         if self.recover.is_some() {

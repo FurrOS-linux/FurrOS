@@ -248,6 +248,8 @@ APP_BUNDLES = [
 ]
 
 WALLPAPERS = [
+    ("furros-yuki.png", "Юки"),
+    ("furros-yuki-danyok.png", "Юки и Данёк"),
     ("furros-default.png", "FurrOS"),
     ("furros-pixie-lying.png", "Пикси: лежит"),
     ("furros-lapa-wave.png", "Лапа: привет"),

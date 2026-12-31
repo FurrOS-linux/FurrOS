@@ -13,6 +13,8 @@ from target_47 import SUPPORTED
 
 VERSION = "1.0-beta.4.6"
 PART_BYTES = 700 * 1024**2
+# Retain the historical RC2 part names without re-enabling it as a build target.
+ARCH_PART_VERSIONS = SUPPORTED | {"1.0-beta.4.7-rc2"}
 
 
 def split(image, output, limit=PART_BYTES, *, copy_signature=True, preview=True):
@@ -61,7 +63,7 @@ def build_parts(destination, images):
         stage.mkdir()
         for image in images:
             arch_release = any(image.name == f"{prefix}-{version}-x86_64.iso"
-                               for version in SUPPORTED for prefix in ("furros", "furros-offline"))
+                               for version in ARCH_PART_VERSIONS for prefix in ("furros", "furros-offline"))
             split(image, stage, copy_signature=False, preview=not arch_release)
         stage.rename(destination)
 

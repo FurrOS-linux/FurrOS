@@ -275,7 +275,7 @@ fi
 
 # 5. Services, ZRAM, SDDM, NetworkManager, Bluetooth, Locale & Plymouth Initramfs
 log "Configuring systemd services, zram, locales, SDDM, NetworkManager, Bluetooth & Plymouth..."
-ln -sf furros-lapa-wave.png "$AIR/usr/share/backgrounds/furros/current.png"
+ln -sf furros-yuki.png "$AIR/usr/share/backgrounds/furros/current.png"
 
 # Lightweight RAM optimization: enable full-RAM compressed zram swap even on 2 GB potato PCs!
 cat > "$AIR/etc/systemd/zram-generator.conf" <<'EOF'

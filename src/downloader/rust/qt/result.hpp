@@ -110,7 +110,7 @@ public:
             auto dir = QFileInfo(flow.image["path"].toString()).absolutePath();
             QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
         });
-        cast = {new Actor("lapa-wave-ny.png", 250, this), new Actor("pixie.png", 80, this, false, .23),
+        cast = {new Actor("yuki.png", 250, this), new Actor("pixie.png", 80, this, false, .23),
                 new Actor("danyok.png", 210, this)};
         for (auto a : cast)
             a->hide();

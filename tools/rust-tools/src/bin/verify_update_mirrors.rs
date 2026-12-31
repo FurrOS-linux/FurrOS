@@ -15,7 +15,7 @@ const USAGE: &str =
 
 Default: historical Arch and Ubuntu 4.6 feeds. --rollout verifies both Arch refreshes.
 --stable-47 checks the archived 4.7 Arch files on stable and rolling paths.
---candidate-47 also checks the separate, approved RC2 inventory.
+--candidate-47 also checks the separate, approved Beta 5 inventory.
 --local-port connects only to a staging server on 127.0.0.1.";
 fn run() -> Result<()> {
     let mut args = env::args().skip(1);

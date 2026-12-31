@@ -20,6 +20,7 @@ def plan():
     component = (HERE.parent / "src/downloader/VERSION.combined").read_text().strip()
     return {
         "version": VERSION,
+        "title": "FurrOS 1.0-beta5 · ОТКРЫТЫЙ БЕТА-ТЕСТ" if PRERELEASE else "FurrOS 1.0 Beta 4.7",
         "images": IMAGES,
         "repository": ([f"arch-{edition}-{LABEL}.tar" for edition in ("lite", "offline")]
                        if PRERELEASE else ["*.pkg.tar.zst", "furros.db", "furros.files"]),

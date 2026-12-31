@@ -151,11 +151,11 @@ dependencies = [
 
 [[package]]
 name = "furros-locale"
-version = "1.0.0-beta.4.7"
+version = "1.0.0-beta5"
 
 [[package]]
 name = "furros-session-tools"
-version = "1.0.0-beta.4.7-rc2"
+version = "1.0.0-beta5"
 dependencies = [
  "cc",
  "chrono",

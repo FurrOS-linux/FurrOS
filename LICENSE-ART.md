@@ -29,6 +29,7 @@
   - фоны и узоры: полоски, лапки, косточки, звёздочки, сердечки.
 
 **Что не входит**
+- **Юки** — [essagod](https://t.me/pritonworkshop), [Reny](https://t.me/RenyDraw) и [крыжовник](https://t.me/cryjovnic). Права на рисунки Юки сохраняют их авторы.
 - **Лапа:** её арт, а значит и обои и картинки с ней.
 - **Велвет** (арт sxshely): обои и картинки с ней, Велвет в Школе Лапы и в FurrOS Downloader.
 - **Мими** (арт crispytyph): обои и картинки с ней.
@@ -65,6 +66,7 @@ On three conditions:
   - the backgrounds and patterns: stripes, paws, bones, stars, hearts.
 
 **Not covered**
+- **Yuki** — [essagod](https://t.me/pritonworkshop), [Reny](https://t.me/RenyDraw) and [крыжовник](https://t.me/cryjovnic). The artists retain the rights to their illustrations.
 - **Lapa:** her art, and so the wallpapers and pictures with her.
 - **Velvet** (art by sxshely): the wallpapers and pictures with her, Velvet in Lapa's School and in FurrOS Downloader.
 - **Mimi** (art by crispytyph): the wallpapers and pictures with her.

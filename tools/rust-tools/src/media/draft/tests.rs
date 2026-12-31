@@ -7,7 +7,7 @@ fn metadata_for(path: &Path) -> Value {
 #[ignore = "uses the temporary repositories and signer from tests/signed-repositories.sh"]
 fn signed_draft() {
     let root = std::path::PathBuf::from(std::env::var("FURROS_TEST_REPOS").unwrap());
-    assert_eq!(arch::version().unwrap(), arch::RC2);
+    assert_eq!(arch::version().unwrap(), arch::BETA);
     let primary = fs::read_to_string(root.join("lite/furros.fingerprint")).unwrap();
     let signer = primary.trim();
     let cert = root.join("qa.gpg");
@@ -23,8 +23,8 @@ fn signed_draft() {
     super::super::stage::test_pair(&root.join("isos"), &root.join("rs-pair"), &cert, signer)
         .unwrap();
     let assets = root.join("assets");
-    let input = root.join(format!("native/arch-inputs-{}.json", arch::RC2));
-    let images = root.join(format!("original/images-{}.json", arch::RC2));
+    let input = root.join(format!("native/arch-inputs-{}.json", arch::BETA));
+    let images = root.join(format!("original/images-{}.json", arch::BETA));
     let draft = inputs::read_manifest(&root.join("draft.json")).unwrap();
     let commit = "a".repeat(40);
     let exe = assets.join(plan().unwrap()["downloader_name"].as_str().unwrap());

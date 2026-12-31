@@ -6,14 +6,9 @@ import struct
 import sys
 from pathlib import Path
 
-from fontTools.ttLib import TTFont
-from fontTools.varLib import instancer
-
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "furrboot" / "assets"
 OUT.mkdir(parents=True, exist_ok=True)
-sys.path.insert(0, str(HERE.parent / "mockup"))
-import make_mockup as mk  # noqa: E402  (sticker() and art() are shared with the mockups)
 
 
 # Everything the five menu languages can show: Basic Latin + Latin-1 (EN, ES, DE: ä ö ü ß), Latin Extended-A (PL: ą ć ę ł ń ś ź ż),
@@ -24,6 +19,8 @@ RANGES = [(0x20, 0x7E), (0xA0, 0xFF), (0x100, 0x17F), (0x400, 0x45F), (0x2010, 0
 
 def fonts():
     from fontTools import subset
+    from fontTools.ttLib import TTFont
+    from fontTools.varLib import instancer
     src = HERE.parent / "fonts"
     (OUT / "dela.ttf").write_bytes((src / "DelaGothicOne-Regular.ttf").read_bytes())
     # the full Nunito (OFL, D:\FurrOS\fonts): the old copy here was a trimmed web subset without Polish letters
@@ -82,6 +79,9 @@ def qoi(im, path):
 
 
 def art():
+    sys.path.insert(0, str(HERE.parent / "mockup"))
+    import make_mockup as mk
+
     sizes = {}
     # heights are for a 1080p screen; FurrBoot scales them for other resolutions
     sizes["logo"] = qoi(mk.art("logo", 64), OUT / "logo.qoi")

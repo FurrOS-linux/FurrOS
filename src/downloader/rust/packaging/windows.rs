@@ -29,10 +29,10 @@ pub fn resources() {
     assert_eq!(parts.len(), 3);
     assert_eq!(version, format!("{}.{}.{}", parts[0], parts[1], parts[2]));
     let numbers = format!("{},{},{},0", parts[0], parts[1], parts[2]);
-    let series = include_str!("../../../../VERSION")
-        .trim()
-        .strip_prefix("1.0-beta.")
-        .expect("Missing OS version");
+    let series = match include_str!("../../../../VERSION").trim() {
+        "1.0-beta5" => "beta5",
+        v => v.strip_prefix("1.0-beta.").expect("Missing OS version"),
+    };
     assert!(series
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || ".-".contains(c)));
@@ -43,7 +43,7 @@ pub fn resources() {
     } else {
         format!("FurrOS-Downloader-{version}")
     };
-    let flags = if demo || combined && series.contains("-rc") {
+    let flags = if demo || combined && (series == "beta5" || series.contains("-rc")) {
         2
     } else {
         0

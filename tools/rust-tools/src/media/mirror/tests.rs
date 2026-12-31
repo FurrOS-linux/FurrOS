@@ -42,7 +42,7 @@ fn does_not_follow_the_checkout_or_a_draft() {
     for (name, draft, rc) in [
         (tag(), true, false),
         (tag(), false, true),
-        (format!("v{}", arch::RC2), false, false),
+        (format!("v{}", arch::BETA), false, false),
     ] {
         let r = Release {
             tag_name: name,

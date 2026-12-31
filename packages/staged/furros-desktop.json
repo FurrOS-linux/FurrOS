@@ -1,17 +1,17 @@
 {
-  "pkgver": "1.0.r202612260000",
+  "pkgver": "1.0.r202612310000",
   "pkgrel": 1,
   "description": "Standard FurrOS desktop components",
   "dependencies": [
-    "furros-core>=1.0.r202612260000-1",
-    "furros-update>=1.0.r202612260000-1",
-    "furros-report>=1.0.r202612260000-1",
-    "furros-control-center>=1.0.r202612260000-1",
-    "furros-branding>=1.0.r202612260000-1",
-    "furros-wallpapers>=1.0.r202612260000-1",
-    "furros-academy>=1.0.r202612260000-1",
-    "furros-drivers>=1.0.r202612260000-1",
-    "furros-staya>=1.0.r202612260000-1"
+    "furros-core>=1.0.r202612310000-1",
+    "furros-update>=1.0.r202612310000-1",
+    "furros-report>=1.0.r202612310000-1",
+    "furros-control-center>=1.0.r202612310000-1",
+    "furros-branding>=1.0.r202612310000-1",
+    "furros-wallpapers>=1.0.r202612310000-1",
+    "furros-academy>=1.0.r202612310000-1",
+    "furros-drivers>=1.0.r202612310000-1",
+    "furros-staya>=1.0.r202612310000-1"
   ],
   "paths": []
 }

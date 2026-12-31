@@ -120,7 +120,12 @@ impl Center {
                 ui.vertical(|ui|{
                     ui.set_width(inner-art-16.);
                     ui.spacing_mut().item_spacing.y=9.;
-                    ui.label(RichText::new(format!("FurrOS  {}   ·   {}",self.version,self.base.label())).color(PINK).font(bold(14.)));
+                    let stage = if self.version == "1.0-beta5" {
+                        format!("   ·   {}", tr("ОТКРЫТЫЙ БЕТА-ТЕСТ"))
+                    } else {
+                        String::new()
+                    };
+                    ui.label(RichText::new(format!("FurrOS  {}   ·   {}{}",self.version,self.base.label(),stage)).color(PINK).font(bold(14.)));
                     title(ui,tr("Центр управления"),if w>700.{31.}else{24.});
                     ui.label(RichText::new(tr("Здесь можно настроить рабочий стол, выбрать обои и проверить обновления.")).font(normal(16.)).color(DIM));
                     ui.add_space(5.);
@@ -131,7 +136,7 @@ impl Center {
                     });
                 });
                 if art>0.{
-                    if let Some(t)=self.personal.texture(ui,"/usr/share/furros/lapa/lapa-wave-small.png"){
+                    if let Some(t)=self.personal.texture(ui,"/usr/share/furros/mascot/yuki-small.png"){
                         ui.image((t.id(),t.size_vec2()*(art/t.size_vec2().y)));
                     }
                 }

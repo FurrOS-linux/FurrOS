@@ -70,7 +70,7 @@ class ArchDraftTest(unittest.TestCase):
 
     def exported(self):
         return dict(id=765, url="https://api.github.com/repos/FurrOS-linux/FurrOS/releases/765",
-                    target_commitish=self.commit, name="FurrOS 4.7", body="Проверка двух образов",
+                    target_commitish=self.commit, name=draft.candidate.plan()["title"], body="Проверка двух образов",
                     draft=True, prerelease=True, tag_name=draft.arch.TAG,
                     assets=[dict(name=p.name, state="uploaded", size=p.stat().st_size,
                                  digest="sha256:" + digest(p.read_bytes())) for p in self.assets.iterdir()])

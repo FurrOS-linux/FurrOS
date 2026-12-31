@@ -11,12 +11,19 @@ use std::{
 };
 
 pub const STABLE: &str = "1.0-beta.4.7";
-pub const RC2: &str = "1.0-beta.4.7-rc2";
+pub const BETA: &str = "1.0-beta5";
+
+pub fn label(v: &str) -> &str {
+    match v {
+        BETA => "beta5",
+        _ => v.trim_start_matches("1.0-beta."),
+    }
+}
 
 pub fn version() -> Result<&'static str> {
     let v = include_str!("../../../VERSION").trim();
-    if !matches!(v, STABLE | RC2) {
-        bail!("Unknown Arch 4.7 target: {v}");
+    if !matches!(v, STABLE | BETA) {
+        bail!("Unknown Arch target: {v}");
     }
     Ok(v)
 }
@@ -219,7 +226,7 @@ pub fn archive_name(edition: &str) -> Result<String> {
     );
     Ok(format!(
         "arch-{edition}-{}.tar",
-        version()?.trim_start_matches("1.0-beta.")
+        label(version()?)
     ))
 }
 

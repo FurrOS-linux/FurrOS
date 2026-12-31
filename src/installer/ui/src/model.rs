@@ -112,7 +112,7 @@ impl Form {
             fs: "btrfs".into(),
             swap: "zram".into(),
             swap_mb: 4096,
-            wall: "furros-lapa-wave.png".into(),
+            wall: "furros-yuki.png".into(),
             host: "furros".into(),
             lock: true,
             academy: true,

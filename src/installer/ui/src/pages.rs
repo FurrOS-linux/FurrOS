@@ -2199,7 +2199,7 @@ impl Wizard {
                 let ui=&mut c[0];
                 if self.dry {ui.label(tr(l,"Проверочный режим"));}
                 else{
-                    let message = tr(l,"Ура! Система готова. Вытащи установочную флешку (или диск из виртуальной машины) и перезагрузись.<br><br>После входа тебя встретит Данёк, а потом я покажу, где тут что, в «Школе Лапы». <b>Гав!</b>");
+                    let message = tr(l,"Ура! Система готова. Вытащи установочную флешку (или диск из виртуальной машины) и перезагрузись.<br><br>После входа тебя встретит Юки, а потом я покажу, где тут что, в «Школе Лапы». <b>Гав!</b>");
                     let welcome = if self.f.academy && self.f.desktop != "console" {
                         message
                     } else {
@@ -2209,7 +2209,7 @@ impl Wizard {
                     if self.uefi && self.f.mode != "whole"{ui.label(tr(l,"Если после перезагрузки откроется Windows, войди в UEFI и поставь запись FurrOS или FurrBoot первой в порядке загрузки."));}
                 }
                 let w=c[1].available_width().min(330.);
-                self.picture(&mut c[1],"mascot/mascot-small.png",w);
+                self.picture(&mut c[1],"mascot/yuki-small.png",w);
             });
         }
         if !self.error.is_empty() {

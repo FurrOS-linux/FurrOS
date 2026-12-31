@@ -102,10 +102,11 @@ mod tests {
         let candidate = plan().unwrap();
         assert_eq!(candidate["publish"], false);
         assert_eq!(candidate["prerelease"], true);
+        assert_eq!(candidate["title"], "FurrOS 1.0-beta5 · ОТКРЫТЫЙ БЕТА-ТЕСТ");
         assert_eq!(candidate["migration"], Value::Null);
         assert_eq!(
             candidate["repository"],
-            json!(["arch-lite-4.7-rc2.tar", "arch-offline-4.7-rc2.tar"])
+            json!(["arch-lite-beta5.tar", "arch-offline-beta5.tar"])
         );
         fs::write(d.path().join(&names[0]), b"corrupted").unwrap();
         assert!(check_images(d.path()).is_err())

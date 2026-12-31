@@ -8,6 +8,7 @@ extern crate alloc;
 
 mod bli;
 mod prefs;
+mod portraits;
 mod clock;
 mod comic;
 mod config;
@@ -220,7 +221,7 @@ fn local_clock(tz: i32) -> ui::Clock {
     ui::Clock { y, mo, d, h: (mins / 60) as u8, mi: (mins % 60) as u8 }
 }
 
-fn load_art(s: f32) -> ui::Art {
+fn load_art(s: f32, cfg: &config::Config) -> ui::Art {
     let dec = |b: &[u8]| qoi::decode(b).expect("art");
     let fit = |img: gfx::Image| {
         if (s - 1.0).abs() < 0.01 { img } else {
@@ -230,9 +231,18 @@ fn load_art(s: f32) -> ui::Art {
     };
     ui::Art {
         logo: fit(dec(include_bytes!("../assets/logo.qoi"))),
-        danyok: fit(dec(include_bytes!("../assets/danyok.qoi"))),
-        pixie_lying: fit(dec(include_bytes!("../assets/pixie_lying.qoi"))),
-        danyok_sketch: fit(dec(include_bytes!("../assets/danyok_sketch.qoi"))),
+        portraits: core::array::from_fn(|slot| {
+            config::sprite(cfg.volume, slot, s).unwrap_or_else(|| {
+                let img = dec(portraits::PRESETS[portraits::DEFAULTS[slot]].1);
+                // Keep wide standing portraits clear of the title and speech bubble.
+                if img.w > 480 {
+                    let k = 480.0 * s / img.w as f32;
+                    img.scaled((img.w as f32 * k) as usize, (img.h as f32 * k) as usize)
+                } else {
+                    fit(img)
+                }
+            })
+        }),
     }
 }
 
@@ -264,7 +274,7 @@ fn main() -> Status {
 
     bli::publish(&cfg, clock::per_ms());
     let cv = Canvas::new(w, h);
-    let art = load_art(cv.s);
+    let art = load_art(cv.s, &cfg);
     let th = theme::by_name(&cfg.theme);
     let lang = cfg.lang;
     let fw_ui = launch::firmware_ui_supported();
