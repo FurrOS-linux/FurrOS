@@ -1,6 +1,6 @@
-# 🐾 Как установить FurrOS 1.0 (бета)
+# 🐾 Как установить FurrOS 1.0-beta5
 
-[English version below](#-how-to-install-furros-10-beta)
+[English version below](#-how-to-install-furros-10-beta5)
 
 > ⚠️ Это бета. Перед установкой **сохрани важные файлы** на другой диск или в облако.
 
@@ -14,46 +14,42 @@
 | Флешка | 4 ГБ для Lite, 8 ГБ для Offline (всё на ней сотрётся) | — |
 | Интернет | нужен для Lite. Offline устанавливает Xfce и Firefox без сети | кабель для Lite |
 
-## 1. Скачай образ
+## 1. Подготовь комплект 1.0-beta5
 
-Скачай готовый ISO или [FurrOS Downloader для Windows](https://furros.xyz/download.html?lang=ru). Используй Arch Lite для установки по сети или Arch Offline для установки Xfce и Firefox без интернета.
+Идёт подготовка к открытому бета-тесту. Устанавливай эту сборку на отдельный диск. Для проверки выбери один комплект.
 
-На [странице выпуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.7) образы разбиты на части. Для Lite скачай все файлы от `.iso.part1` до `.iso.part4`, для Offline — от `.iso.part1` до `.iso.part8`. Для выбранного образа также нужны `.iso.sha256` и `.iso.sig`. Не смешивай части разных образов.
+- **Lite** · `furros-1.0-beta5-x86_64.iso` и `FurrOS-Downloader-beta5-Lite.exe`. Во время установки нужен интернет.
+- **Offline** · `furros-offline-1.0-beta5-x86_64.iso` и `FurrOS-Downloader-beta5.exe`. Без сети доступны Xfce и Firefox.
 
-Используй отдельную папку для каждой сборки. Если скачал цельный ISO с сайта, пропусти объединение и проверь его хеш и подпись. В Linux выбери одну строку image. Для проверки подписи скачай [открытый ключ ISO](https://furros.xyz/downloads/releases/v1.0-beta.4.7/furros-iso-signing.gpg), сверь полный отпечаток по независимому каналу и сохрани проверенный ключ в формате GPG в furros-iso-signing.gpg. При ошибке остановись.
+Положи оба файла и `SHA256SUMS` из одного проверенного источника в отдельную папку. Выполни проверку из этой папки. При ошибке остановись. В локальном комплекте EXE без подписи Authenticode. Сверка SHA-256 помогает обнаружить повреждение файлов. Для публичной поставки дополнительно проверь подпись ISO по независимо сверённому ключу.
+
+Linux
 
 ~~~bash
-image=furros-1.0-beta.4.7-x86_64.iso       # Lite
-# image=furros-offline-1.0-beta.4.7-x86_64.iso
-(set -C; cat "$image".part[1-9] > "$image") &&
-  sha256sum -c "$image.sha256" &&
-  gpgv --keyring "$PWD/furros-iso-signing.gpg" "$image.sig" "$image"
+sha256sum --check SHA256SUMS
 ~~~
 
-- macOS: `shasum -a 256 -c "$image.sha256"`
-- Windows (PowerShell). Установи GnuPG и убедись, что доступна команда `gpgv`. Если уже есть цельный ISO, выполни только последние пять команд начиная с `$expected`.
+Windows PowerShell
 
 ~~~powershell
-$image = 'furros-1.0-beta.4.7-x86_64.iso'
-# $image = 'furros-offline-1.0-beta.4.7-x86_64.iso'
-$count = if ($image -like 'furros-offline-*') { 8 } else { 4 }
-$output = [IO.File]::Open((Join-Path $PWD $image), 'CreateNew', 'Write')
-try {
-    foreach ($n in 1..$count) {
-        $part = [IO.File]::OpenRead((Join-Path $PWD "$image.part$n"))
-        try { $part.CopyTo($output) } finally { $part.Dispose() }
+$items = @(Get-Content -LiteralPath .\SHA256SUMS -ErrorAction Stop)
+if ($items.Count -ne 2) { throw 'Expected an ISO and an EXE' }
+foreach ($line in $items) {
+    if ($line -notmatch '^([0-9a-f]{64}) [ *]([a-z0-9_.-]+\.(iso|exe))$') { throw 'Check SHA256SUMS' }
+    $expected = $Matches[1]
+    $file = $Matches[2]
+    if ((Get-FileHash -LiteralPath ".\$file" -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) {
+        throw "SHA-256 mismatch for $file"
     }
-} finally { $output.Dispose() }
-$expected = ((Get-Content -LiteralPath "$image.sha256" -ErrorAction Stop -Raw).Trim() -split "\s+")[0]
-if ($expected -notmatch "^[a-f0-9]{64}$" -or (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash -ne $expected) { throw "SHA-256 mismatch" }
-if (-not (Get-Command gpgv -CommandType Application -ErrorAction Stop)) { throw "Install GnuPG" }
-gpgv --keyring "./furros-iso-signing.gpg" "$image.sig" "$image"
-if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
+    "OK  $file"
+}
 ~~~
+
+В Windows открой EXE рядом с ISO и нажми «Проверить ISO». Убедись, что выбрана нужная флешка. Запись сотрёт все её данные.
 
 ## 2. Запиши флешку
 
-Подойдёт любая из программ: **Rufus** (когда спросит — выбери режим **DD**), **Ventoy** или **balenaEtcher**. Всё, что было на флешке, сотрётся.
+В мастере записи сверь модель и объём флешки. Дождись окончания записи и повторной проверки. Если используешь **Rufus**, при запросе выбери режим **DD**. Для установки с другой системы можно записать цельный ISO через **balenaEtcher**.
 
 ## 3. Подготовь компьютер
 
@@ -74,7 +70,7 @@ if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
 - **Recovery console** открывает консоль без графики. Выполни `furros-live-report`. Перед отправкой отчёта в поддержку проверь его содержимое.
 - **LTS kernel** меняет ядро только для текущего запуска Live. Ядро установленной системы выберешь в мастере.
 
-> **На компьютере с UEFI 32 бит остановись до разметки.** Выпущенные образы 4.7 загружают Live даже на части таких устройств, но устанавливают 64-битный загрузчик. В Live проверь `cat /sys/firmware/efi/fw_platform_size`. Если видишь `32`, продолжай только с образом, где проверка явно указывает GRUB IA32. Для обычного BIOS этого файла нет.
+> **На компьютере с UEFI 32 бит остановись до разметки.** Даже если Live запустилась, проверь, что установщик подобрал загрузчик для твоей прошивки. В Live проверь `cat /sys/firmware/efi/fw_platform_size`. Если видишь `32`, продолжай только с образом, где проверка явно указывает GRUB IA32. Для обычного BIOS этого файла нет.
 
 ## 5. Установи
 
@@ -85,7 +81,7 @@ if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
 3. **Проверка готовности** — интернет, режим загрузки, память, диск. Красный пункт останавливает установку, жёлтый только предупреждает. Нет интернета — подключись через значок сети в углу экрана.
 4. **Регион** — часовой пояс и раскладки клавиатуры.
 5. **Диск** — **«Весь диск»** (всё на нём сотрётся), **«Рядом с Windows»** или **«Свои разделы»**: размечаешь диск сам (кнопка «Открыть менеджер разделов») и выбираешь раздел для FurrOS и существующий раздел EFI — так удобно ставить рядом с Arch или другим Linux. Тут же можно выбрать Btrfs (рекомендуем: снимки системы и откат), шифрование и подкачку.
-   При ручной установке Arch 4.7 с шифрованием выдели под `/boot` отдельный раздел Linux размером от 2 ГиБ. Не выбирай для этого существующий EFI-раздел Windows.
+   При ручной установке Arch с шифрованием выдели под `/boot` отдельный раздел Linux размером от 2 ГиБ. Не выбирай для этого существующий EFI-раздел Windows.
 6. **Рабочий стол** — если сомневаешься, бери **KDE Plasma**. Xfce, MATE и Deepin пока помечены «Экспериментальная».
 7. **Ядро и приложения** — выбери ядро для обычной загрузки, браузер и наборы программ. Установщик Arch Lite и Offline добавляет Linux, Zen, LTS и CachyOS. Проверь выбор на итоговом экране. Остальные ядра будут доступны в меню загрузчика.
 8. **Оформление** — обои (есть анимированные) и мелочи вроде «Школы Лапы» при первом входе.
@@ -109,14 +105,14 @@ if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
 ## Если что-то пошло не так
 
 - **Приложения из Discover** — уточни источник приложения. Для Flatpak открой «Диагностика» → «Проверить приложения Flatpak» в Control Center или выполни `furros-report --apps` без sudo. Если видишь `temporary`, сохрани важные файлы на постоянном носителе и повтори проверку после обычной загрузки FurrOS. Старый снимок может содержать другой набор системных приложений и сред запуска.
-- **Проверка загрузки в 4.7 RC2** — выполни `furros-report --boot` в Live и ещё раз после установки. Сравни ядро и драйверы. `driver=unbound` означает, что к устройству сейчас не привязан драйвер. `wifi no-interface` означает, что система не видит интерфейс Wi-Fi. До разметки диска проверь кабель или USB-модем, если для установки нужен интернет. Команда работает без sudo и показывает результат только в терминале.
+- **Проверка загрузки в 1.0-beta5** — выполни `furros-report --boot` в Live и ещё раз после установки. Сравни ядро и драйверы. `driver=unbound` означает, что к устройству сейчас не привязан драйвер. `wifi no-interface` означает, что система не видит интерфейс Wi-Fi. До разметки диска проверь кабель или USB-модем, если для установки нужен интернет. Команда работает без sudo и показывает результат только в терминале.
 - **Чёрный экран после установки** — попробуй «Безопасную графику» в меню установленной системы или переключись в консоль клавишами **Ctrl+Alt+F3**. Войди под своей учётной записью и выполни `furros-drivers --display-report`. Если в отчёте указана несовместимость Xorg и NVIDIA, на FurrOS Arch проверь доступные варианты командой `furros-drivers --repair-x11 --check`. Сохрани результат перед изменением пакетов.
 - **Windows просит ключ BitLocker**, когда выбираешь её в меню FurrOS — введи ключ или запускай Windows через загрузочное меню компьютера (F8, F11 или F12).
 - **Нет нужного пункта в меню загрузки / не грузится** — заходи в [Discord](https://discord.gg/ZA3GuBYKwG): там отвечают Лапа и команда.
 
 ---
 
-# 🐾 How to install FurrOS 1.0 (beta)
+# 🐾 How to install FurrOS 1.0-beta5
 
 > ⚠️ This is a beta. **Back up your important files** to another drive or the cloud before installing.
 
@@ -130,46 +126,42 @@ if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
 | USB stick | 4 GB for Lite, 8 GB for Offline (everything on it is erased) | — |
 | Internet | required for Lite. Offline installs Xfce and Firefox without a connection | cable for Lite |
 
-## 1. Download the image
+## 1. Prepare a 1.0-beta5 kit
 
-Download a full ISO or the [Windows downloader](https://furros.xyz/download.html?lang=en). Choose Arch Lite for an online installation or Arch Offline to install Xfce and Firefox without an internet connection.
+The open beta is in preparation. Use a separate disk for this test. Pick one kit.
 
-The [GitHub release](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.7) provides split images. Get `.iso.part1` through `.iso.part4` for Lite or `.iso.part1` through `.iso.part8` for Offline. Also get the matching `.iso.sha256` and `.iso.sig`. Do not mix parts from different images.
+- **Lite** · `furros-1.0-beta5-x86_64.iso` and `FurrOS-Downloader-beta5-Lite.exe`. You need internet access during installation.
+- **Offline** · `furros-offline-1.0-beta5-x86_64.iso` and `FurrOS-Downloader-beta5.exe`. You can install Xfce and Firefox without a network.
 
-Use a fresh folder for each build. For a complete ISO from the website skip joining and verify the checksum and signature. On Linux choose one image assignment. Download the [public ISO key](https://furros.xyz/downloads/releases/v1.0-beta.4.7/furros-iso-signing.gpg), confirm its full fingerprint independently and save the verified GPG keyring as furros-iso-signing.gpg. Stop on any error.
+Place both files and `SHA256SUMS` from the same trusted kit in a separate folder. Open a terminal in that folder and run the check. Stop if it fails. The local EXE has no Authenticode signature. A SHA-256 check detects file corruption. For a public build, also verify the ISO signature with a key whose fingerprint you confirmed independently.
+
+Linux
 
 ~~~bash
-image=furros-1.0-beta.4.7-x86_64.iso       # Lite
-# image=furros-offline-1.0-beta.4.7-x86_64.iso
-(set -C; cat "$image".part[1-9] > "$image") &&
-  sha256sum -c "$image.sha256" &&
-  gpgv --keyring "$PWD/furros-iso-signing.gpg" "$image.sig" "$image"
+sha256sum --check SHA256SUMS
 ~~~
 
-- macOS: `shasum -a 256 -c "$image.sha256"`
-- Windows (PowerShell). Install GnuPG and make sure `gpgv` is available. If you have a complete ISO, run only the last five commands starting with `$expected`.
+Windows PowerShell
 
 ~~~powershell
-$image = 'furros-1.0-beta.4.7-x86_64.iso'
-# $image = 'furros-offline-1.0-beta.4.7-x86_64.iso'
-$count = if ($image -like 'furros-offline-*') { 8 } else { 4 }
-$output = [IO.File]::Open((Join-Path $PWD $image), 'CreateNew', 'Write')
-try {
-    foreach ($n in 1..$count) {
-        $part = [IO.File]::OpenRead((Join-Path $PWD "$image.part$n"))
-        try { $part.CopyTo($output) } finally { $part.Dispose() }
+$items = @(Get-Content -LiteralPath .\SHA256SUMS -ErrorAction Stop)
+if ($items.Count -ne 2) { throw 'Expected an ISO and an EXE' }
+foreach ($line in $items) {
+    if ($line -notmatch '^([0-9a-f]{64}) [ *]([a-z0-9_.-]+\.(iso|exe))$') { throw 'Check SHA256SUMS' }
+    $expected = $Matches[1]
+    $file = $Matches[2]
+    if ((Get-FileHash -LiteralPath ".\$file" -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) {
+        throw "SHA-256 mismatch for $file"
     }
-} finally { $output.Dispose() }
-$expected = ((Get-Content -LiteralPath "$image.sha256" -ErrorAction Stop -Raw).Trim() -split "\s+")[0]
-if ($expected -notmatch "^[a-f0-9]{64}$" -or (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash -ne $expected) { throw "SHA-256 mismatch" }
-if (-not (Get-Command gpgv -CommandType Application -ErrorAction Stop)) { throw "Install GnuPG" }
-gpgv --keyring "./furros-iso-signing.gpg" "$image.sig" "$image"
-if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
+    "OK  $file"
+}
 ~~~
+
+On Windows, open the EXE next to the ISO and select “Check ISO”. Make sure the intended USB stick is selected. Writing the image erases all data on it.
 
 ## 2. Write the USB stick
 
-Any of these works: **Rufus** (pick **DD** mode when asked), **Ventoy** or **balenaEtcher**. Everything on the stick is erased.
+Check the USB drive model and capacity in the writer. Wait for the write and read-back verification to finish. If using **Rufus**, choose **DD** mode when prompted. On another operating system you can write the full ISO using **balenaEtcher**.
 
 ## 3. Prepare the computer
 
@@ -190,7 +182,7 @@ Try the first entry. If the wizard fails to appear and installation has not star
 - **Recovery console** opens a text console without a desktop. Run `furros-live-report` and review the output before sharing it with support.
 - **LTS kernel** changes the kernel for this Live session only. Choose the installed system's kernel in the wizard.
 
-> **Stop before partitioning on 32-bit UEFI.** The published 4.7 images can boot Live on some of these devices but install a 64-bit loader. Run `cat /sys/firmware/efi/fw_platform_size` in Live. If it prints `32`, only continue with an image whose readiness check explicitly lists GRUB IA32. On a legacy BIOS machine there is no such file.
+> **Stop before partitioning on 32-bit UEFI.** Even if Live boots, check which bootloader the installer selected for your firmware. Run `cat /sys/firmware/efi/fw_platform_size` in Live. If it prints `32`, only continue with an image whose readiness check explicitly lists GRUB IA32. On a legacy BIOS machine there is no such file.
 
 ## 5. Install
 
@@ -201,7 +193,7 @@ On the live desktop open **«Install FurrOS»**. Lapa guides you through each st
 3. **Readiness check** — internet, boot mode, memory, disk. A red item stops the install, a yellow one only warns. No internet? Connect with the network icon in the screen corner.
 4. **Region** — time zone and keyboard layouts.
 5. **Disk** — **«Whole disk»** (everything on it is erased), **«Next to Windows»** or **«Your own partitions»**: you partition the disk yourself (the «Open the partition manager» button) and pick a partition for FurrOS and an existing EFI partition — handy next to Arch or another Linux. Here you also choose Btrfs (recommended: system snapshots and rollback), encryption and swap.
-   For a manual encrypted Arch 4.7 installation, use a separate Linux partition of at least 2 GiB for `/boot`. Keep the existing Windows EFI partition separate.
+   For a manual encrypted Arch installation, use a separate Linux partition of at least 2 GiB for `/boot`. Keep the existing Windows EFI partition separate.
 6. **Desktop** — if unsure, take **KDE Plasma**. Xfce, MATE and Deepin are still marked «Experimental».
 7. **Kernel & apps** — pick the default kernel, a browser and any app bundles. New Arch Lite and Offline installations include Linux, Zen, LTS and CachyOS. Check the default on the summary screen. You can start any of the others from the boot menu.
 8. **Look** — wallpapers (animated ones too) and small things like opening Lapa's School at first login.
@@ -225,7 +217,7 @@ Wait for the success message, restart and remove the stick before the next boot.
 ## If something goes wrong
 
 - **Apps from Discover** — check the app source. For Flatpak, open Diagnostics → Check Flatpak apps in Control Center or run `furros-report --apps` without sudo. If the report says `temporary`, save your files to persistent storage and repeat the check after a normal FurrOS boot. An older snapshot can contain a different selection of system apps and runtimes.
-- **Boot check in 4.7 RC2** — run `furros-report --boot` in the live session and again after installation. Compare the kernel and drivers. `driver=unbound` means the device has no driver bound to it. `wifi no-interface` means no Wi-Fi interface was detected. If the install needs internet access, test a wired connection or USB tethering before partitioning. The command runs without sudo and prints only to the terminal.
+- **Boot check in 1.0-beta5** — run `furros-report --boot` in the live session and again after installation. Compare the kernel and drivers. `driver=unbound` means the device has no driver bound to it. `wifi no-interface` means no Wi-Fi interface was detected. If the install needs internet access, test a wired connection or USB tethering before partitioning. The command runs without sudo and prints only to the terminal.
 - **Black screen after installing** — try Safe graphics in the installed system's boot menu or press **Ctrl+Alt+F3** for a text console. Log in and run `furros-drivers --display-report`. If it reports an Xorg and NVIDIA mismatch on FurrOS Arch, run `furros-drivers --repair-x11 --check` to see the available options. Save the output before changing packages.
 - **Windows asks for the BitLocker key** when you pick it in the FurrOS menu — enter the key, or start Windows from the computer's boot menu (F8, F11 or F12).
 - **A boot menu entry is missing / it won't boot** — join our [Discord](https://discord.gg/ZA3GuBYKwG): Lapa and the team answer there.

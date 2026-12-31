@@ -29,14 +29,10 @@ Guarda una copia de tus archivos. Inicia el modo Live y comprueba la red, los gr
 
 ---
 
-La primera implementación de la instalación de Zapret2 y TG WS Proxy es de [@lastzwein](https://github.com/lastzwein) ([PR #46](https://github.com/FurrOS-linux/FurrOS/pull/46)).
-
 Nuestra [compilación local de linux-cachyos](kernel/linux-cachyos/) usa el kernel, la configuración y el PKGBUILD de [CachyOS](https://github.com/CachyOS/linux-cachyos).
 
 [furros.xyz](https://furros.xyz/) · [Telegram](https://t.me/FurrOS_Linux) · [Discord](https://discord.gg/ZA3GuBYKwG)
 
-[Artistas de FurrOS](https://furros.ru/artists.html?lang=es) · LapaLilPup · Typh · Ash · Dentola · cobac228_16982 · Chromeble2S
-
-Artistas de Yuki · [essagod](https://t.me/pritonworkshop) · [Reny](https://t.me/RenyDraw) · [крыжовник](https://t.me/cryjovnic)
+[Artistas de FurrOS](https://furros.ru/artists.html?lang=es) · [essagod](https://t.me/pritonworkshop) · [Reny](https://t.me/RenyDraw) · [крыжовник](https://t.me/cryjovnic) · [LapaLilPup](https://x.com/lapalilpup) · [Typh](https://x.com/crispytyph) · [Ash](https://x.com/sxshely) · [Dentola](https://t.me/dentolabasment) · cobac228_16982 · Chromeble2S
 
 DMCA — [briancarter8653526@gmail.com](mailto:briancarter8653526@gmail.com) · [dmca@furros.ru](mailto:dmca@furros.ru)

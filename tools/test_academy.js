@@ -34,7 +34,8 @@ for (const apt of [false, true]) {
     const center = chapters.find(ch => ch.id === "updates").lessons[0].blocks
       .filter(b => b.cmd === "furros-control-center --section updates");
     assert.equal(center.length, 1);
-    assert.match(center[0].note, /4\.7/);
+    assert.ok(center[0].note.trim().length > 0, lang + " updates note");
+    assert.doesNotMatch(JSON.stringify(chapters), /FurrOS\s+(?:1\.0-beta\.)?4\.\d/i);
     if (!apt) {
       for (const token of ["furros-core", "journalctl --disk-usage", "furros-update --verify-keys", "furros-session-report login", "furros-de xfce", "furros-de --list", "furros-de --plan xfce", "furros-drivers --display-report", "furros-drivers --repair-x11 --check", "findmnt -no FSTYPE /", "nvidia-xorg-abi", "furros-update --plan", "furros-update --history",
                            "furros-update --verify-boot", "recovery-required"]) {

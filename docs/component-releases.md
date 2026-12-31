@@ -8,8 +8,8 @@
 | FurrBoot | bootloader/furros/PKGBUILD | Build a FurrOS package, тег `furrboot/v0.2.0-11` |
 | Windows Downloader | src/downloader/VERSION | Windows downloader, тег `downloader/v1.0.0` |
 | Загрузчик Windows с двумя каналами | src/downloader/VERSION.combined | Windows downloader, тег `downloader-combined/v1.2.0` |
-| Установщик Linux | совпадающие версии в двух Cargo.toml | Linux installer, тег `installer/v1.0.0-beta.4.7` |
-| ОС | VERSION | Build FurrOS ISO, [проверка кандидата 4.7](4.7.md), версия `v1.0-beta.4.7` |
+| Установщик Linux | совпадающие версии в двух Cargo.toml | Linux installer, тег `installer/v1.0.0-beta5` |
+| ОС | VERSION | Build FurrOS ISO, [проверка открытой беты](1.0-beta5.md), версия `v1.0-beta5` |
 
 Примеры показывают формат. Не создавайте тег повторно для других байтов. Вручную запустить задания можно через workflow_dispatch после появления соответствующего workflow в основной ветке. Теги компонентов отделены от сборки ISO. Обычные проверки при изменении общих исходников сохраняются. Изменения только в Windows-загрузчике при push не запускают сборку образов.
 

@@ -1,8 +1,8 @@
 # Архив подготовки предрелиза FurrOS 4.6
 
-Для текущего выпуска используйте [порядок сборки и проверки 4.7](4.7.md#контроль-сборки). Старые задания и имена файлов ниже относятся к архивному процессу.
+Текущая инструкция находится в [BUILD.md](../BUILD.md). Для тестирования используйте [описание 1.0-beta5](1.0-beta5.md).
 
-> Архивная инструкция для серии 4.6. Для [кандидата Arch 4.7](4.7.md) изменились набор образов, манифест и порядок проверки.
+> Архивная инструкция для серии 4.6. Старые задания и имена файлов относятся к прежнему процессу выпуска.
 
 Публикация предназначена для кандидата `v1.0-beta.4.6-rcN` с флагом **Pre-release**. Ветка `main` и тег должны указывать на один проверенный коммит. Не перемещайте существующие теги. Стабильный выпуск остаётся доступен как Latest.
 
@@ -40,17 +40,14 @@ python3 tools/verify_preview_stage.py "$ASSETS" --report "$REPORT"
 
 ## Проверка зеркал обновлений
 
-В дереве 4.7 RC2 утилита `verify_update_mirrors` из `tools/rust-tools` без флага версии по-прежнему проверяет пару каналов 4.6. Для локального стенда с Arch 4.7 выберите проверяемый набор явно. Нужен [curl 8.4 или новее](https://curl.se/docs/manpage.html#--max-filesize), в том числе для ограничения ответа без известного размера.
+Утилита `verify_update_mirrors` использует заранее закреплённые версии. При работе с архивом выберите соответствующую пару каналов через `--help` и сверьте версии в описи. Нужен [curl 8.4 или новее](https://curl.se/docs/manpage.html#--max-filesize). Эти проверки не утверждают новую бету.
 
 ~~~bash
 cargo build --locked --release --manifest-path tools/rust-tools/Cargo.toml --bin verify_update_mirrors --bin mirror_status
-tools/rust-tools/target/release/verify_update_mirrors --local-port 8080 --stable-47
-tools/rust-tools/target/release/verify_update_mirrors --local-port 8080 --candidate-47
+tools/rust-tools/target/release/verify_update_mirrors --help
 ~~~
 
-Первая команда проверки сверяет `/repo/1.0-beta.4.7/x86_64` и `/repo/x86_64` с архивом 4.7. Вторая дополнительно проверяет отдельный каталог `/repo/1.0-beta.4.7-rc2/x86_64`. Для неё нужен утверждённый файл `tools/arch-inputs-1.0-beta.4.7-rc2.json`. Без него проверка завершается до запросов. При заданном `CARGO_TARGET_DIR` ищите программы в его подкаталоге `release`. Флаг `--metadata-only` пропускает пакеты. Сверка байтов по описи дополняет проверку подписей при подготовке репозитория.
-
-Для страницы образов используйте `mirror_status КАТАЛОГ` с уже созданным каталогом. Команда опрашивает три зеркала по HTTPS и атомарно заменяет локальный `index.html`. Нужны GNU date, поддержка HTTPS в curl и проверенная опись `tools/images-1.0-beta.4.7.json` или её копия через `--manifest`. Проверяются три фрагмента по 4096 байт каждого ISO. Отметка «Только целиком» означает, что сервер объявил ожидаемый размер и проигнорировал Range. Перед выдачей образа отдельно проверьте подпись и полную сумму.
+Для сверки архивных образов передайте `mirror_status` заранее созданный каталог результатов и опись выпуска через `--manifest`. Утилита запрашивает три фрагмента по 4096 байт каждого ISO и обновляет локальный `index.html`. Отметка «Только целиком» означает, что сервер объявил ожидаемый размер и проигнорировал Range. Перед выдачей отдельно проверьте подпись и полную сумму образа.
 
 ### Прежние выпуски
 
@@ -109,7 +106,7 @@ Pass the unpacked artifact directories to `stage_preview.py` with repeated
 production ISO signatures. Staging verifies the concatenated parts before
 creating the release inventory.
 
-The stable mirror selects 4.7 even from a checkout for 4.7 RC2. It rejects
+The stable mirror uses its pinned release even in a beta checkout. It rejects
 a candidate tag, draft or prerelease before staging files. Use a separate
 directory for any test export. Do not copy RC files into the stable index.
 

@@ -36,15 +36,15 @@ cargo run --manifest-path src/downloader/rust/Cargo.toml --locked --offline --fe
 
 ## Сверка готовых образов
 
-Пример воспроизводит утверждённые данные 4.7. Каталог должен содержать готовые образы Lite и Offline и оба файла .sha256.
+В отдельный каталог положите готовые ISO Lite и Offline и оба файла `.sha256`. Укажите его в `images`. Для сравнения задайте в `manifest` путь к проверенной описи именно этой сборки.
 
 ```sh
-cargo run --release --locked --offline --manifest-path src/downloader/rust/Cargo.toml --bin furros-image-manifest -- --series 1.0-beta.4.7 --images "$images" --check tools/images-1.0-beta.4.7.json
+cargo run --release --locked --offline --manifest-path src/downloader/rust/Cargo.toml --bin furros-image-manifest -- --images "$images" --check "$manifest"
 ```
 
 Без `--series` версия берётся из VERSION. Без `--check` издание и обе редакции измеряются заново. Без `--images` проверяются структура и принадлежность манифеста каналу. Утилита выводит JSON в stdout и не меняет контрольные файлы. Подписи ISO, состав пакетов и происхождение манифеста проверяются отдельно до утверждения.
 
-Для сборки папки Beta 5 вместо `-Demo` передайте `-Images <каталог>` и `-LiveTemplate <проверенный arch.efi>`. Нужны утверждённый манифест именно этого кандидата и EFI с закреплённой суммой. Подстановка манифеста 4.7 недопустима. Сборка без входных данных останавливается.
+Для сборки папки Beta 5 вместо `-Demo` передайте `-Images <каталог>` и `-LiveTemplate <проверенный arch.efi>`. Нужны утверждённый манифест именно этого кандидата и EFI с закреплённой суммой. Манифест предыдущего выпуска не подходит. Сборка без входных данных останавливается.
 
 ## Что должно пройти перед заменой рабочего мастера
 
