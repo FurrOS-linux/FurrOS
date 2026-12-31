@@ -24,8 +24,8 @@ msgstr "Системное обновление завершилось с оши
 msgid "Could not add Arch mirror fallbacks."
 msgstr "Не удалось добавить резервные зеркала Arch."
 
-msgid "Could not refresh the FurrOS release channel."
-msgstr "Не удалось обновить канал релизов FurrOS."
+msgid "Could not refresh the FurrOS release channel. Using the current sources."
+msgstr "Не удалось обновить канал релизов FurrOS. Используются текущие источники."
 
 msgid "Updating AUR packages…"
 msgstr "Обновляю пакеты AUR…"
@@ -69,8 +69,41 @@ msgstr "Не удалось обновить приложения Flatpak. Пе�
 msgid "Could not check for new configuration files."
 msgstr "Не удалось проверить наличие новых файлов настроек."
 
-msgid "System packages were updated. One or more later steps failed."
-msgstr "Системные пакеты обновлены. Некоторые последующие шаги завершились с ошибкой."
+msgid "System packages were updated. One or more update stages failed."
+msgstr "Системные пакеты обновлены. Один или несколько этапов обновления завершились с ошибкой."
 
 msgid "Could not read the fstab mount table."
 msgstr "Не удалось прочитать таблицу монтирования fstab."
+
+msgid "Could not read the FurrOS signing-key configuration. Migrate from a separately trusted release before updating."
+msgstr "Не удалось прочитать настройки ключей подписи FurrOS. Перед обновлением выполните миграцию с помощью независимо проверенного выпуска."
+
+msgid "FurrOS public key and trusted fingerprints do not match. Migrate from a separately trusted release."
+msgstr "Открытый ключ FurrOS не соответствует доверенным отпечаткам. Выполните миграцию с помощью независимо проверенного выпуска."
+
+msgid "Could not check the revoked FurrOS signing keys."
+msgstr "Не удалось проверить отозванные ключи подписи FurrOS."
+
+msgid "Could not resolve a single boot device from fstab."
+msgstr "Не удалось однозначно определить загрузочное устройство по fstab."
+
+msgid "Could not mount the boot filesystem from fstab."
+msgstr "Не удалось смонтировать загрузочную файловую систему из fstab."
+
+msgid "Temporary snapshot. Save files elsewhere and boot the regular FurrOS entry before updating."
+msgstr "Это временный снимок. Перед обновлением сохраните файлы в другом месте и загрузите обычный пункт FurrOS."
+
+msgid "Wait for pacman to finish."
+msgstr "Дождитесь завершения работы pacman."
+
+msgid "Boot verification failed. Check the update journal before rebooting."
+msgstr "Проверка загрузки не пройдена. Перед перезагрузкой проверьте журнал обновления."
+
+msgid "Boot verification failed after AUR. Check the update journal before rebooting."
+msgstr "Проверка загрузки после обновления AUR не пройдена. Перед перезагрузкой проверьте журнал обновления."
+
+msgid "No installed kernel found. Check pacman and /usr/lib/modules."
+msgstr "Установленное ядро не найдено. Проверьте pacman и /usr/lib/modules."
+
+msgid "No FurrOS repository is configured. This run can only update packages from other configured repositories."
+msgstr "Репозиторий FurrOS не настроен. Сейчас можно обновить только пакеты из других настроенных репозиториев."
