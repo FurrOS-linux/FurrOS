@@ -164,6 +164,9 @@ impl Wizard {
 
     pub(super) fn navigation_tip(&self) -> &'static str {
         match self.page {
+            2 if !self.dry => {
+                "Красный пункт останавливает установку, жёлтый предупреждает. Сеть можно выбрать здесь кнопкой «Подключить Wi-Fi»."
+            }
             4 if self.inventory.no_efi_vars => {
                 "Чтобы сохранить другие системы, выйди из установки. Попробуй загрузить Live без параметра efi=noruntime."
             }

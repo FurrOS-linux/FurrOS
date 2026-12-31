@@ -267,7 +267,7 @@ impl Export {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(tr(lang,"Имя файла"));
                         ui.add(egui::TextEdit::singleline(stem).desired_width(200.).char_limit(64));
-                        ui.colored_label(DIM,"-01.txt");
+                        ui.colored_label(DIM,tr(lang,"Номер и .txt добавятся автоматически."));
                     });
                     if !valid_name(stem) {
                         ui.colored_label(BAD,tr(lang,"Используй буквы, цифры, пробелы, дефис или подчёркивание."));

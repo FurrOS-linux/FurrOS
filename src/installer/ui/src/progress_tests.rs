@@ -7,6 +7,31 @@ const MIRRORS: &str = "No online FurrOS repository enabled. Check the project mi
 const DRIVER: &str = "NVIDIA 580xx: cannot determine Xorg video driver ABI. Fallback: nouveau.";
 
 #[test]
+fn wifi_action_stays_visible_with_previous_disk_signatures() {
+    let ctx = egui::Context::default();
+    let mut wizard = Wizard::new(&ctx, true, "ru");
+    wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+    wizard.page = 2;
+    wizard.dry = false;
+    wizard.inventory.network = false;
+    wizard.inventory.disks[0]["furros_signatures"] = serde_json::json!(true);
+    for lang in ["ru", "en", "de", "es", "pl"] {
+        wizard.f.language(lang);
+        let label = tr(lang, "Подключить Wi-Fi");
+        assert!(tr(lang, wizard.navigation_tip()).contains(label));
+        for size in [MIN_LAYOUT_SIZE, egui::vec2(800., 600.), egui::vec2(1280., 749.)] {
+            frame(&ctx, &mut wizard, size, vec![]);
+            let out = frame(&ctx, &mut wizard, size, vec![]);
+            let button = locate(&out, label, size);
+            assert!(button.y > locate(&out, tr(lang, "Интернет"), size).y);
+            assert_eq!(out.shapes.iter().filter(|s| {
+                matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label)
+            }).count(), 1);
+        }
+    }
+}
+
+#[test]
 fn finish_keeps_portrait_and_actions_visible_with_a_long_journal() {
     for lang in ["ru", "en", "de", "es", "pl"] {
         let ctx = egui::Context::default();

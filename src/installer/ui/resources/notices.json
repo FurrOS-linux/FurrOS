@@ -1,4 +1,40 @@
 {
+    "Пакеты установлены с образа. В этой сборке обновления FurrOS отключены.": {
+        "en": "Packages were installed from the ISO. FurrOS updates are disabled in this build.",
+        "de": "Die Pakete wurden vom ISO-Abbild installiert. FurrOS-Updates sind in dieser Version deaktiviert.",
+        "es": "Los paquetes se instalaron desde la ISO. Las actualizaciones de FurrOS están desactivadas en esta compilación.",
+        "pl": "Pakiety zainstalowano z obrazu ISO. Aktualizacje FurrOS są wyłączone w tej kompilacji."
+    },
+    "Номер и .txt добавятся автоматически.": {
+        "en": "A number and .txt will be added automatically.",
+        "de": "Nummer und .txt werden automatisch ergänzt.",
+        "es": "Se añadirán un número y .txt automáticamente.",
+        "pl": "Numer i .txt zostaną dodane automatycznie."
+    },
+    "Введи путь из строки выше": {
+        "en": "Type the path shown above",
+        "de": "Gib den oben gezeigten Pfad ein",
+        "es": "Escribe la ruta indicada arriba",
+        "pl": "Wpisz ścieżkę podaną powyżej"
+    },
+    "Путь совпадает": {
+        "en": "Path matches",
+        "de": "Pfad stimmt überein",
+        "es": "La ruta coincide",
+        "pl": "Ścieżka jest zgodna"
+    },
+    "Путь должен точно совпадать, включая /dev/ и все цифры.": {
+        "en": "The path must match exactly, including /dev/ and all digits.",
+        "de": "Der Pfad muss genau übereinstimmen, einschließlich /dev/ und aller Ziffern.",
+        "es": "La ruta debe coincidir exactamente, incluido /dev/ y todos los dígitos.",
+        "pl": "Ścieżka musi być identyczna, łącznie z /dev/ i wszystkimi cyframi."
+    },
+    "Красный пункт останавливает установку, жёлтый предупреждает. Сеть можно выбрать здесь кнопкой «Подключить Wi-Fi».": {
+        "en": "Red items block installation. Yellow items are warnings. Select “Connect to Wi-Fi” to pick a network.",
+        "de": "Rote Punkte halten die Installation an, gelbe sind Warnungen. Wähle über „Mit WLAN verbinden“ ein Netz aus.",
+        "es": "El rojo bloquea la instalación y el amarillo indica un aviso. Elige una red con «Conectar a Wi-Fi».",
+        "pl": "Czerwony oznacza blokadę instalacji, żółty ostrzeżenie. Aby wybrać sieć, użyj przycisku „Połącz z Wi-Fi”."
+    },
     "Перезагрузи компьютер, чтобы войти в FurrOS.": {
         "en": "Restart your computer to start using FurrOS.",
         "de": "Starte den Computer neu, um FurrOS zu verwenden.",

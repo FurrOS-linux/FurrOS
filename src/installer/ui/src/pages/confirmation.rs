@@ -133,9 +133,16 @@ pub(super) fn show(ui: &mut egui::Ui, f: &mut Form, disks: &[Value], uefi: bool)
             account_input(
                 ui,
                 &tr(l, "Введи {0} для подтверждения").replace("{0}", &target),
-                &target,
+                tr(l, "Введи путь из строки выше"),
                 &mut f.typed,
                 false,
             );
+            if !f.typed.is_empty() {
+                if f.typed == target {
+                    ui.colored_label(AQUA, tr(l, "Путь совпадает"));
+                } else {
+                    ui.colored_label(WARN, tr(l, "Путь должен точно совпадать, включая /dev/ и все цифры."));
+                }
+            }
         });
 }

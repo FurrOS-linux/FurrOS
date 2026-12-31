@@ -115,6 +115,8 @@ fn btrfs_hint(ubuntu: bool) -> &'static str {
 pub(super) fn install_warning<'a>(lang: &str, warning: &'a str) -> &'a str {
     if warning.ends_with(": conflicting packages before partitioning") {
         tr(lang, "Дополнение пропущено из-за конфликта пакетов.")
+    } else if warning == "This ISO has no FurrOS update channel." {
+        tr(lang, "Пакеты установлены с образа. В этой сборке обновления FurrOS отключены.")
     } else if warning == "No online FurrOS repository enabled. Check the project mirrors." {
         tr(
             lang,
@@ -146,10 +148,18 @@ pub(super) fn install_warning<'a>(lang: &str, warning: &'a str) -> &'a str {
 #[test]
 fn repository_warning_and_snapshot_choice_are_localized() {
     let msg = "No online FurrOS repository enabled. Check the project mirrors.";
+    let local = "This ISO has no FurrOS update channel.";
     let hint = btrfs_hint(false);
     assert_ne!(hint, btrfs_hint(true));
     for lang in ["ru", "en", "de", "es", "pl"] {
         let warning = install_warning(lang, msg);
+        let notice = install_warning(lang, local);
+        assert!(notice.contains("FurrOS"));
+        assert_ne!(notice, local);
+        assert_ne!(notice, warning);
+        if lang != "ru" {
+            assert_ne!(notice, install_warning("ru", local));
+        }
         assert!(warning.contains("FurrOS"));
         assert_ne!(warning, msg);
         assert!(tr(lang, hint).contains(tr(lang, "Снимки системы")));
@@ -421,6 +431,38 @@ fn mark(ui: &mut egui::Ui, status: Status) {
         }
     }
 }
+fn readiness_card(
+    ui: &mut egui::Ui,
+    title: &str,
+    status: Status,
+    detail: &str,
+    actions: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Frame::NONE
+        .fill(classic::SURFACE)
+        .corner_radius(16)
+        .inner_margin(egui::Margin::symmetric(9, 5))
+        .stroke(egui::Stroke::new(3_f32, SIDE))
+        .shadow(egui::Shadow {
+            offset: [4, 4],
+            blur: 0,
+            spread: 0,
+            color: SIDE,
+        })
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                mark(ui, status);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.;
+                    ui.label(Text::new(title).font(bold(15.)));
+                    ui.label(Text::new(detail).font(normal(13.)).color(DIM));
+                    actions(ui);
+                });
+            });
+        });
+}
+
 impl Wizard {
     fn check_connection(&mut self, ui: &mut egui::Ui) {
         let l = self.f.lang.as_str();
@@ -525,7 +567,24 @@ impl Wizard {
                         self.uefi,
                         (!self.dry).then_some(&mut self.report),
                     );
-                } else if inv.disks.iter().any(|d| d["furros_signatures"] == true) {
+                }
+                // Keep Wi-Fi next to the connectivity result, above long disk reports.
+                let (network, message) = network_check(self.f.offline, inv.network);
+                ui.spacing_mut().item_spacing.y = 10.5;
+                readiness_card(
+                    ui,
+                    tr(l, "Интернет"),
+                    if busy { Wait } else { network },
+                    tr(l, if busy { "Проверяю…" } else { message }),
+                    |ui| {
+                        if !self.dry && !busy {
+                            ui.add_space(6.);
+                            self.live_controls(ui);
+                        }
+                    },
+                );
+                let inv = &self.inventory;
+                if inv.recovery.is_empty() && inv.disks.iter().any(|d| d["furros_signatures"] == true) {
                     ui.colored_label(WARN, tr(l, "На диске найдены метки FurrOS. Они могут остаться после сбоя. Проверь содержимое диска до разметки."));
                     recovery::show_summary(
                         ui,
@@ -582,10 +641,7 @@ impl Wizard {
                     )
                     .into();
                 }
-                let (network, message) = network_check(self.f.offline, inv.network);
-                ui.spacing_mut().item_spacing.y = 10.5;
                 for (title, state, detail) in [
-                    ("Интернет", network, tr(l, message).to_owned()),
                     (
                         "Режим загрузки",
                         if !inv.boot_allowed(self.f.keep_windows) {
@@ -652,36 +708,13 @@ impl Wizard {
                         .to_owned(),
                     ),
                 ] {
-                    egui::Frame::NONE
-                        .fill(classic::SURFACE)
-                        .corner_radius(16)
-                        .inner_margin(egui::Margin::symmetric(9, 5))
-                        .stroke(egui::Stroke::new(3_f32, SIDE))
-                        .shadow(egui::Shadow {
-                            offset: [4, 4],
-                            blur: 0,
-                            spread: 0,
-                            color: SIDE,
-                        })
-                        .show(ui, |ui| {
-                            ui.set_min_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                mark(ui, if busy { Wait } else { state });
-                                ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 1.;
-                                    ui.label(Text::new(tr(l, title)).font(bold(15.)));
-                                    ui.label(
-                                        Text::new(if busy {
-                                            tr(l, "Проверяю…")
-                                        } else {
-                                            &detail
-                                        })
-                                        .font(normal(13.))
-                                        .color(DIM),
-                                    );
-                                });
-                            });
-                        });
+                    readiness_card(
+                        ui,
+                        tr(l, title),
+                        if busy { Wait } else { state },
+                        if busy { tr(l, "Проверяю…") } else { &detail },
+                        |_| {},
+                    );
                 }
                 if !busy && !inv.error.is_empty() {
                     ui.collapsing(
@@ -699,7 +732,6 @@ impl Wizard {
                 {
                     self.f.edition(true);
                 }
-                self.live_controls(ui);
                 if classic::button(ui, tr(l, "Повторить все проверки"), 244., CARD, !busy)
                 {
                     self.f.clear_disk();

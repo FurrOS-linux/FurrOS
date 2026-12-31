@@ -139,6 +139,8 @@ fn previous_images(size: u64) -> impl Iterator<Item = &'static str> {
         (2_951_806_976, "5c7a6a095575bade858e47c1c7b6d19699d4e474a2c64ae29d54011dc9b47664"),
         (2_951_872_512, "2326386110b29f6a2eb11be78feae92ae53bb79593672dd24e22d41f1537cddf"),
         (4_946_919_424, "2c3da3e67b7698da0d72838c422076376509e87abd55aaf44c9de9db680027ba"),
+        (2_951_938_048, "59a91f7a9682d5e5812b6f45cbd7db4f274724980ca8a6078c66d2e17f4580a1"),
+        (4_946_984_960, "29d1eabe3b7bec15070962df30fb902a7962e0900b25bff0b1d581a18d8c9208"),
     ];
     #[cfg(not(feature = "full-kit"))]
     const PREVIOUS: &[(u64, &str)] = &[];

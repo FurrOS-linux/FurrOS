@@ -38,8 +38,15 @@ impl Wizard {
                     Tool::Network => "Подключить Wi-Fi",
                     Tool::Partitions => "Открыть GParted",
                 };
+                let button = if tool == Tool::Network && self.page == 2 && !self.inventory.network {
+                    egui::Button::new(Text::new(tr(l, text)).font(classic::bold(15.)).color(SIDE))
+                        .min_size(egui::vec2(156., 36.))
+                        .fill(AQUA)
+                } else {
+                    egui::Button::new(tr(l, text))
+                };
                 if ui
-                    .add_enabled(!busy, egui::Button::new(tr(l, text)))
+                    .add_enabled(!busy, button)
                     .ripple(ui)
                     .clicked()
                 {

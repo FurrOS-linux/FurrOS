@@ -133,8 +133,14 @@ fn repository_version(share: &Path) -> String {
 }
 fn enable(root: &Path, report: &mut impl Write) -> Result<()> {
     let file = "etc/pacman.d/furros-mirrorlist";
-    let version = repository_version(Path::new("/usr/share/furros"));
     let current = fs::read_to_string(root.join(file)).unwrap_or_default();
+    // This exact marker is shipped by build_repo.sh for a local test image.
+    // A missing file, an arbitrary comment or a broken URL is still an error.
+    if current.trim() == "# Packages were installed from the signed ISO repository." {
+        let _ = writeln!(report, "@@W This ISO has no FurrOS update channel.");
+        return Ok(());
+    }
+    let version = repository_version(Path::new("/usr/share/furros"));
     let Ok(updated) = mirrorlist(&current, version.trim()) else {
         let _ = writeln!(
             report,
@@ -226,6 +232,41 @@ fn snapshot_is_independent_of_preview() {
         fs::remove_file(share.join(name)).unwrap();
     }
     fs::remove_dir(share).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn local_iso_notice_is_distinct_from_missing_or_broken_mirrors() {
+    let dir = Scratch::new(Path::new("/tmp")).unwrap();
+    let root = &dir.0;
+    let mirror = root.join("etc/pacman.d/furros-mirrorlist");
+    fs::create_dir_all(mirror.parent().unwrap()).unwrap();
+    let conf = root.join("etc/pacman.conf");
+    fs::write(&conf, "[core]\n[extra]\n").unwrap();
+    let marker = "# Packages were installed from the signed ISO repository.\n";
+    let local = "@@W This ISO has no FurrOS update channel.\n";
+    let broken = "@@W No online FurrOS repository enabled. Check the project mirrors.\n";
+    for (input, message) in [
+        (None, broken),
+        (Some(""), broken),
+        (Some("# empty"), broken),
+        (Some("Server = http://example.invalid"), broken),
+        (Some(marker), local),
+    ] {
+        if let Some(text) = input {
+            fs::write(&mirror, text).unwrap();
+        }
+        let mut report = vec![];
+        enable(root, &mut report).unwrap();
+        assert_eq!(report, message.as_bytes());
+        assert_eq!(fs::read_to_string(&conf).unwrap(), "[core]\n[extra]\n");
+        assert!(!root.join("var/lib/pacman/sync").exists());
+    }
+    let public = format!("{marker}Server = https://furros.xyz/repo/1.0-beta5/x86_64\n");
+    assert_eq!(
+        mirrorlist(&public, "1.0-beta5").unwrap(),
+        "Server = https://furros.xyz/repo/1.0-beta5/x86_64\n"
+    );
 }
 
 #[cfg(target_os = "linux")]
