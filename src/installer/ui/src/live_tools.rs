@@ -14,18 +14,6 @@ fn available(page: usize, dry: bool, protected: bool, manual: bool) -> Option<To
         _ => None,
     }
 }
-fn network_command(language: &str) -> Command {
-    let locale = cat()["languages"][language][0]
-        .as_str()
-        .unwrap_or("en_US.UTF-8");
-    let mut command = Command::new("/usr/bin/xfce4-terminal");
-    command
-        .env("LANG", locale)
-        .env("LC_ALL", locale)
-        .env_remove("LANGUAGE")
-        .args(["--disable-server", "-x", "/usr/bin/nmtui", "connect"]);
-    command
-}
 impl Wizard {
     pub(super) fn live_controls(&mut self, ui: &mut egui::Ui) {
         let l = &self.f.lang;
@@ -70,25 +58,23 @@ impl Wizard {
         });
         if let Some(tool) = launch {
             self.tool_failed = false;
-            if tool == Tool::Partitions {
-                self.f.clear_disk();
-                self.inventory.disks.clear();
+            if tool == Tool::Network {
+                self.wifi = Some(wifi::Panel::open(ui.ctx()));
+                return;
             }
+            self.f.clear_disk();
+            self.inventory.disks.clear();
             let (tx, rx) = channel();
             self.tool = Some(rx);
             let ctx = ui.ctx().clone();
-            let language = self.f.lang.clone();
             std::thread::spawn(move || {
-                let status = match tool {
-                    Tool::Network => network_command(&language).status(),
-                    Tool::Partitions => Command::new("/usr/bin/sudo")
-                        .args([
-                            "-n",
-                            "--preserve-env=DISPLAY,XAUTHORITY",
-                            "/usr/bin/gparted",
-                        ])
-                        .status(),
-                };
+                let status = Command::new("/usr/bin/sudo")
+                    .args([
+                        "-n",
+                        "--preserve-env=DISPLAY,XAUTHORITY",
+                        "/usr/bin/gparted",
+                    ])
+                    .status();
                 let _ = tx.send(status.is_ok_and(|s| s.success()));
                 ctx.request_repaint();
             });
@@ -100,6 +86,16 @@ impl Wizard {
         }
     }
     pub(super) fn wait_for_tool(&mut self, ctx: &egui::Context) -> bool {
+        if let Some(panel) = &mut self.wifi {
+            if !panel.show(ctx, &self.f.lang) {
+                return true;
+            }
+            self.wifi = None;
+            self.after_tool(ctx);
+            // Do not let a click or Escape reach the page beneath this panel.
+            ctx.request_repaint();
+            return true;
+        }
         let Some(rx) = &self.tool else { return false };
         match rx.try_recv() {
             Err(TryRecvError::Empty) => {
@@ -117,18 +113,18 @@ impl Wizard {
             result => {
                 self.tool = None;
                 self.tool_failed = !matches!(result, Ok(true));
-                if self.page == 10 {
-                    // The backend owns the mounted target and is waiting for retry.
-                    // Never start a disk scan in the middle of a transaction.
-                    return false;
-                }
-                if matches!(self.page, 5 | 6 | 9) {
-                    self.recheck = Some(process::recheck(ctx.clone()));
-                } else {
-                    self.scan = Some(process::scan(ctx.clone(), self.dry));
-                }
+                self.after_tool(ctx);
                 false
             }
+        }
+    }
+
+    fn after_tool(&mut self, ctx: &egui::Context) {
+        // Never start a disk scan in the middle of a transaction.
+        match self.page {
+            10 => (),
+            5 | 6 | 9 => self.recheck = Some(process::recheck(ctx.clone())),
+            _ => self.scan = Some(process::scan(ctx.clone(), self.dry)),
         }
     }
 }
@@ -136,25 +132,13 @@ impl Wizard {
 mod tests {
     use super::*;
     #[test]
-    fn network_tool_follows_installer_language() {
-        for (language, locale) in [
-            ("ru", "ru_RU.UTF-8"),
-            ("en", "en_US.UTF-8"),
-            ("de", "de_DE.UTF-8"),
-            ("pl", "pl_PL.UTF-8"),
-            ("es", "es_ES.UTF-8"),
-            ("unknown", "en_US.UTF-8"),
-        ] {
-            let cmd = network_command(language);
-            let env: std::collections::BTreeMap<_, _> = cmd.get_envs().collect();
-            for key in ["LANG", "LC_ALL"] {
-                assert_eq!(
-                    env.get(std::ffi::OsStr::new(key)),
-                    Some(&Some(std::ffi::OsStr::new(locale)))
-                );
-            }
-            assert_eq!(env.get(std::ffi::OsStr::new("LANGUAGE")), Some(&None));
-        }
+    fn closing_network_during_a_retry_does_not_read_the_active_disk() {
+        let ctx = egui::Context::default();
+        let mut wizard = Wizard::new(&ctx, true, "ru");
+        wizard.page = 10;
+        wizard.scan = None;
+        wizard.after_tool(&ctx);
+        assert!(wizard.scan.is_none() && wizard.recheck.is_none());
     }
     #[test]
     fn protected_and_preview_modes_never_launch_a_partition_editor() {

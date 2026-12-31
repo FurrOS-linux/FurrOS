@@ -15,6 +15,7 @@ mod feedback;
 mod firmware;
 mod launch;
 mod live_tools;
+mod wifi;
 mod messages;
 mod model;
 mod motion;
@@ -131,6 +132,7 @@ struct Wizard {
     report: recovery::Export,
     scan: Option<Receiver<Inventory>>,
     tool: Option<Receiver<bool>>,
+    wifi: Option<wifi::Panel>,
     tool_failed: bool,
     recheck: Option<Receiver<bool>>,
     job: Option<Job>,
@@ -185,6 +187,7 @@ impl Wizard {
             report: recovery::Export::default(),
             scan: Some(process::scan(ctx.clone(), dry)),
             tool: None,
+            wifi: None,
             tool_failed: false,
             job: None,
             started: std::time::Instant::now(),
@@ -326,7 +329,7 @@ impl Wizard {
             }),
         }) {
             self.inventory = v;
-            if !matches!(self.report, recovery::Export::Saving(_)) {
+            if self.page != 11 && !self.report.busy() {
                 self.report = recovery::Export::default();
             }
             self.f.suggest_light_desktop(self.inventory.ram);
@@ -495,6 +498,7 @@ impl eframe::App for Wizard {
             }
         }
         self.poll(ctx);
+        self.report.poll(ctx);
         if let Some(cap) = &mut self.capture {
             cap.frames += 1;
             if cap.frames == 4 {
@@ -527,7 +531,7 @@ impl eframe::App for Wizard {
             // A worker that panics cannot send a repaint event on disconnect.
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
-        if (self.job.is_some() || self.tool.is_some())
+        if (self.job.is_some() || self.tool.is_some() || self.wifi.is_some() || self.report.busy())
             && ctx.input(|i| i.viewport().close_requested())
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -1082,6 +1086,48 @@ mod tests {
             problems.len(),
             problems.join("\n")
         );
+    }
+    #[test]
+    fn manual_and_support_pages_fit_small_live_screens() {
+        let ctx = egui::Context::default();
+        let mut wizard = Wizard::new(&ctx, true, "ru");
+        wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+        wizard.f.disk = "/dev/vda".into();
+        wizard.f.mode = "manual".into();
+        wizard.f.esp = "/dev/vda1".into();
+        wizard.f.root = "/dev/vda3".into();
+        wizard.error = "partition identity changed after GPT update".into();
+        wizard.inventory.recovery = "interrupted".into();
+        wizard.log.push_back(format!("@@E {}", "long-word".repeat(38)));
+        wizard.show_log = true;
+        // Only render with dummy inventory and no events, so the real export
+        // controls are visible but no save, disk or network operation runs.
+        wizard.dry = false;
+        wizard.report = recovery::Export::Choose(vec![], "FurrOS-install".into());
+        for lang in messages::SUPPORTED {
+            wizard.f.language(lang);
+            for size in [MIN_LAYOUT_SIZE, egui::vec2(1024., 718.), egui::vec2(1280., 800.)] {
+                for page in [4,11] {
+                    wizard.page = page;
+                    let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO,size);
+                    let mut frame=Default::default();
+                    for _ in 0..3 {
+                        let input = egui::RawInput {screen_rect:Some(viewport), ..Default::default()};
+                        frame = ctx.run(input,|ctx|wizard.shell(ctx));
+                    }
+                    for shape in frame.shapes {
+                        if let egui::Shape::Text(t)=shape.shape {
+                            let clip=shape.clip_rect.intersect(viewport);
+                            let r=egui::Rect::from_min_size(t.pos,t.galley.size());
+                            if r.bottom()>clip.top() && r.top()<clip.bottom() {
+                                assert!(r.right()<=clip.right()+1. && r.left()>=clip.left()-1.,
+                                    "{lang}/{page} {size:?} {r:?} vs {clip:?}: {:.48}",t.galley.text());
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     #[test]
     fn verify_wallpaper_assets() {

@@ -28,6 +28,8 @@ for ((i=0;i<90;i++)); do
     sleep 2
 done
 test -n "${pid:-}"
+# Check the binary Xfce actually started, including launches via a wrapper.
+cmp "/proc/$pid/exe" /usr/lib/furros/installer/furros-installer
 # Exercise the same language and desktop integration as a launch from Xfce.
 # Don't forward the serial QA shell's locale or its root environment.
 session=(runuser -u furry -- env -i HOME=/home/furry USER=furry LOGNAME=furry PATH=/usr/local/bin:/usr/bin:/bin)

@@ -838,5 +838,341 @@
         "es": "Solo lectura. Esta comprobación no requiere montar particiones.",
         "pl": "Tylko do odczytu. Ta kontrola nie wymaga montowania partycji.",
         "de": "Nur lesend. Für diese Prüfung müssen keine Partitionen eingehängt werden."
+    },
+    "Не удалось получить список сетей. Проверь значок сети на панели и повтори поиск.": {
+        "en": "Could not list networks. Check the network icon in the panel and scan again.",
+        "de": "Netzwerke nicht verfügbar. Prüfe das Netzwerksymbol im Panel und suche erneut.",
+        "es": "No se pudieron listar las redes. Revisa el icono de red del panel y vuelve a buscar.",
+        "pl": "Nie udało się pobrać sieci. Sprawdź ikonę sieci na panelu i wyszukaj ponownie."
+    },
+    "Нет подключения. Проверь пароль и сигнал или выбери другую сеть.": {
+        "en": "Could not connect. Check the password and signal or choose another network.",
+        "de": "Verbindung fehlgeschlagen. Prüfe das Passwort und die Signalstärke oder wähle ein anderes Netz.",
+        "es": "No se pudo conectar. Comprueba la contraseña y la señal o elige otra red.",
+        "pl": "Nie udało się połączyć. Sprawdź hasło i zasięg lub wybierz inną sieć."
+    },
+    "Wi-Fi выключен.": {
+        "en": "Wi-Fi is off.",
+        "de": "WLAN ist ausgeschaltet.",
+        "es": "El wifi está desactivado.",
+        "pl": "Wi-Fi jest wyłączone."
+    },
+    "Адаптер Wi-Fi не найден. Подключи его или используй кабель.": {
+        "en": "No Wi-Fi adapter found. Connect an adapter or use Ethernet.",
+        "de": "Kein WLAN-Adapter gefunden. Schließe einen Adapter an oder nutze ein Netzwerkkabel.",
+        "es": "No se encontró un adaptador wifi. Conecta uno o usa un cable de red.",
+        "pl": "Nie wykryto karty Wi-Fi. Podłącz ją lub użyj kabla sieciowego."
+    },
+    "К установке": {
+        "en": "Back to setup",
+        "de": "Zur Installation",
+        "es": "Volver al instalador",
+        "pl": "Do instalatora"
+    },
+    "Подключено": {
+        "en": "Connected",
+        "de": "Verbunden",
+        "es": "Conectado",
+        "pl": "Połączono"
+    },
+    "Подключаюсь…": {
+        "en": "Connecting…",
+        "de": "Verbinden…",
+        "es": "Conectando…",
+        "pl": "Łączenie…"
+    },
+    "Ищу сети…": {
+        "en": "Looking for networks…",
+        "de": "Netze werden gesucht…",
+        "es": "Buscando redes…",
+        "pl": "Wyszukiwanie sieci…"
+    },
+    "Пароль сети": {
+        "en": "Network password",
+        "de": "Netzwerkpasswort",
+        "es": "Contraseña de red",
+        "pl": "Hasło sieci"
+    },
+    "Показать пароль": {
+        "en": "Show password",
+        "de": "Passwort anzeigen",
+        "es": "Mostrar contraseña",
+        "pl": "Pokaż hasło"
+    },
+    "Проверь длину пароля Wi-Fi.": {
+        "en": "Check the length of the Wi-Fi password.",
+        "de": "Prüfe die Länge des WLAN-Passworts.",
+        "es": "Comprueba la longitud de la contraseña wifi.",
+        "pl": "Sprawdź długość hasła Wi-Fi."
+    },
+    "Для этой сети используй значок сети на системной панели.": {
+        "en": "For this network, use the network icon in the system panel.",
+        "de": "Verwende für dieses Netz das Netzwerksymbol im Panel.",
+        "es": "Para esta red, usa el icono de red del panel del sistema.",
+        "pl": "Dla tej sieci użyj ikony sieci na panelu systemowym."
+    },
+    "Другие сети": {
+        "en": "Other networks",
+        "de": "Andere Netze",
+        "es": "Otras redes",
+        "pl": "Inne sieci"
+    },
+    "Подключиться": {
+        "en": "Connect",
+        "de": "Verbinden",
+        "es": "Conectar",
+        "pl": "Połącz"
+    },
+    "Доступные сети": {
+        "en": "Available networks",
+        "de": "Verfügbare Netze",
+        "es": "Redes disponibles",
+        "pl": "Dostępne sieci"
+    },
+    "Пока нет доступных сетей.": {
+        "en": "No networks found yet.",
+        "de": "Noch keine Netze gefunden.",
+        "es": "Aún no se han encontrado redes.",
+        "pl": "Nie znaleziono jeszcze żadnych sieci."
+    },
+    "Включить Wi-Fi": {
+        "en": "Turn on Wi-Fi",
+        "de": "WLAN einschalten",
+        "es": "Activar wifi",
+        "pl": "Włącz Wi-Fi"
+    },
+    "Для скрытых и корпоративных сетей открой значок сети на системной панели.": {
+        "en": "For hidden and enterprise networks, use the network icon in the system panel.",
+        "de": "Für versteckte Netze und Firmennetze nutze das Netzwerksymbol im Panel.",
+        "es": "Para redes ocultas y de empresa, usa el icono de red del panel del sistema.",
+        "pl": "Do sieci ukrytych i firmowych użyj ikony sieci na panelu systemowym."
+    },
+    "Открытая сеть": {
+        "en": "Open network",
+        "de": "Offenes Netz",
+        "es": "Red abierta",
+        "pl": "Sieć otwarta"
+    },
+    "Снять выбор": {
+        "en": "Clear selection",
+        "de": "Auswahl aufheben",
+        "es": "Quitar selección",
+        "pl": "Cofnij wybór"
+    },
+    "При установке все данные этого раздела будут удалены.": {
+        "en": "Setup will erase all data on this partition.",
+        "de": "Bei der Installation werden alle Daten auf dieser Partition gelöscht.",
+        "es": "La instalación borrará todos los datos de esta partición.",
+        "pl": "Instalacja usunie wszystkie dane z tej partycji."
+    },
+    "Без форматирования": {
+        "en": "No formatting",
+        "de": "Ohne Formatierung",
+        "es": "Sin formatear",
+        "pl": "Bez formatowania"
+    },
+    "Форматировать": {
+        "en": "Format",
+        "de": "Formatieren",
+        "es": "Formatear",
+        "pl": "Formatuj"
+    },
+    "Удалить раздел": {
+        "en": "Delete partition",
+        "de": "Partition löschen",
+        "es": "Eliminar partición",
+        "pl": "Usuń partycję"
+    },
+    "Уменьшить": {
+        "en": "Shrink",
+        "de": "Verkleinern",
+        "es": "Reducir",
+        "pl": "Zmniejsz"
+    },
+    "Смонтирован": {
+        "en": "Mounted",
+        "de": "Eingehängt",
+        "es": "Montada",
+        "pl": "Zamontowano"
+    },
+    "Без изменений": {
+        "en": "Unchanged",
+        "de": "Unverändert",
+        "es": "Sin cambios",
+        "pl": "Bez zmian"
+    },
+    "ФС не определена": {
+        "en": "Unknown filesystem",
+        "de": "Dateisystem unbekannt",
+        "es": "Sistema sin identificar",
+        "pl": "Nieznany system plików"
+    },
+    "Только чтение": {
+        "en": "Read only",
+        "de": "Schreibgeschützt",
+        "es": "Solo lectura",
+        "pl": "Tylko odczyt"
+    },
+    "Что изменится на диске": {
+        "en": "Planned disk changes",
+        "de": "Geplante Änderungen am Datenträger",
+        "es": "Cambios previstos en el disco",
+        "pl": "Planowane zmiany na dysku"
+    },
+    "EFI нужен для загрузчика. Для FurrOS выбери раздел от 20 ГиБ кнопкой «+ FurrOS /».": {
+        "en": "Choose EFI for the bootloader. Use “+ FurrOS /” to select a partition of at least 20 GiB.",
+        "de": "Wähle EFI für den Bootloader. Mit „+ FurrOS /“ wählst du eine Partition ab 20 GiB.",
+        "es": "Elige EFI para el arranque. Usa «+ FurrOS /» para elegir una partición de al menos 20 GiB.",
+        "pl": "Wybierz EFI dla programu rozruchowego. Przyciskiem „+ FurrOS /” wybierz partycję co najmniej 20 GiB."
+    },
+    "Для LUKS2 нужен отдельный раздел": {
+        "en": "LUKS2 needs a separate partition",
+        "de": "LUKS2 braucht eine eigene Partition",
+        "es": "LUKS2 requiere una partición independiente",
+        "pl": "LUKS2 wymaga osobnej partycji"
+    },
+    "Нет подходящего раздела для FurrOS. Проверь разметку или выбери другой диск.": {
+        "en": "No suitable partition for FurrOS. Check the layout or choose another drive.",
+        "de": "Keine passende Partition für FurrOS. Prüfe die Aufteilung oder wähle ein anderes Laufwerk.",
+        "es": "No hay una partición adecuada para FurrOS. Revisa las particiones o elige otro disco.",
+        "pl": "Nie ma odpowiedniej partycji dla FurrOS. Sprawdź układ lub wybierz inny dysk."
+    },
+    "На выделенных красным разделах все данные будут удалены.": {
+        "en": "All data on partitions marked in red will be erased.",
+        "de": "Alle Daten auf rot markierten Partitionen werden gelöscht.",
+        "es": "Se borrarán todos los datos de las particiones marcadas en rojo.",
+        "pl": "Wszystkie dane na partycjach zaznaczonych na czerwono zostaną usunięte."
+    },
+    "Настройки разделов": {
+        "en": "Partition options",
+        "de": "Partitionsoptionen",
+        "es": "Opciones de partición",
+        "pl": "Opcje partycji"
+    },
+    "Без шифрования": {
+        "en": "No encryption",
+        "de": "Unverschlüsselt",
+        "es": "Sin cifrado",
+        "pl": "Bez szyfrowania"
+    },
+    "Сохраняю файл…": {
+        "en": "Saving file…",
+        "de": "Datei wird gespeichert…",
+        "es": "Guardando archivo…",
+        "pl": "Zapisywanie pliku…"
+    },
+    "Сохранить журнал": {
+        "en": "Save log",
+        "de": "Protokoll speichern",
+        "es": "Guardar registro",
+        "pl": "Zapisz dziennik"
+    },
+    "Сохранить сводку": {
+        "en": "Save summary",
+        "de": "Bericht speichern",
+        "es": "Guardar resumen",
+        "pl": "Zapisz podsumowanie"
+    },
+    "Копировать журнал": {
+        "en": "Copy log",
+        "de": "Protokoll kopieren",
+        "es": "Copiar registro",
+        "pl": "Kopiuj dziennik"
+    },
+    "Скопировано": {
+        "en": "Copied",
+        "de": "Kopiert",
+        "es": "Copiado",
+        "pl": "Skopiowano"
+    },
+    "Куда сохранить файл?": {
+        "en": "Where should we save the file?",
+        "de": "Wo soll die Datei gespeichert werden?",
+        "es": "¿Dónde quieres guardar el archivo?",
+        "pl": "Gdzie zapisać plik?"
+    },
+    "Имя файла": {
+        "en": "File name",
+        "de": "Dateiname",
+        "es": "Nombre de archivo",
+        "pl": "Nazwa pliku"
+    },
+    "Используй буквы, цифры, пробелы, дефис или подчёркивание.": {
+        "en": "Use letters, numbers, spaces, hyphens or underscores.",
+        "de": "Verwende Buchstaben, Zahlen, Leerzeichen, Binde- oder Unterstriche.",
+        "es": "Usa letras, números, espacios, guiones o guiones bajos.",
+        "pl": "Użyj liter, cyfr, spacji, łączników lub podkreśleń."
+    },
+    "В файл войдут этапы установки, прогресс и известные ошибки. Личные данные и необработанный вывод не копируются.": {
+        "en": "The file includes setup steps, progress and recognized errors. It excludes personal data and raw output.",
+        "de": "Die Datei enthält die Schritte, den Fortschritt und bekannte Fehler. Persönliche Daten und Rohausgaben werden ausgelassen.",
+        "es": "El archivo incluye pasos, progreso y errores conocidos. Se omiten los datos personales y la salida sin filtrar.",
+        "pl": "Plik zawiera etapy, postęp i rozpoznane błędy. Pomija dane osobowe i nieprzetworzone komunikaty."
+    },
+    "Рабочий стол Live": {
+        "en": "Live desktop",
+        "de": "Live-Desktop",
+        "es": "Escritorio Live",
+        "pl": "Pulpit Live"
+    },
+    "Рабочий стол Live очистится при перезагрузке. Перенеси файл на другой носитель.": {
+        "en": "The Live desktop is cleared on restart. Move the file to another drive.",
+        "de": "Der Live-Desktop wird beim Neustart geleert. Kopiere die Datei auf ein anderes Laufwerk.",
+        "es": "Al reiniciar se borrará el escritorio Live. Pasa el archivo a otra unidad.",
+        "pl": "Po ponownym uruchomieniu pulpit Live zostanie wyczyszczony. Przenieś plik na inny nośnik."
+    },
+    "Чтобы сохранить на флешку, открой её в файловом менеджере и обнови список.": {
+        "en": "To save to a USB drive, open it in the file manager and refresh this list.",
+        "de": "Öffne den USB-Stick im Dateimanager und aktualisiere diese Liste.",
+        "es": "Para guardar en un USB, ábrelo en el gestor de archivos y actualiza la lista.",
+        "pl": "Aby zapisać na pendrivie, otwórz go w menedżerze plików i odśwież listę."
+    },
+    "Открыть папку": {
+        "en": "Open folder",
+        "de": "Ordner öffnen",
+        "es": "Abrir carpeta",
+        "pl": "Otwórz folder"
+    },
+    "Отмена": {
+        "en": "Cancel",
+        "de": "Abbrechen",
+        "es": "Cancelar",
+        "pl": "Anuluj"
+    },
+    "Файл сохранён": {
+        "en": "File saved",
+        "de": "Datei gespeichert",
+        "es": "Archivo guardado",
+        "pl": "Zapisano plik"
+    },
+    "Не удалось открыть папку.": {
+        "en": "Could not open folder.",
+        "de": "Ordner konnte nicht geöffnet werden.",
+        "es": "No se pudo abrir la carpeta.",
+        "pl": "Nie udało się otworzyć folderu."
+    },
+    "Не удалось записать файл. Проверь носитель и свободное место или скопируй текст.": {
+        "en": "Could not save the file. Check the drive and free space or copy the text.",
+        "de": "Datei konnte nicht gespeichert werden. Prüfe das Laufwerk und den freien Platz oder kopiere den Text.",
+        "es": "No se pudo guardar. Comprueba la unidad y el espacio disponible o copia el texto.",
+        "pl": "Nie można zapisać pliku. Sprawdź nośnik i wolne miejsce lub skopiuj tekst."
+    },
+    "EFI сохраняет свои файлы. Под FurrOS выбирай только раздел, данные на котором можно удалить.": {
+        "en": "EFI keeps its files. Select only a partition whose data you can erase for FurrOS.",
+        "de": "Die Dateien auf der EFI-Partition bleiben erhalten. Wähle für FurrOS nur eine Partition, deren Daten gelöscht werden dürfen.",
+        "es": "EFI conserva sus archivos. Elige para FurrOS solo una partición cuyos datos puedas borrar.",
+        "pl": "Pliki na partycji EFI zostaną zachowane. Dla FurrOS wybierz tylko partycję, której dane możesz usunąć."
+    },
+    "Проверь размер FurrOS и место, которое останется для Windows. Изменения начнутся после подтверждения.": {
+        "en": "Check the space for FurrOS and what will remain for Windows. Changes start after confirmation.",
+        "de": "Prüfe den Platz für FurrOS und Windows. Änderungen beginnen erst nach der Bestätigung.",
+        "es": "Comprueba el espacio de FurrOS y el que quedará para Windows. Los cambios se aplicarán tras confirmar.",
+        "pl": "Sprawdź miejsce na FurrOS i Windows. Zmiany rozpoczną się po potwierdzeniu."
+    },
+    "Уменьшить до": {
+        "en": "Shrink to",
+        "de": "Verkleinern auf",
+        "es": "Reducir a",
+        "pl": "Zmniejsz do"
     }
 }

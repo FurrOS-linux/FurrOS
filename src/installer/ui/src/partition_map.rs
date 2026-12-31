@@ -1,4 +1,6 @@
 use super::*;
+mod choices;
+pub(super) use choices::table;
 
 const MIB: u64 = 1 << 20;
 const MIN: u64 = 20 * GIB;
@@ -12,7 +14,7 @@ fn partition_kind(part: &Value) -> (&str, Color) {
     if s(&part["parttype"]).eq_ignore_ascii_case(ESP) {
         ("EFI", EFI_COLOR)
     } else if s(&part["parttype"]).eq_ignore_ascii_case(MSR) {
-        ("MSR", NTFS_COLOR)
+        ("MSR", Color::from_rgb(170, 172, 190))
     } else if s(&part["parttype"]).eq_ignore_ascii_case("de94bba4-06d1-4d40-a16a-bfd50179d6ac")
         || s(&part["parttype"]).eq_ignore_ascii_case("0x27")
     {
@@ -302,7 +304,7 @@ fn planned(
 fn map(ui: &mut egui::Ui, heading: &str, size: u64, segments: &[Segment]) -> egui::Rect {
     ui.strong(heading);
     let (bar, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.), egui::Sense::hover());
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.), egui::Sense::hover());
     ui.painter().rect_filled(bar, 0., SIDE);
     for part in segments {
         let x = |bytes| bar.left() + bar.width() * (bytes as f64 / size as f64) as f32;
@@ -313,16 +315,30 @@ fn map(ui: &mut egui::Ui, heading: &str, size: u64, segments: &[Segment]) -> egu
                 bar.bottom(),
             ),
         );
-        ui.painter()
-            .rect_filled(rect.shrink2(egui::vec2(0., 1.)), 0., part.color);
-    }
-    ui.horizontal_wrapped(|ui| {
-        for part in segments {
-            ui.label(
-                Text::new(format!("■ {} · {}", part.label, disk_size(part.size))).color(part.color),
-            );
+        let paint = rect.shrink2(egui::vec2(if rect.width() > 5. { 1. } else { 0. }, 1.));
+        ui.painter().rect_filled(paint, 4., part.color);
+        let size = disk_size(part.size);
+        let label = format!("{} · {size}", part.label);
+        let font = bold(14.);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(label.clone(), font.clone(), SIDE);
+        if rect.width() > galley.size().x + 24. {
+            ui.painter()
+                .galley(rect.center() - galley.size() * 0.5, galley, SIDE);
+        } else if rect.width() > 100. {
+            ui.painter()
+                .text(rect.center(), egui::Align2::CENTER_CENTER, size, font, SIDE);
         }
-    });
+        if rect.width() > 1. {
+            ui.interact(
+                rect,
+                ui.id().with((heading, part.start)),
+                egui::Sense::hover(),
+            )
+            .on_hover_text(label);
+        }
+    }
     bar
 }
 
@@ -335,11 +351,29 @@ pub(super) fn show(ui: &mut egui::Ui, lang: &str, form: &mut Form, disk: &Value,
         ui.colored_label(DIM, tr(lang, "Геометрия разделов недоступна."));
         return;
     };
+    ui.spacing_mut().item_spacing.y = 6.;
     map(ui, tr(lang, "До установки"), size, &before);
     let Some((after, adjust)) = planned(form, disk, size, &before, uefi) else {
         return;
     };
     let bar = map(ui, tr(lang, "После установки"), size, &after);
+    ui.horizontal_wrapped(|ui| {
+        for part in after.iter().filter(|p| {
+            p.color == AQUA
+                || (p.color == FREE_COLOR && p.size >= GIB / 10)
+                || (form.mode == "whole" && p.color == EFI_COLOR)
+        }) {
+            ui.label(
+                Text::new(format!("{} · {}", part.label, disk_size(part.size)))
+                    .color(if part.color == FREE_COLOR {
+                        DIM
+                    } else {
+                        part.color
+                    })
+                    .font(bold(14.)),
+            );
+        }
+    });
     let Some((handle, amount)) = adjust else {
         return;
     };

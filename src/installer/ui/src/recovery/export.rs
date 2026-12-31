@@ -1,4 +1,4 @@
-//! Optional, user-initiated export to a volume already opened in the file manager.
+//! New files only, on a user-mounted volume or in the temporary Live desktop.
 use super::{egui, tr, PathBuf};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -40,14 +40,44 @@ fn destinations(info: &str, user: &str) -> Vec<Destination> {
 }
 
 fn available() -> Vec<Destination> {
-    destinations(
+    let mut list = destinations(
         &fs::read_to_string("/proc/self/mountinfo").unwrap_or_default(),
         &std::env::var("USER").unwrap_or_default(),
-    )
+    );
+    // The local shortcut is explicitly temporary. Mount IDs start at 1.
+    if let Some(home) = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        for name in [
+            "Desktop",
+            "Рабочий стол",
+            "Schreibtisch",
+            "Escritorio",
+            "Pulpit",
+        ] {
+            let path = home.join(name);
+            if path.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+                list.push(Destination { id: 0, path });
+                break;
+            }
+        }
+    }
+    list
+}
+
+fn valid_name(stem: &str) -> bool {
+    !stem.is_empty()
+        && stem.len() <= 160
+        && stem.trim() == stem
+        && stem
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-'))
 }
 
 fn save(
     dest: &Destination,
+    stem: &str,
     text: &str,
     current: impl FnOnce() -> Vec<Destination>,
 ) -> io::Result<PathBuf> {
@@ -55,13 +85,22 @@ fn save(
     use std::os::unix::fs::OpenOptionsExt;
     // Keep the original directory open across the second mount check. If the
     // stick is removed, never fall back to writing into the underlying Live root.
+    if !valid_name(stem) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let dir = File::open(&dest.path)?;
     if !current().contains(dest) {
         return Err(io::ErrorKind::NotFound.into());
     }
+    use std::os::unix::fs::MetadataExt;
+    let original = dir.metadata()?;
+    let latest = dest.path.symlink_metadata()?;
+    if !latest.is_dir() || (original.dev(), original.ino()) != (latest.dev(), latest.ino()) {
+        return Err(io::ErrorKind::NotFound.into());
+    }
     let opened = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
     for index in 1..=99 {
-        let name = format!("FurrOS-install-{index:02}.txt");
+        let name = format!("{stem}-{index:02}.txt");
         let mut file = match OpenOptions::new()
             .create_new(true)
             .write(true)
@@ -72,8 +111,10 @@ fn save(
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         };
-        writeln!(file, "{text}")?;
-        file.sync_all()?;
+        if let Err(e) = writeln!(file, "{text}").and_then(|_| file.sync_all()) {
+            let _ = fs::remove_file(opened.join(&name));
+            return Err(e);
+        }
         return Ok(dest.path.join(name));
     }
     Err(io::ErrorKind::AlreadyExists.into())
@@ -83,65 +124,224 @@ fn save(
 pub enum Export {
     #[default]
     Closed,
-    Choose(Vec<Destination>),
-    Saving(Receiver<io::Result<PathBuf>>),
-    Saved(PathBuf),
+    Choose(Vec<Destination>, String),
+    Saving(Receiver<io::Result<(PathBuf, bool)>>),
+    Saved(PathBuf, bool),
     Failed,
 }
 
+fn open_folder(path: &std::path::Path) -> bool {
+    let program = if std::path::Path::new("/usr/bin/thunar").is_file() {
+        "/usr/bin/thunar"
+    } else {
+        "/usr/bin/xdg-open"
+    };
+    let Ok(mut child) = std::process::Command::new(program).arg(path).spawn() else {
+        return false;
+    };
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    true
+}
+
 impl Export {
-    pub fn show(&mut self, ui: &mut egui::Ui, lang: &str, text: &str) {
+    pub fn busy(&self) -> bool {
+        matches!(self, Self::Saving(_))
+    }
+
+    pub(crate) fn poll(&mut self, ctx: &egui::Context) {
         if let Self::Saving(rx) = self {
             *self = match rx.try_recv() {
-                Ok(Ok(path)) => Self::Saved(path),
+                Ok(Ok((path, local))) => Self::Saved(path, local),
                 Err(TryRecvError::Empty) => {
-                    ui.label(tr(lang, "Сохраняю сводку…"));
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_millis(100));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
                     return;
                 }
                 _ => Self::Failed,
             };
         }
-        match self {
-            Self::Choose(paths) => {
-                ui.label(tr(lang,"Подключи другой носитель и открой его в файловом менеджере. Выбери папку для нового файла. Существующие файлы останутся на месте."));
-                if paths.is_empty() {
-                    ui.label(tr(lang, "Нет подключённых папок для записи."));
-                }
-                for dest in paths {
-                    if ui.button(dest.path.display().to_string()).clicked() {
-                        let (tx, rx) = channel();
-                        let selected = dest.clone();
-                        let text = text.to_owned();
-                        std::thread::spawn(move || {
-                            let _ = tx.send(save(&selected, &text, available));
-                        });
-                        *self = Self::Saving(rx);
-                        ui.ctx().request_repaint();
-                        return;
-                    }
+    }
+
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        lang: &str,
+        text: &str,
+        journal: bool,
+        show_log: Option<&mut bool>,
+    ) {
+        use crate::{bold, Color, Text, AQUA, BAD, CARD, DIM, INK, SIDE, SURFACE, WARN};
+        if self.busy() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(tr(lang, "Сохраняю файл…"));
+            });
+        }
+        let mut open = false;
+        let mut reset = false;
+        let mut save_to = None;
+        ui.horizontal_wrapped(|ui| {
+            let button = |label: &str, main: bool| {
+                egui::Button::new(
+                    Text::new(tr(lang, label).to_owned())
+                        .font(bold(15.))
+                        .color(if main { SIDE } else { INK }),
+                )
+                .fill(if main { AQUA } else { CARD })
+                .corner_radius(10)
+                .min_size(egui::vec2(120., 36.))
+            };
+            if let Some(log) = show_log {
+                if ui
+                    .add(button(
+                        if *log {
+                            "Скрыть журнал"
+                        } else {
+                            "Показать журнал"
+                        },
+                        false,
+                    ))
+                    .clicked()
+                {
+                    *log = !*log;
                 }
             }
-            Self::Saved(path) => {
-                ui.label(tr(
-                    lang,
-                    "Сводка сохранена. Перед отключением извлеки носитель через файловый менеджер.",
-                ));
-                ui.label(path.display().to_string());
+            if ui
+                .add_enabled(
+                    !self.busy(),
+                    button(
+                        if journal {
+                            "Сохранить журнал"
+                        } else {
+                            "Сохранить сводку"
+                        },
+                        true,
+                    ),
+                )
+                .clicked()
+            {
+                if matches!(self, Self::Choose(..)) {
+                    reset = true;
+                } else {
+                    open = true;
+                }
+            }
+            if ui
+                .add(button(
+                    if journal {
+                        "Копировать журнал"
+                    } else {
+                        "Скопировать сводку"
+                    },
+                    false,
+                ))
+                .clicked()
+            {
+                ui.ctx().copy_text(text.to_owned());
+                let now = ui.input(|i| i.time);
+                ui.data_mut(|d| d.insert_temp(egui::Id::new("log-copied"), now));
+            }
+            let now = ui.input(|i| i.time);
+            if ui
+                .data(|d| d.get_temp::<f64>(egui::Id::new("log-copied")))
+                .is_some_and(|t| now - t < 2.5)
+            {
+                ui.colored_label(AQUA, tr(lang, "Скопировано"));
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(250));
+            }
+        });
+        if open {
+            *self = Self::Choose(available(), "FurrOS-install".into());
+        }
+        if reset {
+            *self = Self::Closed;
+        }
+        match self {
+            Self::Choose(paths, stem) => {
+                egui::Frame::NONE.fill(SURFACE).corner_radius(12).inner_margin(14).show(ui,|ui|{
+                    ui.set_min_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y=9.;
+                    ui.label(Text::new(tr(lang,"Куда сохранить файл?")).font(bold(18.)));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(tr(lang,"Имя файла"));
+                        ui.add(egui::TextEdit::singleline(stem).desired_width(200.).char_limit(64));
+                        ui.colored_label(DIM,"-01.txt");
+                    });
+                    if !valid_name(stem) {
+                        ui.colored_label(BAD,tr(lang,"Используй буквы, цифры, пробелы, дефис или подчёркивание."));
+                    }
+                    if journal {
+                        ui.colored_label(DIM,tr(lang,"В файл войдут этапы установки, прогресс и известные ошибки. Личные данные и необработанный вывод не копируются."));
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        for dest in paths.iter() {
+                            let local = dest.id == 0;
+                            let label = if local {
+                                tr(lang,"Рабочий стол Live").to_owned()
+                            } else {
+                                dest.path.file_name().unwrap_or_default().to_string_lossy().to_string()
+                            };
+                            let b=egui::Button::new(Text::new(label).color(if local {INK} else {SIDE}).font(bold(15.)))
+                                .min_size(egui::vec2(134.,38.)).fill(if local {CARD} else {AQUA});
+                            if ui.add_enabled(valid_name(stem),b).on_hover_text(dest.path.display().to_string()).clicked() {
+                                save_to=Some((dest.clone(),stem.clone()));
+                            }
+                        }
+                    });
+                    if paths.iter().any(|d| d.id==0) {
+                        ui.colored_label(WARN,tr(lang,"Рабочий стол Live очистится при перезагрузке. Перенеси файл на другой носитель."));
+                    }
+                    ui.label(tr(lang,"Чтобы сохранить на флешку, открой её в файловом менеджере и обнови список."));
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(tr(lang,"Открыть папку")).clicked() {
+                            if let Some(home) = std::env::var_os("HOME") {open_folder(std::path::Path::new(&home));}
+                        }
+                        if ui.button(tr(lang,"Обновить список")).clicked() {*paths=available();}
+                        if ui.button(tr(lang,"Отмена")).clicked() {reset=true;}
+                    });
+                });
+            }
+            Self::Saved(path, local) => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(AQUA, tr(lang, "Файл сохранён"));
+                    ui.add(
+                        egui::Label::new(Text::new(path.display().to_string()).color(INK)).wrap(),
+                    );
+                    if let Some(dir) = path.parent() {
+                        if ui.button(tr(lang, "Открыть папку")).clicked() && !open_folder(dir)
+                        {
+                            ui.colored_label(
+                                Color::LIGHT_RED,
+                                tr(lang, "Не удалось открыть папку."),
+                            );
+                        }
+                    }
+                });
+                if *local {
+                    ui.colored_label(WARN,tr(lang,"Рабочий стол Live очистится при перезагрузке. Перенеси файл на другой носитель."));
+                }
             }
             Self::Failed => {
-                ui.label(tr(lang,"Не удалось сохранить сводку. Проверь носитель и свободное место или сфотографируй экран."));
+                ui.colored_label(BAD,tr(lang,"Не удалось записать файл. Проверь носитель и свободное место или скопируй текст."));
             }
             _ => (),
         }
-        let label = if matches!(self, Self::Choose(_)) {
-            "Обновить список носителей"
-        } else {
-            "Сохранить сводку на другой носитель"
-        };
-        if ui.button(tr(lang, label)).clicked() {
-            *self = Self::Choose(available());
+        if reset {
+            *self = Self::Closed;
+        }
+        if let Some((selected, stem)) = save_to {
+            let (tx, rx) = channel();
+            let text = text.to_owned();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let _ = tx
+                    .send(save(&selected, &stem, &text, available).map(|p| (p, selected.id == 0)));
+                ctx.request_repaint();
+            });
+            *self = Self::Saving(rx);
+            ui.ctx().request_repaint();
         }
     }
 }
@@ -194,11 +394,23 @@ mod tests {
             id: 2,
             path: path.clone(),
         };
-        assert!(save(&d, "missing", Vec::new).is_err());
-        assert!(save(&d, "changed", || vec![replaced]).is_err());
+        for name in [
+            "",
+            ".",
+            "../report",
+            "D:\\f",
+            "name.log",
+            "/escape",
+            "bad\nname",
+        ] {
+            assert!(save(&d, name, "bad", || vec![d.clone()]).is_err());
+        }
+        assert!(valid_name("Установка FurrOS"));
+        assert!(save(&d, "FurrOS-install", "missing", Vec::new).is_err());
+        assert!(save(&d, "FurrOS-install", "changed", || vec![replaced]).is_err());
         assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
-        let a = save(&d, "one", || vec![d.clone()]).unwrap();
-        let b = save(&d, "two", || vec![d.clone()]).unwrap();
+        let a = save(&d, "FurrOS-install", "one", || vec![d.clone()]).unwrap();
+        let b = save(&d, "FurrOS-install", "two", || vec![d.clone()]).unwrap();
         assert_ne!(a, b);
         assert_eq!(fs::read_to_string(&a).unwrap(), "one\n");
         assert_eq!(fs::read_to_string(&b).unwrap(), "two\n");

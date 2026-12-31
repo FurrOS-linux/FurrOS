@@ -469,17 +469,17 @@ fn full_kit_temp_staging_preserves_previous_installation() -> Result<()> {
     Ok(())
 }
 
-/// The fixed Lite image can have exactly the old length. Only the new
+/// Run against both same-length and changed-length rebuilds. Only the new
 /// digest may pass the final verification used by the restart action.
 #[test]
 #[cfg(feature = "full-kit")]
 #[ignore = "requires the original and updated local Beta 5 images"]
-fn full_kit_replaces_only_the_verified_previous_lite() -> Result<()> {
+fn full_kit_replaces_only_the_verified_previous_image() -> Result<()> {
     let bundle = isolated_pair()?;
-    let previous = PathBuf::from(std::env::var_os("FURROS_DL_PREVIOUS_ISO").context("old Lite")?);
-    let next = PathBuf::from(std::env::var_os("FURROS_DL_TEST_ISO").context("updated Lite")?);
+    let previous = PathBuf::from(std::env::var_os("FURROS_DL_PREVIOUS_ISO").context("old ISO")?);
+    let next = PathBuf::from(std::env::var_os("FURROS_DL_TEST_ISO").context("updated ISO")?);
     let len = next.metadata()?.len();
-    assert_eq!(previous.metadata()?.len(), len);
+    let old_len = previous.metadata()?.len();
     let dir = tempfile::tempdir()?;
     let dest = temp_dest(dir.path());
     fs::create_dir_all(&dest.images)?;
@@ -489,8 +489,28 @@ fn full_kit_replaces_only_the_verified_previous_lite() -> Result<()> {
     let loader = bundle.loader(dest.boot.windows)?;
     fs::write(dest.loaders.join(EFI_NAME), &loader)?;
     assert!(stage::available(&dest.images, &bundle)?);
-    assert!(stage::verify(&dest, &bundle, Some(len)).is_err());
-    assert!(stage::prepare(&previous, len, &dest, &bundle, || Ok(())).is_err());
+    assert!(stage::verify(&dest, &bundle, Some(old_len)).is_err());
+    assert!(stage::prepare(&previous, old_len, &dest, &bundle, || Ok(())).is_err());
+    // A previous size is insufficient. Neither a modified ISO nor a
+    // mismatching loader may be taken over or removed.
+    let first = fs::read(&dest.loaders.join(EFI_NAME))?;
+    let mut broken = first.clone();
+    broken[0] ^= 1;
+    fs::write(dest.loaders.join(EFI_NAME), &broken)?;
+    assert!(stage::verify(&dest, &bundle, None).is_err());
+    fs::write(dest.loaders.join(EFI_NAME), first)?;
+    let flip = || -> Result<()> {
+        use std::io::{Read, Seek, Write};
+        let mut f = fs::OpenOptions::new().read(true).write(true).open(&image)?;
+        let mut byte = [0];
+        f.read_exact(&mut byte)?;
+        f.rewind()?;
+        f.write_all(&[byte[0] ^ 1])?;
+        Ok(())
+    };
+    flip()?;
+    assert!(stage::verify(&dest, &bundle, None).is_err());
+    flip()?;
     let probes = Cell::new(0);
     let result = stage::prepare(&next, len, &dest, &bundle, || {
         probes.set(probes.get() + 1);

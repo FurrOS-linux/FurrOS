@@ -73,6 +73,12 @@ impl Wizard {
             4 if self.f.disk_row(&self.inventory.disks).is_some_and(|d| !large_enough(d)) => {
                 DISK_TOO_SMALL
             }
+            4 if self.f.mode == "manual" => {
+                "EFI сохраняет свои файлы. Под FurrOS выбирай только раздел, данные на котором можно удалить."
+            }
+            4 if self.f.mode == "alongside" => {
+                "Проверь размер FurrOS и место, которое останется для Windows. Изменения начнутся после подтверждения."
+            }
             5 if self.f.offline && !ubuntu() => {
                 "Без сети доступен Xfce. Для других рабочих столов подключись к интернету и отключи автономную установку."
             }

@@ -97,14 +97,14 @@ pub(super) fn resize(
             return Err("unsafe Windows source resize");
         }
     }
-    let next = targets.resized(path, old, new)?;
+    let mut next = targets.resized(path, old, new)?;
     let bytes = new.to_string();
     let input = format!(
         ",{}\n",
         new / before["sectorsize"].as_u64().ok_or("missing sector size")?
     );
     rehearse(disk, path, &number, &bytes, &input, run)?;
-    targets.verify()?;
+    targets.verify_gpt(disk, &before)?;
     unused(path)?;
     if table(disk)? != before || keep_windows::detect()?.as_ref() != source {
         return Err("disk changed before NTFS resize");
@@ -127,10 +127,11 @@ pub(super) fn resize(
     }
     run(&["sfdisk", "-N", &number, disk], Some(&input))
         .map_err(|_| "NTFS shrunk but GPT update failed; inspect disk before retrying")?;
-    settle(disk, &next)?;
+    settle(disk)?;
     if table(disk)? != expected {
         return Err("unexpected GPT after shrinking NTFS; stop and inspect disk");
     }
+    next.reconcile_gpt(disk, &expected, &[])?;
     run(&["ntfsresize", "--force", "--info", path], None)?;
     next.verify()?;
     *targets = next;

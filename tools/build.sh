@@ -616,6 +616,9 @@ fi
 
 embedded_repo="$AIR/usr/share/furros/repo"
 log 'Checking embedded packages with the Live installer'
+# Xfce and Openbox launch the copy on PATH. Fail before producing an
+# image if only the private installer directory was refreshed.
+cmp "$installer/furros-installer" "$AIR/usr/local/bin/furros-installer"
 "$installer/furros-installer-backend" --verify-repository "$embedded_repo"
 "$WORK/rust/release/verify_release_payload" --checkout "$SRC" --root "$AIR" --version "$BUILD_VERSION" \
     --repository-version "$REPOSITORY_VERSION" --repository signed

@@ -113,7 +113,8 @@ pub(super) fn available(root: &Path, pins: &Bundle) -> Result<bool> {
     if !present(root)? {
         return Ok(true);
     }
-    Ok(pins.hash(single(root, ISO_NAME)?.metadata()?.len()).is_ok())
+    let size = single(root, ISO_NAME)?.metadata()?.len();
+    Ok(pins.hash(size).is_ok() || previous_images(size).next().is_some())
 }
 
 pub(super) struct Verified {
@@ -125,12 +126,21 @@ pub(super) struct Verified {
     current: bool,
 }
 
-// Only the isolated Beta 5 kit may replace its original, already staged Lite
-// image. A previous digest never authorizes selecting it or scheduling a boot.
-#[cfg(feature = "full-kit")]
-fn previous_lite(size: u64, sha: &str) -> bool {
-    size == 2_747_891_712
-        && sha == "4818383b186cf4c1f179be95aa6d24d898cf2afa65163b47d0a94553de6768f0"
+// Replacement only, in the isolated Beta 5 staging directory. A rebuild
+// can change the ISO length, or retain it with a different digest. Neither
+// case authorizes selecting a previous image or scheduling it for boot.
+fn previous_images(size: u64) -> impl Iterator<Item = &'static str> {
+    #[cfg(feature = "full-kit")]
+    const PREVIOUS: &[(u64, &str)] = &[
+        (2_747_891_712, "4818383b186cf4c1f179be95aa6d24d898cf2afa65163b47d0a94553de6768f0"),
+        (2_747_891_712, "cd6508d0109ca6575234977e88b010c4dce2c93debf08d5a39462d30f9a650c9"),
+        (4_946_657_280, "18171ee31a09d9ace1bd6f73af1ef7f3ce2b9c7b05cec517eec408834523c884"),
+        (4_946_853_888, "cf3b1d09572cfdcd3d43efdd26148a2b2816ca3984694c11fc429425b40227fc"),
+        (2_951_806_976, "5c7a6a095575bade858e47c1c7b6d19699d4e474a2c64ae29d54011dc9b47664"),
+    ];
+    #[cfg(not(feature = "full-kit"))]
+    const PREVIOUS: &[(u64, &str)] = &[];
+    PREVIOUS.iter().filter_map(move |&(len, hash)| (len == size).then_some(hash))
 }
 
 pub(super) fn verify(dest: &Destination, pins: &Bundle, required: Option<u64>) -> Result<Verified> {
@@ -139,7 +149,11 @@ pub(super) fn verify(dest: &Destination, pins: &Bundle, required: Option<u64>) -
     if let Some(expected) = required {
         ensure!(size == expected, "Different Live edition");
     }
-    let expected = pins.hash(size)?;
+    let expected = pins.hash(size).ok();
+    ensure!(
+        expected.is_some() || (required.is_none() && previous_images(size).next().is_some()),
+        "Not a pinned ISO length"
+    );
     let mut loader = single(&dest.loaders, EFI_NAME)?;
     let want = pins.loader(dest.boot.windows)?;
     ensure!(
@@ -150,11 +164,8 @@ pub(super) fn verify(dest: &Destination, pins: &Bundle, required: Option<u64>) -
     loader.read_exact(&mut bytes)?;
     ensure!(bytes == want, "Unverified existing Live loader");
     let sha = digest(&mut image, size)?;
-    let current = sha == expected;
-    #[cfg(feature = "full-kit")]
-    let replaceable = required.is_none() && previous_lite(size, &sha);
-    #[cfg(not(feature = "full-kit"))]
-    let replaceable = false;
+    let current = expected == Some(sha.as_str());
+    let replaceable = required.is_none() && previous_images(size).any(|old| old == sha);
     ensure!(current || replaceable, "Unverified existing Live files");
     Ok(Verified {
         _image: image,

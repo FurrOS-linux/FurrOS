@@ -136,6 +136,7 @@ fn prepare(n: u64) -> Result<()> {
     shrink::resize(&plan, &mut targets, &mut out, Some(&source))?;
     let mut expected = source.clone();
     expected["size"] = json!(size - give);
+    expected["device"] = json!(targets.source_number(&source)?);
     let first = row["start"]
         .as_u64()
         .and_then(|v| v.checked_add((size - give) / unit))

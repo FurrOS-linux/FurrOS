@@ -111,7 +111,7 @@ fn btrfs_hint(ubuntu: bool) -> &'static str {
     }
 }
 
-fn install_warning<'a>(lang: &str, warning: &'a str) -> &'a str {
+pub(super) fn install_warning<'a>(lang: &str, warning: &'a str) -> &'a str {
     if warning.ends_with(": conflicting packages before partitioning") {
         tr(lang, "Дополнение пропущено из-за конфликта пакетов.")
     } else if warning == "No online FurrOS repository enabled. Check the project mirrors." {
@@ -1384,26 +1384,28 @@ impl Wizard {
                     if d["furros_signatures"] == true {
                         ui.colored_label(WARN, tr(l, "Найдены метки FurrOS. Проверь существующую установку перед форматированием."));
                     }
-                    let parts = rows(&d["parts"])
-                        .iter()
-                        .map(super::partition_map::summary)
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    ui.add(
-                        egui::Label::new(
-                            Text::new(tr(l, "Сейчас на нём: {0}").replace(
-                                "{0}",
-                                if parts.is_empty() {
-                                    tr(l, "пустой диск")
-                                } else {
-                                    &parts
-                                },
-                            ))
-                            .color(DIM)
-                            .font(normal(13.)),
-                        )
-                        .wrap(),
-                    );
+                    if !selected {
+                        let parts = rows(&d["parts"])
+                            .iter()
+                            .map(super::partition_map::summary)
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        ui.add(
+                            egui::Label::new(
+                                Text::new(tr(l, "Сейчас на нём: {0}").replace(
+                                    "{0}",
+                                    if parts.is_empty() {
+                                        tr(l, "пустой диск")
+                                    } else {
+                                        &parts
+                                    },
+                                ))
+                                .color(DIM)
+                                .font(normal(13.)),
+                            )
+                            .wrap(),
+                        );
+                    }
                     ui.painter().text(
                         egui::pos2(x, top + 24.),
                         egui::Align2::RIGHT_CENTER,
@@ -1460,126 +1462,90 @@ impl Wizard {
                 "На этом диске нет подходящего раздела EFI. Выбери другой диск или режим установки."
             };
             ui.colored_label(BAD, tr(l, reason));
-        } else if f.mode == "alongside" {
-            ui.colored_label(
-                DIM,
-                tr(
-                    l,
-                    if f.esp.is_empty() {
-                        "Выбери раздел EFI для меню загрузки. Установщик сохранит его содержимое."
-                    } else {
-                        "Раздел EFI будет использован без форматирования."
-                    },
-                ),
-            );
         }
-        ui.columns(2, |cols| {
-            for (col, label, choices) in [
-                (
-                    0,
-                    "Файловая система",
-                    vec![
-                        ("btrfs", "Btrfs (рекомендуем)", btrfs_hint(super::ubuntu())),
-                        (
-                            "ext4",
-                            "ext4",
-                            "Классика: просто и надёжно, но без снимков для отката",
-                        ),
-                    ],
-                ),
-                (
-                    1,
-                    "Подкачка (swap)",
-                    vec![
-                        (
-                            "zram",
-                            "zram (рекомендуем)",
-                            "Сжатая подкачка в памяти: быстро и не тратит диск",
-                        ),
-                        (
-                            "file",
-                            "Файл подкачки 4 ГБ",
-                            "Нужен, если хочешь спящий режим или у тебя мало памяти",
-                        ),
-                        ("none", "Нет", ""),
-                    ],
-                ),
-            ] {
-                let ui = &mut cols[col];
-                ui.spacing_mut().item_spacing.y = 6.;
-                ui.label(Text::new(tr(l, label)).font(bold(19.)));
-                for (id, title, desc) in choices {
-                    let selected = if col == 0 { f.fs == id } else { f.swap == id };
-                    if radio(ui, selected, tr(l, title)) {
-                        if col == 0 {
-                            f.fs = id.into();
-                            select(&mut f.apps, "snapshots", id == "btrfs" && !f.offline);
-                        } else {
-                            f.swap = id.into();
+        let swap = match f.swap.as_str() {
+            "file" => tr(l, "Файл подкачки 4 ГБ"),
+            "none" => tr(l,"Нет"),
+            _ => "zram",
+        };
+        let details = format!("{}   ·   {}   ·   {}   ·   {}",
+            tr(l,"Настройки разделов"), f.fs, swap,
+            if f.encrypt {"LUKS2"} else {tr(l,"Без шифрования")});
+        egui::CollapsingHeader::new(Text::new(details).font(bold(15.)).color(AQUA))
+        .id_salt("disk-options").show(ui, |ui| {
+            ui.columns(2, |cols| {
+                for (col, label, choices) in [
+                    (
+                        0,
+                        "Файловая система",
+                        vec![
+                            ("btrfs", "Btrfs (рекомендуем)", btrfs_hint(super::ubuntu())),
+                            (
+                                "ext4",
+                                "ext4",
+                                "Классика: просто и надёжно, но без снимков для отката",
+                            ),
+                        ],
+                    ),
+                    (
+                        1,
+                        "Подкачка (swap)",
+                        vec![
+                            (
+                                "zram",
+                                "zram (рекомендуем)",
+                                "Сжатая подкачка в памяти: быстро и не тратит диск",
+                            ),
+                            (
+                                "file",
+                                "Файл подкачки 4 ГБ",
+                                "Нужен, если хочешь спящий режим или у тебя мало памяти",
+                            ),
+                            ("none", "Нет", ""),
+                        ],
+                    ),
+                ] {
+                    let ui = &mut cols[col];
+                    ui.spacing_mut().item_spacing.y = 6.;
+                    ui.label(Text::new(tr(l, label)).font(bold(19.)));
+                    for (id, title, desc) in choices {
+                        let selected = if col == 0 { f.fs == id } else { f.swap == id };
+                        if radio(ui, selected, tr(l, title)) {
+                            if col == 0 {
+                                f.fs = id.into();
+                                select(&mut f.apps, "snapshots", id == "btrfs" && !f.offline);
+                            } else {
+                                f.swap = id.into();
+                            }
+                        }
+                        if !desc.is_empty() {
+                            ui.label(Text::new(tr(l, desc)).font(normal(13.)).color(DIM));
                         }
                     }
-                    if !desc.is_empty() {
-                        ui.label(Text::new(tr(l, desc)).font(normal(13.)).color(DIM));
-                    }
                 }
+            });
+            ui.label(Text::new(tr(l, "Шифрование")).font(bold(19.)));
+            if ui
+                .add_enabled(self.uefi, egui::Checkbox::new(&mut f.encrypt, "LUKS2"))
+                .changed()
+            {
+                f.pass.clear();
+                f.repeat.clear();
+                f.boot.clear();
+                f.root.clear();
+            }
+            if f.encrypt {
+                field(ui, tr(l, "Пароль LUKS"), &mut f.pass, true);
+                field(ui, tr(l, "Повторить пароль"), &mut f.repeat, true);
+                ui.colored_label(
+                    DIM,
+                    tr(
+                        l,
+                        "Пароль шифрования должен содержать не менее шести символов из раскладки США.",
+                    ),
+                );
             }
         });
-        ui.label(Text::new(tr(l, "Шифрование")).font(bold(19.)));
-        if ui
-            .add_enabled(self.uefi, egui::Checkbox::new(&mut f.encrypt, "LUKS2"))
-            .changed()
-        {
-            f.pass.clear();
-            f.repeat.clear();
-            f.boot.clear();
-            f.root.clear();
-        }
-        if f.encrypt {
-            field(ui, tr(l, "Пароль LUKS"), &mut f.pass, true);
-            field(ui, tr(l, "Повторить пароль"), &mut f.repeat, true);
-            ui.colored_label(
-                DIM,
-                tr(
-                    l,
-                    "Пароль шифрования должен содержать не менее шести символов из раскладки США.",
-                ),
-            );
-        }
-        if f.mode != "whole" {
-            for role in ["esp", "root", "boot"] {
-                if role != "esp" && (f.mode != "manual" || (role == "boot" && !f.encrypt)) {
-                    continue;
-                }
-                let label = match role {
-                    "esp" => "EFI",
-                    "root" => "/",
-                    _ => "/boot",
-                };
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(label);
-                    if role == "boot" {
-                        ui.label(format!("≥ {} GiB", boot_bytes() / GIB));
-                    }
-                    for p in parts.iter().filter(|p| !s(&p["path"]).is_empty()) {
-                        if !f.eligible(p, role) {
-                            continue;
-                        }
-                        let path = s(&p["path"]);
-                        let value = match role {
-                            "esp" => &mut f.esp,
-                            "root" => &mut f.root,
-                            _ => &mut f.boot,
-                        };
-                        ui.selectable_value(
-                            value,
-                            path.into(),
-                            format!("{path}  {}  {}", s(&p["fstype"]), volume_size(&p["size"])),
-                        )
-                        .ripple(ui);
-                    }
-                });
-            }
-        }
         if f.mode == "alongside" {
             ui.label(format!(
                 "{}   {}    /    min 20 GiB",
@@ -1633,7 +1599,8 @@ impl Wizard {
                 }
             }
         }
-        super::partition_map::show(ui, l, f, d, self.uefi);
+        super::partition_map::table(ui, l, f, d);
+        ui.scope(|ui| super::partition_map::show(ui, l, f, d, self.uefi));
         software_estimate(ui, l, f, Some(d), self.uefi);
         if let Some(layout) = f.layout_preview(d, self.uefi) {
             ui.separator();
@@ -1954,15 +1921,16 @@ impl Wizard {
                         ui.colored_label(
                             BAD,
                             format!(
-                                "{} · / {}  {} · EFI {}",
-                                tr(l, "Свои разделы"),
+                                "{} · / {}  {}\nEFI {} · {}",
+                                tr(l, "Форматировать"),
                                 f.root,
                                 if f.encrypt {
                                     format!("/boot {}", f.boot)
                                 } else {
                                     String::new()
                                 },
-                                f.esp
+                                f.esp,
+                                tr(l,"Без форматирования")
                             ),
                         );
                         if f.encrypt {
@@ -2243,7 +2211,7 @@ impl Wizard {
                         l,
                         &self.inventory,
                         self.uefi,
-                        (!self.dry).then_some(&mut self.report),
+                        None,
                     );
                 } else if ui
                     .button(tr(l, "Повторить с новой проверкой дисков"))
@@ -2293,35 +2261,19 @@ impl Wizard {
                 }
             }
         }
-        if classic::button(
-            ui,
-            tr(
-                l,
-                if self.show_log {
-                    "Скрыть журнал"
-                } else {
-                    "Показать журнал"
-                },
-            ),
-            186.,
-            CARD,
-            true,
-        ) {
-            self.show_log = !self.show_log;
+        if self.dry {
+            if ui.button(tr(l, if self.show_log {"Скрыть журнал"} else {"Показать журнал"})).clicked() {
+                self.show_log = !self.show_log;
+            }
+        } else {
+            let journal = recovery::journal::document(&self.inventory,self.uefi,&self.log,&self.error,self.f.offline);
+            self.report.show(ui, l, &journal, true, Some(&mut self.show_log));
         }
         if self.show_log {
-            egui::ScrollArea::vertical()
-                .id_salt("logs")
-                .max_height(240.)
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    for line in &self.log {
-                        ui.monospace(line);
-                    }
-                });
+            recovery::journal::display(ui,l,&self.log);
         }
-        if self.page == 11 {
-            ui.horizontal(|ui| {
+        if self.page == 11 && !self.report.busy() {
+            ui.horizontal_wrapped(|ui| {
                 if ui.button(tr(l, "Выйти")).ripple(ui).clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }

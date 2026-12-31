@@ -2,6 +2,7 @@
 use super::*;
 use std::fs;
 mod export;
+pub(super) mod journal;
 pub use export::Export;
 use installation_step::Step;
 
@@ -108,16 +109,12 @@ pub fn show_summary(
     if !inv.recovery.is_empty() {
         ui.label(tr(lang, "После перезапуска Live сведения об этом этапе исчезнут. Сфотографируй сводку или сохрани её за пределами Live."));
     }
+    let summary = support_summary(inv, uefi);
+    if let Some(export) = export {
+        export.show(ui,lang,&summary,false,None);
+    }
     ui.collapsing(tr(lang, "Сводка для поддержки"), |ui| {
-        let summary = support_summary(inv, uefi);
         ui.monospace(&summary);
-        if ui.button(tr(lang, "Скопировать сводку")).clicked() {
-            ui.ctx().copy_text(summary.clone());
-        }
-        ui.label(tr(lang, "После копирования вставь текст в документ и сохрани его. Буфер обмена тоже очистится при перезапуске."));
-        if let Some(export)=export {
-            export.show(ui,lang,&summary);
-        }
     });
 }
 
@@ -316,7 +313,7 @@ pub fn load(version: &str, available: bool, protected: bool) -> Option<Form> {
 }
 impl Wizard {
     pub fn retry(&mut self, ctx: &egui::Context) {
-        if self.job.is_some()
+        if self.report.busy() || self.job.is_some()
             || self.scan.is_some()
             || self.page != 11
             || self.error.is_empty()

@@ -2,6 +2,8 @@
 use super::{json, probe, strings, Result, Value};
 use std::collections::BTreeMap;
 
+mod gpt;
+
 const CHANGED: &str = "target changed before partitioning";
 
 #[derive(Debug, PartialEq, Clone)]
@@ -42,7 +44,7 @@ fn read(path: &str) -> Result<Identity> {
     })
 }
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Targets(BTreeMap<String, Identity>);
 impl Targets {
     pub fn resized(&self, path: &str, old: u64, new: u64) -> Result<Self> {
@@ -204,24 +206,37 @@ impl Targets {
     fn wait_with(
         &self,
         mut inspect: impl FnMut(&str) -> Result<Identity>,
-        mut pause: impl FnMut(),
+        pause: impl FnMut(),
     ) -> Result<()> {
-        let mut previous_match = false;
-        for attempt in 0..=25 {
-            if attempt != 0 {
-                pause();
-            }
-            let matched = self.matches_with(&mut inspect).map_err(|error| match error {
-                CHANGED => "partition identity changed after GPT update",
-                other => other,
-            })?;
-            if matched && previous_match {
-                return Ok(());
-            }
-            previous_match = matched;
-        }
-        Err("partition identity did not settle after GPT update")
+        stable(|| Ok(self.matches_with(&mut inspect)?.then_some(())), pause)
     }
+}
+
+// Require the same complete observation twice, including any new kernel
+// device numbers. An incomplete observation always restarts the pair.
+fn stable<T: PartialEq>(
+    mut sample: impl FnMut() -> Result<Option<T>>,
+    mut pause: impl FnMut(),
+) -> Result<T> {
+    let mut previous = None;
+    for attempt in 0..=25 {
+        if attempt != 0 {
+            pause();
+        }
+        let current = sample().map_err(|error| match error {
+            CHANGED => "partition identity changed after GPT update",
+            other => other,
+        })?;
+        if let Some(value) = current {
+            if previous.as_ref() == Some(&value) {
+                return Ok(value);
+            }
+            previous = Some(value);
+        } else {
+            previous = None;
+        }
+    }
+    Err("partition identity did not settle after GPT update")
 }
 
 #[cfg(test)]

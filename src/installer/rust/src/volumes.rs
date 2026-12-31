@@ -121,10 +121,9 @@ fn check_disk(path: &str) -> Result<()> {
     }
     Ok(())
 }
-fn settle(path: &str, targets: &Targets) -> Result<()> {
+fn settle(path: &str) -> Result<()> {
     run(&["partprobe", path], None)?;
-    run(&["udevadm", "settle"], None)?;
-    targets.verify_after_reread()
+    run(&["udevadm", "settle"], None)
 }
 fn child(part: &Value, disk: &str) -> Result<()> {
     let name = disk.strip_prefix("/dev/").ok_or("invalid disk path")?;
@@ -166,7 +165,8 @@ fn whole(p: &Value, targets: &Targets, dry: bool) -> Result<Value> {
     unused(disk)?;
     targets.verify()?;
     partition::apply(&write)?;
-    settle(disk, targets)?;
+    settle(disk)?;
+    targets.verify_after_reread()?;
     request["table"] = table(disk)?;
     storage::whole(&request)?;
     for part in ["boot", "root", "bios"] {
@@ -282,7 +282,7 @@ pub fn create(
     if dry && p["mode"].is_null() {
         return Ok(None);
     }
-    let protected = if dry { None } else { keep_windows::detect()? };
+    let mut protected = if dry { None } else { keep_windows::detect()? };
     if !dry {
         targets.verify()?;
         let fw = crate::firmware::for_install()?;
@@ -308,7 +308,7 @@ pub fn create(
     let layout = match p["mode"].as_str() {
         Some("whole") => whole(p, targets, dry)?,
         Some("manual") => shared::manual(p, targets, dry, report)?,
-        Some("alongside") => shared::free(p, targets, dry, protected.as_ref(), report)?,
+        Some("alongside") => shared::free(p, targets, dry, protected.as_mut(), report)?,
         _ => return Err("unknown storage mode"),
     };
     if !dry && p["mode"] != "manual" {

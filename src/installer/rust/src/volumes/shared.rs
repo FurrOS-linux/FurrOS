@@ -291,7 +291,7 @@ pub(super) fn free(
     p: &Value,
     targets: &mut Targets,
     dry: bool,
-    protected: Option<&Value>,
+    mut protected: Option<&mut Value>,
     report: &mut impl Write,
 ) -> Result<Value> {
     let disk = device(&p["disk"])?;
@@ -314,7 +314,7 @@ pub(super) fn free(
     {
         return Err("expected GPT disk with its own EFI partition");
     }
-    windows(disk, protected.and_then(|s| s["source"].as_str()), report)?;
+    windows(disk, protected.as_deref().and_then(|s| s["source"].as_str()), report)?;
     check_esp(esp, &e)?;
     if !p["shrink"].is_null() {
         if protected.is_some() {
@@ -330,13 +330,14 @@ pub(super) fn free(
     let gap = confirmed_gap(p, &preserved, probe::free(&p["disk"])?)?;
     let mut request = json!({"disk":disk,"first":gap["range"][0],"last":gap["range"][1],
         "unit":gap["unit"],"inside":inside,"preserve":preserved,"esp":esp});
-    if let Some(ctx) = protected {
+    if let Some(ctx) = protected.as_deref() {
+        targets.pin_source(ctx)?;
         request["windows_uuid"] = ctx["partuuid"].clone();
         request["windows_node"] = ctx["source"].clone();
     }
     let recipe = alongside::layout(&request)?;
-    targets.verify()?;
-    if keep_windows::detect()?.as_ref() != protected {
+    targets.verify_gpt(disk, &request["preserve"])?;
+    if keep_windows::detect()?.as_ref() != protected.as_deref() {
         return Err("Windows source changed");
     }
     inactive(esp)?;
@@ -349,15 +350,19 @@ pub(super) fn free(
         super::super::recovery::layout_after_resize()?;
     }
     run(&strings(&recipe["cmd"])?, None)?;
-    settle(disk, targets)?;
-    if keep_windows::detect()?.as_ref() != protected {
-        return Err("Windows source changed");
-    }
+    settle(disk)?;
     request["table"] = table(disk)?;
     let result = alongside::layout(&request)?;
     let parts = strings(&result["devices"])?;
     if parts.len() != if inside { 1 } else { 2 } {
         return Err("unexpected partition count");
+    }
+    targets.reconcile_gpt(disk, &request["table"], &parts)?;
+    if let Some(ctx) = protected.as_deref_mut() {
+        ctx["device"] = json!(targets.source_number(ctx)?);
+    }
+    if keep_windows::detect()?.as_ref() != protected.as_deref() {
+        return Err("Windows source changed");
     }
     for path in &parts {
         child(&json!(path), disk)?

@@ -269,8 +269,11 @@ impl Form {
         let ty = s(&part["parttype"]).to_lowercase();
         let fs = s(&part["fstype"]).to_lowercase();
         let size = part["size"].as_u64().unwrap_or(0);
+        if !part["mountpoint"].is_null() {
+            return false;
+        }
         if role == "esp" {
-            return Self::is_esp(part) && part["mountpoint"].is_null();
+            return Self::is_esp(part);
         }
         if matches!(
             ty.as_str(),
@@ -808,6 +811,9 @@ mod tests {
         esp["mountpoint"] = json!("/mnt/efi");
         assert!(!f.eligible(&esp, "esp"));
         assert!(f.eligible(&root, "root"));
+        root["mountpoint"] = json!("/run/media/test");
+        assert!(!f.eligible(&root, "root"));
+        root["mountpoint"] = Value::Null;
         for fs in ["ntfs", "ntfs3", "BitLocker"] {
             root["fstype"] = json!(fs);
             assert!(!f.eligible(&root, "root"));
