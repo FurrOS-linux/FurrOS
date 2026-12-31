@@ -63,8 +63,47 @@ msgstr "Falló la actualización de Flatpak. Revisa su salida antes de volver a 
 msgid "Could not check for new configuration files."
 msgstr "No se pudo comprobar si hay archivos de configuración nuevos."
 
-msgid "System packages were updated. One or more later steps failed."
-msgstr "Se actualizaron los paquetes del sistema. Han fallado uno o más pasos posteriores."
+msgid "System packages were updated. One or more update stages failed."
+msgstr "Se actualizaron los paquetes del sistema. Han fallado una o más etapas de la actualización."
 
 msgid "Could not read the fstab mount table."
 msgstr "No se pudo leer la tabla de montaje fstab."
+
+msgid "Could not read the FurrOS signing-key configuration. Migrate from a separately trusted release before updating."
+msgstr "No se pudo leer la configuración de las claves de firma de FurrOS. Antes de actualizar, migra con una versión verificada de forma independiente."
+
+msgid "FurrOS public key and trusted fingerprints do not match. Migrate from a separately trusted release."
+msgstr "La clave pública de FurrOS no coincide con las huellas de confianza. Migra con una versión verificada de forma independiente."
+
+msgid "Could not check the revoked FurrOS signing keys."
+msgstr "No se pudieron comprobar las claves de firma revocadas de FurrOS."
+
+msgid "Could not resolve a single boot device from fstab."
+msgstr "No se pudo identificar un único dispositivo de arranque a partir de fstab."
+
+msgid "Could not mount the boot filesystem from fstab."
+msgstr "No se pudo montar el sistema de archivos de arranque indicado en fstab."
+
+msgid "Temporary snapshot. Save files elsewhere and boot the regular FurrOS entry before updating."
+msgstr "Esta es una instantánea temporal. Antes de actualizar, guarda tus archivos en otro lugar e inicia la entrada normal de FurrOS."
+
+msgid "Wait for pacman to finish."
+msgstr "Espera a que termine pacman."
+
+msgid "Boot verification failed. Check the update journal before rebooting."
+msgstr "Falló la verificación del arranque. Revisa el registro de actualización antes de reiniciar."
+
+msgid "Boot verification failed after AUR. Check the update journal before rebooting."
+msgstr "Falló la verificación del arranque tras actualizar AUR. Revisa el registro de actualización antes de reiniciar."
+
+msgid "No installed kernel found. Check pacman and /usr/lib/modules."
+msgstr "No se encontró ningún kernel instalado. Revisa pacman y /usr/lib/modules."
+
+msgid "No FurrOS repository is configured. This run can only update packages from other configured repositories."
+msgstr "No hay ningún repositorio de FurrOS configurado. Esta vez solo se pueden actualizar los paquetes de los demás repositorios configurados."
+
+msgid "Could not add Arch mirror fallbacks."
+msgstr "No se pudieron añadir los servidores espejo de respaldo de Arch."
+
+msgid "Could not refresh the FurrOS release channel. Using the current sources."
+msgstr "No se pudo actualizar el canal de versiones de FurrOS. Se usarán las fuentes actuales."

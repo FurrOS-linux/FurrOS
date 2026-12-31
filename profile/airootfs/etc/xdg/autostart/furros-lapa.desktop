@@ -2,9 +2,14 @@
 Type=Application
 Name=Lapa
 Name[ru]=Лапа
+Name[de]=Lapa
 Name[pl]=Łapa
+Name[es]=Lapa
 Comment=Lapa in the tray: FurrOS apps, disk space and achievements
 Comment[ru]=Лапа в трее: приложения FurrOS, место на диске и достижения
+Comment[de]=Lapa im Infobereich: FurrOS-Apps, Speicherplatz und Erfolge
+Comment[pl]=Łapa w zasobniku: aplikacje FurrOS, miejsce na dysku i osiągnięcia
+Comment[es]=Lapa en la bandeja: aplicaciones de FurrOS, espacio en disco y logros
 Exec=/usr/bin/python3 -I -B /usr/lib/furros/academy/refresh_tray.py --login
 Icon=furros
 Terminal=false
