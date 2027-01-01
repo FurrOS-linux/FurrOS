@@ -5,7 +5,7 @@
 Запускайте сборку на Arch Linux x86‑64 из проверенной копии исходников в отдельной сборочной среде. Каталог для ISO должен быть пустым. Для локальной сборки не загружайте настройки выпуска из `.env`.
 
 ```bash
-sudo pacman -Syu --needed archiso mkinitcpio base-devel gnupg python gettext git rust python-fonttools libisoburn squashfs-tools \
+sudo pacman -Syu --needed archiso mkinitcpio grub base-devel gnupg python gettext git rust python-fonttools libisoburn squashfs-tools \
   curl bc binutils cpio glibc libelf libgcc openssl pahole perl rust-bindgen rust-src tar xxhash xz zlib zstd \
   libx11 libxext libglvnd libxcursor libxxf86vm libxft libxinerama libxi \
   libxmu libxrandr libxtst libxrender libxpresent libxss libxt qt6-base qt6-declarative qt6-webengine qt6-webchannel

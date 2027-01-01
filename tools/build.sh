@@ -85,6 +85,12 @@ if [[ -n $(find "$SRC/profile/airootfs" \( -name private-keys-v1.d -o -name secr
     echo 'Found a private-key path in the image overlay.' >&2
     exit 1
 fi
+# The releng package list only installs GRUB inside the image. The build host
+# checks both Live menus before that step, including in package-only builds.
+command -v grub-script-check >/dev/null || {
+    echo 'Install grub on the build host to check the Live menus.' >&2
+    exit 1
+}
 # x11-dl embeds each optional library directory in its generated Rust code.
 # Missing .pc files otherwise silently change the Control Center executable.
 for pc in xext gl xcursor xxf86vm xft xinerama xi x11 x11-xcb xmu xrandr xtst xrender xpresent xscrnsaver xt; do

@@ -230,12 +230,15 @@ class GuestPlanTests(unittest.TestCase):
         self.assertIn("bash /run/qa", qemu_smoke.UNIT)
 
     def test_fixed_iso_boot(self):
-        stage = qemu_smoke.stage_fixed_iso(4909891584)
+        stage = qemu_smoke.stage_fixed_iso(5772476416)
         subprocess.run(["bash", "-n"], input=stage, text=True, check=True)
         self.assertLess(stage.index("FURROSQA"), stage.index("sgdisk"))
         self.assertLess(stage.index("wipefs -n"), stage.index("sgdisk"))
         self.assertIn("copytoram=y", stage)
-        self.assertIn("count=4909891584", stage)
+        self.assertIn("count=5772476416", stage)
+        self.assertIn("img_loop=FurrOS-Beta5/live.iso ", stage)
+        self.assertIn("image=/run/qa-data/FurrOS-Beta5/live.iso", stage)
+        self.assertIn("cmp -n 5772476416", stage)
         plan, script = self.plan(True, alongside="free", fixed_iso=True)
         self.assertNotIn("shrink", plan)
         self.assertNotIn("mkfs.ntfs", script)
@@ -245,6 +248,10 @@ class GuestPlanTests(unittest.TestCase):
         self.assertIn("furros_keep_windows=$uuid", stage)
         self.assertLess(script.index("RAM_BOOT_OK"), script.index("NO_USB_PREFLIGHT_OK"))
         self.assertLess(script.index("NO_USB_PREFLIGHT_OK"), script.index("submit_plan"))
+        self.assertLess(script.index("submit_plan"), script.index("sha256sum -c /run/qa-data/live.sha256"))
+        for other in ({"fixed_iso": True, "ubuntu": True}, {"fixed_iso": False}):
+            _, check = self.plan(True, alongside="free", **other)
+            self.assertNotIn("live.sha256", check)
         self.assertIn("NTFS_OK", script)
         with self.assertRaises(ValueError):
             qemu_smoke.install(True, alongside="shrink", fixed_iso=True)

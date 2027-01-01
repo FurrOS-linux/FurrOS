@@ -45,7 +45,7 @@ if [[ $1 == signed && $FURROS_ISO_EDITION == offline ]]; then
     probe_deps=(xorg-server bubblewrap)
 fi
 # Use the same x11-dl build inputs for standalone packages and Live images.
-pacman -Syyuu --needed --noconfirm archiso mkinitcpio git gettext python python-fonttools rust base-devel \
+pacman -Syyuu --needed --noconfirm archiso mkinitcpio grub git gettext python python-fonttools rust base-devel \
     libx11 libxext libglvnd libxcursor libxxf86vm libxft libxinerama libxi \
     libxmu libxrandr libxtst libxrender libxpresent libxss libxt qt6-base qt6-declarative qt6-webengine qt6-webchannel "${probe_deps[@]}"
 case "$1" in

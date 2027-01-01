@@ -73,10 +73,13 @@ uuid=$(blkid -s PARTUUID -o value /dev/vda3)
 before=$(blockdev --getsize64 /dev/vda3)
 """
 
-NTFS_CHECK = FIXTURE_UNMOUNT + """
+
+def ntfs_check(released, *, check_image=False):
+    return FIXTURE_UNMOUNT + f"""
 test "$(blkid -s PARTUUID -o value /dev/vda3)" = "$uuid"
-test "$(blockdev --getsize64 /dev/vda3)" -eq "$((before - RELEASE_BYTES))"
+test "$(blockdev --getsize64 /dev/vda3)" -eq "$((before - {released}))"
 ntfs-3g -o ro /dev/vda3 /run/qa-data
+{"sha256sum -c /run/qa-data/live.sha256" if check_image else ""}
 grep -qx keep-ntfs /run/qa-data/qa.txt
 unmount_fixture
 mount -t vfat -o ro /dev/vda1 /run/qa-data
@@ -137,15 +140,18 @@ cat >loader/entries/test.conf <<END
 title FurrOS fixed disk test
 linux /EFI/FurrOS-Test/vmlinuz-linux
 initrd /EFI/FurrOS-Test/initramfs-linux.img
-options archisobasedir=arch img_dev=/dev/disk/by-partuuid/$uuid img_loop=FurrOS/live.iso copytoram=y furros_keep_windows=$uuid
+options archisobasedir=arch img_dev=/dev/disk/by-partuuid/$uuid img_loop=FurrOS-Beta5/live.iso copytoram=y furros_keep_windows=$uuid
 END
 cd /
-umount /run/qa-data
+unmount_fixture
 ntfs-3g /dev/vda3 /run/qa-data
-mkdir /run/qa-data/FurrOS
-dd if=/dev/sr0 of=/run/qa-data/FurrOS/live.iso bs=1M count=ISO_BYTES iflag=count_bytes,fullblock conv=fsync
-test "$(stat -c %s /run/qa-data/FurrOS/live.iso)" = ISO_BYTES
-umount /run/qa-data
+mkdir /run/qa-data/FurrOS-Beta5
+image=/run/qa-data/FurrOS-Beta5/live.iso
+dd if=/dev/sr0 of="$image" bs=1M count=ISO_BYTES iflag=count_bytes,fullblock conv=fsync
+test "$(stat -c %s "$image")" = ISO_BYTES
+cmp -n ISO_BYTES /dev/sr0 "$image"
+sha256sum "$image" > /run/qa-data/live.sha256
+unmount_fixture
 """.replace("ISO_BYTES", str(size))
 
 
@@ -231,7 +237,7 @@ def install(offline, test_aur=False, desktop="xfce", alongside=None, *, filesyst
         if sector_size == 512 and not fixed_iso:
             # Common Windows layout: 100 MiB EFI, 16 MiB MSR, then NTFS.
             setup = setup.replace("1:0:+512M", "1:0:+100M")
-        verify = NTFS_CHECK.replace("RELEASE_BYTES", str(release))
+        verify = ntfs_check(release, check_image=fixed_iso and not ubuntu)
         if not fixed_iso:
             if not release and not casper45:
                 verify += """allocated=$(lsblk -bnro NAME,SIZE /dev/vda | awk '$1=="vda4" || $1=="vda5" {sum+=$2} END {printf "%.0f",sum}')
@@ -256,7 +262,7 @@ test -n "$old_root"
 old_layout=$(lsblk -bnro PARTUUID,START,SIZE /dev/vda)
 test -n "$old_layout"
 """
-        verify = NTFS_CHECK.replace("RELEASE_BYTES", "0") + f"""
+        verify = ntfs_check(0) + f"""
 test "$old_layout" = "$(lsblk -bnro PARTUUID,START,SIZE /dev/vda)"
 test "$(blkid -s TYPE -o value /dev/vda4)" = "{filesystem}"
 test "$(blkid -s LABEL -o value /dev/vda4)" = FurrOS
@@ -324,7 +330,8 @@ def boot(args, phase, script, iso=None, *, repository=None):
         device += ",logical_block_size=4096,physical_block_size=4096"
     cmd = ["qemu-system-x86_64", "-machine", "q35", "-accel", args.accel,
            "-cpu", "max" if args.accel == "tcg" else "host", "-smp", "2", "-m",
-           "7168" if getattr(args, "fixed_iso", False) and phase == "install" else "4096",
+           # Archiso copies the Offline filesystem into a tmpfs capped at 75% of RAM.
+           "8192" if getattr(args, "fixed_iso", False) and phase == "install" else "4096",
            "-display", "none", "-no-reboot", "-serial", "file:" + str(log),
            "-drive", "if=none,id=target,format=qcow2,file=disk.qcow2",
            "-device", device,
