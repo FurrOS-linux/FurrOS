@@ -1,4 +1,16 @@
 {
+    "В режиме BIOS доступен только «Весь диск». Для установки рядом с Windows или выбора разделов нужен UEFI.": {
+        "en": "In BIOS mode, only the entire disk is available. You need UEFI to install alongside Windows or select partitions.",
+        "pl": "W trybie BIOS dostępny jest tylko cały dysk. Instalacja obok Windows lub wybór partycji wymaga UEFI.",
+        "es": "En modo BIOS solo se puede usar el disco entero. Para instalar junto a Windows o elegir particiones necesitas UEFI.",
+        "de": "Im BIOS-Modus ist nur die gesamte Festplatte verfügbar. Für die Installation neben Windows oder die Auswahl von Partitionen benötigst du UEFI."
+    },
+    "Чтобы сохранить данные на этом диске, выбери другой диск или выйди из установки.": {
+        "en": "To keep the data on this drive, choose a different drive or exit the installer.",
+        "pl": "Aby zachować dane na tym dysku, wybierz inny dysk lub zamknij instalator.",
+        "es": "Para conservar los datos de este disco, elige otro disco o sal del instalador.",
+        "de": "Um die Daten zu behalten, wähle ein anderes Laufwerk oder beende die Installation."
+    },
     "Пакеты установлены с образа. В этой сборке обновления FurrOS отключены.": {
         "en": "Packages were installed from the ISO. FurrOS updates are disabled in this build.",
         "de": "Die Pakete wurden vom ISO-Abbild installiert. FurrOS-Updates sind in dieser Version deaktiviert.",

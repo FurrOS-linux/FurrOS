@@ -190,6 +190,44 @@ pub(super) fn channel_command(mode: &str) -> bool {
         .is_some()
 }
 
+// The privileged worker need not share the user's locale. Let the panel
+// translate these codes, leaving the full updater output in the log.
+pub(super) fn channel_error(args: &[&str], code: Option<i32>) -> Option<&'static str> {
+    if !matches!(args, [UPDATER | COMPAT, option] if channel_command(option)) {
+        return None;
+    }
+    match code {
+        Some(5) => Some("channel-source-unavailable"),
+        Some(6) => Some("channel-conflict"),
+        _ => None,
+    }
+}
+
+pub(super) fn channel_notice(message: &str) -> Option<&'static str> {
+    match message {
+        "channel-source-unavailable" => Some(tr("Не удалось проверить источник обновлений. Проверь подключение и повтори позже. Канал остался прежним.")),
+        "channel-conflict" => Some(tr("Не удалось сменить канал. Проверь журнал. Выбранный выпуск может быть старее установленного.")),
+        _ => None,
+    }
+}
+
+#[test]
+fn only_channel_switch_errors_have_channel_notices() {
+    for path in [UPDATER, COMPAT] {
+        for option in ["--channel=latest", "--channel=testing", "--channel=stable"] {
+            for code in [5, 6] {
+                let key = channel_error(&[path, option], Some(code)).unwrap();
+                assert!(channel_notice(key).is_some());
+            }
+            assert!(channel_error(&[path, option], Some(1)).is_none());
+            assert!(channel_error(&[path, option], None).is_none());
+        }
+        assert!(channel_error(&[path, "--check"], Some(5)).is_none());
+    }
+    assert!(channel_error(&["pacman", "--channel=stable"], Some(5)).is_none());
+    assert!(channel_notice("diagnostic").is_none());
+}
+
 #[derive(Default)]
 pub(super) struct ChannelPicker {
     loaded: bool,

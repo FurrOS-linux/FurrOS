@@ -1364,7 +1364,7 @@ impl Wizard {
                 Some(("whole", _, text)) => (*text, WARN),
                 Some((_, _, text)) => (*text, DIM),
                 None if !self.uefi => (
-                    "Установка рядом с Windows работает только в режиме UEFI",
+                    "В режиме BIOS доступен только «Весь диск». Для установки рядом с Windows или выбора разделов нужен UEFI.",
                     WARN,
                 ),
                 None => ("Выбери, как ставить FurrOS, и диск", DIM),
@@ -2191,7 +2191,9 @@ impl Wizard {
                 self.show_log = !self.show_log;
             }
         } else {
-            let journal = recovery::journal::document(&self.inventory,self.uefi,&self.log,&self.error,self.f.offline);
+            let journal = self.journal.document(
+                &self.inventory, self.uefi, &self.error, self.f.offline, self.page == 11,
+            );
             self.report.show(ui, l, &journal, true, Some(&mut self.show_log));
         }
         if self.show_log {

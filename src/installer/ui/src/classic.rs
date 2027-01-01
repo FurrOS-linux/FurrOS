@@ -173,6 +173,9 @@ impl Wizard {
             4 if self.f.disk_row(&self.inventory.disks).is_some_and(|d| !large_enough(d)) => {
                 DISK_TOO_SMALL
             }
+            4 if !self.uefi => {
+                "Чтобы сохранить данные на этом диске, выбери другой диск или выйди из установки."
+            }
             4 if self.f.mode == "manual" => {
                 "EFI сохраняет свои файлы. Под FurrOS выбирай только раздел, данные на котором можно удалить."
             }

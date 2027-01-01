@@ -1,4 +1,16 @@
 {
+  "Не удалось проверить источник обновлений. Проверь подключение и повтори позже. Канал остался прежним.": {
+    "en": "The update source could not be verified. Check your connection and try again later. Your channel is unchanged.",
+    "de": "Die Paketquelle konnte nicht geprüft werden. Prüfe deine Verbindung und versuche es später erneut. Dein Kanal bleibt unverändert.",
+    "pl": "Nie udało się zweryfikować źródła aktualizacji. Sprawdź połączenie i spróbuj ponownie później. Kanał pozostaje bez zmian.",
+    "es": "No se pudo verificar el origen de las actualizaciones. Comprueba la conexión e inténtalo más tarde. Se conserva el canal anterior."
+  },
+  "Не удалось сменить канал. Проверь журнал. Выбранный выпуск может быть старее установленного.": {
+    "en": "Could not switch channels. Check the log. The selected release may be older than your installation.",
+    "de": "Der Kanalwechsel ist fehlgeschlagen. Prüfe das Protokoll. Die ausgewählte Version ist möglicherweise älter als die installierte.",
+    "pl": "Nie udało się zmienić kanału. Sprawdź dziennik. Wybrane wydanie może być starsze od zainstalowanego.",
+    "es": "No se pudo cambiar de canal. Consulta el registro. La versión seleccionada puede ser más antigua que la instalada."
+  },
   "Стабильные": {
     "en": "Stable",
     "de": "Stabil",

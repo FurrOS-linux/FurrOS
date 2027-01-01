@@ -155,10 +155,10 @@ fn saved_preflight_never_labels_the_installation_log_as_saved() {
     let size = egui::vec2(1280., 920.);
     let (tx, rx) = channel();
     wizard.report = recovery::Export::Saving(rx);
-    let snapshot = recovery::journal::document(
-        &wizard.inventory, wizard.uefi, &wizard.log, "", wizard.f.offline,
+    let snapshot = wizard.journal.document(
+        &wizard.inventory, wizard.uefi, "", wizard.f.offline, true,
     );
-    wizard.log.push_back("@@S disk".into());
+    wizard.journal.record("@@S disk");
     tx.send(Ok(recovery::SavedFile {
         path: "/media/demo/USB/FurrOS-install-01.txt".into(),
         local: false,
@@ -173,7 +173,7 @@ fn saved_preflight_never_labels_the_installation_log_as_saved() {
             matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == tr(lang, "Журнал сохранён"))
         }));
     }
-    wizard.log.clear();
+    wizard.journal = recovery::journal::Journal::default();
     let out = frame(&ctx, &mut wizard, size, vec![]);
     locate(&out, tr(&wizard.f.lang, "Журнал сохранён"), size);
 }
@@ -204,8 +204,8 @@ fn finish_keeps_portrait_and_actions_visible_with_a_long_journal() {
                     recovery::Export::Saved(recovery::SavedFile {
                         path: "/home/demo/Desktop/FurrOS-install-01.txt".into(),
                         local: true,
-                        snapshot: recovery::journal::document(
-                            &wizard.inventory, wizard.uefi, &wizard.log, &wizard.error, wizard.f.offline,
+                        snapshot: wizard.journal.document(
+                            &wizard.inventory, wizard.uefi, &wizard.error, wizard.f.offline, true,
                         ),
                     })
                 } else {

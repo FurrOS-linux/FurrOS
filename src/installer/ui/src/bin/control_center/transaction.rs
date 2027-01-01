@@ -213,6 +213,8 @@ fn run_command(args: &[&str], tx: &Sender<Event>, data: &[u8]) -> io::Result<()>
     let (status, streams) = command_io::finish(child, reader, tx, data)?;
     if status.success() {
         streams
+    } else if let Some(reason) = updates::channel_error(args, status.code()) {
+        Err(io::Error::other(reason))
     } else {
         Err(io::Error::other(format!(
             "{} · {status}",
@@ -478,6 +480,7 @@ impl Panel {
         let last = self.lines.back().map(String::as_str);
         match &self.result {
             None if self.busy() => Some(last.unwrap_or_else(|| tr("Запуск…"))),
+            Some(Err(e)) if updates::channel_notice(&e.to_string()).is_some() => None,
             Some(Err(_)) => last,
             _ => None,
         }
@@ -628,7 +631,8 @@ impl Panel {
                             }
                             Ok(_) => {}
                             Err(e) => {
-                                ui.colored_label(BAD, e.to_string());
+                                let message = e.to_string();
+                                ui.colored_label(BAD, updates::channel_notice(&message).unwrap_or(&message));
                             }
                         }
                         ui.horizontal_wrapped(|ui| {

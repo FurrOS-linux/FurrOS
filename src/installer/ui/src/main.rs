@@ -142,6 +142,7 @@ struct Wizard {
     progress: f32,
     status: String,
     log: VecDeque<String>,
+    journal: recovery::journal::Journal,
     warnings: Vec<String>,
     error: String,
     question: Option<Value>,
@@ -196,6 +197,7 @@ impl Wizard {
             progress: 0.,
             status: String::new(),
             log: VecDeque::new(),
+            journal: recovery::journal::Journal::default(),
             warnings: Vec::new(),
             error: String::new(),
             question: None,
@@ -424,6 +426,7 @@ impl Wizard {
                             self.status = "Загрузка приостановлена".into();
                         }
                     }
+                    self.journal.record(&line);
                     if self.log.len() >= 600 {
                         self.log.pop_front();
                     }
@@ -466,6 +469,8 @@ impl Wizard {
                     );
                 }
                 self.recover = None;
+                self.journal = recovery::journal::Journal::default();
+                self.log.clear();
                 self.job = Some(process::install(ctx.clone(), plan, self.dry));
                 self.f.password.clear();
                 self.f.again.clear();
@@ -1031,9 +1036,10 @@ mod tests {
         for size in sizes {
             for lang in ["ru", "en", "pl", "es", "de"] {
                 wizard.f.language(lang);
-                for variant in 0..13 {
+                for variant in 0..14 {
+                    wizard.uefi = variant != 13;
                     let page = match variant {
-                        10 => 4,
+                        10 | 13 => 4,
                         11 | 12 => 5,
                         p => p,
                     };

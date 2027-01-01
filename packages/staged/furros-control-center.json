@@ -1,6 +1,6 @@
 {
   "pkgver": "1.0.r202612310000",
-  "pkgrel": 2,
+  "pkgrel": 3,
   "description": "FurrOS Control Center, Lapa tray and desktop companions",
   "dependencies": [
     "furros-core>=1.0.r202612310000-1",
