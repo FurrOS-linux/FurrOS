@@ -21,3 +21,5 @@ src/installer/ui/Cargo.lock text eol=lf
 src/installer/ui/resources/*.json text eol=lf
 VERSION text eol=lf
 tools/migration/preview-tag text eol=lf
+tools/images-1.0-beta5.json text eol=lf
+tools/arch-inputs-1.0-beta5.json text eol=lf

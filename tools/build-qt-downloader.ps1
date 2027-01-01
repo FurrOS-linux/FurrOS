@@ -5,6 +5,8 @@ param(
     [Parameter(Mandatory, ParameterSetName='Full')][switch]$FullKit,
     [Parameter(Mandatory, ParameterSetName='Full')][string]$LocalManifest,
     [Parameter(ParameterSetName='Candidate')][switch]$Portable,
+    [Parameter(Mandatory, ParameterSetName='Actions')][ValidatePattern('^[0-9a-f]{64}$')][string]$ActionsManifestSha256,
+    [Parameter(Mandatory, ParameterSetName='Actions')]
     [Parameter(Mandatory, ParameterSetName='Full')]
     [Parameter(Mandatory, ParameterSetName='Candidate')][string]$LiveTemplate,
     [Parameter(Mandatory, ParameterSetName='Full')]
@@ -26,6 +28,8 @@ $liteBuild = $PSCmdlet.ParameterSetName -eq 'Lite'
 $fullBuild = $PSCmdlet.ParameterSetName -eq 'Full'
 if ($fullBuild -and -not $FullKit) { throw 'Select -FullKit with the verified pair of local images' }
 $singleBuild = $PSCmdlet.ParameterSetName -in @('Offline','Lite')
+$actionsBuild = $PSCmdlet.ParameterSetName -eq 'Actions'
+if ($actionsBuild) { $Portable = $true }
 $packageBuild = $singleBuild -or $fullBuild -or $Portable
 if ($demoBuild -and -not $Demo) { throw 'Select -Demo or provide the candidate inputs' }
 $root = Split-Path -Parent $PSScriptRoot
@@ -84,11 +88,31 @@ try {
             (Resolve-Path -LiteralPath "$root\tools\images-$os.json").Path
         }
         $efi = (Resolve-Path -LiteralPath $LiveTemplate).Path
-        $dir = (Resolve-Path -LiteralPath $Images).Path
+        if ($actionsBuild) {
+            # No public ISO upload. Only consume the pre-measured manifest
+            # from the manual job's exact checkout. Local builds require both ISOs.
+            if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
+                $env:GITHUB_REPOSITORY -cne 'FurrOS-linux/FurrOS' -or $env:GITHUB_REF -cne 'refs/heads/1.0-beta5' -or
+                $env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$' -or (git -C $root rev-parse HEAD) -cne $env:GITHUB_SHA) {
+                throw 'Expected a manual test build on the Beta 5 branch'
+            }
+            & git -C $root ls-files --error-unmatch -- "tools/images-$os.json" | Out-Null
+            if ($LASTEXITCODE) { throw 'Untracked release manifest' }
+            $dirty = & git -C $root status --porcelain --untracked-files=no
+            if ($LASTEXITCODE -or $dirty -or (Get-FileHash -LiteralPath $reviewed).Hash -ne $ActionsManifestSha256) {
+                throw 'The reviewed checkout or manifest has changed'
+            }
+        } else {
+            $dir = (Resolve-Path -LiteralPath $Images).Path
+        }
         $hash = (Get-Content -Raw -LiteralPath "$root\src\downloader\rust\src\live\template.sha256").Trim()
         if ((Get-FileHash -LiteralPath $efi -Algorithm SHA256).Hash -ne $hash) { throw 'Unexpected EFI template' }
         $measure = Get-QtExecutable 'furros-image-manifest' 'qt'
-        & $measure --check $reviewed --images $dir | Out-Null
+        if ($actionsBuild) {
+            & $measure --check $reviewed | Out-Null
+        } else {
+            & $measure --check $reviewed --images $dir | Out-Null
+        }
         if ($LASTEXITCODE) { throw 'The verified release inputs do not match' }
         $env:FURROS_DL_MANIFEST = $reviewed
         $env:FURROS_DL_EFI = $efi
@@ -158,8 +182,10 @@ try {
         if ($fullBuild -or $Portable) {
             $pins = Get-Content -LiteralPath $reviewed -Raw | ConvertFrom-Json
             foreach ($imageName in @("furros-$os-x86_64.iso", "furros-offline-$os-x86_64.iso")) {
-                & $app --check-iso (Join-Path $dir $imageName) | Out-Null
-                if ($LASTEXITCODE -ne 0) { throw "Portable EXE rejected $imageName" }
+                if (!$actionsBuild) {
+                    & $app --check-iso (Join-Path $dir $imageName) | Out-Null
+                    if ($LASTEXITCODE -ne 0) { throw "Portable EXE rejected $imageName" }
+                }
                 $isoSums += "$($pins.PSObject.Properties[$imageName].Value.sha256)  $imageName"
             }
         } else {

@@ -2,6 +2,12 @@ name: Windows downloader
 
 on:
   workflow_dispatch:
+    inputs:
+      beta5_test_manifest:
+        description: 'Beta 5 branch only. Blank runs Qt checks. Reviewed ISO manifest SHA-256 requests a test signature.'
+        type: string
+        required: false
+        default: ''
   workflow_call:
     inputs:
       beta_iso:
@@ -21,8 +27,80 @@ permissions:
   contents: read
 
 jobs:
+  beta5-qt:
+    if: >-
+      github.repository == 'FurrOS-linux/FurrOS' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/1.0-beta5'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      unsigned_id: ${{ steps.unsigned.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and verify Windows Qt client
+        shell: pwsh
+        env:
+          REVIEWED_SHA256: ${{ inputs.beta5_test_manifest }}
+        run: ./tools/build-beta5-test.ps1 -ManifestSha256 "$env:REVIEWED_SHA256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.beta5_test_manifest != ''
+        id: unsigned
+        with:
+          archive: false
+          path: dist/FurrOS-Downloader-beta5-1.2.1.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  beta5-signpath-test:
+    needs: beta5-qt
+    if: >-
+      github.repository == 'FurrOS-linux/FurrOS' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/1.0-beta5' && inputs.beta5_test_manifest != '' &&
+      needs.beta5-qt.outputs.unsigned_id != ''
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: '39644003-bd3d-4f7e-aa28-620d45d91954'
+          project-slug: FurrOS
+          signing-policy-slug: test-signing
+          github-artifact-id: ${{ needs.beta5-qt.outputs.unsigned_id }}
+          wait-for-completion: true
+          skip-decompress: true
+          output-artifact-directory: signed
+      - name: Require the expected test certificate and prerelease metadata
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem signed -File -Recurse)
+          if ($files.Count -ne 1 -or $files[0].Name -cne 'FurrOS-Downloader-beta5-1.2.1.exe') { throw 'Expected one Beta 5 EXE' }
+          $exe = $files[0]
+          $info = $exe.VersionInfo
+          if ($info.ProductName -cne 'FurrOS' -or $info.ProductVersion -cne '1.2.1' -or !$info.IsPreRelease) { throw 'Wrong product' }
+          $sig = Get-AuthenticodeSignature -LiteralPath $exe.FullName
+          if (!$sig.SignerCertificate -or $sig.SignerCertificate.Subject -notlike '*Test certificate*FurrOS Downloader*' -or
+              $sig.Status -notin 'Valid','NotTrusted','UnknownError') { throw 'Unexpected test signature' }
+          $sig.SignerCertificate.GetCertHashString('SHA256')
+          Get-FileHash -LiteralPath $exe.FullName | Format-List
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: test-only-signed-beta5
+          path: signed/
+          if-no-files-found: error
+          retention-days: 7
+
   build:
-    if: ${{ !startsWith(github.ref, 'refs/tags/downloader-combined/v') }}
+    if: >-
+      (!startsWith(github.ref, 'refs/tags/downloader-combined/v')) &&
+      !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/1.0-beta5')
     outputs:
       unsigned_id: ${{ steps.stable_unsigned.outputs.artifact-id }}
     runs-on: windows-latest
