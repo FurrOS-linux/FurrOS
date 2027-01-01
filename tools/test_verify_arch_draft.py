@@ -138,12 +138,14 @@ class ArchDraftTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
             self.check()
 
-    def test_reject_stale_pins_and_raw_database(self):
+    def test_reject_stale_pins(self):
         name = draft.candidate.IMAGES[0]
         self.images[name]["samples"][1][1] = "f" * 64
         with self.assertRaisesRegex(ValueError, "disagree"):
             self.check()
-        (self.assets / "furros.db").write_bytes(b"other")
+
+    def test_reject_unlisted_backup_database(self):
+        (self.assets / "furros.db.old").write_bytes(b"other")
         with self.assertRaisesRegex(ValueError, "unexpected"):
             self.check()
 
