@@ -14,7 +14,6 @@ mod comic;
 mod config;
 mod fsdrivers;
 mod draw;
-mod gfx;
 mod i18n;
 mod input;
 mod launch;
@@ -28,6 +27,7 @@ mod chainload;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
+use furrboot::{damage, gfx};
 use gfx::Canvas;
 use ui::{Action, App, Input};
 use uefi::boot::{self, ScopedProtocol};
@@ -79,24 +79,28 @@ fn open_gop(h: Handle) -> Option<ScopedProtocol<GraphicsOutput>> {
 /// Puts the canvas on the screen, sending only what changed since the last frame.
 /// On real hardware the frame buffer behind the firmware's Blt is often uncached video memory: a whole
 /// 1920×1080 frame there can take hundreds of milliseconds (≈3 fps measured on a real PC), while a typical
-/// frame changes a small part (the countdown star, a moving panel). Changed rows are grouped into bands and
-/// each band is sent as one sub-rectangle (EFI_GRAPHICS_OUTPUT_PROTOCOL.Blt, BltBufferToVideo with Delta).
+/// frame changes a small part (the countdown star, a moving panel). Changes are grouped into small rectangles
+/// so simultaneous animations don't force the entire width of the menu through GOP.
 ///
 /// Two ways to the screen, timed on the first frame and the faster one kept:
 /// - Blt: the firmware copies (some GOP drivers do it pixel by pixel, converting formats);
 /// - direct: our own row copies into the linear frame buffer (only for PixelBlueGreenRedReserved8BitPerColor,
 ///   which is byte for byte our canvas: 0x00RRGGBB little-endian = B, G, R, reserved).
-struct Presenter { last: Vec<u32>, valid: bool, pub sent_px: usize, direct: Option<usize>, decided: bool, pub how: String }
+struct Presenter { last: Vec<u32>, masks: Vec<u64>, valid: bool, pub sent_px: usize, direct: Option<usize>, decided: bool, pub how: String }
 
 impl Presenter {
-    fn new() -> Self { Self { last: Vec::new(), valid: false, sent_px: 0, direct: None, decided: false, how: String::new() } }
+    fn new() -> Self { Self { last: Vec::new(), masks: Vec::new(), valid: false, sent_px: 0, direct: None, decided: false, how: String::new() } }
     /// The screen was drawn by someone else (a loader that came back): next frame goes out whole.
-    fn invalidate(&mut self) { self.valid = false; }
+    fn invalidate(&mut self) {
+        self.valid = false;
+        self.direct = None;
+        self.decided = false;
+    }
 
     /// Copy one rectangle of the canvas to the screen.
-    fn put(&self, gop: &mut GraphicsOutput, cv: &Canvas, x0: usize, y0: usize, bw: usize, bh: usize) {
+    fn put(direct: Option<usize>, gop: &mut GraphicsOutput, cv: &Canvas, x0: usize, y0: usize, bw: usize, bh: usize) -> bool {
         let w = cv.w;
-        match self.direct {
+        match direct {
             Some(stride) => {
                 let mut fb = gop.frame_buffer();
                 let base = fb.as_mut_ptr().cast::<u32>();
@@ -105,79 +109,74 @@ impl Presenter {
                     // and the frame buffer holds stride × height pixels (checked when direct mode was chosen)
                     unsafe { core::ptr::copy_nonoverlapping(cv.px.as_ptr().add(y * w + x0), base.add(y * stride + x0), bw) };
                 }
+                true
             }
             None => {
                 let buf: &[BltPixel] = unsafe { core::slice::from_raw_parts(cv.px.as_ptr().cast(), cv.px.len()) };
-                let _ = gop.blt(BltOp::BufferToVideo {
+                gop.blt(BltOp::BufferToVideo {
                     buffer: buf, src: BltRegion::SubRectangle { coords: (x0, y0), px_stride: w }, dest: (x0, y0), dims: (bw, bh),
-                });
+                }).is_ok()
             }
         }
     }
 
     /// First frame: time a whole frame both ways (same picture, so nothing visible happens) and keep the faster.
-    fn decide(&mut self, gop: &mut GraphicsOutput, cv: &Canvas) {
+    fn decide(&mut self, gop: &mut GraphicsOutput, cv: &Canvas) -> bool {
         self.decided = true;
         let (w, h) = (cv.w, cv.h);
         let info = gop.current_mode_info();
         let t0 = clock::ms();
-        self.put(gop, cv, 0, 0, w, h);
+        let ok = Self::put(None, gop, cv, 0, 0, w, h);
         let blt = clock::ms() - t0;
         if info.pixel_format() != PixelFormat::Bgr
             || info.stride() < w
-            || gop.frame_buffer().size() < info.stride() * h * 4
+            || info.stride().checked_mul(h).and_then(|n| n.checked_mul(4))
+                .is_none_or(|bytes| gop.frame_buffer().size() < bytes)
         {
             self.how = format!("Blt {blt:.0} ms/frame (direct: format {:?})", info.pixel_format());
-            return;
+            return ok;
         }
         self.direct = Some(info.stride());
         let t1 = clock::ms();
-        self.put(gop, cv, 0, 0, w, h);
+        Self::put(self.direct, gop, cv, 0, 0, w, h);
         let direct = clock::ms() - t1;
-        if direct < blt * 0.8 {
+        if !ok || direct < blt * 0.8 {
             self.how = format!("direct {direct:.0} ms/frame (Blt {blt:.0})");
         } else {
             self.direct = None;
             self.how = format!("Blt {blt:.0} ms/frame (direct {direct:.0})");
         }
+        true
     }
 
     fn present(&mut self, gop: &mut GraphicsOutput, cv: &Canvas) {
         let (w, h) = (cv.w, cv.h);
-        if !self.valid || self.last.len() != cv.px.len() {
-            if self.decided { self.put(gop, cv, 0, 0, w, h); } else { self.decide(gop, cv); }
+        self.sent_px = 0;
+        if self.valid && self.last.len() == cv.px.len() {
+            damage::mark(w, &self.last, &cv.px, &mut self.masks);
+            let ok = damage::visit(w, h, &mut self.masks, |x, y, bw, bh| {
+                if !Self::put(self.direct, gop, cv, x, y, bw, bh) { return false; }
+                for row in y..y + bh {
+                    let i = row * w + x;
+                    self.last[i..i + bw].copy_from_slice(&cv.px[i..i + bw]);
+                }
+                self.sent_px += bw * bh;
+                true
+            });
+            if ok { return; }
+            // Some GOPs reject partial transfers. Retry the full frame and
+            // never treat a failed write as having appeared on the display.
+        }
+        self.valid = if self.decided {
+            Self::put(self.direct, gop, cv, 0, 0, w, h)
+        } else {
+            self.decide(gop, cv)
+        };
+        if self.valid {
             self.last.clear();
             self.last.extend_from_slice(&cv.px);
-            self.valid = true;
+            self.masks.resize(damage::strips(h), 0);
             self.sent_px = w * h;
-            return;
-        }
-        self.sent_px = 0;
-        let mut y = 0;
-        while y < h {
-            // find the next band of changed rows (small unchanged gaps are merged in: fewer Blt calls)
-            let row_diff = |y: usize| -> Option<(usize, usize)> {
-                let (a, b) = (&cv.px[y * w..(y + 1) * w], &self.last[y * w..(y + 1) * w]);
-                let l = a.iter().zip(b).position(|(p, q)| p != q)?;
-                let r = w - 1 - a.iter().rev().zip(b.iter().rev()).position(|(p, q)| p != q)?;
-                Some((l, r))
-            };
-            let Some((mut x0, mut x1)) = row_diff(y) else { y += 1; continue };
-            let y0 = y;
-            let mut y1 = y;
-            let mut gap = 0;
-            y += 1;
-            while y < h && gap <= 8 {
-                match row_diff(y) {
-                    Some((l, r)) => { x0 = x0.min(l); x1 = x1.max(r); y1 = y; gap = 0; }
-                    None => gap += 1,
-                }
-                y += 1;
-            }
-            let (bw, bh) = (x1 - x0 + 1, y1 - y0 + 1);
-            self.put(gop, cv, x0, y0, bw, bh);
-            for r in y0..=y1 { self.last[r * w + x0..r * w + x1 + 1].copy_from_slice(&cv.px[r * w + x0..r * w + x1 + 1]); }
-            self.sent_px += bw * bh;
         }
     }
 }
@@ -318,9 +317,9 @@ fn main() -> Status {
             let (dx, dy) = app.cv.to_design(mx, my);
             inputs.push(Input::Mouse(dx, dy, down));
         }
-        app.diag_live = mouse.info.lines();
         if !inputs.is_empty() { dirty = true; }
         for k in inputs.drain(..) { app.input(k, now); }
+        if app.show_diag { app.diag_live = mouse.info.lines(); }
 
         if let Some(action) = app.tick(now, dt) {
             app.render(now);
@@ -340,11 +339,16 @@ fn main() -> Status {
             let err = perform(&mut app, action);
             let Some(g) = open_gop(gop_handle) else { return Status::DEVICE_ERROR };
             gop = g;
+            if gop.current_mode_info().resolution() != (w, h) {
+                pick_mode(&mut gop, Some((w, h)));
+                if gop.current_mode_info().resolution() != (w, h) { return Status::DEVICE_ERROR; }
+            }
             let (wc_diag, applied) = wc::enable(&mut gop);
             app.diag[wc_diag_index] = wc_diag;
             cache_change = applied;
             mouse = input::Pointers::open(clock::ms, false);
             screen.invalidate(); // whatever ran drew over the screen
+            app.out_info.clear();
             dirty = true;
             if let Some(e) = err {
                 let now = clock::ms();
@@ -368,7 +372,7 @@ fn main() -> Status {
         }
         was_animating = animating;
         // idle: nothing on screen moves, wait for a key or the mouse (the firmware keeps the last frame)
-        if !animating { boot::stall(Duration::from_millis(20)); }
+        if !animating { boot::stall(Duration::from_millis(5)); }
     }
 }
 

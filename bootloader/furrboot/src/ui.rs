@@ -13,7 +13,6 @@ use crate::theme::Theme;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use libm::sinf;
 
 pub struct Art {
     pub logo: Image,
@@ -75,6 +74,7 @@ pub struct App {
     sel: usize,
     prev_sel: usize,
     sel_t: f32,
+    snap_selection: bool,
     btn_sel: usize,
     list_sel: usize,
     list_top: usize,
@@ -98,7 +98,7 @@ pub struct App {
     /// how frames reach the screen (Blt or direct) and what each took on the first frame
     pub out_info: String,
     pub diag_live: Vec<String>,
-    show_diag: bool,
+    pub show_diag: bool,
     /// New Year season: snow and a garland (furrboot.conf `season`, by default 15.12 .. 15.01)
     festive: bool,
 }
@@ -159,7 +159,8 @@ impl App {
         let festive = match cfg.season { 2 => true, 1 => false, _ => (clock.mo == 12 && clock.d >= 15) || (clock.mo == 1 && clock.d <= 15) };
         Self {
             cv, fonts, th, st: crate::i18n::get(lang), lang, art, bg, cfg, screen: Screen::Main, items, btns,
-            row, sel: sel0, prev_sel: sel0, auto, sel_t: -10000.0, btn_sel: 0, list_sel: 0, list_top: 0, modal: Modal::None,
+            row, sel: sel0, prev_sel: sel0, auto, sel_t: -10000.0, snap_selection: false,
+            btn_sel: 0, list_sel: 0, list_top: 0, modal: Modal::None,
             countdown_ms, last_second: -1, tick_t: -10000.0, intro_t: 0.0, screen_t: -10000.0, launching: None,
             toast, mouse: None, mouse_down: false, clock, diag: Vec::new(), render_ms: 0.0, present_ms: 0.0, sent_share: 1.0, out_info: String::new(),
             diag_live: Vec::new(), show_diag: false,
@@ -170,7 +171,8 @@ impl App {
     /// Something moving on screen: draw at full frame rate.
     pub fn animating(&self, now: f32) -> bool {
         (self.festive && matches!(self.modal, Modal::None))
-            || now - self.intro_t < 1200.0 || now - self.screen_t < 600.0 || now - self.sel_t < 600.0 || now - self.tick_t < 400.0
+            || now - self.intro_t < 1200.0 || now - self.screen_t < 600.0
+            || (!self.snap_selection && now - self.sel_t < 420.0) || now - self.tick_t < 400.0
             || self.launching.is_some() || self.toast.is_some() || (self.screen == Screen::Main && self.countdown_ms.is_some())
     }
 
@@ -213,11 +215,20 @@ impl App {
         self.list_sel = 0;
         self.list_top = 0;
         self.stop_countdown();
-        if s == Screen::Main { self.sel_t = now; }
+        if s == Screen::Main {
+            self.prev_sel = self.sel;
+            self.sel_t = now;
+            self.snap_selection = false;
+        }
     }
 
     fn select(&mut self, i: usize, now: f32) {
         if i == self.sel && self.row == 0 { return; }
+        // Auto-repeat can arrive before the previous portrait has even
+        // landed. Show the final pose immediately instead of restarting
+        // overlapping fades. Do the same below ~30 fps on slow firmware.
+        self.snap_selection = i == self.sel || now - self.sel_t < 160.0
+            || self.render_ms + self.present_ms > 33.0;
         self.prev_sel = self.sel;
         self.sel = i;
         self.row = 0;
@@ -371,7 +382,7 @@ impl App {
                     }
                     Input::Left => self.btn_sel = self.btn_sel.saturating_sub(1),
                     Input::Right => self.btn_sel = (self.btn_sel + 1).min(self.btns.len() - 1),
-                    Input::Up => if n > 0 { self.row = 0; self.sel_t = now; },
+                    Input::Up => if n > 0 { self.select(self.sel, now); },
                     Input::Enter => if self.row == 0 && n > 0 { self.activate_item(now) } else { self.activate_btn(now) },
                     Input::Char(c @ '1'..='9') => {
                         let i = c as usize - '1' as usize;
@@ -646,6 +657,7 @@ impl App {
     fn main_screen(&mut self, now: f32) {
         let th = self.th;
         let t_in = now - self.intro_t;
+        let age = if self.snap_selection { 420.0 } else { now - self.sel_t };
         // the page "draws itself" once: panels wipe in from the left
         let wipe = ease(t_in / 450.0);
         if wipe < 1.0 { self.cv.set_clip(0.0, 0.0, 1920.0 * wipe, 1080.0); }
@@ -662,7 +674,7 @@ impl App {
                 self.fonts.draw(&mut self.cv, Face::N800, 28.0, SPLASH.x + 110.0, SPLASH.y + 140.0 + i as f32 * 40.0, Align::Left, th.paper, l);
             }
         } else {
-            let k = ease((now - self.sel_t) / 320.0);
+            let k = ease(age / 320.0);
             let item = self.items[self.sel.min(self.items.len() - 1)];
             let prev = self.items[self.prev_sel.min(self.items.len() - 1)];
             let (title, cap, say) = self.splash_content(item);
@@ -671,16 +683,14 @@ impl App {
             let wide = landscape || portrait.w as f32 > 460.0 * self.cv.s;
             // character: the old one drops out, the new one slides in and lands; it breaks out of the top of the frame
             let floor = SPLASH.y + SPLASH.h - 6.0;
-            let breath = sinf(now / 1000.0 * 2.2) * 3.0;
             let drop_in = if t_in < 900.0 { (1.0 - back((t_in - 250.0) / 600.0)) * 260.0 } else { 0.0 };
             self.cv.set_clip(0.0, 0.0, 1920.0, floor);
             if k < 1.0 && prev != item {
                 self.draw_art(prev, floor + 120.0 * k, 1.0 - k, 0.0);
             }
             let slide = (1.0 - back(k)) * 140.0;
-            self.draw_art(item, floor + drop_in - breath.max(0.0) * 0.0, k.max(0.25), slide);
+            self.draw_art(item, floor + drop_in, k.max(0.25), slide);
             self.cv.reset_clip();
-            let _ = breath;
 
             // title + caption, left part of the splash
             let tx = SPLASH.left_at(SPLASH.y + 190.0) + 60.0 - (1.0 - k) * 30.0;
@@ -712,7 +722,7 @@ impl App {
                 }
             }
             // the character's line
-            let bubble_k = back(((now - self.sel_t) - 120.0) / 300.0).max(0.0).min(1.05);
+            let bubble_k = back((age - 120.0) / 300.0).max(0.0).min(1.05);
             let bubble_k = if t_in < 700.0 { back((t_in - 450.0) / 300.0).max(0.0) } else { bubble_k };
             let (bx, by) = (SPLASH.left_at(SPLASH.y + 440.0) + 60.0, SPLASH.y + 372.0);
             let (spx, spy) = if landscape { (SPLASH.x + 660.0, SPLASH.y + 330.0) } else { (SPLASH.x + 690.0, SPLASH.y + 250.0) };
@@ -747,7 +757,7 @@ impl App {
             let appear = ease((t_in - 120.0 - i as f32 * 70.0) / 380.0);
             if appear <= 0.0 { continue; }
             let sel = self.row == 0 && i == self.sel;
-            let p = Self::row_panel(i).moved((1.0 - appear) * 260.0 + if sel { -26.0 * ease((now - self.sel_t) / 200.0) } else { 0.0 }, 0.0);
+            let p = Self::row_panel(i).moved((1.0 - appear) * 260.0 + if sel { -26.0 * ease(age / 200.0) } else { 0.0 }, 0.0);
             if sel {
                 comic::panel(&mut self.cv, &p, th.cyan, th.ink, 4.0, Some((th.pink, 10.0)));
                 // pointer notch towards the splash

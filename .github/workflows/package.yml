@@ -85,6 +85,7 @@ jobs:
         run: |
           rustc --edition 2024 --test bootloader/furrboot/src/chainload.rs -o "$RUNNER_TEMP/test-furrboot"
           "$RUNNER_TEMP/test-furrboot"
+          cargo test --locked --lib --manifest-path bootloader/furrboot/Cargo.toml
           rustup target add x86_64-unknown-uefi
           cargo build --locked --release --target x86_64-unknown-uefi --manifest-path bootloader/furrboot/Cargo.toml
       - name: Build from a read-only checkout without signing keys

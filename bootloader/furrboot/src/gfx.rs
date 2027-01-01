@@ -314,7 +314,67 @@ impl Canvas {
         self.polygon_fx(&p[..n], c);
     }
 
+    // The cards and their borders/shadows cover several screens' worth of
+    // pixels per frame. Only the two sloping edges need per-pixel coverage.
+    // Keep the four sample locations and edge directions of polygon_scan.
+    fn panel_fx(&mut self, p: &[(i32, i32)], c: Rgba) {
+        let (cx0, cy0, cx1, cy1) = self.clip;
+        let (top, bottom) = (p[0].1, p[2].1);
+        let edge = |a: usize, b: usize, y: i32| {
+            let (ax, ay) = p[a];
+            let (bx, by) = p[b];
+            ax + ((y - ay) as i64 * (bx - ax) as i64 / (by - ay) as i64) as i32
+        };
+        for y in (top >> 8).max(cy0)..((bottom + FX - 1) >> 8).min(cy1) {
+            let mut spans = [(0, 0); 4];
+            let mut n = 0;
+            let (mut first, mut last) = (cx1, cx0);
+            let (mut lo, mut hi) = (cx0, cx1);
+            for sub in 0..4 {
+                let fy = y * FX + (sub * FX + FX / 2) / 4;
+                if fy < top || fy >= bottom { continue; }
+                let l = edge(3, 0, fy).max(cx0 * FX);
+                let r = edge(1, 2, fy).min(cx1 * FX);
+                if l >= r { continue; }
+                spans[n] = (l, r);
+                n += 1;
+                first = first.min(l >> 8);
+                last = last.max((r + FX - 1) >> 8);
+                lo = lo.max((l + FX - 1) >> 8);
+                hi = hi.min(r >> 8);
+            }
+            if n == 0 { continue; }
+            let row = &mut self.px[y as usize * self.w..(y as usize + 1) * self.w];
+            // A narrow or clipped panel may have no fully covered column.
+            hi = hi.max(lo);
+            let inside = &mut row[lo as usize..hi as usize];
+            let a = alpha(c.a(), n as i32 * (FX / 4));
+            if a == 255 {
+                inside.fill(c.0 & 0x00ff_ffff);
+            } else {
+                for px in inside { *px = blend(*px, c.0, a); }
+            }
+            for x in (first..lo).chain(hi..last) {
+                let coverage: i32 = spans[..n].iter().map(|&(l, r)| {
+                    (r.min((x + 1) * FX) - l.max(x * FX)).max(0)
+                }).sum();
+                let px = &mut row[x as usize];
+                *px = blend(*px, c.0, alpha(c.a(), coverage / 4));
+            }
+        }
+    }
+
     fn polygon_fx(&mut self, p: &[(i32, i32)], c: Rgba) {
+        if p.len() == 4 && p[0].1 == p[1].1 && p[2].1 == p[3].1
+            && p[0].1 < p[2].1 && p[0].0 < p[1].0 && p[3].0 < p[2].0
+        {
+            self.panel_fx(p, c);
+        } else {
+            self.polygon_scan(p, c);
+        }
+    }
+
+    fn polygon_scan(&mut self, p: &[(i32, i32)], c: Rgba) {
         if p.len() < 3 { return; }
         let (cx0, cy0, cx1, cy1) = self.clip;
         let ymin = p.iter().map(|q| q.1).min().unwrap_or(0);
@@ -421,6 +481,39 @@ impl Canvas {
                 if m == 0 { continue; }
                 let i = row + px as usize;
                 self.px[i] = blend(self.px[i], c.0, if ca >= 255 { m } else { mul255(m, ca) });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fast_panels_match_four_sample_coverage() {
+        let mut slow = Canvas::new(73, 41);
+        let mut fast = Canvas::new(73, 41);
+        for clip in [(0, 0, 73, 41), (4, 6, 54, 40), (19, 2, 20, 32), (0, 0, 0, 0)] {
+            fast.clip = clip;
+            slow.clip = clip;
+            for (top, bottom) in [(-120, 23), (38, 130), (0, 41 * FX), (289, 6731)] {
+                for (left, width) in [(-15, 42), (73, 4), (0, 2), (23, 7311), (0, 73 * FX)] {
+                    for dx in [-2603, 0, 471, 8736] {
+                        let right = left + width;
+                        let pts = [
+                            (left + dx, top), (right + dx, top), (right, bottom), (left, bottom),
+                        ];
+                        for a in [0, 120, 255] {
+                            let color = Rgba(0xff820e74).with_alpha(a);
+                            fast.px.fill(0x001d3139);
+                            slow.px.fill(0x001d3139);
+                            fast.polygon_fx(&pts, color);
+                            slow.polygon_scan(&pts, color);
+                            assert!(fast.px == slow.px, "clip {clip:?}, panel {pts:?}, alpha {a}");
+                        }
+                    }
+                }
             }
         }
     }
