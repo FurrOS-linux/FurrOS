@@ -12,9 +12,9 @@ FurrOS — дистрибутив Linux для ПК x86_64. Запустите �
 
 **ОТКРЫТЫЙ БЕТА-ТЕСТ** · [Что изменилось и как проверить установку](docs/1.0-beta5.md)
 
-[Скачать ISO и проверить подписи](https://furros.xyz/ru/download/) · [Файлы выпуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta5) · [Обновление и мигратор для Arch](tools/migration/README.md)
+[Мастер установки для Windows и образы ISO](https://furros.xyz/ru/download/) · [Основной выпуск · GitHub Latest](https://github.com/FurrOS-linux/FurrOS/releases/latest) · [Обновление и мигратор для Arch](tools/migration/README.md)
 
-Установщик Windows 1.2.1 имеет тестовую подпись SignPath. Windows может предупредить о недоверенном издателе.
+На Windows начните с мастера установки 1.2.2. Он скачает образ и предложит запустить Live или записать флешку. У мастера тестовая подпись SignPath. Windows может предупредить о недоверенном издателе.
 
 ## Какой образ выбрать
 

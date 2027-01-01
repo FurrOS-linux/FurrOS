@@ -12,7 +12,9 @@ FurrOS ist eine Linux-Distribution für x86_64-PCs. In der Live-Sitzung kannst d
 
 **OFFENER BETATEST** · [Änderungen und Installationstests (Russisch)](docs/1.0-beta5.md)
 
-Die öffentliche Version ist noch nicht verfügbar. Dieser Zweig enthält den Quellcode und Hinweise zum Testen.
+[Aktuelle Version · GitHub Latest](https://github.com/FurrOS-linux/FurrOS/releases/latest) · [Windows-Assistenten herunterladen oder ISO-Downloads aufklappen](https://furros.xyz/en/download/) · [Eine bestehende Arch-Installation aktualisieren](tools/migration/README.md)
+
+Der Windows-Assistent verwendet ein SignPath-Testzertifikat. Windows kann vor einem nicht vertrauenswürdigen Herausgeber warnen.
 
 ## Welches Image passt?
 

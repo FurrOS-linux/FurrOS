@@ -16,12 +16,16 @@
 
 ## 1. Подготовь комплект 1.0-beta5
 
-Если у тебя уже стоит FurrOS Arch, начни с [обновления или мигратора](tools/migration/README.md). Для новой установки выбери на [странице загрузки](https://furros.xyz/ru/download/) один образ.
+Если у тебя уже стоит FurrOS Arch, начни с [обновления или мигратора](tools/migration/README.md).
+
+На Windows открой [страницу загрузки](https://furros.xyz/ru/download/) и скачай мастер `FurrOS-Downloader-beta5-1.2.2.exe`. Он сам скачает нужный образ, поможет запустить Live на этом ПК или записать флешку. У мастера **тестовая подпись SignPath**. Windows может предупредить о недоверенном издателе. На странице можно проверить скачанный файл.
+
+Если нужен только ISO, раскрой список образов под кнопкой мастера.
 
 - **Lite** · `furros-1.0-beta5-x86_64.iso`. Во время установки нужен интернет.
 - **Offline** · `furros-offline-1.0-beta5-x86_64.iso`. Без сети доступны Xfce и Firefox.
 
-Оба образа поддерживает `FurrOS-Downloader-beta5-1.2.1.exe`. У EXE **тестовая подпись SignPath**. Windows может предупредить о недоверенном издателе. Оставь защиту включённой. Флешку также можно записать из ISO с помощью другой доверенной программы.
+Скачанный ISO также можно записать на флешку другой доверенной программой.
 
 Для проверки комплекта скачай в отдельную папку выбранный ISO, EXE и их файлы `.sha256`. Открой терминал в этой папке. Остановись при несовпадении сумм. Подлинность проверь отдельно по файлам `.sig` и независимо сверённому ключу FurrOS.
 
@@ -133,12 +137,16 @@ foreach ($file in $files) {
 
 ## 1. Prepare a 1.0-beta5 kit
 
-If FurrOS Arch is already installed, see the [upgrade and migration guide](tools/migration/README.md). For a clean installation, choose one image on the [download page](https://furros.xyz/en/download/).
+If you already use FurrOS Arch, start with the [upgrade and migration guide](tools/migration/README.md).
+
+On Windows, get `FurrOS-Downloader-beta5-1.2.2.exe` from the [download page](https://furros.xyz/en/download/). The wizard downloads your chosen image and helps you boot Live on this PC or write a USB drive. It uses a **SignPath test signature**. Windows may show an untrusted publisher warning. You can check the downloaded file on the same page.
+
+If you only need an ISO, expand the image list below the wizard button.
 
 - **Lite** · `furros-1.0-beta5-x86_64.iso` requires internet access during installation.
 - **Offline** · `furros-offline-1.0-beta5-x86_64.iso` includes Xfce and Firefox for installation without internet.
 
-Both images work with `FurrOS-Downloader-beta5-1.2.1.exe`. The app uses a **SignPath test signature**. Windows may show an untrusted publisher warning. Keep protection enabled. You can also write the ISO to a USB drive using another trusted utility.
+You can also write the ISO to a USB drive with another trusted utility.
 
 Put one ISO, the EXE and their corresponding `.sha256` files in a separate folder. Open a terminal there. Stop on any mismatch. Verify authenticity separately using the `.sig` files and an independently confirmed FurrOS public key.
 

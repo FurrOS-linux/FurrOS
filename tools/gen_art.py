@@ -518,6 +518,87 @@ def yuki_announcement(path):
     bg.convert("RGB").save(path)
 
 
+def new_year_card(path):
+    """The project's boot logo over a pixel-art winter skyline for Beta 5."""
+    w, h = 400, 300
+    bg = gradient(w, h, (23, 15, 41), (117, 41, 66)).convert("RGBA")
+    d = ImageDraw.Draw(bg)
+    rnd = random.Random(2027)
+    for _ in range(500):
+        x, y = rnd.randrange(w), rnd.randrange(251)
+        if 110 < x < 290 and 16 < y < 213:
+            continue
+        d.point((x, y), fill=rnd.choice([CREAM, (157, 90, 112), (203, 140, 153)]))
+    for cx, cy, r, color in [(48, 62, 42, (255, 96, 93)), (350, 78, 40, (255, 180, 90)),
+                             (304, 30, 18, (255, 126, 181)), (86, 134, 15, (255, 178, 86))]:
+        for ray in range(18):
+            angle = math.tau * ray / 18
+            for i in range(3, 10):
+                length = (i / 9) * r * (0.65 if ray % 2 else 1)
+                x = cx + round(math.cos(angle) * length)
+                y = cy + round(math.sin(angle) * length + (length / r)**2 * 7)
+                if i < 7 or i == 9:
+                    d.rectangle((x, y, x + int(i < 6), y + int(i < 6)), fill=CREAM if i == 3 else color)
+    for x, y, size in [(104, 35, 3), (282, 64, 2), (54, 152, 3), (317, 136, 3),
+                       (379, 17, 2), (24, 114, 2), (359, 176, 2), (127, 198, 2)]:
+        d.line((x-size, y, x+size, y), CREAM)
+        d.line((x, y-size, x, y+size), CREAM)
+
+    for layer, color in enumerate([(82, 43, 76), (57, 34, 64), (35, 23, 44)]):
+        for x in range(0, w + 5, 5):
+            y = int(207 + layer*15 + 23*math.sin(math.pi*x/w) + 8*math.sin(x/44+layer))
+            d.rectangle((x, y, x+4, h), fill=color)
+            height = rnd.randint(6, 25)
+            for k in range(3):
+                tip = y - height + k*height//4
+                width = (k+2)*height//10
+                d.polygon([(x, tip), (x-width, tip+height//2), (x+width, tip+height//2)], fill=color)
+
+    # Snow roofs, lamplight, and pines form a silhouette below the loading bar.
+    for x, y in [(41, 231), (73, 236), (348, 229), (318, 237)]:
+        d.rectangle((x-13, y-15, x+13, y+10), fill=BLACK)
+        d.rectangle((x+6, y-26, x+9, y-14), fill=BLACK)
+        d.polygon([(x-18, y-13), (x, y-27), (x+18, y-13)], fill=BLACK)
+        d.line([(x-18, y-13), (x, y-27), (x+18, y-13)], (255, 205, 189), width=3)
+        for k in (-8, 3):
+            d.rectangle((x+k, y-10, x+k+4, y-5), fill=(255, 168, 72))
+            d.line((x+k+2, y-10, x+k+2, y-5), BLACK)
+    for x in range(w):
+        y = int(231 + 9*math.sin(math.pi*x/w) + 2*math.sin(x/16))
+        d.line((x, y, x, h), BLACK)
+        d.line((x, y, x, y+1), (174, 117, 151))
+    for x, size in [(6, 76), (20, 52), (106, 35), (299, 40), (374, 61), (394, 85)]:
+        for i in range(4):
+            y = 247-size + i*size//5
+            width = (i+3)*size//18
+            d.polygon([(x, y), (x-width, y+size*2//5), (x+width, y+size*2//5)], fill=BLACK)
+            d.line((x-width, y+size*2//5, x, y), (175, 115, 145))
+
+    digits = {"2": ("11110", "00001", "00001", "01110", "10000", "10000", "11111"),
+              "0": ("01110", "10001", "10001", "10001", "10001", "10001", "01110"),
+              "7": ("11111", "00001", "00010", "00100", "00100", "01000", "01000")}
+    for dy, color in [(6, BLACK), (4, (177, 42, 59)), (2, RED), (0, CREAM)]:
+        for i, digit in enumerate("2027"):
+            for row, pattern in enumerate(digits[digit]):
+                for col, cell in enumerate(pattern):
+                    if cell == "1":
+                        x, y = 108 + (6*i+col)*8, 91+row*8+dy
+                        d.rectangle((x, y, x+7, y+7), fill=color)
+    d.rectangle((113, 173, 286, 187), fill=BLACK, outline=CREAM, width=2)
+    for i in range(24):
+        x = 117+7*i
+        d.rectangle((x, 177, x+4, 183), fill=(255, 80, 83))
+    bg = bg.resize((1600, 1200), Image.Resampling.NEAREST)
+    mark = lockup(94)
+    paste_center(bg, mark.crop(mark.getbbox()), 800, 205)
+    text = ImageDraw.Draw(bg)
+    text.text((800, 827), "Новый год загружен!", font=font(F_TITLE, 58),
+              fill=WHITE, stroke_width=5, stroke_fill=BLACK, anchor="mm")
+    text.text((800, 1082), "1.0-beta5   •   ОТКРЫТЫЙ БЕТА-ТЕСТ", font=font(F_TITLE, 51),
+              fill=CREAM, anchor="mm")
+    bg.convert("RGB").save(path)
+
+
 def syslinux_splash():
     w, h = 640, 480
     img = gradient(w, h, (40, 10, 22), BLACK).convert("RGBA")
@@ -558,6 +639,7 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser(description=__doc__)
         mode = parser.add_mutually_exclusive_group(required=True)
         mode.add_argument("--yuki-announcement", type=Path, metavar="PNG")
+        mode.add_argument("--new-year", type=Path, metavar="PNG")
         mode.add_argument("--boot-sheet", type=Path, metavar="PNG")
         mode.add_argument("--yuki", type=Path, metavar="OUTPUT")
         args = parser.parse_args()
@@ -565,6 +647,8 @@ if __name__ == "__main__":
             yuki_assets(args.yuki)
         elif args.boot_sheet:
             boot_sheet(args.boot_sheet)
+        elif args.new_year:
+            new_year_card(args.new_year)
         else:
             yuki_announcement(args.yuki_announcement)
         sys.exit(0)
