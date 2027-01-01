@@ -71,6 +71,11 @@ fn operation(args: &[&str], size: usize, b: Base) -> Option<Operation> {
     if size != 0 || args.is_empty() {
         return None;
     }
+    if let [path, mode] = args {
+        if updates::channel_command(mode) && updates::channel_updater() == Some(*path) {
+            return Some(Operation::Update);
+        }
+    }
     if let [p, mode @ ("--center-system" | "--center-full-v2")] = args {
         return (updates::system_updater() == Some(*p)
             && (*mode == "--center-system" || updates::system_update_mode(p) == *mode))

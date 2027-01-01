@@ -1,12 +1,12 @@
 {
   "pkgver": "1.0.r202612310000",
-  "pkgrel": 1,
+  "pkgrel": 2,
   "description": "FurrOS themes, fonts, artwork, sounds and login screen",
   "dependencies": [
     "furros-core>=1.0.r202612310000-1",
-    "furros-update>=1.0.r202612310000-1",
+    "furros-update>=1.0.r202612310000-2",
     "furros-report>=1.0.r202612310000-1",
-    "furros-control-center>=1.0.r202612310000-1",
+    "furros-control-center>=1.0.r202612310000-2",
     "qt6-base",
     "qt6-webengine",
     "noto-fonts-cjk",

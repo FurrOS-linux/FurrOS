@@ -197,10 +197,20 @@ show_count() {
     fi
 }
 
+channel_args=()
+channel_action=
+case "${1:-}" in
+    --stable|--testing|--beta|--latest|--channel|--channel=*|--check|--plan|--list)
+        if (( $# > 1 )) || [[ $1 != --check && $1 != --plan && $1 != --list ]]; then
+            update_parse_channel arch "$@" || exit "$?"
+            set --
+            if [[ -n $channel_action ]]; then set -- "$channel_action"; fi
+        fi ;;
+esac
 (( $# <= 1 )) || exit 2
 # Snapshot entries in FurrBoot use a writable layer that disappears at reboot.
 case ${1:-} in
-    ""|--center-full-v2|--center-system|--repair-arch-mirrors|--schedule=*|--acknowledge-interrupted)
+    ""|--set-channel|--center-full-v2|--center-system|--repair-arch-mirrors|--schedule=*|--acknowledge-interrupted)
         if [[ -r /proc/cmdline ]] && grep -Eq '(^|[[:space:]])systemd\.volatile=overlay([[:space:]]|$)' /proc/cmdline; then
             error "Temporary snapshot. Save files elsewhere and boot the regular FurrOS entry before updating."
             exit 1
@@ -216,6 +226,19 @@ case ${1:-} in
     --center-system)
         [[ $EUID == 0 && $# == 1 ]] || exit 2
         center=1 ;;
+    --channel)
+        read_configuration
+        if ! has_furros_repo; then printf '%s\n' disabled; exit 0; fi
+        exec "$release_channel" arch show ;;
+    --set-channel)
+        (( ${#channel_args[@]} == 1 )) || exit 2
+        [[ ! -d /run/archiso ]] || { error "Reboot into your installed system before updating."; exit 1; }
+        read_configuration
+        has_furros_repo || { error "No FurrOS repository is configured."; exit 1; }
+        require_current_key
+        require_repo_signatures
+        update_select_channel arch
+        exit ;;
     --history) "$update_journal" history; exit ;;
     --sources|--sources-json) exec "$source_helper" "$1" ;;
     --schedule) exec "$source_helper" schedule ;;
@@ -236,8 +259,12 @@ case ${1:-} in
         read_configuration
         require_current_key
         require_repo_signatures
+        if (( ${#channel_args[@]} )) && ! has_furros_repo; then
+            error "No FurrOS repository is configured."
+            exit 1
+        fi
         if has_furros_repo && [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]]; then
-            if count=$("$release_channel" arch "$query"); then
+            if count=$("$release_channel" arch "$query" "${channel_args[@]}"); then
                 if [[ $query == plan ]]; then printf '%s\n' "$count"; exit 0; fi
                 show_count "$1" "$count"
                 exit 0
@@ -268,10 +295,11 @@ case ${1:-} in
         fi
         exit 0 ;;
     -h|--help)
-        printf "%s\n" "furros-update [--check | --plan | --list | --sources | --schedule[=daily|weekly|off] | --status | --history | --verify-keys | --verify-boot | --acknowledge-interrupted | --notify | --help]"
+        printf "%s\n" "furros-update [--stable | --testing | --latest | --channel [MODE] | --check | --plan | --list | --sources | --schedule[=daily|weekly|off] | --status | --history | --verify-keys | --verify-boot | --acknowledge-interrupted | --notify | --help]"
         printf '%s\n' '--sources checks pacman, yay and both Flatpak installations separately.' \
             '--verify-keys checks local pacman signing trust and reports pending repository configuration files.' \
             '--schedule controls pacman reminders for this user. Manual checks always run.'
+        update_channel_help
         gettext -- "--check counts pacman updates only. A full update also runs yay and Flatpak when installed."
         printf "\n"
         exit 0 ;;
@@ -294,7 +322,7 @@ case ${1:-} in
         fi
         exit 0 ;;
     "") (( $# == 0 )) || exit 2 ;;
-    *) printf "%s\n" "furros-update [--check | --plan | --list | --sources | --schedule[=daily|weekly|off] | --status | --history | --verify-keys | --verify-boot | --acknowledge-interrupted | --notify | --help]" >&2; exit 2 ;;
+    *) printf "%s\n" "furros-update [--stable | --testing | --latest | --channel [MODE] | --check | --plan | --list | --sources | --schedule[=daily|weekly|off] | --status | --history | --verify-keys | --verify-boot | --acknowledge-interrupted | --notify | --help]" >&2; exit 2 ;;
 esac
 
 if [[ -d /run/archiso ]]; then
@@ -307,6 +335,10 @@ update_stage preparation
 read_configuration
 require_current_key
 require_repo_signatures
+if (( ${#channel_args[@]} )) && ! has_furros_repo; then
+    error "No FurrOS repository is configured."
+    exit 1
+fi
 require_boot_mounts
 update_space
 kernel_before=$(update_kernel_state arch)
@@ -368,11 +400,16 @@ if stock_geo_only || needs_inline_repair; then
 fi
 
 if has_furros_repo && [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]]; then
-    channel_cmd=("$release_channel" arch apply)
+    channel_cmd=("$release_channel" arch apply "${channel_args[@]}")
     if (( uid != 0 )); then channel_cmd=(sudo "${channel_cmd[@]}"); fi
     channel_status=0
     "${channel_cmd[@]}" <&"$update_channel_fd" || channel_status=$?
     update_stage channel "$channel_status"
+    if (( channel_status == 6 || channel_status >= 128 ||
+        (channel_status != 0 && ${#channel_args[@]}) )); then
+        error "Could not switch FurrOS channels. No package update was started."
+        exit "$channel_status"
+    fi
     if (( channel_status != 0 && channel_status != 4 )); then
         post_failure "$channel_status" "Could not refresh the FurrOS release channel. Using the current sources."
     fi

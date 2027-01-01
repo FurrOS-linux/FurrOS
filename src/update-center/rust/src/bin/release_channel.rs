@@ -1,8 +1,9 @@
 #[cfg(test)]
 use furros_update_tools::channel_sources::official;
+use furros_update_tools::channel_sources::policy::{repository_tag, testing_tag, Channel};
 use furros_update_tools::channel_sources::{
-    activate, managed_arch, managed_ubuntu, re, read, source_data, tag, APT_LIST, APT_LOCAL,
-    APT_LOCAL_COPY, APT_LOCAL_DIRECT, ARCH_LIST, GITHUB, HOSTS, OLD,
+    activate, managed_arch, managed_ubuntu, re, read, source_data, tag, APT_LOCAL, APT_LOCAL_COPY,
+    APT_LOCAL_DIRECT, ARCH_LIST, GITHUB, HOSTS, OLD,
 };
 #[path = "../../../../signed_status.rs"]
 mod signed_status;
@@ -91,12 +92,33 @@ fn distro() -> Result<String> {
         .trim_matches(['\'', '"'])
         .into())
 }
-fn published(base: &str) -> Result<BTreeMap<String, Assets>> {
-    let req: Vec<&str> = if base == "arch" {
-        vec!["furros.db", "furros.db.sig"]
+fn release_assets(base: &str, entry: &Value, channel: Channel) -> Option<(String, Assets)> {
+    let t = entry["tag_name"].as_str()?;
+    // Only public entries with explicit GitHub flags can join a channel.
+    if entry["draft"].as_bool()?
+        || !tag(t)
+        || !channel.accepts(entry["prerelease"].as_bool()? || testing_tag(t))
+    {
+        return None;
+    }
+    let names: Assets = entry["assets"]
+        .as_array()?
+        .iter()
+        .filter(|v| v["state"] == "uploaded")
+        .filter_map(|v| v["name"].as_str().map(str::to_owned))
+        .collect();
+    let required = if base == "arch" {
+        ["furros.db", "furros.db.sig"]
     } else {
-        vec!["InRelease", "Packages"]
+        ["InRelease", "Packages"]
     };
+    required
+        .iter()
+        .all(|n| names.contains(*n))
+        .then(|| (format!("{GITHUB}{t}"), names))
+}
+
+fn published(base: &str, channel: Channel) -> Result<BTreeMap<String, Assets>> {
     let mut releases = BTreeMap::new();
     for page in 1..=20 {
         let data: Value =
@@ -104,25 +126,12 @@ fn published(base: &str) -> Result<BTreeMap<String, Assets>> {
         let list = data
             .as_array()
             .ok_or_else(|| err("Invalid response from the GitHub release registry."))?;
-        for i in list {
-            if !i.is_object() {
+        for entry in list {
+            if !entry.is_object() {
                 return Err(err("Invalid release in the GitHub release registry."));
             }
-            let Some(t) = i["tag_name"].as_str() else {
-                continue;
-            };
-            if i["draft"].as_bool().unwrap_or(false) || !tag(t) {
-                continue;
-            }
-            let names: Assets = i["assets"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|v| v["state"] == "uploaded")
-                .filter_map(|v| v["name"].as_str().map(str::to_owned))
-                .collect();
-            if req.iter().all(|v| names.contains(*v)) {
-                releases.insert(format!("{GITHUB}{t}"), names);
+            if let Some((url, assets)) = release_assets(base, entry, channel) {
+                releases.insert(url, assets);
             }
         }
         if list.len() < 30 {
@@ -130,6 +139,61 @@ fn published(base: &str) -> Result<BTreeMap<String, Assets>> {
         }
     }
     Ok(releases)
+}
+
+fn candidates(
+    base: &str,
+    configured: &[String],
+    channel: Channel,
+    published: Option<BTreeMap<String, Assets>>,
+    current: Channel,
+) -> Vec<(String, Option<Assets>)> {
+    let mut out: Vec<(String, Option<Assets>)> = vec![];
+    let mut add = |url: String, assets: Option<Assets>| {
+        if !out.iter().any(|(u, _)| u == &url) {
+            out.push((url, assets));
+        }
+    };
+    for url in configured {
+        if url == OLD {
+            continue;
+        }
+        if url.starts_with(GITHUB) {
+            match &published {
+                Some(known) => {
+                    if let Some(files) = known.get(url) {
+                        add(url.clone(), Some(files.clone()));
+                    }
+                }
+                // During an API outage retain the previously selected release
+                // only within its channel. A switch needs fresh metadata.
+                None if channel == current
+                    && (channel != Channel::Stable || !testing_tag(repository_tag(url))) =>
+                {
+                    add(url.clone(), None)
+                }
+                _ => {}
+            }
+        } else if channel.accepts(testing_tag(repository_tag(url))) {
+            add(url.clone(), None);
+        }
+    }
+    if let Some(published) = published {
+        for (u, a) in published {
+            add(u, Some(a));
+        }
+    }
+    if base == "arch" {
+        for host in HOSTS {
+            if channel.accepts(false) {
+                add(format!("https://{host}/repo/x86_64"), None);
+            }
+            if channel.accepts(true) {
+                add(format!("https://{host}/repo/1.0-beta5/x86_64"), None);
+            }
+        }
+    }
+    out
 }
 fn verify(base: &str, args: &[&str]) -> Result<()> {
     let key = if base == "arch" {
@@ -354,16 +418,6 @@ struct Repository {
     digest: String,
     order: usize,
 }
-fn repository_tag(url: &str) -> &str {
-    url.strip_prefix(GITHUB).unwrap_or_else(|| {
-        url.split("/repo/")
-            .nth(1)
-            .unwrap_or("")
-            .split('/')
-            .next()
-            .unwrap_or("")
-    })
-}
 fn open_beta(url: &str) -> bool {
     matches!(repository_tag(url), "1.0-beta5" | "v1.0-beta5")
 }
@@ -404,41 +458,11 @@ fn newest(
     base: &str,
     configured: &[String],
     codename: &str,
+    channel: Channel,
+    current: Channel,
 ) -> Result<(Vec<String>, Option<String>)> {
-    let published = published(base);
-    let mut candidates: Vec<(String, Option<Assets>)> = vec![];
-    for u in configured {
-        if u != OLD
-            && (!u.starts_with(GITHUB)
-                || published
-                    .as_ref()
-                    .map(|p| p.contains_key(u))
-                    .unwrap_or(true))
-            && !candidates.iter().any(|x| &x.0 == u)
-        {
-            candidates.push((u.clone(), None))
-        }
-    }
-    if let Ok(p) = published {
-        for (u, a) in p {
-            if let Some(x) = candidates.iter_mut().find(|x| x.0 == u) {
-                x.1 = Some(a)
-            } else {
-                candidates.push((u, Some(a)))
-            }
-        }
-    }
-    if base == "arch" {
-        for host in HOSTS {
-            let u = format!("https://{host}/repo/x86_64");
-            if !candidates.iter().any(|x| x.0 == u) {
-                candidates.push((u, None))
-            }
-        }
-    }
-    // Keep Beta 5 opt-in, including when a versioned mirror is unavailable.
-    let beta = configured.iter().any(|url| open_beta(url));
-    candidates.retain(|(url, _)| open_beta(url) == beta);
+    let registry = published(base, channel).ok();
+    let candidates = candidates(base, configured, channel, registry, current);
     let mut available = vec![];
     for (offset, batch) in candidates.chunks(8).enumerate() {
         std::thread::scope(|s| {
@@ -601,13 +625,7 @@ fn arch_count(urls: &[String], plan: bool) -> Result<i32> {
     }
     Ok(0)
 }
-fn execute(base: &str, action: &str) -> Result<i32> {
-    if !["arch", "ubuntu"].contains(&base)
-        || !["apply", "check", "plan"].contains(&action)
-        || action == "plan" && base != "arch"
-    {
-        return Ok(2);
-    }
+fn execute(base: &str, action: &str, requested: Option<Channel>) -> Result<i32> {
     if action == "apply" && !root() {
         return Err(err("Run channel activation as root."));
     }
@@ -617,47 +635,49 @@ fn execute(base: &str, action: &str) -> Result<i32> {
         managed_ubuntu()?
     };
     if before.is_empty() {
+        if action == "show" {
+            println!("custom");
+            return Ok(0);
+        }
+        if requested.is_some() {
+            return Err(err(
+                "FurrOS sources are disabled or user-managed. No change was made.",
+            ));
+        }
         if action == "apply" {
             eprintln!("FurrOS: source configuration is managed by the user.");
             return Ok(4);
         }
         return Ok(3);
     }
+    let current = Channel::current(&before, &configured)?;
+    if action == "show" {
+        println!("{}", current.name());
+        return Ok(0);
+    }
+    let selected = requested.unwrap_or(current);
     let codename = if base == "ubuntu" {
         distro()?
     } else {
-        "".into()
+        String::new()
     };
-    if base == "ubuntu" && action == "apply" {
-        prepare_local()?;
-    }
-    let (urls, version) = newest(base, &configured, &codename)?;
+    let (urls, version) = newest(base, &configured, &codename, selected, current)?;
     let Some(v) = version else {
-        eprintln!("FurrOS: no verified signed source is reachable.");
+        eprintln!(
+            "FurrOS: no verified signed source is reachable for {}. Sources unchanged.",
+            selected.name()
+        );
         return Ok(5);
     };
-    if base == "arch" && Path::new("/usr/local/bin/furros-control-center").is_file() {
+    let local = if base == "arch" {
         let local = checked(&["/usr/bin/pacman", "-Q", "furros-branding"], 20)?;
         let f: Vec<_> = local.split_whitespace().collect();
-        if f.len() == 2 && compare("arch", &v, f[1])? < 0 {
-            return Err(err(
-                "The signed repository is older than the installed system.",
-            ));
+        if f.len() != 2 || f[0] != "furros-branding" || !ver(f[1]) {
+            return Err(err("Could not verify the installed FurrOS version."));
         }
-    }
-    if action == "plan" {
-        println!("FurrOS · {v} · {}", urls[0]);
-        return arch_count(&urls, true);
-    }
-    if action == "check" {
-        if base == "arch" {
-            return if urls == configured {
-                Ok(3)
-            } else {
-                arch_count(&urls, false)
-            };
-        }
-        let cur = checked(
+        f[1].to_owned()
+    } else {
+        checked(
             &[
                 "/usr/bin/dpkg-query",
                 "-W",
@@ -665,15 +685,50 @@ fn execute(base: &str, action: &str) -> Result<i32> {
                 "furros-branding",
             ],
             20,
-        )?;
-        println!("{}", i32::from(compare("ubuntu", &v, &cur)? > 0));
-    } else if urls != configured || base == "ubuntu" && before[APT_LIST].is_none() {
-        activate(&before, &source_data(base, &urls))?;
-        eprintln!("FurrOS: {v} · {}", urls[0])
+        )?
+    };
+    let direction = compare(base, &v, &local)?;
+    if direction < 0 {
+        return Err(err(format!(
+            "Channel {} offers {v}, older than installed {local}. No downgrade. Current channel unchanged.", selected.name()
+        )));
+    }
+    if action == "plan" {
+        println!("FurrOS · {} · {v} · {}", selected.name(), urls[0]);
+    }
+    if action == "check" || action == "plan" {
+        if base == "arch" {
+            if action == "check" && urls == configured {
+                return Ok(3);
+            }
+            let status = arch_count(&urls, action == "plan")?;
+            if status == 3 && requested.is_some() {
+                return Err(err(
+                    "Cannot check this channel with a custom pacman layout.",
+                ));
+            }
+            return Ok(status);
+        }
+        println!("{}", i32::from(direction > 0));
+        return Ok(0);
+    }
+    // A check never writes files. For activation, update the selection and
+    // URLs together, even if latest currently resolves to stable.
+    if base == "ubuntu" {
+        prepare_local()?;
+    }
+    let after = selected.sources(base, &urls);
+    if after != before {
+        activate(&before, &after)?;
+        eprintln!("FurrOS · {} · {v} · {}", selected.name(), urls[0]);
     }
     Ok(0)
 }
-const USAGE: &str = "usage: release_channel [-h] {arch,ubuntu} {apply,check,plan}";
+// An invalid setting, failed compare or activation race must not silently
+// fall through to an upgrade with the previous channel.
+const CHANNEL_CONFLICT: i32 = 6;
+const USAGE: &str =
+    "usage: release_channel [-h] {arch,ubuntu} {apply,check,plan,show} [stable|testing|latest]";
 fn invalid(message: &str) -> ! {
     eprintln!("{USAGE}\nrelease_channel: error: {message}");
     std::process::exit(2)
@@ -682,7 +737,7 @@ fn main() {
     furros_update_tools::show_version!();
     let a: Vec<_> = std::env::args().skip(1).collect();
     if a.iter().any(|x| matches!(x.as_str(), "-h" | "--help")) {
-        println!("{USAGE}\n\nSelect the newest authenticated FurrOS repository for the installed base.\n\npositional arguments:\n  {{arch,ubuntu}}\n  {{apply,check,plan}}\n\noptions:\n  -h, --help          show this help message and exit");
+        println!("{USAGE}\n\nSelect the newest authenticated FurrOS repository for the installed base.\n\npositional arguments:\n  {{arch,ubuntu}}\n  {{apply,check,plan,show}}\n\noptions:\n  -h, --help          show this help message and exit");
         return;
     }
     if a.is_empty() {
@@ -697,13 +752,13 @@ fn main() {
     if a.len() == 1 {
         invalid("the following arguments are required: action");
     }
-    if !matches!(a[1].as_str(), "apply" | "check" | "plan") {
+    if !matches!(a[1].as_str(), "apply" | "check" | "plan" | "show") {
         invalid(&format!(
-            "argument action: invalid choice: '{}' (choose from 'apply', 'check', 'plan')",
+            "argument action: invalid choice: '{}' (choose from 'apply', 'check', 'plan', 'show')",
             a[1]
         ));
     }
-    if a.len() > 2 {
+    if a.len() > 3 || a.len() > 2 && a[1] == "show" {
         invalid(&format!("unrecognized arguments: {}", a[2..].join(" ")));
     }
     if a[0] != "arch" && a[1] == "plan" {
@@ -713,17 +768,99 @@ fn main() {
         eprintln!("Run channel activation as root.");
         std::process::exit(1);
     }
-    match execute(&a[0], &a[1]) {
+    let requested = a
+        .get(2)
+        .map(|name| Channel::parse(name).unwrap_or_else(|e| invalid(&e.to_string())));
+    match execute(&a[0], &a[1], requested) {
         Ok(code) => std::process::exit(code),
         Err(e) => {
             eprintln!("FurrOS: {e}");
-            std::process::exit(1)
+            std::process::exit(if a[1] == "apply" { CHANNEL_CONFLICT } else { 1 })
         }
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn published_channels_require_explicit_metadata_and_complete_indexes() {
+        let row = serde_json::json!({"tag_name": "v1.0", "draft": false, "prerelease": false,
+            "assets": [{"name": "furros.db","state":"uploaded"}, {"name":"furros.db.sig","state":"uploaded"}]});
+        for (tag, pre, testing) in [
+            ("v1.0", false, false),
+            ("v1.1", true, true),
+            ("v1.1-rc2", false, true),
+            ("v1.0-beta5", false, true),
+            ("v1.0-beta.4.7", false, false),
+        ] {
+            let mut item = row.clone();
+            item["tag_name"] = tag.into();
+            item["prerelease"] = pre.into();
+            for c in [Channel::Stable, Channel::Testing, Channel::Latest] {
+                assert_eq!(
+                    release_assets("arch", &item, c).is_some(),
+                    c.accepts(testing)
+                );
+                assert!(release_assets("ubuntu", &item, c).is_none());
+                let mut draft = item.clone();
+                draft["draft"] = true.into();
+                assert!(release_assets("arch", &draft, c).is_none());
+            }
+        }
+        for field in ["draft", "prerelease", "assets", "tag_name"] {
+            let mut broken = row.clone();
+            broken[field] = Value::Null;
+            assert!(release_assets("arch", &broken, Channel::Latest).is_none());
+        }
+        let mut bad = row.clone();
+        bad["assets"][1]["state"] = "processing".into();
+        assert!(release_assets("arch", &bad, Channel::Latest).is_none());
+        let mut apt = row;
+        apt["assets"][0]["name"] = "InRelease".into();
+        apt["assets"][1]["name"] = "Packages".into();
+        assert!(release_assets("ubuntu", &apt, Channel::Stable).is_some());
+        assert!(release_assets("ubuntu", &apt, Channel::Testing).is_none());
+    }
+    #[test]
+    fn channels_are_isolated_before_version_comparison() {
+        let active = vec![
+            "https://furros.ru/repo/1.0-beta5/x86_64".into(),
+            "https://furros.online/repo/x86_64".into(),
+        ];
+        for (channel, count) in [
+            (Channel::Stable, 3),
+            (Channel::Testing, 3),
+            (Channel::Latest, 6),
+        ] {
+            let choices = candidates("arch", &active, channel, None, Channel::Testing);
+            assert_eq!(choices.len(), count);
+            for (url, _) in choices {
+                assert!(channel.accepts(testing_tag(repository_tag(&url))));
+                assert!(official(&url, "arch"));
+            }
+            assert!(candidates("ubuntu", &[], channel, None, Channel::Stable).is_empty());
+        }
+    }
+    #[test]
+    fn deleted_or_filtered_github_releases_cannot_reenter_via_config() {
+        let url = format!("{GITHUB}v1.0-beta5");
+        let active = [url.clone()];
+        for state in [Some(BTreeMap::new()), None] {
+            let choices = candidates("arch", &active, Channel::Stable, state, Channel::Testing);
+            assert!(!choices.iter().any(|(s, _)| s == &url));
+        }
+        let choices = candidates("arch", &active, Channel::Testing, None, Channel::Testing);
+        assert!(choices.iter().any(|(s, _)| s == &url));
+        assert!(!candidates(
+            "arch",
+            &active,
+            Channel::Testing,
+            Some(BTreeMap::new()),
+            Channel::Testing
+        )
+        .iter()
+        .any(|(s, _)| s == &url));
+    }
     #[test]
     fn sources() {
         assert!(official("https://furros.xyz/repo/x86_64", "arch"));

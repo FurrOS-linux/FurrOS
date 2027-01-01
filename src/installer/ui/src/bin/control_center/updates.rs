@@ -146,6 +146,175 @@ impl Report {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Track {
+    Stable,
+    Testing,
+    Latest,
+}
+
+impl Track {
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "stable" => Some(Self::Stable),
+            "testing" => Some(Self::Testing),
+            "latest" => Some(Self::Latest),
+            _ => None,
+        }
+    }
+
+    fn option(self) -> &'static str {
+        match self {
+            Self::Stable => "--channel=stable",
+            Self::Testing => "--channel=testing",
+            Self::Latest => "--channel=latest",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Stable => tr("Стабильные"),
+            Self::Testing => tr("Тестовые"),
+            Self::Latest => tr("Самые свежие"),
+        }
+    }
+}
+
+pub(super) fn channel_updater() -> Option<&'static str> {
+    system_updater().filter(|p| super::read(p).contains("update_parse_channel "))
+}
+
+pub(super) fn channel_command(mode: &str) -> bool {
+    mode.strip_prefix("--channel=")
+        .and_then(Track::parse)
+        .is_some()
+}
+
+#[derive(Default)]
+pub(super) struct ChannelPicker {
+    loaded: bool,
+    pending: Option<Receiver<Option<Track>>>,
+    current: Option<Track>,
+    selected: Option<Track>,
+    refresh: bool,
+}
+
+impl ChannelPicker {
+    pub fn invalidate(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        panel: &mut super::transaction::Panel,
+        busy: bool,
+    ) -> bool {
+        if self.refresh && !panel.busy() {
+            self.invalidate();
+        }
+        if !self.loaded && self.pending.is_none() {
+            let (tx, rx) = channel();
+            self.pending = Some(rx);
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let found = channel_updater().and_then(|path| {
+                    let result = Command::new("/usr/bin/timeout")
+                        .args(["-k", "1", "10", path, "--channel"])
+                        .stdin(Stdio::null())
+                        .output()
+                        .ok()?;
+                    if !result.status.success() {
+                        return None;
+                    }
+                    Track::parse(std::str::from_utf8(&result.stdout).ok()?.trim())
+                });
+                let _ = tx.send(found);
+                ctx.request_repaint();
+            });
+        }
+        if let Some(rx) = &self.pending {
+            let found = match rx.try_recv() {
+                Ok(found) => found,
+                Err(TryRecvError::Disconnected) => None,
+                Err(TryRecvError::Empty) => {
+                    ui.ctx().request_repaint_after(Duration::from_millis(200));
+                    return false;
+                }
+            };
+            self.pending = None;
+            self.current = found;
+            self.selected = found;
+            self.loaded = true;
+        }
+        let Some(current) = self.current else {
+            return false;
+        };
+        ui.separator();
+        let title = tr("Канал обновлений FurrOS");
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(title);
+            ui.colored_label(AQUA, current.label());
+        });
+        let mut started = false;
+        ui.add_enabled_ui(!busy && !panel.busy(), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for mode in [Track::Stable, Track::Testing, Track::Latest] {
+                    ui.selectable_value(&mut self.selected, Some(mode), mode.label());
+                }
+            });
+            let selected = self.selected.unwrap_or(current);
+            ui.colored_label(
+                DIM,
+                match selected {
+                    Track::Stable => tr("Только стабильные выпуски. Пакеты не откатываются."),
+                    Track::Testing => {
+                        tr("Только тестовые выпуски, включая беты и RC. Возможны ошибки.")
+                    }
+                    Track::Latest => {
+                        tr("Самый новый выпуск из обоих каналов. Возможен переход на бету.")
+                    }
+                },
+            );
+            if selected != current {
+                ui.label(tr("Смена канала проверит источник без установки пакетов."));
+                if ui.button(tr("Применить канал")).clicked() {
+                    if let Some(path) = channel_updater() {
+                        panel.command(
+                            "channel",
+                            title,
+                            vec!["/usr/bin/sudo", path, selected.option()],
+                        );
+                        self.refresh = true;
+                        started = true;
+                        ui.ctx().request_repaint();
+                    }
+                }
+            }
+        });
+        started
+    }
+}
+
+#[test]
+fn channel_actions_are_limited_to_the_three_supported_choices() {
+    for mode in [Track::Stable, Track::Testing, Track::Latest] {
+        assert!(channel_command(mode.option()));
+        assert_eq!(Track::parse(&mode.option()[10..]), Some(mode));
+    }
+    for bad in [
+        "--channel=",
+        "--latest",
+        "--channel=testing --notify",
+        "--channel=nightly",
+        "--channel=../../etc",
+        "--channel=custom",
+        "--channel=stable\n",
+    ] {
+        assert!(!channel_command(bad));
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Reminders {
     frequency: String,

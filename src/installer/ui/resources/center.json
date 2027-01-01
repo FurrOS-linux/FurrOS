@@ -1,4 +1,58 @@
 {
+  "Стабильные": {
+    "en": "Stable",
+    "de": "Stabil",
+    "pl": "Stabilne",
+    "es": "Estables"
+  },
+  "Тестовые": {
+    "en": "Testing",
+    "de": "Testversionen",
+    "pl": "Testowe",
+    "es": "De prueba"
+  },
+  "Самые свежие": {
+    "en": "Latest",
+    "de": "Neueste",
+    "pl": "Najnowsze",
+    "es": "Más recientes"
+  },
+  "Канал обновлений FurrOS": {
+    "en": "FurrOS update channel",
+    "de": "FurrOS-Updatekanal",
+    "pl": "Kanał aktualizacji FurrOS",
+    "es": "Canal de actualizaciones de FurrOS"
+  },
+  "Только стабильные выпуски. Пакеты не откатываются.": {
+    "en": "Stable releases only. Installed packages stay at their current version or newer.",
+    "de": "Nur stabile Versionen. Pakete werden nicht zurückgestuft.",
+    "pl": "Tylko stabilne wydania. Pakiety nie zostaną przywrócone do starszych wersji.",
+    "es": "Solo versiones estables. Los paquetes no volverán a versiones anteriores."
+  },
+  "Только тестовые выпуски, включая беты и RC. Возможны ошибки.": {
+    "en": "Test releases only, including betas and release candidates. You may encounter bugs.",
+    "de": "Nur Testversionen, einschließlich Betas und Release-Kandidaten. Fehler sind möglich.",
+    "pl": "Tylko wydania testowe, w tym beta i RC. Mogą wystąpić błędy.",
+    "es": "Solo versiones de prueba, incluidas las betas y las candidatas a publicación. Puede haber errores."
+  },
+  "Самый новый выпуск из обоих каналов. Возможен переход на бету.": {
+    "en": "The newest release from either channel. This may switch you to a beta.",
+    "de": "Die neueste Version aus beiden Kanälen. Ein Wechsel zu einer Beta ist möglich.",
+    "pl": "Najnowsze wydanie z obu kanałów. Możliwe przejście na wersję beta.",
+    "es": "La versión más reciente de ambos canales. Podrías pasar a una beta."
+  },
+  "Смена канала проверит источник без установки пакетов.": {
+    "en": "Changing the channel verifies the source without installing packages.",
+    "de": "Beim Kanalwechsel wird die Quelle geprüft, ohne Pakete zu installieren.",
+    "pl": "Zmiana kanału sprawdza źródło bez instalowania pakietów.",
+    "es": "El cambio de canal comprueba la fuente sin instalar paquetes."
+  },
+  "Применить канал": {
+    "en": "Apply channel",
+    "de": "Kanal übernehmen",
+    "pl": "Zastosuj kanał",
+    "es": "Aplicar canal"
+  },
   "Летать поблизости и возвращаться": {
     "en": "Fly nearby and return",
     "de": "In der Nähe fliegen und zurückkehren",

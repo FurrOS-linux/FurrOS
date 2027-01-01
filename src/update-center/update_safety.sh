@@ -4,6 +4,74 @@
 update_journal=/usr/lib/furros/update-center/update_journal
 update_lock=/run/furros-update
 
+# Normalize channel arguments once. Only the dedicated selector may replace
+# a source. Checks and plans pass the choice to the read-only helper.
+update_parse_channel() {
+    local base=$1 option mode action=
+    shift
+    (( $# <= 2 )) || return 2
+    option=$1
+    if [[ $option == --channel ]]; then
+        if (( $# == 1 )); then
+            channel_action=--channel
+            return
+        fi
+        option="--channel=$2"
+    elif (( $# == 2 )); then
+        case $1 in
+            --check|--plan|--list) action=$1; option=$2 ;;
+            *) action=$2 ;;
+        esac
+        case "$base:$action" in
+            arch:--check|arch:--plan|arch:--list|ubuntu:--check) ;;
+            *) return 2 ;;
+        esac
+    fi
+    case $option in
+        --stable|--testing|--latest) mode=${option#--} ;;
+        --beta) mode=testing ;;
+        --channel=stable|--channel=testing|--channel=latest)
+            mode=${option#*=}
+            [[ -n $action ]] || action=--set-channel ;;
+        *) return 2 ;;
+    esac
+    if [[ ! -x $release_channel || ${FURROS_KEEP_UPDATE_CHANNEL:-} == 1 ]]; then
+        printf '%s\n' 'FurrOS: channel selection is unavailable for this installation or migration.' >&2
+        return 1
+    fi
+    channel_args=("$mode")
+    channel_action=$action
+}
+
+update_select_channel() {
+    local base=$1
+    (( ${#channel_args[@]} == 1 )) || return 2
+    update_acquire || return
+    update_root "$release_channel" "$base" apply "${channel_args[@]}" || return
+    "$release_channel" "$base" show
+}
+
+update_channel_help() {
+    case ${LANGUAGE:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}} in
+        ru*) printf '%s\n' \
+          '  --stable    Только стабильные выпуски FurrOS' \
+          '  --testing   Только тестовые выпуски, включая беты и RC' \
+          '  --latest    Самый новый проверенный выпуск из обоих каналов' \
+          '  --channel   Показать выбранный канал' \
+          '  --channel stable|testing|latest   Сменить канал без установки пакетов' \
+          '  --check --testing   Проверить другой канал без сохранения выбора' \
+          'Выбор при обновлении сохраняется после проверки источника. Отката пакетов нет.' ;;
+        *) printf '%s\n' \
+          '  --stable    Stable FurrOS releases only' \
+          '  --testing   Test releases only, including betas and release candidates' \
+          '  --latest    Newest verified release across both channels' \
+          '  --channel   Show the selected channel' \
+          '  --channel stable|testing|latest   Change channel without installing packages' \
+          '  --check --testing   Preview another channel without saving it' \
+          'An update saves your choice after source verification. Packages are never downgraded.' ;;
+    esac
+}
+
 update_root() {
     if (( $(id -u) == 0 )); then "$@"; else sudo "$@"; fi
 }

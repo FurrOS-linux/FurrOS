@@ -1,6 +1,6 @@
 {
   "pkgver": "1.0.r202612310000",
-  "pkgrel": 1,
+  "pkgrel": 2,
   "description": "FurrOS terminal updates, release channels, boot checks and history",
   "dependencies": [
     "furros-core>=1.0.r202612310000-1",

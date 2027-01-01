@@ -72,6 +72,12 @@ class UbuntuChannelStatus(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("Done!", result.stdout)
 
+    def test_channel_conflict_skips_apt(self):
+        result = self.run_wrapper(6)
+        self.assertEqual(result.returncode, 6, result.stderr)
+        self.assertNotIn("stage dpkg", result.stdout)
+        self.assertNotIn("apt-transaction", result.stdout)
+
     def test_interruption_skips_apt(self):
         result = self.run_wrapper(130)
         self.assertEqual(result.returncode, 130, result.stderr)

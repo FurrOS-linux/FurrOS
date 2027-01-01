@@ -602,6 +602,7 @@ struct Center {
     startup_window: skin::StartupWindow,
     updates: Check,
     reminders: updates::Reminders,
+    channel_picker: updates::ChannelPicker,
     report: reports::Panel,
     page: usize,
     query: String,
@@ -634,6 +635,7 @@ impl Center {
             startup_window: Default::default(),
             updates: Check::Idle,
             reminders: Default::default(),
+            channel_picker: Default::default(),
             report: reports::Panel::default(),
             page: 0,
             query: String::new(),
@@ -1000,6 +1002,7 @@ impl Center {
                     .clicked()
                 {
                     self.updates.start(ui.ctx().clone());
+                    self.channel_picker.invalidate();
                 }
                 if ui
                     .add_enabled(
@@ -1010,9 +1013,17 @@ impl Center {
                 {
                     self.updates = Check::Idle;
                     self.transaction.update(self.base);
+                    self.channel_picker.invalidate();
                     ui.ctx().request_repaint();
                 }
             });
+            if enabled
+                && self
+                    .channel_picker
+                    .show(ui, &mut self.transaction, checking)
+            {
+                self.updates = Check::Idle;
+            }
             if enabled && self.base == Base::Arch && updates::separate_sources() {
                 ui.separator();
                 self.reminders.show(ui, &mut self.transaction, checking);

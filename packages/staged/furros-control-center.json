@@ -1,11 +1,11 @@
 {
   "pkgver": "1.0.r202612310000",
-  "pkgrel": 1,
+  "pkgrel": 2,
   "description": "FurrOS Control Center, Lapa tray and desktop companions",
   "dependencies": [
     "furros-core>=1.0.r202612310000-1",
     "furros-wallpapers>=1.0.r202612310000-1",
-    "furros-update>=1.0.r202612310000-1",
+    "furros-update>=1.0.r202612310000-2",
     "furros-report>=1.0.r202612310000-1",
     "furros-staya>=1.0.r202612310000-1",
     "libglvnd",

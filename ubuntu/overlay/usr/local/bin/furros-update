@@ -24,8 +24,11 @@ count() {
     }
     n=$(awk '/^[^[:space:]]+\// {n++} END {print n+0}' <<< "$listed")
     if [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]] &&
-        ! grep -q '^furros-branding/' <<< "$listed"; then
-        if pending=$("$release_channel" ubuntu check); then
+        { (( ${#channel_args[@]} )) || ! grep -q '^furros-branding/' <<< "$listed"; }; then
+        if (( ${#channel_args[@]} )) && grep -q '^furros-branding/' <<< "$listed"; then
+            n=$((n - 1))
+        fi
+        if pending=$("$release_channel" ubuntu check "${channel_args[@]}"); then
             [[ $pending =~ ^[0-9]+$ ]] || return 1
             n=$((n + 10#$pending))
         else
@@ -49,8 +52,19 @@ count() {
     echo "$n"
 }
 
+channel_args=()
+channel_action=
+case "${1:-}" in
+    --stable|--testing|--beta|--latest|--channel|--channel=*|--check|--plan|--list)
+        if (( $# > 1 )) || [[ $1 != --check && $1 != --plan && $1 != --list ]]; then
+            update_parse_channel ubuntu "$@" || exit "$?"
+            set --
+            if [[ -n $channel_action ]]; then set -- "$channel_action"; fi
+        fi ;;
+esac
+
 if (( $# > 1 )); then
-    printf '%s\n' 'furros-update [--check | --notify | --help]' >&2
+    printf '%s\n' 'furros-update [--stable | --testing | --latest | --channel [MODE] | --check | --notify | --help]' >&2
     exit 2
 fi
 
@@ -86,13 +100,16 @@ case ${1:-} in
                    "Öffne das Kontrollzentrum oder führe furros-update im Terminal aus.")"
     fi
     exit 0 ;;
+--channel) exec "$release_channel" ubuntu show ;;
+--set-channel) (( ${#channel_args[@]} == 1 )) || exit 2 ;;
 --status) update_status; exit ;;
 --acknowledge-interrupted) update_acknowledge; exit ;;
 -h|--help)
     sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'
+    update_channel_help
     exit 0 ;;
     "") ;;
-    *) printf '%s\n' 'furros-update [--check | --notify | --help]' >&2; exit 2 ;;
+    *) printf '%s\n' 'furros-update [--stable | --testing | --latest | --channel [MODE] | --check | --notify | --help]' >&2; exit 2 ;;
 esac
 
 if [[ -f /usr/share/furros/ubuntu-live ]]; then
@@ -102,6 +119,16 @@ if [[ -f /usr/share/furros/ubuntu-live ]]; then
         "Arranca el sistema instalado antes de actualizar." \
         "Starte vor der Aktualisierung das installierte System." >&2
     exit 1
+fi
+
+if (( ${#channel_args[@]} )) && [[ -r /proc/cmdline ]] &&
+    grep -Eq '(^|[[:space:]])systemd\.volatile=overlay([[:space:]]|$)' /proc/cmdline; then
+    say "Выйди из временного снимка для смены канала." "Leave the temporary snapshot before switching channels." >&2
+    exit 1
+fi
+if [[ ${1:-} == --set-channel ]]; then
+    update_select_channel ubuntu
+    exit "$?"
 fi
 
 update_start ubuntu || exit "$?"
@@ -147,12 +174,14 @@ update_snapshot || exit "$?"
 
 c "$(say "Системные пакеты (APT)" "System packages (APT)" "Pakiety systemowe (APT)" "Paquetes del sistema (APT)" \
         "Systempakete (APT)")"
-update_stage dpkg
-sudo dpkg --configure -a || exit "$?"
 channel_status=0
 if [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]]; then
-    sudo "$release_channel" ubuntu apply <&"$update_channel_fd" || channel_status=$?
+    sudo "$release_channel" ubuntu apply "${channel_args[@]}" <&"$update_channel_fd" || channel_status=$?
     update_stage channel "$channel_status"
+    if (( channel_status == 6 || (channel_status != 0 && ${#channel_args[@]}) )); then
+        say "Сменить канал FurrOS не удалось. Обновление остановлено." "Could not switch FurrOS channels. Update stopped." >&2
+        exit "$channel_status"
+    fi
     if (( channel_status >= 128 )); then exit "$channel_status"; fi
     if (( channel_status != 0 && channel_status != 4 )); then
         say "Не удалось обновить канал FurrOS. Использую текущие источники APT." \
@@ -160,6 +189,8 @@ if [[ -x $release_channel && ${FURROS_KEEP_UPDATE_CHANNEL:-} != 1 ]]; then
     fi
 fi
 
+update_stage dpkg
+sudo dpkg --configure -a || exit "$?"
 for try in 1 2 3; do
     sudo apt-get -o APT::Update::Error-Mode=any update && break
     (( try == 3 )) && {

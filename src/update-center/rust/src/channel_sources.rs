@@ -1,4 +1,5 @@
 //! Shared sources for a release change and the standalone 4.7 migration.
+pub mod policy;
 use crate::{checked, checked_read, err, Result};
 use regex::Regex;
 use std::{
@@ -101,7 +102,8 @@ pub fn managed_ubuntu() -> Result<(Vec<String>, Sources)> {
     };
     let local = String::from_utf8(local.unwrap_or_default())?;
     let known = [APT_LOCAL_COPY, APT_LOCAL_DIRECT].contains(&local.trim());
-    if source.as_deref().is_some_and(|s| s != APT_SOURCE) || source.is_none() && !known {
+    let active = source.as_deref().map(policy::marker).transpose()?;
+    if active.is_some_and(|(_, s)| s != APT_SOURCE) || source.is_none() && !known {
         return Ok((vec![], Sources::new()));
     }
     let urls = String::from_utf8(mirrors.clone().unwrap_or_default())?
@@ -212,6 +214,11 @@ pub fn activate(before: &Sources, after: &Sources) -> Result<()> {
         }
         if after.contains_key(APT_LIST) && managed_ubuntu()?.1 != *before {
             return Err(err("APT source configuration changed during verification."));
+        }
+        if after.contains_key(ARCH_LIST) && managed_arch()?.1 != *before {
+            return Err(err(
+                "Pacman source configuration changed during verification.",
+            ));
         }
         let mut paths: Vec<_> = after.keys().collect();
         paths.sort_by_key(|p| if p.as_str() == APT_LIST { 1 } else { 0 });
