@@ -1,4 +1,4 @@
-//! Update one status page for the public 4.7 Arch images.
+//! Update the mirror status page for the public Beta 5 images.
 use anyhow::{bail, Context, Result};
 use furros_build_tools::mirror_check::images;
 use std::{env, path::PathBuf};

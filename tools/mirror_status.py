@@ -16,8 +16,8 @@ SAMPLE_SIZE = 4096
 # A cold ISO range can take over 20 seconds to return from a CDN edge.
 RANGE_TIMEOUT = 35
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-STABLE = "1.0-beta.4.7"
-MANIFEST = Path(__file__).with_name(f"images-{STABLE}.json")
+LATEST = "1.0-beta5"
+MANIFEST = Path(__file__).with_name(f"images-{LATEST}.json")
 
 
 def check_range(url, size, offset, expected):
@@ -46,14 +46,13 @@ def check_range(url, size, offset, expected):
 def release_images(path):
     """Use only the two signed images named in the release manifest."""
     pins = json.loads(path.read_bytes())
-    version = STABLE.removeprefix("1.0-beta.")
     editions = {"furros": "Arch Lite", "furros-offline": "Arch Offline"}
-    expected = {f"{prefix}-{STABLE}-x86_64.iso" for prefix in editions}
-    if not isinstance(pins, dict) or pins.get("tag") != "v" + STABLE or pins.keys() != expected | {"tag"}:
-        raise ValueError(f"Expected exactly the two images for {STABLE}")
+    expected = {f"{prefix}-{LATEST}-x86_64.iso" for prefix in editions}
+    if not isinstance(pins, dict) or pins.get("tag") != "v" + LATEST or pins.keys() != expected | {"tag"}:
+        raise ValueError(f"Expected exactly the two images for {LATEST}")
     images, samples = {}, {}
     for prefix, edition in editions.items():
-        name = f"{prefix}-{STABLE}"
+        name = f"{prefix}-{LATEST}"
         row = pins[name + "-x86_64.iso"]
         if not isinstance(row, dict):
             raise ValueError(f"Invalid manifest entry for {name}")
@@ -65,7 +64,7 @@ def release_images(path):
                            and re.fullmatch(r"[a-f0-9]{64}", item[1]) for item in ranges)
                 or any(right[0] < left[0] + SAMPLE_SIZE for left, right in zip(ranges, ranges[1:]))):
             raise ValueError(f"Invalid verified samples for {name}")
-        images[f"{version} · {edition}"] = (version, name, size)
+        images[f"Beta 5 · {edition}"] = (LATEST, name, size)
         samples[name] = ranges
     return images, samples
 
@@ -73,7 +72,7 @@ def release_images(path):
 def probe(pair, images, samples):
     host, label = pair
     version, name, size = images[label]
-    url = f"https://{host}/downloads/releases/v1.0-beta.{version}/{name}-x86_64.iso"
+    url = f"https://{host}/downloads/releases/v{version}/{name}-x86_64.iso"
     for offset, digest in samples[name]:
         state = check_range(url, size, offset, digest)
         if state != "ok":
@@ -120,6 +119,6 @@ td,th{padding:16px;border-bottom:1px solid #55384a;white-space:nowrap}p{color:#d
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--manifest", type=Path, default=MANIFEST, help="Verified stable image manifest")
+    parser.add_argument("--manifest", type=Path, default=MANIFEST, help="Verified public image manifest")
     options = parser.parse_args()
     main(options.folder, options.manifest)

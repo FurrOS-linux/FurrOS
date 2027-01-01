@@ -39,12 +39,12 @@ struct Iso {
     samples: Vec<(u64, String)>,
 }
 pub fn default_manifest() -> PathBuf {
-    checkout().join(format!("tools/images-{}.json", arch::STABLE))
+    checkout().join(format!("tools/images-{}.json", arch::BETA))
 }
 
 fn inventory(path: &Path) -> Result<Vec<Iso>> {
     let data = inputs::read_manifest(path)?;
-    let v = arch::STABLE;
+    let v = arch::BETA;
     ensure!(
         data["tag"] == format!("v{v}") && data.as_object().is_some_and(|o| o.len() == 3),
         "Expected exactly the two images for {v}"
@@ -77,7 +77,7 @@ fn inventory(path: &Path) -> Result<Vec<Iso>> {
             next = start + SAMPLE;
             samples.push((start, arch::sha(&row[1])?.to_owned()));
         }
-        let label = format!("Стабильный канал · {edition}");
+        let label = format!("Beta 5 · {edition}");
         list.push(Iso {
             label,
             name,
@@ -115,7 +115,7 @@ pub(super) fn sample(
 }
 
 fn check(iso: &Iso, endpoint: &Endpoint) -> State {
-    let path = format!("/downloads/releases/v{}/{}", arch::STABLE, iso.name);
+    let path = format!("/downloads/releases/v{}/{}", arch::BETA, iso.name);
     for (offset, sha) in &iso.samples {
         let state = sample(endpoint, &path, iso.size, *offset, sha).unwrap_or(State::Bad);
         if state != State::Ok {
@@ -189,7 +189,7 @@ mod tests {
     use super::*;
     use std::fs;
     #[test]
-    fn stable_samples_and_all_page_states() {
+    fn public_beta_samples_and_all_page_states() {
         let folder = tempfile::tempdir().unwrap();
         let dir = folder.path();
         let pair = inventory(&default_manifest()).unwrap();
@@ -199,8 +199,8 @@ mod tests {
         use State::*;
         publish(dir, &pair, &[Ok, Full, Mismatch, Bad, Ok, Ok]).unwrap();
         let page = fs::read_to_string(&target).unwrap();
-        assert!(page.contains("Стабильный канал · Arch Lite"));
-        assert!(page.contains("Стабильный канал · Arch Offline"));
+        assert!(page.contains("Beta 5 · Arch Lite"));
+        assert!(page.contains("Beta 5 · Arch Offline"));
         assert!(!page.contains(arch::STABLE));
         assert!(!page.contains("{{") && !page.contains("previous"));
         for cls in ["ok", "full", "mismatch", "bad"] {
@@ -220,5 +220,6 @@ mod tests {
             assert_eq!(fs::read_to_string(&target).unwrap(), page);
         }
         assert!(inventory(&checkout().join("tools/images-1.0-beta.4.6.json")).is_err());
+        assert!(inventory(&checkout().join("tools/images-1.0-beta.4.7.json")).is_err());
     }
 }

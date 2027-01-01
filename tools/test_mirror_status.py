@@ -9,16 +9,16 @@ import mirror_status
 
 
 class MirrorStatusTests(unittest.TestCase):
-    def test_stable_arch_pair(self):
+    def test_latest_arch_pair(self):
         images, samples = mirror_status.release_images(mirror_status.MANIFEST)
-        self.assertEqual(set(images), {"4.7 · Arch Lite", "4.7 · Arch Offline"})
+        self.assertEqual(set(images), {"Beta 5 · Arch Lite", "Beta 5 · Arch Offline"})
         for label, (version, name, size) in images.items():
-            self.assertEqual(version, "4.7")
+            self.assertEqual(version, "1.0-beta5")
             with patch.object(mirror_status, "check_range", return_value="ok") as check:
                 self.assertEqual(mirror_status.probe(("one.test", label), images, samples), "ok")
                 self.assertEqual(check.call_count, 3)
                 self.assertEqual(check.call_args.args[0],
-                                 f"https://one.test/downloads/releases/v1.0-beta.4.7/{name}-x86_64.iso")
+                                 f"https://one.test/downloads/releases/v1.0-beta5/{name}-x86_64.iso")
                 self.assertEqual(check.call_args.args[1], size)
 
     def test_reject_retired_releases_and_bad_samples(self):
@@ -29,13 +29,15 @@ class MirrorStatusTests(unittest.TestCase):
                 page = Path(tmp, "index.html").read_text(encoding="utf-8")
                 self.assertNotIn("4.6", page)
                 self.assertNotIn("4.3.2.1", page)
-                self.assertIn("4.7 · Arch Lite", page)
-            old = Path(__file__).with_name("images-1.0-beta.4.6.json")
-            with self.assertRaises(ValueError):
-                mirror_status.release_images(old)
+                self.assertIn("Beta 5 · Arch Lite", page)
+                self.assertNotIn("4.7 · Arch", page)
+            for version in ("4.6", "4.7"):
+                old = Path(__file__).with_name(f"images-1.0-beta.{version}.json")
+                with self.assertRaises(ValueError):
+                    mirror_status.release_images(old)
             bad = Path(tmp, "invalid.json")
             data = json.loads(mirror_status.MANIFEST.read_bytes())
-            row = data["furros-1.0-beta.4.7-x86_64.iso"]
+            row = data["furros-1.0-beta5-x86_64.iso"]
             row["samples"][2][0] = row["length"] - 50
             bad.write_text(json.dumps(data))
             with self.assertRaises(ValueError):
