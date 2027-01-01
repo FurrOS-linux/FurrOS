@@ -271,6 +271,44 @@ const BIG: &[u8] = b"longer";
 const TEMPLATE: &[u8] =
     b"11111111-2222-3333-4444-555555555555 copytoram=y furros_keep_windows=$fid";
 
+fn quiet(_: Phase, _: u64, _: u64) {}
+
+fn verify_pair(dest: &Destination, pins: &Bundle, size: Option<u64>) -> Result<stage::Verified> {
+    stage::verify(dest, pins, size, Phase::VerifyImage, &mut quiet)
+}
+
+#[test]
+fn live_reports_real_byte_counts_for_copy_verification_and_reuse() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let dest = temp_dest(dir.path());
+    let source = dir.path().join("input.iso");
+    let bytes = vec![37; 4 * 1024 * 1024 + 19];
+    let len = bytes.len() as u64;
+    let digest = hash(&bytes);
+    let bundle = Bundle { pins: vec![(len, &digest)], template: TEMPLATE };
+    fs::write(&source, &bytes)?;
+    for reused in [false, true] {
+        let mut events = Vec::new();
+        let result = stage::prepare(
+            &source, len, &dest, &bundle, || Ok(()),
+            &mut |phase, done, total| events.push((phase, done, total)),
+        )?;
+        assert_eq!(result, stage::Staged::Ready);
+        for phase in [Phase::CheckSource, Phase::CopyImage, Phase::VerifyImage, Phase::CheckExisting] {
+            let counts: Vec<_> = events.iter().filter(|e| e.0 == phase).map(|e| (e.1, e.2)).collect();
+            if phase == Phase::CheckSource || (phase == Phase::CheckExisting) == reused {
+                assert_eq!(counts, [(0, len), (len - 19, len), (len, len)]);
+            } else {
+                assert!(counts.is_empty());
+            }
+        }
+        assert_eq!(events.last(), Some(&(Phase::RecheckSystem, 0, 0)));
+        assert_eq!(events.contains(&(Phase::WriteLoader, 0, 0)), !reused);
+        assert_eq!(events.contains(&(Phase::FlushImage, 0, 0)), !reused);
+    }
+    Ok(())
+}
+
 #[test]
 fn fresh_reuse_replace_and_rollback_on_changed_machine() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -289,7 +327,7 @@ fn fresh_reuse_replace_and_rollback_on_changed_machine() -> Result<()> {
             calls.set(calls.get() + 1);
             ensure!(!fail || calls.get() < 2, "final identity changed");
             Ok(())
-        })
+        }, &mut quiet)
     };
     assert!(stage::available(&dest.images, &bundle)?);
     assert!(copy(b"wrong", false).is_err());
@@ -299,12 +337,12 @@ fn fresh_reuse_replace_and_rollback_on_changed_machine() -> Result<()> {
     assert!(stage::available(&dest.images, &bundle)?);
     assert_eq!(copy(SMALL, false)?, stage::Staged::Ready);
     assert!(copy(BIG, true).is_err());
-    drop(stage::verify(&dest, &bundle, Some(5))?);
+    drop(verify_pair(&dest, &bundle, Some(5))?);
     assert_eq!(fs::read(dest.images.join(ISO_NAME))?, SMALL);
     assert_eq!(copy(BIG, false)?, stage::Staged::Ready);
     assert_eq!(fs::read(dest.images.join(ISO_NAME))?, BIG);
-    assert!(stage::verify(&dest, &bundle, Some(5)).is_err());
-    drop(stage::verify(&dest, &bundle, Some(6))?);
+    assert!(verify_pair(&dest, &bundle, Some(5)).is_err());
+    drop(verify_pair(&dest, &bundle, Some(6))?);
     assert_eq!(fs::read_dir(dir.path())?.count(), 3);
     Ok(())
 }
@@ -338,7 +376,7 @@ fn never_touch_an_unknown_pair_or_adopt_extra_content() -> Result<()> {
         }
         let old = fs::read(&efi)?;
         let old_iso = fs::read(&iso).ok();
-        assert!(stage::prepare(&source, 5, &dest, &bundle, || panic!()).is_err());
+        assert!(stage::prepare(&source, 5, &dest, &bundle, || panic!(), &mut quiet).is_err());
         assert_eq!(fs::read(&efi)?, old);
         assert_eq!(fs::read(&iso).ok(), old_iso);
     }
@@ -362,7 +400,7 @@ fn rollback_preserves_foreign_file_and_flags_manual_recovery() -> Result<()> {
             anyhow::bail!("drive layout changed");
         }
         Ok(())
-    })
+    }, &mut quiet)
     .unwrap_err();
     assert!(err.downcast_ref::<RecoveryIncomplete>().is_some());
     assert_eq!(fs::read(other)?, b"other");
@@ -386,7 +424,7 @@ fn full_desktop_pair_in_temp_only() -> Result<()> {
         stage::prepare(&path, len, &dest, &bundle, || {
             probes.set(probes.get() + 1);
             Ok(())
-        })?,
+        }, &mut quiet)?,
         stage::Staged::Ready
     );
     assert_eq!(probes.get(), 2);
@@ -457,10 +495,10 @@ fn full_kit_temp_staging_preserves_previous_installation() -> Result<()> {
     let result = stage::prepare(&src, len, &dest, &bundle, || {
         probes.set(probes.get() + 1);
         Ok(())
-    })?;
+    }, &mut quiet)?;
     assert_eq!(result, stage::Staged::Ready);
     assert_eq!(probes.get(), 2);
-    drop(stage::verify(&dest, &bundle, Some(len))?);
+    drop(verify_pair(&dest, &bundle, Some(len))?);
     assert_eq!(hash(&fs::read(dest.loaders.join(EFI_NAME))?), "eb47ac12aef6c6561e3a196c15832c33c89345218a8e60dad66e239c04a743fd");
     assert_eq!(fs::read(old_image.join(ISO_NAME))?, b"previous ISO");
     assert_eq!(fs::read(old_esp.join(EFI_NAME))?, b"previous loader");
@@ -489,15 +527,15 @@ fn full_kit_replaces_only_the_verified_previous_image() -> Result<()> {
     let loader = bundle.loader(dest.boot.windows)?;
     fs::write(dest.loaders.join(EFI_NAME), &loader)?;
     assert!(stage::available(&dest.images, &bundle)?);
-    assert!(stage::verify(&dest, &bundle, Some(old_len)).is_err());
-    assert!(stage::prepare(&previous, old_len, &dest, &bundle, || Ok(())).is_err());
+    assert!(verify_pair(&dest, &bundle, Some(old_len)).is_err());
+    assert!(stage::prepare(&previous, old_len, &dest, &bundle, || Ok(()), &mut quiet).is_err());
     // A previous size is insufficient. Neither a modified ISO nor a
     // mismatching loader may be taken over or removed.
     let first = fs::read(&dest.loaders.join(EFI_NAME))?;
     let mut broken = first.clone();
     broken[0] ^= 1;
     fs::write(dest.loaders.join(EFI_NAME), &broken)?;
-    assert!(stage::verify(&dest, &bundle, None).is_err());
+    assert!(verify_pair(&dest, &bundle, None).is_err());
     fs::write(dest.loaders.join(EFI_NAME), first)?;
     let flip = || -> Result<()> {
         use std::io::{Read, Seek, Write};
@@ -509,16 +547,16 @@ fn full_kit_replaces_only_the_verified_previous_image() -> Result<()> {
         Ok(())
     };
     flip()?;
-    assert!(stage::verify(&dest, &bundle, None).is_err());
+    assert!(verify_pair(&dest, &bundle, None).is_err());
     flip()?;
     let probes = Cell::new(0);
     let result = stage::prepare(&next, len, &dest, &bundle, || {
         probes.set(probes.get() + 1);
         Ok(())
-    })?;
+    }, &mut quiet)?;
     assert_eq!(result, stage::Staged::Ready);
     assert_eq!(probes.get(), 2);
-    drop(stage::verify(&dest, &bundle, Some(len))?);
+    drop(verify_pair(&dest, &bundle, Some(len))?);
     assert_eq!(fs::read(dest.loaders.join(EFI_NAME))?, loader);
     dir.close()?;
     Ok(())

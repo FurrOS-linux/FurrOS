@@ -14,6 +14,25 @@ mod firmware;
 mod native;
 mod schedule;
 mod stage;
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    Working,
+    Confirm,
+    CheckSystem,
+    CheckSource,
+    CheckExisting,
+    CopyImage,
+    FlushImage,
+    WriteLoader,
+    VerifyImage,
+    RecheckSystem,
+    CheckBackup,
+    Rollback,
+    Schedule,
+}
+type LiveProgress<'a> = dyn FnMut(Phase, u64, u64) + 'a;
+
 #[cfg(all(windows, feature = "windows-live"))]
 pub use native::{launch, offer, run_worker, Action};
 #[cfg(test)]

@@ -4,9 +4,14 @@ use super::*;
 use crate::{
     channel,
     nousb::{assess, inventory},
-    windows::{confirm, decode, encode, native_x64, query, wide, worker_code},
+    windows::{
+        confirm, decode, encode, native_x64,
+        progress::{Channel, Topic},
+        query, wait_for_worker, wide,
+    },
 };
 use serde::{Deserialize, Serialize};
+use std::io::Write;
 use std::path::{Component, Path, Prefix};
 use std::sync::OnceLock;
 use windows_sys::Win32::{
@@ -40,6 +45,44 @@ struct Job {
     size: u64,
     digest: String,
     source: PathBuf,
+    channel: Option<String>,
+}
+
+// Optional, one-way UI feedback. Never use pipe contents to authorize a
+// write or to decide whether preparation or a restart succeeded.
+type Update = (Phase, u64, u64);
+
+fn listen() -> Result<(String, Channel<Update>)> {
+    let temp = tempfile::Builder::new()
+        .prefix("")
+        .rand_bytes(32)
+        .tempdir()?;
+    let key = temp
+        .path()
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("Missing Live progress channel")?;
+    Ok((key.to_owned(), Channel::new(Topic::Live, key)?))
+}
+
+fn feedback(key: Option<&str>) -> impl FnMut(Phase, u64, u64) {
+    let mut pipe = key.and_then(|key| Topic::Live.writer(key).ok());
+    let mut last = None;
+    move |phase, done, total| {
+        let Some(writer) = pipe.as_mut() else { return };
+        // At most 101 small records per file, even if the UI is suspended.
+        let percent = done.saturating_mul(100).checked_div(total);
+        if last == Some((phase, percent)) {
+            return;
+        }
+        last = Some((phase, percent));
+        if let Ok(mut data) = serde_json::to_vec(&(phase, done, total)) {
+            data.push(b'\n');
+            if writer.write_all(&data).is_err() {
+                pipe = None;
+            }
+        }
+    }
 }
 
 fn pins() -> Result<Bundle<'static>> {
@@ -125,7 +168,11 @@ fn confirmation(job: &Job) -> Result<bool> {
     let (title, details) = match job.action {
         Action::Prepare => (
             t("prepare")?,
-            format!("{}\n\n{}", t("stage")?.replace(r"C:\FurrOS", IMAGES), t("replace")?),
+            format!(
+                "{}\n\n{}",
+                t("stage")?.replace(r"C:\FurrOS", IMAGES),
+                t("replace")?
+            ),
         ),
         Action::Restart => (t("restart")?, t("one")?.to_owned()),
     };
@@ -147,9 +194,12 @@ fn perform(encoded: &str) -> Result<u32> {
     );
     let source = source(&job.source)?;
     ensure!(source.metadata()?.len() == job.size, "The ISO has changed");
+    let mut report = feedback(job.channel.as_deref());
+    report(Phase::Confirm, 0, 0);
     if !confirmation(&job)? {
         return Ok(ERROR_CANCELLED);
     }
+    report(Phase::CheckSystem, 0, 0);
     let dest = destination()?;
     let recheck = || {
         ensure!(
@@ -161,14 +211,22 @@ fn perform(encoded: &str) -> Result<u32> {
     recheck()?;
     match job.action {
         Action::Prepare => Ok(
-            match stage::prepare(&source, job.size, &dest, &pins, recheck)? {
+            match stage::prepare(&source, job.size, &dest, &pins, recheck, &mut report)? {
                 stage::Staged::Ready => STAGED,
                 stage::Staged::BackupRemains => BACKUP,
             },
         ),
         Action::Restart => {
-            let _lease = stage::verify(&dest, &pins, Some(job.size))?;
+            let _lease = stage::verify(
+                &dest,
+                &pins,
+                Some(job.size),
+                Phase::VerifyImage,
+                &mut report,
+            )?;
+            report(Phase::RecheckSystem, 0, 0);
             recheck()?;
+            report(Phase::Schedule, 0, 0);
             let mut fw = firmware::System::acquire()?;
             Ok(
                 match schedule::restart(&mut fw, &dest.boot, firmware::reboot) {
@@ -195,16 +253,42 @@ pub fn launch(
     path: PathBuf,
     size: u64,
     digest: String,
+    mut report: impl FnMut(Phase, u64, u64),
 ) -> Result<&'static str> {
+    let mut listener = listen().ok();
     let job = Job {
         action,
         lang,
         source: path,
         size,
         digest,
+        channel: listener.as_ref().map(|(key, _)| key.clone()),
     };
     let params = format!("--live-worker {}", encode(&job)?);
-    let code = worker_code(&params)?;
+    let mut started = false;
+    let code = wait_for_worker(&params, 100, || {
+        // This callback runs only after Windows has started the worker.
+        // Keep showing activity even if progress reporting is unavailable.
+        if !started {
+            report(Phase::Working, 0, 0);
+            started = true;
+        }
+        if let Some((_, pipe)) = listener.as_mut() {
+            match pipe.events() {
+                Ok(events) => {
+                    if let Some(&(phase, done, total)) = events.last() {
+                        if done <= total {
+                            report(phase, done, total);
+                        }
+                    }
+                }
+                Err(_) => {
+                    listener = None;
+                    report(Phase::Working, 0, 0);
+                }
+            }
+        }
+    })?;
     Ok(match (action, code) {
         (Action::Prepare, STAGED) => "ready",
         (Action::Prepare, BACKUP) => "backup",
@@ -215,4 +299,32 @@ pub fn launch(
         (_, UNCERTAIN) | (Action::Restart, _) => "uncertain",
         _ => "failed",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_status_is_local_bounded_and_optional() -> Result<()> {
+        let (key, mut channel) = listen()?;
+        assert_ne!(Topic::Live.name(&key)?, Topic::Usb.name(&key)?);
+        assert!(Topic::Live.name("../status.txt").is_err());
+        let mut report = feedback(Some(&key));
+        report(Phase::Confirm, 0, 0);
+        for done in 0..=1000 {
+            report(Phase::CopyImage, done, 1000);
+        }
+        report(Phase::FlushImage, 0, 0);
+        let updates = channel.events()?;
+        assert_eq!(updates.len(), 103);
+        assert_eq!(updates[0], (Phase::Confirm, 0, 0));
+        assert_eq!(updates[51], (Phase::CopyImage, 500, 1000));
+        assert_eq!(updates[101], (Phase::CopyImage, 1000, 1000));
+        assert_eq!(updates[102], (Phase::FlushImage, 0, 0));
+        drop(channel);
+        report(Phase::Schedule, 0, 0);
+        feedback(None)(Phase::Confirm, 0, 0);
+        Ok(())
+    }
 }

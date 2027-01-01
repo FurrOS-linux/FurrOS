@@ -11,6 +11,7 @@ class Done final : public Page {
 #endif
     Flow &flow;
     QLabel *title, *path, *next;
+    PawBar *checking;
     QPushButton *open, *usb, *boot, *live;
     QPointer<BootGuide> dialog;
     QBoxLayout *row;
@@ -25,7 +26,7 @@ class Done final : public Page {
             int x = qBound(0, width() / 2 + offset[i], qMax(0, width() - actor->width()));
             QPoint pos(x, height() - actor->height() - 102 -
                               (live->isHidden() ? 0 : live->sizeHint().height() + 16));
-            if (!art || pos.y() < next->geometry().bottom() - 10) {
+            if (!art || !checking->isHidden() || pos.y() < next->geometry().bottom() - 10) {
                 actor->hide();
                 ++i;
                 continue;
@@ -70,6 +71,10 @@ public:
             l->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
             outer->addWidget(l);
         }
+        checking = new PawBar;
+        checking->busy();
+        checking->hide();
+        outer->addWidget(checking);
         outer->addStretch();
         live = button(flow.liveMessage("offer"), "go");
         live->hide();
@@ -129,13 +134,16 @@ public:
     }
 
     void offer() {
-        const bool check = flow.options["live_capable"].toBool() && flow.verified() && !flow.written;
+        const bool check = flow.options["live_capable"].toBool() && flow.verified() && !flow.written &&
+                           flow.liveState != "stopped";
         const bool blocked = check && flow.liveState == "unavailable";
+        checking->setVisible(check && flow.liveState.isEmpty());
         live->setVisible(flow.canLive() || check);
         live->setEnabled(flow.canLive() || blocked);
         live->setText(flow.liveMessage(blocked ? "why" : "offer"));
         if (flow.canLive() || check)
             next->setText(flow.liveMessage(flow.canLive() ? "either" : blocked ? "unavailable" : "scanning"));
+        checking->setAccessibleName(next->text());
         flow.fit();
     }
 

@@ -2,28 +2,19 @@
 //! Only progress messages travel back over a local, single-instance pipe.
 use super::{media, native, Disk};
 use crate::validate_hash;
+use crate::windows::progress::{Channel as Pipe, Topic};
 use crate::windows::{decode, encode, run_as, wide};
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::fs::File;
+use std::io::{self, Write};
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::{
-    Foundation::{
-        ERROR_CANCELLED, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, INVALID_HANDLE_VALUE,
-        WAIT_OBJECT_0, WAIT_TIMEOUT,
-    },
-    Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND},
-    System::{
-        Pipes::{
-            ConnectNamedPipe, CreateNamedPipeW, PeekNamedPipe, PIPE_NOWAIT,
-            PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
-        },
-        Threading::{GetExitCodeProcess, WaitForSingleObject},
-    },
+    Foundation::{ERROR_CANCELLED, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    System::Threading::{GetExitCodeProcess, WaitForSingleObject},
     UI::{
         Shell::IsUserAnAdmin,
         WindowsAndMessaging::{
@@ -48,103 +39,7 @@ enum Message {
     Failed(String),
 }
 
-fn pipe_name(key: &str) -> Result<String> {
-    ensure!(
-        key.len() == 32 && key.bytes().all(|b| b.is_ascii_alphanumeric()),
-        "Invalid USB channel"
-    );
-    Ok(format!(r"\\.\pipe\furros-usb-{key}"))
-}
-
-struct Channel {
-    handle: File,
-    attached: bool,
-    pending: Vec<u8>,
-}
-impl Channel {
-    fn new(name: &str) -> Result<Self> {
-        let path = wide(pipe_name(name)?);
-        let handle = unsafe {
-            CreateNamedPipeW(
-                path.as_ptr(),
-                PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
-                PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS | PIPE_NOWAIT,
-                1,
-                0,
-                65536,
-                0,
-                null(),
-            )
-        };
-        if handle == INVALID_HANDLE_VALUE {
-            return Err(io::Error::last_os_error().into());
-        }
-        let mut channel = Self {
-            handle: unsafe { File::from_raw_handle(handle) },
-            attached: false,
-            pending: Vec::new(),
-        };
-        channel.connect()?;
-        Ok(channel)
-    }
-    fn connect(&mut self) -> Result<()> {
-        if self.attached {
-            return Ok(());
-        }
-        if unsafe { ConnectNamedPipe(self.handle.as_raw_handle(), null_mut()) } == 0 {
-            let error = io::Error::last_os_error();
-            match error.raw_os_error().map(|n| n as u32) {
-                Some(ERROR_PIPE_LISTENING) => return Ok(()),
-                Some(ERROR_PIPE_CONNECTED) => {}
-                _ => return Err(error.into()),
-            }
-        }
-        self.attached = true;
-        Ok(())
-    }
-    fn events(&mut self) -> Result<Vec<Message>> {
-        self.connect()?;
-        if !self.attached {
-            return Ok(Vec::new());
-        }
-        let mut messages = vec![];
-        loop {
-            let mut available = 0;
-            if unsafe {
-                PeekNamedPipe(
-                    self.handle.as_raw_handle(),
-                    null_mut(),
-                    0,
-                    null_mut(),
-                    &mut available,
-                    null_mut(),
-                )
-            } == 0
-            {
-                let err = io::Error::last_os_error();
-                if matches!(err.raw_os_error(), Some(109 | 232 | 233)) {
-                    break;
-                }
-                return Err(err.into());
-            }
-            if available == 0 {
-                break;
-            }
-            let mut chunk = [0; 8192];
-            let n = self.handle.read(&mut chunk)?;
-            if n == 0 {
-                break;
-            }
-            self.pending.extend_from_slice(&chunk[..n]);
-            ensure!(self.pending.len() <= 65536, "Invalid USB status");
-            while let Some(end) = self.pending.iter().position(|&b| b == b'\n') {
-                messages.push(serde_json::from_slice(&self.pending[..end])?);
-                self.pending.drain(..=end);
-            }
-        }
-        Ok(messages)
-    }
-}
+type Channel = Pipe<Message>;
 
 fn start(job: &Job) -> Result<OwnedHandle> {
     let params = format!("--usb-worker {}", encode(job)?);
@@ -190,9 +85,7 @@ fn send(pipe: &mut File, msg: Message) -> Result<()> {
 
 pub fn run_worker(encoded: &str) -> Result<()> {
     let job: Job = decode(encoded)?;
-    let mut pipe = OpenOptions::new()
-        .write(true)
-        .open(pipe_name(&job.channel)?)?;
+    let mut pipe = Topic::Usb.writer(&job.channel)?;
     let result = (|| -> Result<()> {
         ensure!(
             unsafe { IsUserAnAdmin() } != 0,
@@ -319,7 +212,7 @@ pub fn write_desktop(
         channel: key.to_string(),
         lang: lang.into(),
     };
-    let mut channel = Channel::new(key)?;
+    let mut channel = Channel::new(Topic::Usb, key)?;
     report("prepare-usb", 0, metadata.len());
     let child = start(&job)?;
     observe(child, &mut channel, &mut report)
@@ -331,7 +224,7 @@ mod tests {
     #[test]
     fn usb_pipe_handles_partial_records_and_rejects_non_local_paths() {
         for value in ["", r"\\.\PhysicalDrive2", r"..\result.json", "compact"] {
-            assert!(pipe_name(value).is_err());
+            assert!(Topic::Usb.name(value).is_err());
         }
         let temp = tempfile::Builder::new()
             .prefix("")
@@ -339,12 +232,9 @@ mod tests {
             .tempdir()
             .unwrap();
         let key = temp.path().file_name().unwrap().to_str().unwrap();
-        let mut pipe = Channel::new(key).unwrap();
+        let mut pipe = Channel::new(Topic::Usb, key).unwrap();
         assert!(pipe.events().unwrap().is_empty());
-        let mut stream = OpenOptions::new()
-            .write(true)
-            .open(pipe_name(key).unwrap())
-            .unwrap();
+        let mut stream = Topic::Usb.writer(key).unwrap();
         stream.write_all(b"{\"Progress\":[\"check\",").unwrap();
         assert!(pipe.events().unwrap().is_empty());
         stream.write_all(b"512,1024]}\n").unwrap();
@@ -368,7 +258,7 @@ mod tests {
             .tempdir()
             .unwrap();
         let key = temp.path().file_name().unwrap().to_str().unwrap();
-        let _first = Channel::new(key).unwrap();
-        assert!(Channel::new(key).is_err());
+        let _first = Channel::new(Topic::Usb, key).unwrap();
+        assert!(Channel::new(Topic::Usb, key).is_err());
     }
 }

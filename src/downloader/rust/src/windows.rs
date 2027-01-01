@@ -1,4 +1,5 @@
 //! Windows helpers used by the desktop client and USB writer.
+pub(crate) mod progress;
 use anyhow::{bail, ensure, Context, Result};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
@@ -164,10 +165,18 @@ pub(crate) fn confirm(title: &str, message: &str) -> bool {
     }
 }
 pub(crate) fn worker_code(request: &str) -> io::Result<u32> {
+    wait_for_worker(request, u32::MAX, || {})
+}
+
+pub(crate) fn wait_for_worker(
+    request: &str,
+    interval_ms: u32,
+    mut poll: impl FnMut(),
+) -> io::Result<u32> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::{
-        Foundation::{ERROR_CANCELLED, WAIT_OBJECT_0},
-        System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE},
+        Foundation::{ERROR_CANCELLED, WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::Threading::{GetExitCodeProcess, WaitForSingleObject},
     };
     let worker = match run_as(&std::env::current_exe()?, request) {
         Err(err) if err.raw_os_error() == Some(ERROR_CANCELLED as i32) => {
@@ -177,9 +186,15 @@ pub(crate) fn worker_code(request: &str) -> io::Result<u32> {
     };
     let handle = worker.as_raw_handle();
     let mut code = 0;
-    if unsafe { WaitForSingleObject(handle, INFINITE) } != WAIT_OBJECT_0
-        || unsafe { GetExitCodeProcess(handle, &mut code) } == 0
-    {
+    loop {
+        match unsafe { WaitForSingleObject(handle, interval_ms) } {
+            WAIT_OBJECT_0 => break,
+            WAIT_TIMEOUT => poll(),
+            _ => return Err(io::Error::last_os_error()),
+        }
+    }
+    poll();
+    if unsafe { GetExitCodeProcess(handle, &mut code) } == 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(code)

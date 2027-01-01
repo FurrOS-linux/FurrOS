@@ -69,7 +69,7 @@ class Window final : public QWidget {
             }
             return;
         }
-        if (name == "live" || (name == "error" && task == "live")) {
+        if (name == "live" || name == "live_progress" || (name == "error" && task == "live")) {
             if (live)
                 live->handle(event);
             return;
@@ -188,7 +188,7 @@ class Window final : public QWidget {
         usb = new Usb(flow);
         done = new Done(flow, [this] { setup->showConditions(true); });
         error = new ErrorPage(flow);
-        live = new Live(flow, [this] { setup->showConditions(true); });
+        live = new Live(flow, [this] { setup->showConditions(true); }, [this] { frames["live"]->reset(); });
         add("live", live);
         add("usb", usb);
         add("done", done);

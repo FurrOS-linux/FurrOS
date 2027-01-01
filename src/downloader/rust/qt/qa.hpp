@@ -295,8 +295,12 @@ class Scenario final {
         auto install = w.done->live;
         expect(install->isHidden(), "No Live offer before verification");
         w.options["windows"] = true;
+        w.options["live_capable"] = true;
+        w.done->offer();
+        expect(w.done->checking->isVisible() && !install->isEnabled(), "Missing Live scan progress");
+        capture("done", "live-check");
         w.handle({{"event", "live_offer"}});
-        expect(install->isVisible(), "Missing Live option");
+        expect(install->isVisible() && w.done->checking->isHidden(), "Missing Live option");
         capture("done", "live-offer");
         key(install, Qt::Key_Space);
         auto p = w.live;
@@ -306,23 +310,88 @@ class Scenario final {
         // Exercise the real rejection in the demo controller before delivering
         // synthetic worker results to the UI. No system worker runs in QA.
         key(p->go, Qt::Key_Space);
-        expect(!p->running && p->conditions->isVisible(), "Demo issued a boot command");
+        expect(!p->running && p->bar->isHidden() && p->conditions->isVisible(), "Demo issued a boot command");
         auto reply = [&](QString result, bool ready = false) {
             p->running = true;
             w.handle({{"event", "live"}, {"state", result}, {"can_restart", ready}});
         };
+        auto phase = [&](QString stage, qint64 done = 0, qint64 total = 0) {
+            w.handle({{"event", "live_progress"}, {"stage", stage}, {"done", done}, {"total", total}});
+            expect(p->running && p->ticker.isActive() && p->bar->isVisible() && !p->go->isEnabled() &&
+                       !p->back->isEnabled() && p->phase->text() == w.flow.liveMessage(stage) &&
+                       p->phase->text() != stage,
+                   "Missing, untranslated or unlocked Live progress");
+        };
+        auto originalSize = w.size();
+        auto frame = w.frames.value("live");
+        auto progressInView = [&] {
+            wait(70);
+            auto viewport = frame->viewport();
+            expect(viewport->rect().contains(QRect(p->bar->mapTo(viewport, QPoint()), p->bar->size())),
+                   "Live progress is outside the viewport after clicking the bottom action");
+        };
+        w.resize(540, 380);
+        wait(80);
+        frame->ensureWidgetVisible(p->go);
+        wait(60);
+        p->begin();
+        phase("working");
+        progressInView();
+        expect(p->detail->text().startsWith(w.flow.liveMessage("elapsed").section('%', 0, 0)) &&
+                   !p->detail->text().contains("%1"),
+               "Missing elapsed time");
+        w.resize(originalSize);
+        wait(80);
+        for (auto key : {"confirm", "check_system", "check_source", "check_existing"})
+            phase(key);
+        phase("copy_image", 2880LL << 20, 4608LL << 20);
+        expect(p->detail->text().startsWith("62%"), "Wrong byte count during Live copy");
+        wait(450);
+        capture("live", "live-copy");
+        for (auto key : {"flush_image", "write_loader", "verify_image", "recheck_system", "check_backup"})
+            phase(key);
+        expect(!p->detail->text().contains('%'), "Unknown-length phase retained a percentage");
         reply("ready", true);
         expect(p->consent->isVisible() && !p->go->isEnabled(), "Restart did not require consent");
+        expect(p->bar->isVisible() && p->phase->text().contains("100%") && !p->ticker.isActive(),
+               "Prepared Live never completed");
+        w.handle({{"event", "live_progress"}, {"stage", "rollback"}});
+        expect(p->phase->text().contains("100%"), "Late event replaced the preparation result");
+        wait(500);
         capture("live", "live-ready");
         key(p->consent, Qt::Key_Space);
         expect(p->go->isEnabled(), "Restart confirmation missing");
+        w.resize(540, 380);
+        wait(80);
+        frame->ensureWidgetVisible(p->go);
+        p->begin();
+        phase("verify_image", 3LL << 30, 4LL << 30);
+        progressInView();
+        w.resize(originalSize);
+        expect(p->detail->text().startsWith("75%"), "Missing second Live verification");
+        wait(450);
+        capture("live", "live-recheck");
         reply("cancelled", true);
         expect(!p->go->isEnabled() && !p->consent->isChecked(), "Reused consent after cancellation");
+        expect(!p->ticker.isActive() && p->bar->isHidden(), "Cancelled Live looks busy");
+        key(p->consent, Qt::Key_Space);
+        p->begin();
+        phase("schedule");
+        capture("live", "live-schedule");
+        reply("restarting");
+        expect(p->bar->isVisible() && p->ticker.isActive() && p->go->isHidden() && !p->back->isEnabled(),
+               "One-time restart lost progress");
+        capture("live", "live-restarting");
+        p->begin();
+        phase("rollback");
         reply("recovery");
-        expect(p->go->isHidden() && p->status->isVisible(), "Unconfirmed recovery permits restart");
+        expect(p->go->isHidden() && p->status->isVisible() && p->bar->isHidden() && !p->ticker.isActive(),
+               "Unconfirmed recovery permits restart");
         capture("live", "live-recovery");
         key(p->back, Qt::Key_Space);
-        expect(w.currentPage == "done" && install->isHidden(), "Unsafe retry after unconfirmed recovery");
+        expect(w.currentPage == "done" && install->isHidden() && w.done->checking->isHidden(),
+               "Unsafe retry after unconfirmed recovery");
+        w.options["live_capable"] = false;
     }
 
     void closeWindow() {

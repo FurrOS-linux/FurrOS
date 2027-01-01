@@ -88,8 +88,8 @@ impl Controller {
         );
         let image = self.image.clone().context("No verified Live image")?;
         self.devices.clear();
-        self.start("live", move |_, _| {
-            let result = launch(restart, lang, image).unwrap_or(if restart {
+        self.start("live", move |tx, _| {
+            let result = launch(restart, lang, image, tx).unwrap_or(if restart {
                 "uncertain"
             } else {
                 "failed"
@@ -104,7 +104,12 @@ fn offer(image: &Image) -> Result<bool> {
     furros_downloader::live::offer(&image.path, image.size, &image.digest)
 }
 #[cfg(all(windows, feature = "windows-live"))]
-fn launch(restart: bool, lang: String, image: Image) -> Result<&'static str> {
+fn launch(
+    restart: bool,
+    lang: String,
+    image: Image,
+    tx: &super::Sender<super::Event>,
+) -> Result<&'static str> {
     use furros_downloader::live::{launch, Action};
     launch(
         if restart {
@@ -116,6 +121,11 @@ fn launch(restart: bool, lang: String, image: Image) -> Result<&'static str> {
         image.path,
         image.size,
         image.digest,
+        |stage, done, total| {
+            let _ = tx.send(super::Event::Info(json!({
+                "event": "live_progress", "stage": stage, "done": done, "total": total
+            })));
+        },
     )
 }
 #[cfg(not(all(windows, feature = "windows-live")))]
@@ -123,7 +133,7 @@ fn offer(_: &Image) -> Result<bool> {
     Ok(false)
 }
 #[cfg(not(all(windows, feature = "windows-live")))]
-fn launch(_: bool, _: String, _: Image) -> Result<&'static str> {
+fn launch(_: bool, _: String, _: Image, _: &super::Sender<super::Event>) -> Result<&'static str> {
     anyhow::bail!("Windows Live is not bundled")
 }
 

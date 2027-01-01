@@ -87,25 +87,44 @@ fn single(root: &Path, name: &str) -> Result<File> {
     Ok(file)
 }
 
-fn digest(file: &mut File, size: u64) -> Result<String> {
+fn read_image(
+    file: &mut File,
+    size: u64,
+    phase: Phase,
+    report: &mut LiveProgress<'_>,
+    mut consume: impl FnMut(&[u8]) -> io::Result<()>,
+) -> Result<()> {
     ensure!(
         size > 0 && file.metadata()?.len() == size,
         "Incorrect ISO length"
     );
     file.rewind()?;
     let mut buf = vec![0u8; 4 * 1024 * 1024];
-    let mut hash = Sha256::new();
+    report(phase, 0, size);
     let mut remaining = size;
     while remaining > 0 {
         let n = remaining.min(buf.len() as u64) as usize;
         file.read_exact(&mut buf[..n])?;
-        hash.update(&buf[..n]);
+        consume(&buf[..n])?;
         remaining -= n as u64;
+        if remaining > 0 {
+            report(phase, size - remaining, size);
+        }
     }
     ensure!(
         file.read(&mut buf[..1])? == 0,
-        "ISO grew during verification"
+        "ISO grew during staging"
     );
+    report(phase, size, size);
+    Ok(())
+}
+
+fn digest(file: &mut File, size: u64, phase: Phase, report: &mut LiveProgress<'_>) -> Result<String> {
+    let mut hash = Sha256::new();
+    read_image(file, size, phase, report, |chunk| {
+        hash.update(chunk);
+        Ok(())
+    })?;
     Ok(format!("{:x}", hash.finalize()))
 }
 
@@ -143,13 +162,21 @@ fn previous_images(size: u64) -> impl Iterator<Item = &'static str> {
         (4_946_984_960, "29d1eabe3b7bec15070962df30fb902a7962e0900b25bff0b1d581a18d8c9208"),
         (2_951_872_512, "bbec8a492c4ae18a1ed7bac57e37a5477e2e364c7d73dd17b89b64dfecb4a3bf"),
         (4_946_984_960, "b3c30955147c7b1d4a4c05cb136cbeeda502a01bf3c5a3512e7f125a76bf46b0"),
+        (2_951_872_512, "cdb0fc5863eac026b4673b7a76708a380677e7ba9575949e800f886ccac7b59c"),
+        (4_946_984_960, "fc3a245e9bf9c2c49b70616480137a6ce03662a5675a7e68f21a58609b537a90"),
     ];
     #[cfg(not(feature = "full-kit"))]
     const PREVIOUS: &[(u64, &str)] = &[];
     PREVIOUS.iter().filter_map(move |&(len, hash)| (len == size).then_some(hash))
 }
 
-pub(super) fn verify(dest: &Destination, pins: &Bundle, required: Option<u64>) -> Result<Verified> {
+pub(super) fn verify(
+    dest: &Destination,
+    pins: &Bundle,
+    required: Option<u64>,
+    phase: Phase,
+    report: &mut LiveProgress<'_>,
+) -> Result<Verified> {
     let mut image = single(&dest.images, ISO_NAME)?;
     let size = image.metadata()?.len();
     if let Some(expected) = required {
@@ -169,7 +196,7 @@ pub(super) fn verify(dest: &Destination, pins: &Bundle, required: Option<u64>) -
     let mut bytes = vec![0; want.len()];
     loader.read_exact(&mut bytes)?;
     ensure!(bytes == want, "Unverified existing Live loader");
-    let sha = digest(&mut image, size)?;
+    let sha = digest(&mut image, size, phase, report)?;
     let current = expected == Some(sha.as_str());
     let replaceable = required.is_none() && previous_images(size).any(|old| old == sha);
     ensure!(current || replaceable, "Unverified existing Live files");
@@ -246,12 +273,12 @@ impl Changes {
             boot: target.clone(),
         }
     }
-    fn finish(&self, dest: &Destination, pins: &Bundle) -> Result<()> {
+    fn finish(&self, dest: &Destination, pins: &Bundle, report: &mut LiveProgress<'_>) -> Result<()> {
         if self.backups.is_empty() {
             return Ok(());
         }
         let backup = self.backup_pair(&dest.boot);
-        drop(verify(&backup, pins, None)?);
+        drop(verify(&backup, pins, None, Phase::CheckBackup, report)?);
         for (root, name) in [(&backup.images, ISO_NAME), (&backup.loaders, EFI_NAME)] {
             drop(single(root, name)?);
             fs::remove_file(root.join(name))?;
@@ -276,14 +303,14 @@ pub(super) fn prepare(
     dest: &Destination,
     pins: &Bundle,
     recheck: impl Fn() -> Result<()>,
+    report: &mut LiveProgress<'_>,
 ) -> Result<Staged> {
     let expected = pins.hash(size)?;
     let mut source = open(src)?;
     ensure!(
-        digest(&mut source, size)? == expected,
+        digest(&mut source, size, Phase::CheckSource, report)? == expected,
         "Local ISO failed verification"
     );
-    source.rewind()?;
     let loader = pins.loader(dest.boot.windows)?;
     let previous = present(&dest.images)?;
     ensure!(
@@ -291,12 +318,14 @@ pub(super) fn prepare(
         "Incomplete previous pair"
     );
     if previous {
-        let old = verify(dest, pins, None)?;
+        let old = verify(dest, pins, None, Phase::CheckExisting, report)?;
         if old.current && old.size == size {
+            report(Phase::RecheckSystem, 0, 0);
             recheck()?;
             return Ok(Staged::Ready);
         }
     }
+    report(Phase::RecheckSystem, 0, 0);
     recheck()?;
     let mut txn = Changes::default();
     let result = (|| -> Result<()> {
@@ -308,28 +337,30 @@ pub(super) fn prepare(
         txn.create(&dest.loaders)?;
         {
             let mut iso = txn.exclusive(&dest.images, ISO_NAME)?;
-            ensure!(
-                io::copy(&mut Read::by_ref(&mut source).take(size), &mut iso)? == size
-                    && source.read(&mut [0u8; 1])? == 0,
-                "ISO changed during staging"
-            );
+            read_image(&mut source, size, Phase::CopyImage, report, |chunk| {
+                iso.write_all(chunk)
+            })?;
+            report(Phase::FlushImage, 0, 0);
             iso.sync_all()?;
         }
         {
+            report(Phase::WriteLoader, 0, 0);
             let mut file = txn.exclusive(&dest.loaders, EFI_NAME)?;
             file.write_all(&loader)?;
             file.sync_all()?;
         }
-        let _pair = verify(dest, pins, Some(size))?;
+        let _pair = verify(dest, pins, Some(size), Phase::VerifyImage, report)?;
+        report(Phase::RecheckSystem, 0, 0);
         recheck()
     })();
     if let Err(cause) = result {
+        report(Phase::Rollback, 0, 0);
         if !txn.rollback() {
             return Err(recovery(cause, "Could not restore the previous Live files"));
         }
         return Err(cause);
     }
-    Ok(if txn.finish(dest, pins).is_ok() {
+    Ok(if txn.finish(dest, pins, report).is_ok() {
         Staged::Ready
     } else {
         Staged::BackupRemains

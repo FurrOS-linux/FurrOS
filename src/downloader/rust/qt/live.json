@@ -97,13 +97,6 @@
     "es": "Preparar Live",
     "de": "Live-System vorbereiten"
   },
-  "busy": {
-    "ru": "Проверяю файлы загрузки…",
-    "en": "Checking boot files…",
-    "pl": "Sprawdzanie plików rozruchowych…",
-    "es": "Comprobando archivos de arranque…",
-    "de": "Startdateien werden geprüft…"
-  },
   "ready": {
     "ru": "Live готов к запуску",
     "en": "Live is ready",
@@ -189,10 +182,122 @@
     "de": "Die Live-Kopie wurde geprüft. Ein Sicherungsordner ist noch vorhanden. Wende dich vor dem Neustart an den Support."
   },
   "preparing": {
-    "ru": "Проверяю условия запуска, образ и файлы EFI. Это может занять несколько минут. Оставь окно открытым.",
-    "en": "Checking boot conditions, the ISO and the EFI files. This can take several minutes. Keep this window open.",
-    "pl": "Sprawdzam warunki rozruchu, obraz ISO i pliki EFI. Może to potrwać kilka minut. Pozostaw okno otwarte.",
-    "es": "Comprobando los requisitos de arranque, la ISO y los archivos EFI. Puede tardar unos minutos. Deja esta ventana abierta.",
-    "de": "Startbedingungen, ISO und EFI-Dateien werden geprüft. Das kann einige Minuten dauern. Lass dieses Fenster geöffnet."
+    "ru": "Ожидаю разрешения Windows…",
+    "en": "Waiting for Windows approval…",
+    "pl": "Czekam na zgodę systemu Windows…",
+    "es": "Esperando el permiso de Windows…",
+    "de": "Warte auf die Bestätigung von Windows…"
+  },
+  "working": {
+    "ru": "Готовлю запуск FurrOS Live…",
+    "en": "Preparing to start FurrOS Live…",
+    "pl": "Przygotowuję uruchomienie FurrOS Live…",
+    "es": "Preparando el inicio de FurrOS Live…",
+    "de": "Start von FurrOS Live wird vorbereitet…"
+  },
+  "elapsed": {
+    "ru": "Прошло %1",
+    "en": "Elapsed %1",
+    "pl": "Minęło %1",
+    "es": "Tiempo transcurrido %1",
+    "de": "Vergangen %1"
+  },
+  "preparing_title": {
+    "ru": "Подготовка Live",
+    "en": "Preparing Live",
+    "pl": "Przygotowanie Live",
+    "es": "Preparación de Live",
+    "de": "Live vorbereiten"
+  },
+  "complete": {
+    "ru": "Подготовка завершена",
+    "en": "Preparation complete",
+    "pl": "Przygotowanie zakończone",
+    "es": "Preparación completada",
+    "de": "Vorbereitung abgeschlossen"
+  },
+  "confirm": {
+    "ru": "Подтверди действие в окне FurrOS",
+    "en": "Confirm the action in the FurrOS window",
+    "pl": "Potwierdź działanie w oknie FurrOS",
+    "es": "Confirma la acción en la ventana de FurrOS",
+    "de": "Bestätige die Aktion im FurrOS-Fenster"
+  },
+  "check_system": {
+    "ru": "Проверяю Windows и раздел EFI…",
+    "en": "Checking Windows and the EFI partition…",
+    "pl": "Sprawdzam Windows i partycję EFI…",
+    "es": "Comprobando Windows y la partición EFI…",
+    "de": "Windows und EFI-Partition werden geprüft…"
+  },
+  "check_source": {
+    "ru": "Проверяю выбранный ISO…",
+    "en": "Checking the selected ISO…",
+    "pl": "Sprawdzam wybrany obraz ISO…",
+    "es": "Comprobando la ISO seleccionada…",
+    "de": "Ausgewählte ISO wird geprüft…"
+  },
+  "check_existing": {
+    "ru": "Проверяю предыдущий образ Live…",
+    "en": "Checking the existing Live image…",
+    "pl": "Sprawdzam poprzedni obraz Live…",
+    "es": "Comprobando la imagen Live anterior…",
+    "de": "Vorhandenes Live-Abbild wird geprüft…"
+  },
+  "copy_image": {
+    "ru": "Копирую образ Live…",
+    "en": "Copying the Live image…",
+    "pl": "Kopiuję obraz Live…",
+    "es": "Copiando la imagen Live…",
+    "de": "Live-Abbild wird kopiert…"
+  },
+  "flush_image": {
+    "ru": "Завершаю запись образа на диск…",
+    "en": "Finishing the disk write…",
+    "pl": "Kończę zapis obrazu na dysku…",
+    "es": "Terminando de escribir la imagen en el disco…",
+    "de": "Schreibvorgang wird abgeschlossen…"
+  },
+  "write_loader": {
+    "ru": "Сохраняю загрузчик Live в EFI…",
+    "en": "Saving the Live bootloader to EFI…",
+    "pl": "Zapisuję program rozruchowy Live w EFI…",
+    "es": "Guardando el gestor de arranque Live en EFI…",
+    "de": "Live-Bootloader wird auf der EFI-Partition gespeichert…"
+  },
+  "verify_image": {
+    "ru": "Проверяю образ Live на диске…",
+    "en": "Verifying the Live image on disk…",
+    "pl": "Sprawdzam obraz Live na dysku…",
+    "es": "Verificando la imagen Live en el disco…",
+    "de": "Live-Abbild auf dem Laufwerk wird geprüft…"
+  },
+  "recheck_system": {
+    "ru": "Повторно проверяю диск и раздел EFI…",
+    "en": "Rechecking the disk and EFI partition…",
+    "pl": "Ponownie sprawdzam dysk i partycję EFI…",
+    "es": "Volviendo a comprobar el disco y la partición EFI…",
+    "de": "Laufwerk und EFI-Partition werden erneut geprüft…"
+  },
+  "check_backup": {
+    "ru": "Проверяю резервную копию перед удалением…",
+    "en": "Verifying the backup before removal…",
+    "pl": "Sprawdzam kopię zapasową przed usunięciem…",
+    "es": "Verificando la copia de seguridad antes de eliminarla…",
+    "de": "Sicherung wird vor dem Entfernen geprüft…"
+  },
+  "rollback": {
+    "ru": "Отменяю изменения в файлах Live…",
+    "en": "Undoing changes to Live files…",
+    "pl": "Cofam zmiany w plikach Live…",
+    "es": "Deshaciendo los cambios en los archivos de Live…",
+    "de": "Änderungen an Live-Dateien werden rückgängig gemacht…"
+  },
+  "schedule": {
+    "ru": "Настраиваю однократную загрузку FurrOS…",
+    "en": "Setting up a one-time boot into FurrOS…",
+    "pl": "Ustawiam jednorazowe uruchomienie FurrOS…",
+    "es": "Configurando el arranque único de FurrOS…",
+    "de": "Einmaliger Start von FurrOS wird eingerichtet…"
   }
 }
