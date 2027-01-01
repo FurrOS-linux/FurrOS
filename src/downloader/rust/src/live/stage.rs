@@ -149,7 +149,7 @@ pub(super) struct Verified {
 // can change the ISO length, or retain it with a different digest. Neither
 // case authorizes selecting a previous image or scheduling it for boot.
 fn previous_images(size: u64) -> impl Iterator<Item = &'static str> {
-    #[cfg(feature = "full-kit")]
+    #[cfg(feature = "beta-pair")]
     const PREVIOUS: &[(u64, &str)] = &[
         (2_747_891_712, "4818383b186cf4c1f179be95aa6d24d898cf2afa65163b47d0a94553de6768f0"),
         (2_747_891_712, "cd6508d0109ca6575234977e88b010c4dce2c93debf08d5a39462d30f9a650c9"),
@@ -164,8 +164,10 @@ fn previous_images(size: u64) -> impl Iterator<Item = &'static str> {
         (4_946_984_960, "b3c30955147c7b1d4a4c05cb136cbeeda502a01bf3c5a3512e7f125a76bf46b0"),
         (2_951_872_512, "cdb0fc5863eac026b4673b7a76708a380677e7ba9575949e800f886ccac7b59c"),
         (4_946_984_960, "fc3a245e9bf9c2c49b70616480137a6ce03662a5675a7e68f21a58609b537a90"),
+        (2_951_872_512, "066b7c108da2b5d87d02f13e4fd9804205a84be418a1990657dc64b6b9c7d653"),
+        (4_946_984_960, "1c6f13e02d796cfea4a0bcdfd11a32e638404537678dbcfbaa2de6464cb0caa8"),
     ];
-    #[cfg(not(feature = "full-kit"))]
+    #[cfg(not(feature = "beta-pair"))]
     const PREVIOUS: &[(u64, &str)] = &[];
     PREVIOUS.iter().filter_map(move |&(len, hash)| (len == size).then_some(hash))
 }

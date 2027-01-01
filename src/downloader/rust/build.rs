@@ -97,7 +97,7 @@ fn live() {
     println!("cargo:rerun-if-changed=packaging/live_kit.rs");
     println!("cargo:rerun-if-changed=src/live/template.sha256");
     println!("cargo:rerun-if-changed=src/live/kit.sha256");
-    let bytes = if env::var_os("CARGO_FEATURE_FULL_KIT").is_some() {
+    let bytes = if env::var_os("CARGO_FEATURE_BETA_PAIR").is_some() {
         live_kit::isolate(bytes)
     } else {
         bytes

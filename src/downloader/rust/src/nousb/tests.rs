@@ -73,6 +73,28 @@ fn missing_and_ambiguous_measurements_do_not_pass() {
 }
 
 #[test]
+fn ram_reserved_for_graphics_can_prevent_copying_an_offline_image() {
+    let mut m = data();
+    let offline = 5_772_476_416_u64;
+    m["windows_volume"]["free"] = json!(offline + STAGING_MARGIN);
+    let needed = (offline * 4).div_ceil(3);
+    m["visible_memory"] = json!(6 * GIB);
+    let r = assess(&m, Some(offline));
+    assert_eq!(r.boot_state(), Fail);
+    let c = r.check("memory").unwrap();
+    assert_eq!((c.reason, c.required), ("memory_live", Some(needed)));
+    assert_eq!(assess(&m, Some(2_952_790_016)).boot_state(), Pass);
+    m["visible_memory"] = json!(needed - 1);
+    assert_eq!(assess(&m, Some(offline)).boot_state(), Fail);
+    for lang in ["ru", "en", "de", "es", "pl"] {
+        let view = view::render(&r, lang);
+        assert!(view["body"].as_str().unwrap().contains("USB"));
+    }
+    m["visible_memory"] = json!(needed);
+    assert_eq!(assess(&m, Some(offline)).boot_state(), Pass);
+}
+
+#[test]
 fn memory_and_denied_queries() {
     let mut m = data();
     m["installed_memory"] = json!(MIN_RAM - 1);

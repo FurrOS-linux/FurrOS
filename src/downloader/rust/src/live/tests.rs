@@ -37,7 +37,7 @@ fn old_option_format_at_both_sector_sizes() {
             "99998888-7777-6666-5555-444433332222"
         );
         assert_eq!(hash(&disk.option_in("FurrOS-Live")), sha);
-        if cfg!(feature = "full-kit") {
+        if cfg!(feature = "beta-pair") {
             let path: Vec<u8> = r"\EFI\FurrOS-Beta\live.efi".encode_utf16()
                 .flat_map(u16::to_le_bytes).collect();
             assert!(disk.option().windows(path.len()).any(|p| p == path));
@@ -441,7 +441,7 @@ fn full_desktop_pair_in_temp_only() -> Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "full-kit")]
+#[cfg(feature = "beta-pair")]
 fn isolated_pair() -> Result<Bundle<'static>> {
     // Exercise the same embedded inputs as the elevated installer without
     // opening the host system partition or firmware.
@@ -453,7 +453,7 @@ fn isolated_pair() -> Result<Bundle<'static>> {
 }
 
 #[test]
-#[cfg(feature = "full-kit")]
+#[cfg(feature = "beta-pair")]
 fn full_kit_uses_separate_boot_files_and_the_new_iso_path() -> Result<()> {
     let bundle = isolated_pair()?;
     let loader = bundle.loader(target().windows)?;
@@ -472,7 +472,7 @@ fn full_kit_uses_separate_boot_files_and_the_new_iso_path() -> Result<()> {
 }
 
 #[test]
-#[cfg(feature = "full-kit")]
+#[cfg(feature = "beta-pair")]
 #[ignore = "reads a real local ISO, copies it only inside a temporary test directory"]
 fn full_kit_temp_staging_preserves_previous_installation() -> Result<()> {
     let bundle = isolated_pair()?;
@@ -510,7 +510,7 @@ fn full_kit_temp_staging_preserves_previous_installation() -> Result<()> {
 /// Run against both same-length and changed-length rebuilds. Only the new
 /// digest may pass the final verification used by the restart action.
 #[test]
-#[cfg(feature = "full-kit")]
+#[cfg(feature = "beta-pair")]
 #[ignore = "requires the original and updated local Beta 5 images"]
 fn full_kit_replaces_only_the_verified_previous_image() -> Result<()> {
     let bundle = isolated_pair()?;

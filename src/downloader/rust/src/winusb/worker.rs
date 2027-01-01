@@ -91,7 +91,7 @@ pub fn run_worker(encoded: &str) -> Result<()> {
             unsafe { IsUserAnAdmin() } != 0,
             "Writing requires administrator rights"
         );
-        #[cfg(feature = "local-offline")]
+        #[cfg(any(feature = "local-offline", feature = "beta-pair"))]
         crate::local_image::check_identity(&job.expected, job.path.metadata()?.len())?;
         send(&mut pipe, Message::Progress("prepare-usb".to_owned(), 0, 0))?;
         let mut last = Instant::now();

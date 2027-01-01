@@ -282,6 +282,21 @@ impl Channel {
         })
     }
 
+    // Let the picker and partial-file scanner work without a connection.
+    // Download URLs become available only after find() confirms publication.
+    #[cfg(all(feature = "beta-pair", not(feature = "local-offline")))]
+    pub fn preview(&self) -> Result<Vec<Build>> {
+        ensure!(self.tag == "v1.0-beta5", "Unexpected Live channel");
+        let mut builds = self.builds_for_assets(None)?;
+        for build in &mut builds {
+            build.checksum = None;
+            for piece in &mut build.pieces {
+                piece.browser_download_url.clear();
+            }
+        }
+        Ok(builds)
+    }
+
     /// The fallback proves the entire channel is published at *one* origin.
     /// Removed releases and contradictory metadata must stay unavailable.
     pub fn find(&self, http: &Http) -> Result<Vec<Build>> {

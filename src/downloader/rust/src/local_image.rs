@@ -5,7 +5,7 @@ use anyhow::{ensure, Context, Result};
 /// Local kits must work before publication. Select only compiled-in hashes,
 /// never a manifest or checksum file next to the executable.
 pub fn editions() -> Result<Vec<Build>> {
-    #[cfg(feature = "full-kit")]
+    #[cfg(feature = "beta-pair")]
     {
         let channel = crate::channel::bundled()?;
         let version = include_str!("../../../../VERSION").trim();
@@ -20,7 +20,7 @@ pub fn editions() -> Result<Vec<Build>> {
         }
         Ok(builds)
     }
-    #[cfg(not(feature = "full-kit"))]
+    #[cfg(not(feature = "beta-pair"))]
     {
         let edition = option_env!("FURROS_LOCAL_ISO_EDITION").unwrap_or("offline");
         let size = env!("FURROS_LOCAL_ISO_SIZE").parse::<u64>()?;
@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn only_the_paired_images_are_accepted() {
         let builds = editions().unwrap();
-        assert_eq!(builds.len(), if cfg!(feature = "full-kit") { 2 } else { 1 });
+        assert_eq!(builds.len(), if cfg!(feature = "beta-pair") { 2 } else { 1 });
         for b in &builds {
             let hash = b.pinned.as_deref().unwrap();
             assert!(!b.split());
@@ -113,7 +113,7 @@ mod tests {
                 assert!(check_identity(hash, other.size).is_err());
             }
         }
-        if cfg!(feature = "full-kit") {
+        if cfg!(feature = "beta-pair") {
             assert!(!builds[0].offline && builds[1].offline);
             assert!(builds.iter().all(|b| b.has_offline));
         } else {

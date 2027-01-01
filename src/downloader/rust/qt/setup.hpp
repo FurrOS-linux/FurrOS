@@ -433,7 +433,7 @@ public:
             base = first["base"].toString();
         }
         bool full = !flow.demo() && settings.value("offline", true).toBool();
-        if (fullKit()) {
+        if (fullKit() && mediaKit()) {
             // Prefer the ISO next to the portable EXE. Default to Lite when
             // both are present or when the user will select one elsewhere.
             auto present = [&](bool offline) {

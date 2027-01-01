@@ -14,7 +14,7 @@ use std::{
 use url::Url;
 
 pub mod channel;
-#[cfg(feature = "local-offline")]
+#[cfg(any(feature = "local-offline", feature = "beta-pair"))]
 pub mod local_image;
 #[cfg(any(test, all(windows, feature = "windows-live")))]
 pub mod live;

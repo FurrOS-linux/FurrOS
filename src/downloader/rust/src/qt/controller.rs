@@ -274,7 +274,14 @@ impl Controller {
                 Ok(Finished::Release(furros_downloader::local_image::editions()?))
             })
         }
-        #[cfg(not(feature = "local-offline"))]
+        #[cfg(all(feature = "beta-pair", not(feature = "local-offline")))]
+        {
+            self.start("release", |_, _| {
+                let channel = furros_downloader::channel::bundled()?;
+                Ok(Finished::Release(channel.preview()?))
+            })
+        }
+        #[cfg(not(any(feature = "local-offline", feature = "beta-pair")))]
         {
             let http = self.http.clone();
             #[cfg(not(feature = "bundled"))]
@@ -316,6 +323,17 @@ impl Controller {
         ensure!(local.is_some(), "Choose the ISO from this kit");
         let expected = self.opts.sha256.clone();
         self.start("download", move |send, stop| {
+            #[cfg(all(feature = "beta-pair", not(feature = "local-offline")))]
+            let b = if local.is_none() {
+                ensure!(!stop.load(Ordering::Relaxed), "Stopped");
+                let published = furros_downloader::channel::bundled()?.find(&http)?;
+                ensure!(!stop.load(Ordering::Relaxed), "Stopped");
+                published.into_iter().find(|online| {
+                    online.tag == b.tag && online.iso_name == b.iso_name && online.size == b.size
+                }).context("The selected edition is not published")?
+            } else {
+                b
+            };
             let digest = http.expected_hash(&b, expected.as_deref())?;
             let transfer = Transfer { http: &http, stop };
             let mut progress = reporter(send);
@@ -722,6 +740,25 @@ mod tests {
         }
     }
 
+    #[test]
+    #[cfg(feature = "beta-pair")]
+    fn both_live_editions_are_available_before_contacting_the_release_server() {
+        let mut c = client();
+        c.call(Request::Find).unwrap();
+        assert_eq!(receive(&mut c)["event"], "found");
+        assert_eq!(c.builds.len(), 2);
+        assert!(!c.builds[0].offline && c.builds[1].offline);
+        for b in &c.builds {
+            assert_eq!(b.tag, "v1.0-beta5");
+            let hash = c.http.expected_hash(b, None).unwrap();
+            furros_downloader::local_image::check_identity(&hash, b.size).unwrap();
+            assert!(b.pieces.iter().all(|asset| asset.browser_download_url.is_empty()));
+            let dir = tempfile::tempdir().unwrap();
+            inspect_saved(b, dir.path(), &hash, &AtomicBool::new(false)).unwrap();
+        }
+        #[cfg(feature = "local-offline")]
+        assert!(c.transfer(0, PathBuf::new(), None).is_err());
+    }
     #[test]
     fn only_a_verified_local_image_can_be_offered_to_the_writer() {
         let mut c = client();

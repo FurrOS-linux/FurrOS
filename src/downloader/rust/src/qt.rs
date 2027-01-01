@@ -18,7 +18,7 @@ struct Args {
     demo: bool,
     #[arg(long)]
     no_intro: bool,
-    #[cfg(feature = "local-offline")]
+    #[cfg(any(feature = "local-offline", feature = "beta-pair"))]
     #[arg(long)]
     check_iso: Option<std::path::PathBuf>,
     #[arg(long,value_parser=["ru","en","pl","es","de"])]
@@ -84,7 +84,7 @@ fn main() -> anyhow::Result<()> {
         return furros_downloader::winusb::run_worker(args[2].to_str().unwrap_or_default());
     }
     let a = Args::parse();
-    #[cfg(feature = "local-offline")]
+    #[cfg(any(feature = "local-offline", feature = "beta-pair"))]
     if let Some(path) = &a.check_iso {
         use furros_downloader::{local_image, Http, Transfer};
         let build = local_image::for_size(path.metadata()?.len())?;
@@ -138,7 +138,7 @@ fn main() -> anyhow::Result<()> {
             )
         })
         .collect::<serde_json::Map<String, serde_json::Value>>();
-    let options=CString::new(json!({"full_kit":cfg!(feature = "full-kit"),"live_capable":cfg!(all(windows, feature = "windows-live")) && !a.demo && a.sha256.is_none(),"media_dir":media_dir,"updates":controller::updates::enabled(&a),"preflight":controls,"windows":cfg!(windows),"usb":cfg!(any(windows,target_os="linux")),"app":env!("CARGO_PKG_VERSION"),"repo":a.repo,"version":version,"channel":channel,"lang":a.lang,"demo":a.demo,"no_intro":a.no_intro,"snapshot":snapshot,"qa":qa}).to_string())?;
+    let options=CString::new(json!({"full_kit":cfg!(feature = "beta-pair"),"live_capable":cfg!(all(windows, feature = "windows-live")) && !a.demo && a.sha256.is_none(),"media_dir":media_dir,"updates":controller::updates::enabled(&a),"preflight":controls,"windows":cfg!(windows),"usb":cfg!(any(windows,target_os="linux")),"app":env!("CARGO_PKG_VERSION"),"repo":a.repo,"version":version,"channel":channel,"lang":a.lang,"demo":a.demo,"no_intro":a.no_intro,"snapshot":snapshot,"qa":qa}).to_string())?;
     let mut controller = Controller::new(a, furros_downloader::Http::new(None)?);
     let code = unsafe {
         downloader_ui(

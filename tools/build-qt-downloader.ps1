@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory, ParameterSetName='Demo')][switch]$Demo,
     [Parameter(Mandatory, ParameterSetName='Full')][switch]$FullKit,
     [Parameter(Mandatory, ParameterSetName='Full')][string]$LocalManifest,
+    [Parameter(ParameterSetName='Candidate')][switch]$Portable,
     [Parameter(Mandatory, ParameterSetName='Full')]
     [Parameter(Mandatory, ParameterSetName='Candidate')][string]$LiveTemplate,
     [Parameter(Mandatory, ParameterSetName='Full')]
@@ -25,7 +26,7 @@ $liteBuild = $PSCmdlet.ParameterSetName -eq 'Lite'
 $fullBuild = $PSCmdlet.ParameterSetName -eq 'Full'
 if ($fullBuild -and -not $FullKit) { throw 'Select -FullKit with the verified pair of local images' }
 $singleBuild = $PSCmdlet.ParameterSetName -in @('Offline','Lite')
-$localBuild = $singleBuild -or $fullBuild
+$packageBuild = $singleBuild -or $fullBuild -or $Portable
 if ($demoBuild -and -not $Demo) { throw 'Select -Demo or provide the candidate inputs' }
 $root = Split-Path -Parent $PSScriptRoot
 $os = (Get-Content -Raw -LiteralPath "$root\VERSION").Trim()
@@ -37,7 +38,7 @@ $version = (Get-Content -Raw -LiteralPath "$root\src\downloader\VERSION.combined
 $expected = if ($demoBuild) { 'FurrOS-Downloader-beta5-Demo.exe' } else { "FurrOS-Downloader-beta5-$version.exe" }
 $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 $kit = $out
-if ($localBuild) {
+if ($packageBuild) {
     $out = Join-Path $kit 'runtime'
 }
 if ($singleBuild) {
@@ -91,7 +92,7 @@ try {
         if ($LASTEXITCODE) { throw 'The verified release inputs do not match' }
         $env:FURROS_DL_MANIFEST = $reviewed
         $env:FURROS_DL_EFI = $efi
-        $features = if ($fullBuild) { 'full-kit' } else { 'qt,windows-live' }
+        $features = if ($fullBuild) { 'full-kit' } else { 'beta-pair' }
     }
     $source = Get-QtExecutable 'furros-downloader-qt' $features
     $info = (Get-Item -LiteralPath $source).VersionInfo
@@ -100,7 +101,7 @@ try {
         throw 'Unexpected client version metadata'
     }
 
-    if ($localBuild) {
+    if ($packageBuild) {
         New-Item -ItemType Directory -Path $kit | Out-Null
         $expected = 'FurrOS-Downloader.exe'
     }
@@ -117,7 +118,7 @@ try {
     Copy-Item -LiteralPath "$qt\plugins\platforms\qwindows.dll" -Destination $plugins
     Copy-Item -LiteralPath "$root\LICENSE","$root\LICENSE-ART.md" -Destination $out
     @('[Paths]','Prefix=.','Plugins=.') | Set-Content -LiteralPath "$out\qt.conf" -Encoding ASCII
-    if ($demoBuild -or $localBuild) {
+    if ($demoBuild -or $packageBuild) {
         Copy-Item -LiteralPath "$qt\plugins\platforms\qoffscreen.dll" -Destination $plugins
     }
     if ($demoBuild) {
@@ -143,22 +144,22 @@ try {
         "$digest  $rel"
     }
     $sums | Set-Content -LiteralPath "$out\SHA256SUMS" -Encoding ASCII
-    if ($localBuild) {
+    if ($packageBuild) {
         $env:FURROS_QT_BUNDLE = $out
-        $launcherFeatures = if ($fullBuild) { 'portable-kit,full-kit' } else { 'portable-kit' }
+        $launcherFeatures = "portable-kit,$features"
         $launcher = Get-QtExecutable 'furros-offline-kit' $launcherFeatures
-        $name = if ($fullBuild) { 'FurrOS-Downloader-beta5-Full.exe' } elseif ($liteBuild) { 'FurrOS-Downloader-beta5-Lite.exe' } else { 'FurrOS-Downloader-beta5.exe' }
+        $name = if ($Portable) { "FurrOS-Downloader-beta5-$version.exe" } elseif ($fullBuild) { 'FurrOS-Downloader-beta5-Full.exe' } elseif ($liteBuild) { 'FurrOS-Downloader-beta5-Lite.exe' } else { 'FurrOS-Downloader-beta5.exe' }
         $app = Join-Path $kit $name
         Copy-Item -LiteralPath $launcher -Destination $app
         $env:QT_PLUGIN_PATH = $null
         $env:QT_QPA_PLATFORM_PLUGIN_PATH = $null
         $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
         $isoSums = @()
-        if ($fullBuild) {
+        if ($fullBuild -or $Portable) {
             $pins = Get-Content -LiteralPath $reviewed -Raw | ConvertFrom-Json
             foreach ($imageName in @("furros-$os-x86_64.iso", "furros-offline-$os-x86_64.iso")) {
                 & $app --check-iso (Join-Path $dir $imageName) | Out-Null
-                if ($LASTEXITCODE -ne 0) { throw "Full EXE rejected $imageName" }
+                if ($LASTEXITCODE -ne 0) { throw "Portable EXE rejected $imageName" }
                 $isoSums += "$($pins.PSObject.Properties[$imageName].Value.sha256)  $imageName"
             }
         } else {

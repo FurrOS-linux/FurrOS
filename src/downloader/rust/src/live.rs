@@ -85,7 +85,7 @@ struct Destination {
 const MARKER: &[u8] = b"11111111-2222-3333-4444-555555555555";
 const TEMPLATE_HASH: &str = include_str!("live/template.sha256");
 // The pre-release portable kit must coexist with already staged Live files.
-const EFI_DIR: &str = if cfg!(feature = "full-kit") { "FurrOS-Beta" } else { "FurrOS-Live" };
+const EFI_DIR: &str = if cfg!(feature = "beta-pair") { "FurrOS-Beta" } else { "FurrOS-Live" };
 const ISO_NAME: &str = "live.iso";
 const EFI_NAME: &str = "live.efi";
 
@@ -109,7 +109,7 @@ impl<'a> Bundle<'a> {
             matches!(channel.tag(), "v1.0-beta.4.7" | "v1.0-beta.4.7-rc2" | "v1.0-beta5"),
             "Not a Live Arch channel"
         );
-        let expected = if cfg!(feature = "full-kit") && channel.tag() == "v1.0-beta5" {
+        let expected = if cfg!(feature = "beta-pair") && channel.tag() == "v1.0-beta5" {
             include_str!("live/kit.sha256")
         } else {
             TEMPLATE_HASH

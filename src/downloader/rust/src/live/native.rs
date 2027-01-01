@@ -24,7 +24,7 @@ const UNCERTAIN: u32 = 412;
 const RECOVERY: u32 = 413;
 const BACKUP: u32 = 414;
 const BLOCKED: u32 = 2;
-const IMAGES: &str = if cfg!(feature = "full-kit") {
+const IMAGES: &str = if cfg!(feature = "beta-pair") {
     r"C:\FurrOS-Beta5"
 } else {
     r"C:\FurrOS"

@@ -129,7 +129,7 @@ fn positive(v: &Value) -> Option<u64> {
 fn fold(v: &Value) -> String {
     v.as_str().unwrap_or("").trim().to_lowercase()
 }
-fn memory(s: &Value) -> Check {
+fn memory(s: &Value, iso_size: Option<u64>) -> Check {
     let installed = positive(&s["installed_memory"]).or_else(|| {
         let modules = s["memory_modules"].as_array()?;
         if modules.is_empty() {
@@ -139,8 +139,20 @@ fn memory(s: &Value) -> Check {
             .iter()
             .try_fold(0u64, |sum, n| sum.checked_add(positive(n)?))
     });
+    let visible = positive(&s["visible_memory"]);
+    // Archiso's copytoram tmpfs is limited to 75% of usable RAM. The ISO
+    // bounds the compressed root and provides headroom for the kernel.
+    // DIMM capacity alone can miss memory reserved for integrated graphics.
+    if installed.is_none_or(|bytes| bytes >= MIN_RAM) {
+        let required = iso_size.and_then(|n| n.checked_mul(4)).map(|n| n.div_ceil(3));
+        if let (Some(usable), Some(min)) = (visible.or(installed), required) {
+            if usable < min {
+                return Check::minimum("memory", Some(usable), Some(min), "memory_live");
+            }
+        }
+    }
     if installed.is_none() {
-        if let Some(visible) = positive(&s["visible_memory"]) {
+        if let Some(visible) = visible {
             let mut c = Check::minimum(
                 "memory",
                 Some(visible),
@@ -251,7 +263,7 @@ pub fn assess(s: &Value, iso_size: Option<u64>) -> Report {
         checks: vec![
             firmware,
             secure,
-            memory(s),
+            memory(s, iso_size),
             one,
             gpt,
             esp,
@@ -275,7 +287,10 @@ pub fn assess(s: &Value, iso_size: Option<u64>) -> Report {
 pub fn inventory() -> Value {
     use serde_json::json;
     use windows_sys::Win32::{
-        System::SystemInformation::GetPhysicallyInstalledSystemMemory, UI::Shell::IsUserAnAdmin,
+        System::SystemInformation::{
+            GetPhysicallyInstalledSystemMemory, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+        },
+        UI::Shell::IsUserAnAdmin,
     };
     let (mode, secure) = crate::boot::firmware();
     let mut kb = 0;
@@ -293,6 +308,11 @@ pub fn inventory() -> Value {
     v["firmware"] = json!(mode);
     v["secure_boot"] = json!(secure);
     v["installed_memory"] = json!(installed);
+    let mut ram: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    ram.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    if unsafe { GlobalMemoryStatusEx(&mut ram) } != 0 && ram.ullTotalPhys != 0 {
+        v["visible_memory"] = json!(ram.ullTotalPhys);
+    }
     v["elevated"] = json!(elevated);
     v
 }

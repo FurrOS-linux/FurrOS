@@ -47,6 +47,8 @@ foreach ($line in $items) {
 
 В Windows открой EXE рядом с ISO и нажми «Проверить ISO». Убедись, что выбрана нужная флешка. Запись сотрёт все её данные.
 
+**Без флешки.** В версии Full или переносимом сетевом мастере выбери ISO этой же сборки из любой папки. После проверки выбери запуск Live на этом ПК. Для этого нужны Windows x64 в режиме UEFI, один внутренний диск GPT, незашифрованный системный том NTFS, отключённый Secure Boot и минимум 8 ГиБ ОЗУ. Если памяти для Offline не хватает, попробуй Lite при наличии интернета или запиши флешку. Сохрани открытые документы. Дождись окончания подготовки и отдельно подтверди перезагрузку. После запуска Live переходи к настройкам установщика.
+
 ## 2. Запиши флешку
 
 В мастере записи сверь модель и объём флешки. Дождись окончания записи и повторной проверки. Если используешь **Rufus**, при запросе выбери режим **DD**. Для установки с другой системы можно записать цельный ISO через **balenaEtcher**.
@@ -158,6 +160,8 @@ foreach ($line in $items) {
 ~~~
 
 On Windows, open the EXE next to the ISO and select “Check ISO”. Make sure the intended USB stick is selected. Writing the image erases all data on it.
+
+**Without a USB drive.** In the Full or portable online installer, choose a matching ISO from any folder. After verification, choose to start Live on this PC. This requires Windows x64 in UEFI mode, a single internal GPT disk, an unencrypted NTFS system volume, Secure Boot disabled and at least 8 GiB of RAM. If Offline does not fit in usable memory, try Lite with an internet connection or write a USB drive. Save your work. Wait for preparation to finish, then confirm the restart separately. Once Live starts, continue to the installer settings.
 
 ## 2. Write the USB stick
 
