@@ -242,6 +242,28 @@ class GuestPlanTests(unittest.TestCase):
         plan, script = self.plan(True, alongside="free", fixed_iso=True)
         self.assertNotIn("shrink", plan)
         self.assertNotIn("mkfs.ntfs", script)
+        self.assertNotIn("furros_keep_windows", stage)
+        self.assertNotIn("NO_USB_PREFLIGHT_OK", script)
+        self.assertNotIn("sgdisk", script)
+        self.assertLess(script.index("RAM_BOOT_OK"), script.index("DESKTOP_SOURCE_OK"))
+        self.assertLess(script.index("DESKTOP_SOURCE_OK"), script.index("submit_plan"))
+        self.assertIn("ESP_MSR_OK", script)
+        self.assertIn("NTFS_OK", script)
+        self.assertLess(script.index("submit_plan"), script.index("sha256sum -c /run/qa-data/live.sha256"))
+
+    def test_fixed_iso_protected_lab_boot(self):
+        stage = qemu_smoke.stage_fixed_iso(5772476416, protected_windows=True)
+        subprocess.run(["bash", "-n"], input=stage, text=True, check=True)
+        self.assertIn("img_loop=FurrOS/live.iso copytoram=y furros_keep_windows=$uuid", stage)
+        self.assertIn("image=/run/qa-data/FurrOS/live.iso", stage)
+        self.assertNotIn("FurrOS-Beta5", stage)
+        _, script = self.plan(True, alongside="free", fixed_iso=True, protected_windows=True)
+        self.assertNotIn("DESKTOP_SOURCE_OK", script)
+        self.assertIn("ESP_MSR_OK", script)
+        with self.assertRaises(ValueError):
+            qemu_smoke.install(True, alongside="free", protected_windows=True)
+        with self.assertRaises(ValueError):
+            qemu_smoke.install(True, alongside="free", fixed_iso=True, protected_windows=True, ubuntu=True)
         # Only the read-only preflight may name the partitioner, in a plan assertion.
         self.assertEqual([line.strip() for line in script.splitlines() if "sgdisk" in line],
                          ['assert recipe["cmd"][0] == "sgdisk"'])

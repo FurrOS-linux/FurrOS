@@ -268,6 +268,7 @@ jobs:
             smoke free-4kn offline "${uefi[@]}" --alongside free --sector-size 4096
             smoke shrink offline "${uefi[@]}" --alongside shrink --filesystem btrfs
             smoke fixed offline "${uefi[@]}" --fixed-iso
+            smoke protected offline "${uefi[@]}" --fixed-iso --protected-windows
           fi
           if [[ "$ISO_TARGET" != offline ]]; then
             smoke lite lite "${uefi[@]}" --check-live

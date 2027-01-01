@@ -121,8 +121,10 @@ print(json.dumps(plan))
 """
 
 
-def stage_fixed_iso(size):
+def stage_fixed_iso(size, *, protected_windows=False):
     """Populate only a new QEMU guest. The following two boots have no optical drive."""
+    directory = "FurrOS" if protected_windows else "FurrOS-Beta5"
+    protection = " furros_keep_windows=$uuid" if protected_windows else ""
     return """
 test -d /run/archiso
 test "$(lsblk -dn -o SERIAL /dev/vda)" = FURROSQA
@@ -140,19 +142,19 @@ cat >loader/entries/test.conf <<END
 title FurrOS fixed disk test
 linux /EFI/FurrOS-Test/vmlinuz-linux
 initrd /EFI/FurrOS-Test/initramfs-linux.img
-options archisobasedir=arch img_dev=/dev/disk/by-partuuid/$uuid img_loop=FurrOS-Beta5/live.iso copytoram=y furros_keep_windows=$uuid
+options archisobasedir=arch img_dev=/dev/disk/by-partuuid/$uuid img_loop=ISO_DIR/live.iso copytoram=yPROTECTION
 END
 cd /
 unmount_fixture
 ntfs-3g /dev/vda3 /run/qa-data
-mkdir /run/qa-data/FurrOS-Beta5
-image=/run/qa-data/FurrOS-Beta5/live.iso
+mkdir /run/qa-data/ISO_DIR
+image=/run/qa-data/ISO_DIR/live.iso
 dd if=/dev/sr0 of="$image" bs=1M count=ISO_BYTES iflag=count_bytes,fullblock conv=fsync
 test "$(stat -c %s "$image")" = ISO_BYTES
 cmp -n ISO_BYTES /dev/sr0 "$image"
 sha256sum "$image" > /run/qa-data/live.sha256
 unmount_fixture
-""".replace("ISO_BYTES", str(size))
+""".replace("ISO_BYTES", str(size)).replace("ISO_DIR", directory).replace("PROTECTION", protection)
 
 
 FIXED_SOURCE = """
@@ -167,6 +169,16 @@ uuid=$(blkid -s PARTUUID -o value /dev/vda3)
 before=$(blockdev --getsize64 /dev/vda3)
 mkdir -p /run/qa-data
 echo RAM_BOOT_OK
+"""
+
+
+DESKTOP_SOURCE = """
+cmdline=" $(cat /proc/cmdline) "
+[[ $cmdline == *" img_dev=/dev/disk/by-partuuid/$uuid "* ]]
+[[ $cmdline == *" img_loop=FurrOS-Beta5/live.iso "* ]]
+[[ $cmdline == *" copytoram=y "* && $cmdline != *" furros_keep_windows"* ]]
+test "$(echo '{}' | "${installer[0]}" --keep-windows)" = null
+echo DESKTOP_SOURCE_OK
 """
 
 
@@ -213,7 +225,10 @@ def base_plan(offline, desktop="xfce", filesystem="ext4"):
 
 
 def install(offline, test_aur=False, desktop="xfce", alongside=None, *, filesystem="ext4", sector_size=512,
-            fixed_iso=False, ubuntu=False, applications=(), casper45=False, manual=False, kernel="linux"):
+            fixed_iso=False, ubuntu=False, applications=(), casper45=False, manual=False, kernel="linux",
+            protected_windows=False):
+    if protected_windows and (not fixed_iso or ubuntu):
+        raise ValueError("Windows protection requires the Arch fixed ISO fixture")
     if manual and (alongside or fixed_iso or casper45):
         raise ValueError("manual requires a separate UEFI fixture")
     if casper45 and not (ubuntu and offline and alongside == "free" and not fixed_iso):
@@ -281,8 +296,16 @@ echo MANUAL_OK
     if fixed_iso:
         if not offline or alongside != "free" or test_aur:
             raise ValueError("fixed ISO tests require an offline installation in free space")
-        guard = (CASPER_FIXED_SOURCE if ubuntu else
-                 FIXED_SOURCE + Path(__file__).with_name("check-windows-live.sh").read_text(encoding="utf-8"))
+        if ubuntu:
+            guard = CASPER_FIXED_SOURCE
+        else:
+            # Full opens the ordinary desktop. The restricted laboratory loader
+            # uses its own path and requires the additional safety preflight.
+            guard = FIXED_SOURCE + (Path(__file__).with_name("check-windows-live.sh").read_text(encoding="utf-8")
+                                    if protected_windows else DESKTOP_SOURCE)
+            layout = "lsblk -bnro PARTUUID,START,SIZE /dev/vda1 /dev/vda2"
+            guard += f'original_system_parts=$({layout})\ntest -n "$original_system_parts"\n'
+            verify += f'test "$original_system_parts" = "$({layout})"\necho ESP_MSR_OK\n'
         setup = ""
     live_check = "test -f /usr/share/furros/ubuntu-live" if ubuntu else "test -d /run/archiso"
     return f"""
@@ -374,6 +397,8 @@ def main():
     parser.add_argument("--manual", action="store_true", help="Reuse a test root and ESP on the disposable UEFI disk")
     parser.add_argument("--fixed-iso", action="store_true",
                         help="Stage the Offline ISO on synthetic NTFS, then boot it into RAM without a CD")
+    parser.add_argument("--protected-windows", action="store_true",
+                        help="Use the restricted laboratory loader with --fixed-iso instead of the Full desktop")
     parser.add_argument("--bios", action="store_true", help="Use QEMU's default SeaBIOS")
     parser.add_argument("--desktop", choices=["xfce", "kde"], default="xfce")
     parser.add_argument("--kernel", choices=ARCH_KERNELS, default="linux",
@@ -389,6 +414,8 @@ def main():
     parser.add_argument("--test-aur", action="store_true",
                         help="Use networking even on Offline and check both optional AUR packages after reboot")
     args = parser.parse_args()
+    if args.protected_windows and not args.fixed_iso:
+        parser.error("--protected-windows requires --fixed-iso")
     if args.manual and (args.bios or args.fixed_iso or args.alongside or args.mode == "migration"):
         parser.error("--manual requires a separate UEFI ISO installation")
     if args.fixed_iso:
@@ -443,9 +470,10 @@ bash /run/migrate.sh --check
         subprocess.run(create + ["disk.qcow2", "40G"], check=True)
         script = install(args.mode == "offline", args.test_aur, args.desktop, args.alongside,
                          filesystem=args.filesystem, sector_size=args.sector_size, fixed_iso=args.fixed_iso,
-                         manual=args.manual, kernel=args.kernel)
+                         manual=args.manual, kernel=args.kernel, protected_windows=args.protected_windows)
         if args.fixed_iso:
-            boot(args, "stage", stage_fixed_iso(args.image.stat().st_size), args.image)
+            boot(args, "stage", stage_fixed_iso(args.image.stat().st_size,
+                                                protected_windows=args.protected_windows), args.image)
         if args.check_live:
             script = live_session("arch") + script
         boot(args, "install", script, None if args.fixed_iso else args.image)
