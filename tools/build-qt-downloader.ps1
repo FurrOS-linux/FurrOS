@@ -203,3 +203,6 @@ try {
 } finally {
     foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key,$saved[$key],'Process') }
 }
+# The final negative ISO test intentionally returns 1. Only a completed
+# build reaches this point, so propagate success to pwsh and its callers.
+exit 0
