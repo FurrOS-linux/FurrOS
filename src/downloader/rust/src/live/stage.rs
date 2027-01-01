@@ -170,6 +170,8 @@ fn previous_images(size: u64) -> impl Iterator<Item = &'static str> {
         (5_772_476_416, "353de809878d00edafb8d8862472dea2fadd3954e3b6fcd1580643d060894f72"),
         (2_755_313_664, "a4a9b97d1b3800209b1211b1d9c7d95d81b9383bc541f71783428f39863db0a9"),
         (5_877_872_640, "b0f0d96d36b790aac33383770576a4338c30031fe7a8247cbab786a20183fd4e"),
+        (2_755_313_664, "193ce8e6578cd9882777b10ecadb36a99c2c34296361e9d9c47920486569aec9"),
+        (5_877_872_640, "58d9ae4f6bee6fa01c4a50160807ff8385aeef4c72f7e6cc8a9b2fc096379ef3"),
     ];
     #[cfg(not(feature = "beta-pair"))]
     const PREVIOUS: &[(u64, &str)] = &[];

@@ -121,6 +121,22 @@ pub fn kernel(header: &[u8]) -> Result<&str> {
     Ok(value)
 }
 
+pub fn microcode(early: &str) -> Result<()> {
+    for vendor in ["AuthenticAMD", "GenuineIntel"] {
+        let path = format!("kernel/x86/microcode/{vendor}.bin");
+        let count = early
+            .lines()
+            .map(|s| s.trim_start_matches("./").trim_start_matches('/'))
+            .filter(|&s| s == path)
+            .count();
+        ensure!(
+            count == 1,
+            "Expected one early microcode entry for {vendor}"
+        );
+    }
+    Ok(())
+}
+
 pub fn initramfs(files: &str, release: &str) -> Result<()> {
     let names = files
         .lines()
@@ -184,6 +200,20 @@ mod tests {
             assert!(layout(&bad, 2_000_000).is_err());
         }
     }
+    #[test]
+    fn both_microcode_archives_are_required_once() {
+        let amd = "./kernel/x86/microcode/AuthenticAMD.bin\n";
+        let intel = "kernel/x86/microcode/GenuineIntel.bin\n";
+        microcode(&format!("{intel}{amd}")).unwrap();
+        for invalid in [
+            amd.to_string(),
+            intel.to_string(),
+            format!("{amd}{intel}{amd}"),
+        ] {
+            assert!(microcode(&invalid).is_err());
+        }
+    }
+
     #[test]
     fn module_tree_matches_exactly() {
         let files="hooks/archiso\nhooks/archiso_loop_mnt\nusr/lib/modules/7.3/kernel/fs/overlayfs/overlay.ko.zst\nusr/lib/modules/7.3/kernel/fs/squashfs/squashfs.ko.zst";

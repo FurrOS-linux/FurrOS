@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# mkinitcpio build hook used by the Live profile only. Include all supported
+# processors, even when the builder is a VM with a different CPU vendor.
+build() {
+    local LC_ALL=C firmware=/usr/lib/firmware f
+    local -a amd=("$firmware"/amd-ucode/*.bin)
+    local -a intel=("$firmware"/intel-ucode/??-??-??)
+    if (( ! ${#amd[@]} || ! ${#intel[@]} )); then
+        error 'FurrOS Live requires both AMD and Intel microcode'
+        return 1
+    fi
+    for f in "${amd[@]}" "${intel[@]}"; do
+        if [[ ! -f $f || ! -s $f ]]; then
+            error "Missing or empty CPU firmware: $f"
+            return 1
+        fi
+    done
+    # Shell glob expansion in the C locale defines a stable byte order.
+    # Preserve the upstream update records without parsing or editing them.
+    local dest=/kernel/x86/microcode
+    ( set -o pipefail; cat -- "${amd[@]}" | add_file_early - "$dest/AuthenticAMD.bin" 644 ) || return 1
+    ( set -o pipefail; cat -- "${intel[@]}" | add_file_early - "$dest/GenuineIntel.bin" 644 )
+}
+
+help() {
+    echo 'Include all Intel and AMD updates in a deterministic early CPIO archive for the Live image.'
+}

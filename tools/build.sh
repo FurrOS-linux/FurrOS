@@ -372,8 +372,9 @@ Depends = glibc
 Depends = sh
 Exec = /bin/sh -c "printf 'en_US.UTF-8 UTF-8\nru_RU.UTF-8 UTF-8\npl_PL.UTF-8 UTF-8\nes_ES.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\n' >> /etc/locale.gen && locale-gen"
 EOF
-sed -i 's/^HOOKS=(base udev /HOOKS=(base udev plymouth /' "$AIR/etc/mkinitcpio.conf.d/archiso.conf"
-grep -q plymouth "$AIR/etc/mkinitcpio.conf.d/archiso.conf" || { echo "plymouth hook not added"; exit 1; }
+# shellcheck source=tools/archiso/profile.sh
+source "$SRC/tools/archiso/profile.sh"
+furros_live_profile "$AIR" "$SRC/tools/archiso"
 
 log "Packages"
 sed -i '/^virtualbox-guest-utils-nox$/d' "$PROFILE/packages.x86_64"
@@ -695,12 +696,7 @@ if [[ -n ${FURROS_ARCH_SNAPSHOT:-} ]]; then
 fi
 
 log 'Building the ISO'
-# Some archiso releases write the temporary modules.alias path ahead of the
-# gzip stream consumed by the BIOS hardware detection menu.
-# ISO directory records also need the release epoch instead of staging times.
-sed -e "/-name 'modules[.]alias' -print -exec gzip /s/ -print -exec gzip / -exec gzip /" \
-    -e "/^[[:space:]]*xorriso .* -as mkisofs /s| -as mkisofs | -as mkisofs --set_all_file_dates \"=\${SOURCE_DATE_EPOCH}\" |" \
-    "$(command -v mkarchiso)" > "$WORK/mkarchiso"
+furros_prepare_mkarchiso "$(command -v mkarchiso)" "$WORK/mkarchiso"
 # Release mkarchiso's scratch tree before extracting the finished image.
 # The separate staged profile stays available for the byte-for-byte comparison.
 bash "$WORK/mkarchiso" -v -r -w "$WORK/work" -o "$OUT" "$PROFILE"

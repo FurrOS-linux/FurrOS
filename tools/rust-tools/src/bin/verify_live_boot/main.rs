@@ -89,6 +89,22 @@ fn inspect_modules(iso: &Path, root: &Path, versions: &[(&str, String)]) -> Resu
         let kernel = root.join(format!("arch/boot/x86_64/vmlinuz-{name}"));
         check_modules(&dir, &kernel, version, name)
             .with_context(|| format!("Checking the {version} Live module tree"))?;
+        if *name == "linux" {
+            let aliases = fs::read(
+                dir.join("usr/lib/modules")
+                    .join(version)
+                    .join("modules.alias"),
+            )?;
+            let file = fs::File::open(root.join("boot/syslinux/hdt/modalias.gz"))?;
+            let mut hdt = Vec::new();
+            flate2::read::MultiGzDecoder::new(file)
+                .take(aliases.len() as u64 + 1)
+                .read_to_end(&mut hdt)?;
+            ensure!(
+                hdt == aliases,
+                "BIOS HDT module aliases differ from the default Live kernel {version}"
+            );
+        }
         println!("{version}: matching kernel and Live module indexes");
     }
     Ok(())
@@ -113,6 +129,7 @@ fn inspect(iso: &Path, version: &str) -> Result<()> {
         "arch/version".to_owned(),
         "boot/syslinux/archiso_sys.cfg".into(),
         "boot/syslinux/archiso_sys-linux.cfg".into(),
+        "boot/syslinux/hdt/modalias.gz".into(),
     ];
     let shared_start = files.len();
     files.push("loader/loader.conf".into());
@@ -194,6 +211,13 @@ fn inspect(iso: &Path, version: &str) -> Result<()> {
                 .arg(&initrd),
         )?;
         headers::initramfs(&files, version)?;
+        let early = command_text(
+            Command::new("lsinitcpio")
+                .env("LC_ALL", "C")
+                .args(["--early", "-l"])
+                .arg(&initrd),
+        )?;
+        headers::microcode(&early)?;
         println!("{name}: kernel {version}, matching initramfs and Archiso hooks");
         versions.push((name, version.to_owned()));
     }
