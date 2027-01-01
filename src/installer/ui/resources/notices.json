@@ -11,24 +11,6 @@
         "es": "Se añadirán un número y .txt automáticamente.",
         "pl": "Numer i .txt zostaną dodane automatycznie."
     },
-    "Введи путь из строки выше": {
-        "en": "Type the path shown above",
-        "de": "Gib den oben gezeigten Pfad ein",
-        "es": "Escribe la ruta indicada arriba",
-        "pl": "Wpisz ścieżkę podaną powyżej"
-    },
-    "Путь совпадает": {
-        "en": "Path matches",
-        "de": "Pfad stimmt überein",
-        "es": "La ruta coincide",
-        "pl": "Ścieżka jest zgodna"
-    },
-    "Путь должен точно совпадать, включая /dev/ и все цифры.": {
-        "en": "The path must match exactly, including /dev/ and all digits.",
-        "de": "Der Pfad muss genau übereinstimmen, einschließlich /dev/ und aller Ziffern.",
-        "es": "La ruta debe coincidir exactamente, incluido /dev/ y todos los dígitos.",
-        "pl": "Ścieżka musi być identyczna, łącznie z /dev/ i wszystkimi cyframi."
-    },
     "Красный пункт останавливает установку, жёлтый предупреждает. Сеть можно выбрать здесь кнопкой «Подключить Wi-Fi».": {
         "en": "Red items block installation. Yellow items are warnings. Select “Connect to Wi-Fi” to pick a network.",
         "de": "Rote Punkte halten die Installation an, gelbe sind Warnungen. Wähle über „Mit WLAN verbinden“ ein Netz aus.",
@@ -1193,11 +1175,29 @@
         "es": "Cancelar",
         "pl": "Anuluj"
     },
-    "Файл сохранён": {
-        "en": "File saved",
-        "de": "Datei gespeichert",
-        "es": "Archivo guardado",
-        "pl": "Zapisano plik"
+    "Журнал сохранён": {
+        "en": "Log saved",
+        "de": "Protokoll gespeichert",
+        "es": "Registro guardado",
+        "pl": "Zapisano dziennik"
+    },
+    "Сводка сохранена": {
+        "en": "Summary saved",
+        "de": "Zusammenfassung gespeichert",
+        "es": "Resumen guardado",
+        "pl": "Zapisano podsumowanie"
+    },
+    "В журнале есть новые записи. Сохрани его ещё раз.": {
+        "en": "The log has new entries. Save it again.",
+        "de": "Das Protokoll enthält neue Einträge. Speichere es erneut.",
+        "es": "Hay entradas nuevas en el registro. Vuelve a guardarlo.",
+        "pl": "W dzienniku są nowe wpisy. Zapisz go ponownie."
+    },
+    "Сводка изменилась. Сохрани её ещё раз.": {
+        "en": "The summary has changed. Save it again.",
+        "de": "Die Zusammenfassung hat sich geändert. Speichere sie erneut.",
+        "es": "El resumen ha cambiado. Vuelve a guardarlo.",
+        "pl": "Podsumowanie się zmieniło. Zapisz je ponownie."
     },
     "Не удалось открыть папку.": {
         "en": "Could not open folder.",

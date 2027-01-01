@@ -92,7 +92,6 @@ pub struct Form {
     pub auto: bool,
     pub lock: bool,
     confirmation: Option<DiskConfirmation>,
-    pub typed: String,
 }
 #[test]
 fn desktop_suggestion_follows_memory_and_keeps_manual_choices() {
@@ -260,13 +259,6 @@ impl Form {
         }
         Some("Нужна непрерывная свободная область от 20 ГиБ. Сейчас подходящего места нет.")
     }
-    pub fn target(&self) -> &str {
-        if self.mode == "manual" {
-            &self.root
-        } else {
-            &self.disk
-        }
-    }
     fn disk_choices(&self, uefi: bool) -> Value {
         json!({
             "uefi": uefi, "mode": self.mode, "keep_windows": self.keep_windows,
@@ -278,7 +270,6 @@ impl Form {
 
     pub fn clear_confirmation(&mut self) {
         self.confirmation = None;
-        self.typed.clear();
     }
 
     pub fn confirm_disk(&mut self, disks: &[Value], uefi: bool) {
@@ -521,7 +512,6 @@ impl Form {
     pub fn plan(&self, disks: &[Value], uefi: bool) -> Option<Value> {
         if !self.accepted
             || !self.disk_confirmed(disks, uefi)
-            || self.typed != self.target()
             || !self.account_valid()
             || !self.disk_valid(disks, uefi)
             || self.layouts.is_empty()
@@ -618,7 +608,6 @@ mod tests {
         f.again = f.password.clone();
         f.accepted = true;
         f.confirm_disk(&demo(), true);
-        f.typed = f.disk.clone();
         f
     }
     #[test]
@@ -732,12 +721,13 @@ mod tests {
         assert!(f.plan(&demo(), true).is_none());
     }
     #[test]
-    fn exact_confirmation() {
+    fn checkbox_consent_is_required_and_revocable() {
         let mut f = ready();
         assert!(f.plan(&demo(), true).is_some());
-        f.typed = "/dev/vdb".into();
+        f.clear_confirmation();
         assert!(f.plan(&demo(), true).is_none());
-        f.typed = f.disk.clone();
+        f.confirm_disk(&demo(), true);
+        assert!(f.plan(&demo(), true).is_some());
         f.accepted = false;
         assert!(f.plan(&demo(), true).is_none());
     }
@@ -748,7 +738,6 @@ mod tests {
         f.mode = "manual".into();
         f.root = "/dev/vda3".into();
         f.esp = "/dev/vda1".into();
-        f.typed = f.root.clone();
         assert!(f.plan(&disks, true).is_none());
         f.confirm_disk(&disks, true);
         assert!(f.plan(&disks, true).is_some());
@@ -773,7 +762,7 @@ mod tests {
         assert!(f.plan(&disks, true).is_none());
         f.invalidate_stale_confirmation(&disks, true);
         f.fs = "btrfs".into();
-        assert!(f.typed.is_empty() && !f.disk_confirmed(&disks, true));
+        assert!(!f.disk_confirmed(&disks, true));
     }
 
     #[test]
@@ -783,13 +772,13 @@ mod tests {
         f.disk = "/dev/sdb".into();
         f.mode = "alongside".into();
         f.esp = "/dev/sdb1".into();
-        f.typed = f.disk.clone();
         f.confirm_disk(&disks, true);
         assert!(f.plan(&disks, true).is_some());
         disks[2]["gap"]["range"][0] = json!(477 * GIB / 512 + 2048);
         assert!(f.plan(&disks, true).is_none());
         f.invalidate_stale_confirmation(&disks, true);
-        assert!(f.typed.is_empty());
+        disks[2] = demo()[2].clone();
+        assert!(!f.disk_confirmed(&disks, true));
     }
 
     #[test]
@@ -1005,7 +994,6 @@ mod tests {
         let mut f = ready();
         f.mode = "manual".into();
         f.root = "/dev/vda3".into();
-        f.typed = f.root.clone();
         f.esp = "/dev/vda1".into();
         f.encrypt = true;
         f.pass = "test-key".into();

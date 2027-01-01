@@ -272,13 +272,12 @@ mod tests {
         f.disk = "/dev/vda".into();
         f.confirm_disk(&demo(), true);
         assert!(f.disk_confirmed(&demo(), true));
-        f.typed = "vda".into();
         assign(&mut f, "esp", "/dev/vda1");
         assign(&mut f, "root", "/dev/vda3");
         assert_eq!(effect(&f, &p[0]), Effect::Efi);
         assert_eq!(effect(&f, &p[1]), Effect::Keep);
         assert_eq!(effect(&f, &p[2]), Effect::Root);
-        assert!(!f.disk_confirmed(&demo(), true) && f.typed.is_empty());
+        assert!(!f.disk_confirmed(&demo(), true));
         assign(&mut f, "boot", "/dev/vda3");
         assert!(f.root.is_empty());
         assign(&mut f, "root", "/dev/vda3");

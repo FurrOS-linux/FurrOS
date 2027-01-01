@@ -4,6 +4,8 @@ use std::fs;
 mod export;
 pub(super) mod journal;
 pub use export::Export;
+#[cfg(test)]
+pub(crate) use export::SavedFile;
 use installation_step::Step;
 
 fn step_label(step: Step) -> &'static str {
@@ -378,6 +380,7 @@ impl Wizard {
         self.stages.clear();
         self.question = None;
         self.log.clear();
+        self.report = Export::default();
         self.show_log = false;
         self.progress = 0.;
         self.inventory = Inventory::default();
@@ -415,8 +418,7 @@ mod tests {
         w.scan = None;
         w.page = 11;
         w.error = "failed".into();
-        w.f.typed = "/dev/vda".into();
-        w.f.disk = w.f.typed.clone();
+        w.f.disk = "/dev/vda".into();
         w.f.confirm_disk(&demo(), true);
         for phase in ["interrupted", "downloading", "windows-resize"] {
             w.inventory.recovery = phase.into();
@@ -426,7 +428,7 @@ mod tests {
         w.inventory.recovery.clear();
         w.retry(&ctx);
         assert_eq!(w.page, 2);
-        assert!(w.scan.is_some() && w.f.disk.is_empty() && w.f.typed.is_empty());
+        assert!(w.scan.is_some() && w.f.disk.is_empty());
         assert!(!w.f.disk_confirmed(&demo(), true));
     }
 }

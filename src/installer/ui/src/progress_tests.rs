@@ -81,6 +81,104 @@ fn routine_check_keeps_export_under_support_and_keeps_warnings_visible() {
 }
 
 #[test]
+fn one_click_confirms_only_the_reviewed_disk_operations() {
+    let size = egui::vec2(1440., 1280.);
+    for lang in messages::SUPPORTED {
+        let ctx = egui::Context::default();
+        let mut wizard = Wizard::new(&ctx, true, lang);
+        wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+        wizard.page = 9;
+        let f = &mut wizard.f;
+        f.edition(true);
+        f.disk = "/dev/vda".into();
+        f.esp = "/dev/vda1".into();
+        f.root = "/dev/vda3".into();
+        f.ntfs = "/dev/vda2".into();
+        f.give = 40;
+        f.username = "tester".into();
+        f.password = "test-pass".into();
+        f.again = f.password.clone();
+        f.accepted = true;
+        for (mode, key) in [
+            ("manual", "Я проверил(а) раздел и готов(а) его отформатировать"),
+            ("whole", "Я понимаю, что все данные на этом диске будут удалены"),
+            ("alongside", "Я сделал(а) копию важных файлов и готов(а) ставить рядом с Windows"),
+        ] {
+            wizard.f.mode = mode.into();
+            assert!(!wizard.valid());
+            frame(&ctx, &mut wizard, size, vec![]);
+            let out = frame(&ctx, &mut wizard, size, vec![]);
+            let pos = locate(&out, tr(lang, key), size);
+            frame(&ctx, &mut wizard, size, vec![egui::Event::PointerMoved(pos)]);
+            for expected in [true, false] {
+                for pressed in [true, false] {
+                    let click = egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    };
+                    frame(&ctx, &mut wizard, size, vec![click]);
+                }
+                assert_eq!(wizard.valid(), expected, "{lang} {mode}");
+                assert!(wizard.job.is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn saved_preflight_never_labels_the_installation_log_as_saved() {
+    let ctx = egui::Context::default();
+    let mut wizard = Wizard::new(&ctx, true, "ru");
+    wizard.inventory = wizard.scan.take().unwrap().recv().unwrap();
+    wizard.page = 2;
+    wizard.f.edition(true);
+    let (tx, rx) = channel();
+    wizard.report = recovery::Export::Saving(rx);
+    wizard.advance(&ctx);
+    assert_eq!(wizard.page, 2);
+    tx.send(Ok(recovery::SavedFile {
+        path: "/media/demo/USB/FurrOS-summary-01.txt".into(),
+        local: false,
+        snapshot: "preflight".into(),
+    })).unwrap();
+    wizard.report.poll(&ctx);
+    assert!(matches!(wizard.report, recovery::Export::Saved(_)));
+    wizard.advance(&ctx);
+    assert_eq!(wizard.page, 3);
+    assert!(matches!(wizard.report, recovery::Export::Closed));
+
+    // Let the journal change before the asynchronous write completes.
+    wizard.page = 11;
+    wizard.dry = false;
+    let size = egui::vec2(1280., 920.);
+    let (tx, rx) = channel();
+    wizard.report = recovery::Export::Saving(rx);
+    let snapshot = recovery::journal::document(
+        &wizard.inventory, wizard.uefi, &wizard.log, "", wizard.f.offline,
+    );
+    wizard.log.push_back("@@S disk".into());
+    tx.send(Ok(recovery::SavedFile {
+        path: "/media/demo/USB/FurrOS-install-01.txt".into(),
+        local: false,
+        snapshot,
+    })).unwrap();
+    wizard.report.poll(&ctx);
+    for lang in messages::SUPPORTED {
+        wizard.f.language(lang);
+        let out = frame(&ctx, &mut wizard, size, vec![]);
+        locate(&out, tr(lang, "В журнале есть новые записи. Сохрани его ещё раз."), size);
+        assert!(!out.shapes.iter().any(|s| {
+            matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == tr(lang, "Журнал сохранён"))
+        }));
+    }
+    wizard.log.clear();
+    let out = frame(&ctx, &mut wizard, size, vec![]);
+    locate(&out, tr(&wizard.f.lang, "Журнал сохранён"), size);
+}
+
+#[test]
 fn finish_keeps_portrait_and_actions_visible_with_a_long_journal() {
     for lang in ["ru", "en", "de", "es", "pl"] {
         let ctx = egui::Context::default();
@@ -103,7 +201,13 @@ fn finish_keeps_portrait_and_actions_visible_with_a_long_journal() {
             for expanded in [false, true] {
                 wizard.show_log = expanded;
                 wizard.report = if expanded {
-                    recovery::Export::Saved("/home/demo/Desktop/FurrOS-install-01.txt".into(), true)
+                    recovery::Export::Saved(recovery::SavedFile {
+                        path: "/home/demo/Desktop/FurrOS-install-01.txt".into(),
+                        local: true,
+                        snapshot: recovery::journal::document(
+                            &wizard.inventory, wizard.uefi, &wizard.log, &wizard.error, wizard.f.offline,
+                        ),
+                    })
                 } else {
                     recovery::Export::default()
                 };

@@ -282,6 +282,7 @@ impl Wizard {
             1 => f.accepted,
             2 => {
                 self.scan.is_none()
+                    && !self.report.busy()
                     && self.inventory.recovery.is_empty()
                     && self.inventory.ram >= ram::MIN_MIB
                     && self.inventory.suitable().next().is_some()
@@ -301,6 +302,7 @@ impl Wizard {
             }
             9 => {
                 self.scan.is_none()
+                    && !self.report.busy()
                     && self.tool.is_none()
                     && self.inventory.recovery.is_empty()
                     && self.inventory.boot_allowed(f.mode != "whole")
@@ -441,6 +443,10 @@ impl Wizard {
             return;
         }
         if self.page < 9 {
+            if self.page == 2 {
+                // A preflight export is not the log of this installation.
+                self.report = recovery::Export::default();
+            }
             self.page += 1;
             if self.page == 9 && !self.dry && self.f.requires_network(ubuntu()) {
                 self.recheck = Some(process::recheck(ctx.clone()));
@@ -773,7 +779,6 @@ mod tests {
         f.again = f.password.clone();
         for mode in ["alongside", "manual", "whole"] {
             wizard.f.mode = mode.into();
-            wizard.f.typed = wizard.f.target().into();
             wizard.f.confirm_disk(&wizard.inventory.disks, wizard.uefi);
             for page in [4, 9] {
                 wizard.page = page;
@@ -804,7 +809,6 @@ mod tests {
         wizard.f.again = wizard.f.password.clone();
         wizard.f.accepted = true;
         for rescan in [true, false] {
-            wizard.f.typed = wizard.f.target().to_owned();
             wizard.f.confirm_disk(&wizard.inventory.disks, wizard.uefi);
             assert!(wizard.valid());
             if rescan {
@@ -822,7 +826,6 @@ mod tests {
                 wizard.page = 9;
             }
             assert!(!wizard.valid());
-            assert!(wizard.f.typed.is_empty());
             assert!(!wizard
                 .f
                 .disk_confirmed(&wizard.inventory.disks, wizard.uefi));
@@ -844,7 +847,6 @@ mod tests {
         f.again = f.password.clone();
         f.accepted = true;
         f.confirm_disk(&wizard.inventory.disks, wizard.uefi);
-        f.typed = f.disk.clone();
         wizard.inventory.network = true;
         assert!(wizard.valid());
         let (tx, rx) = std::sync::mpsc::channel();

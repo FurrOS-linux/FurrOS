@@ -120,13 +120,19 @@ fn save(
     Err(io::ErrorKind::AlreadyExists.into())
 }
 
+pub struct SavedFile {
+    pub path: PathBuf,
+    pub local: bool,
+    pub snapshot: String,
+}
+
 #[derive(Default)]
 pub enum Export {
     #[default]
     Closed,
     Choose(Vec<Destination>, String),
-    Saving(Receiver<io::Result<(PathBuf, bool)>>),
-    Saved(PathBuf, bool),
+    Saving(Receiver<io::Result<SavedFile>>),
+    Saved(SavedFile),
     Failed,
 }
 
@@ -153,7 +159,7 @@ impl Export {
     pub(crate) fn poll(&mut self, ctx: &egui::Context) {
         if let Self::Saving(rx) = self {
             *self = match rx.try_recv() {
-                Ok(Ok((path, local))) => Self::Saved(path, local),
+                Ok(Ok(file)) => Self::Saved(file),
                 Err(TryRecvError::Empty) => {
                     ctx.request_repaint_after(std::time::Duration::from_millis(100));
                     return;
@@ -227,6 +233,7 @@ impl Export {
                     open = true;
                 }
             }
+            let copied = egui::Id::new(("export-copied", journal, text));
             if ui
                 .add(button(
                     if journal {
@@ -240,11 +247,11 @@ impl Export {
             {
                 ui.ctx().copy_text(text.to_owned());
                 let now = ui.input(|i| i.time);
-                ui.data_mut(|d| d.insert_temp(egui::Id::new("log-copied"), now));
+                ui.data_mut(|d| d.insert_temp(copied, now));
             }
             let now = ui.input(|i| i.time);
             if ui
-                .data(|d| d.get_temp::<f64>(egui::Id::new("log-copied")))
+                .data(|d| d.get_temp::<f64>(copied))
                 .is_some_and(|t| now - t < 2.5)
             {
                 ui.colored_label(AQUA, tr(lang, "Скопировано"));
@@ -253,7 +260,8 @@ impl Export {
             }
         });
         if open {
-            *self = Self::Choose(available(), "FurrOS-install".into());
+            let name = if journal { "FurrOS-install" } else { "FurrOS-summary" };
+            *self = Self::Choose(available(), name.into());
         }
         if reset {
             *self = Self::Closed;
@@ -303,9 +311,17 @@ impl Export {
                     });
                 });
             }
-            Self::Saved(path, local) => {
+            Self::Saved(file) => {
+                let path = &file.path;
+                let current = file.snapshot == text;
+                let message = match (journal, current) {
+                    (true, true) => "Журнал сохранён",
+                    (false, true) => "Сводка сохранена",
+                    (true, false) => "В журнале есть новые записи. Сохрани его ещё раз.",
+                    (false, false) => "Сводка изменилась. Сохрани её ещё раз.",
+                };
                 ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(AQUA, tr(lang, "Файл сохранён"));
+                    ui.colored_label(if current { AQUA } else { WARN }, tr(lang, message));
                     ui.add(
                         egui::Label::new(Text::new(path.display().to_string()).color(INK)).wrap(),
                     );
@@ -319,7 +335,7 @@ impl Export {
                         }
                     }
                 });
-                if *local {
+                if file.local {
                     ui.colored_label(WARN,tr(lang,"Рабочий стол Live очистится при перезагрузке. Перенеси файл на другой носитель."));
                 }
             }
@@ -336,8 +352,12 @@ impl Export {
             let text = text.to_owned();
             let ctx = ui.ctx().clone();
             std::thread::spawn(move || {
-                let _ = tx
-                    .send(save(&selected, &stem, &text, available).map(|p| (p, selected.id == 0)));
+                let result = save(&selected, &stem, &text, available).map(|path| SavedFile {
+                    path,
+                    local: selected.id == 0,
+                    snapshot: text,
+                });
+                let _ = tx.send(result);
                 ctx.request_repaint();
             });
             *self = Self::Saving(rx);
