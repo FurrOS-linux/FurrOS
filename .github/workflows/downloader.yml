@@ -229,10 +229,12 @@ jobs:
             --verify-tag --latest=false --title "$name" --generate-notes
 
   build-channels:
+    # Manual Beta 5 builds use the Qt job. The legacy and Qt binaries have
+    # the same filename and must never share a signing request or artifact.
     if: >-
       github.repository == 'FurrOS-linux/FurrOS' &&
-      ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/downloader-combined/v')))
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/downloader-combined/v'))
     outputs:
       unsigned_id: ${{ steps.unsigned.outputs.artifact-id }}
       publisher: ${{ steps.package.outputs.publisher }}
