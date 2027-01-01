@@ -1,5 +1,5 @@
 use super::{asset, download, folder, Assets, Channel, Downloads, Trust};
-use crate::{arch, digest, media, regular, repository, strict_json};
+use crate::{digest, media, regular, repository, strict_json};
 use anyhow::{ensure, Context, Result};
 use regex::Regex;
 use serde::Serialize;
@@ -244,7 +244,7 @@ pub(super) fn direct(
 ) -> Result<()> {
     let exe = match channel {
         Channel::Stable => Regex::new(r"^FurrOS-Downloader-4\.7-[0-9]+\.[0-9]+\.[0-9]+\.exe$")?,
-        Channel::Beta5 => {
+        Channel::Beta5 | Channel::Latest => {
             let version = include_str!("../../../../../src/downloader/VERSION.combined").trim();
             Regex::new(&format!(
                 r"^FurrOS-Downloader-beta5-{}\.exe$",
@@ -269,7 +269,7 @@ pub(super) fn direct(
     prepare_program(src, assets, &target, &stage, trust, exe, 128 << 20)?;
     let migrator = match channel {
         Channel::Stable => "FurrOS-Migrate-to-4.7.sh",
-        Channel::Beta5 => "FurrOS-Migrate-to-beta5.sh",
+        Channel::Beta5 | Channel::Latest => "FurrOS-Migrate-to-beta5.sh",
     };
     prepare_program(src, assets, &target, &stage, trust, migrator, 16 << 20)?;
     for item in &index.images {
@@ -296,9 +296,9 @@ pub(super) fn direct(
     } else {
         repository::publish(&stage, &target)?;
     }
-    if channel == Channel::Stable {
+    if channel != Channel::Beta5 {
         let [lite, offline] = channel.images();
-        let latest: Value = json!({"tag":index.tag,"version":arch::STABLE,"iso":lite,"offline_iso":offline,
+        let latest: Value = json!({"tag":index.tag,"version":channel.version(),"iso":lite,"offline_iso":offline,
             "exe":exe,"revision":index.revision});
         pointer(&releases.join("current.json"), &latest)?;
     }

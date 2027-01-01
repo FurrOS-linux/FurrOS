@@ -1,5 +1,5 @@
-//! Synchronize signed public media. Only an explicit Beta 5 request may use a
-//! prerelease. It never advances either of the global stable pointers.
+//! Synchronize signed public media. Only a tag-scoped Beta 5 sync accepts a
+//! prerelease. Promoting it to the global download links requires --latest.
 use super::{
     draft::{Trust, MANIFEST, REPO},
     keyring_from, metadata,
@@ -22,13 +22,14 @@ mod tests;
 enum Channel {
     Stable,
     Beta5,
+    Latest,
 }
 
 impl Channel {
     fn version(self) -> &'static str {
         match self {
             Self::Stable => arch::STABLE,
-            Self::Beta5 => arch::BETA,
+            Self::Beta5 | Self::Latest => arch::BETA,
         }
     }
 
@@ -43,7 +44,7 @@ impl Channel {
     fn metadata_url(self) -> String {
         let endpoint = format!("https://api.github.com/repos/{REPO}/releases");
         match self {
-            Self::Stable => format!("{endpoint}/latest"),
+            Self::Stable | Self::Latest => format!("{endpoint}/latest"),
             Self::Beta5 => format!("{endpoint}/tags/{}", self.tag()),
         }
     }
@@ -137,14 +138,14 @@ fn inventory(
 ) -> Result<(String, Assets)> {
     ensure!(
         !release.draft
-            && release.prerelease == (channel == Channel::Beta5)
+            && (channel == Channel::Beta5 || !release.prerelease)
             && release.tag_name == channel.tag()
             && release.id > 0,
         "Expected public {} {}",
-        if channel == Channel::Stable {
-            "stable release"
-        } else {
-            "prerelease"
+        match channel {
+            Channel::Stable => "stable release",
+            Channel::Beta5 => "versioned release",
+            Channel::Latest => "latest release",
         },
         channel.tag()
     );
@@ -233,11 +234,13 @@ fn sync(
     if direct {
         index::direct(channel, src, root, &dest, &checked, &assets, trust)?;
     }
-    let pointer = match channel {
-        Channel::Stable => root.join("iso-current.json"),
-        Channel::Beta5 => version.join("current.json"),
-    };
-    index::pointer(&pointer, &checked)
+    if channel != Channel::Stable {
+        index::pointer(&version.join("current.json"), &checked)?;
+    }
+    if channel != Channel::Beta5 {
+        index::pointer(&root.join("iso-current.json"), &checked)?;
+    }
+    Ok(())
 }
 
 pub fn stable(root: &Path, direct: bool) -> Result<()> {
@@ -246,6 +249,12 @@ pub fn stable(root: &Path, direct: bool) -> Result<()> {
 
 pub fn beta5(root: &Path, direct: bool) -> Result<()> {
     from_github(Channel::Beta5, root, direct)
+}
+
+/// Publish only the pinned Beta 5 media after promotion to GitHub Latest.
+/// Verify the downloader and migration tool before advancing any pointer.
+pub fn latest(root: &Path) -> Result<()> {
+    from_github(Channel::Latest, root, true)
 }
 
 // Mirrors may be installed without the build machine's checkout. Keep the

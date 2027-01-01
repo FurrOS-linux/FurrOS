@@ -50,6 +50,8 @@ fn embedded_certificates_are_checked_before_writing_a_new_keyring() {
 fn does_not_follow_the_checkout_or_a_draft() {
     let channel = Channel::Stable;
     assert!(channel.metadata_url().ends_with("/releases/latest"));
+    assert_eq!(Channel::Latest.metadata_url(), channel.metadata_url());
+    assert_eq!(Channel::Latest.tag(), Channel::Beta5.tag());
     assert!(Channel::Beta5
         .metadata_url()
         .ends_with("/releases/tags/v1.0-beta5"));
@@ -75,7 +77,7 @@ fn does_not_follow_the_checkout_or_a_draft() {
     let channel = Channel::Beta5;
     for (name, draft, prerelease) in [
         (channel.tag(), true, true),
-        (channel.tag(), false, false),
+        (channel.tag(), true, false),
         (Channel::Stable.tag(), false, false),
         (Channel::Stable.tag(), false, true),
     ] {
@@ -86,7 +88,23 @@ fn does_not_follow_the_checkout_or_a_draft() {
             ..release(channel, dir.path())
         };
         let e = sync(channel, dir.path(), &src, r, &trust, true).unwrap_err();
-        assert!(e.to_string().contains("Expected public prerelease"));
+        assert!(e.to_string().contains("Expected public versioned release"));
+    }
+    let channel = Channel::Latest;
+    for (name, draft, prerelease) in [
+        (channel.tag(), true, false),
+        (channel.tag(), false, true),
+        (Channel::Stable.tag(), false, false),
+        (format!("{}-rc1", channel.tag()), false, false),
+    ] {
+        let r = Release {
+            tag_name: name,
+            draft,
+            prerelease,
+            ..release(channel, dir.path())
+        };
+        let e = sync(channel, dir.path(), &src, r, &trust, true).unwrap_err();
+        assert!(e.to_string().contains("Expected public latest release"));
     }
     assert!(dir.path().read_dir().unwrap().next().is_none());
 }
@@ -99,6 +117,11 @@ fn real_signatures_repeated_sync_and_incomplete_inputs() {
 #[test]
 fn signed_beta5_requires_its_own_migrator_and_preserves_stable() {
     check_signed_mirror(Channel::Beta5);
+}
+
+#[test]
+fn signed_latest_updates_both_download_indexes_and_the_versioned_pointer() {
+    check_signed_mirror(Channel::Latest);
 }
 
 fn check_signed_mirror(channel: Channel) {
@@ -148,7 +171,7 @@ fn check_signed_mirror(channel: Channel) {
         min: 131072,
     };
     let [lite, offline] = channel.images();
-    let beta = channel == Channel::Beta5;
+    let beta = channel != Channel::Stable;
     let beta_installer = format!(
         "FurrOS-Downloader-beta5-{}.exe",
         include_str!("../../../../../src/downloader/VERSION.combined").trim()
@@ -224,15 +247,24 @@ fn check_signed_mirror(channel: Channel) {
     call().unwrap();
     let index = strict_json::object(&fs::read(&pointer).unwrap()).unwrap();
     assert_eq!(index["tag"], channel.tag());
-    if beta {
+    if channel == Channel::Beta5 {
         assert!(!stable.exists() && !current.exists());
         fs::write(&stable, b"stable").unwrap();
         fs::write(&current, b"still stable").unwrap();
+        let mut promoted = release(channel, &dir);
+        promoted.prerelease = false;
+        sync(channel, &mirror, &src, promoted, &trust, true).unwrap();
         assert!(direct.join(exe).is_file());
         assert!(direct.join(migration).is_file());
         assert!(!direct.join("FurrOS-Migrate-to-4.7.sh").exists());
     } else {
         let head = strict_json::object(&fs::read(&current).unwrap()).unwrap();
+        assert_eq!(head["version"], channel.version());
+        assert_eq!(head["tag"], index["tag"]);
+        assert_eq!(
+            strict_json::object(&fs::read(&stable).unwrap()).unwrap(),
+            index
+        );
         assert_eq!(head["exe"], exe);
         assert_eq!(head["revision"], index["revision"]);
     }
@@ -250,7 +282,7 @@ fn check_signed_mirror(channel: Channel) {
     let updated = pointer.metadata().unwrap().ino();
     call().unwrap();
     assert_eq!(pointer.metadata().unwrap().ino(), updated);
-    if beta {
+    if channel == Channel::Beta5 {
         assert_eq!(fs::read(&stable).unwrap(), b"stable");
         assert_eq!(fs::read(&current).unwrap(), b"still stable");
     }

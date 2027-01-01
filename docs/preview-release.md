@@ -106,31 +106,25 @@ Pass the unpacked artifact directories to `stage_preview.py` with repeated
 production ISO signatures. Staging verifies the concatenated parts before
 creating the release inventory.
 
-The stable mirror uses its pinned release even in a beta checkout. It rejects
-a candidate tag, draft or prerelease before staging files. Use a separate
-directory for any test export. Do not copy RC files into the stable index.
-
-On each download mirror, run the following command as the account that owns
-the downloads directory, using Python 3.11+ and `gpgv`. The directory must be
-the one served as `/downloads/` on that site.
+Build the Rust mirror tool from the Beta 5 sources. Run it as the owner of the
+directory served at `/downloads/`. The binary embeds both public certificates.
+It requires `curl`, `gpg` and `gpgv`.
 
 ```sh
-python3 /opt/furros/tools/sync_iso_mirror.py /srv/furros/downloads
+cargo build --release --locked --manifest-path tools/rust-tools/Cargo.toml --bin sync_iso_mirror
+tools/rust-tools/target/release/sync_iso_mirror /srv/furros/downloads --latest
 ```
 
-The Rust version uses the same arguments. Build it from the checkout with
-`cargo build --release --locked --manifest-path tools/rust-tools/Cargo.toml --bin sync_iso_mirror`.
-It needs `curl`, `gpg`, `gpgv` and the public keys in this checkout. Run one
-implementation per directory. The optional `--direct` also verifies the Windows
-downloader and the migrator before updating `releases/current.json`. Test in a
-separate directory first. Both implementations recheck cached bytes.
+- `--latest` requires GitHub Latest to be the public, non-draft, non-prerelease
+  tag `v1.0-beta5`. It includes the Windows wizard and migrator, verifies the
+  signed inventory and media, and publishes the versioned and global indexes.
+- `--beta5 --direct` checks the same tag without changing the global indexes.
+  This mode also accepts the public prerelease for testing in isolation.
+- The default mode retains the previous stable release pin. Publishing Beta 5
+  as Latest leaves the installed system's stable package channel unchanged.
 
-Schedule the command with a systemd timer or cron every five minutes. Use
-`flock` for cron to avoid overlapping transfers. The mirror verifies the
-release seal, each part's SHA-256, and the reconstructed ISO's SHA-256 and
-OpenPGP signature with the pinned FurrOS key. The website reads
-`/downloads/iso-current.json`, which is replaced atomically once all editions
-are ready. Serve that index with `Cache-Control: no-cache`. Versioned paths
-under `/downloads/iso/` contain the full ISO, parts, checksum and signature.
-Retain previous revisions for active downloads. Budget disk space for the
-parts and reconstructed ISOs for each retained revision.
+Run one sync at a time. The tool verifies cached files, each part's SHA-256,
+and the reconstructed ISO's hash and OpenPGP signature. Keep previous revisions
+for downloads in progress. Serve `iso-current.json`, `releases/current.json` and
+`iso/v1.0-beta5/current.json` with revalidation. The website uses the last of
+these for direct image links.
