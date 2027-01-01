@@ -355,6 +355,17 @@ pub fn install(
         }
     }
     check()?;
+    // Verify the actual GRUB backup on shared disks before registering
+    // FurrBoot, so the primary menu still gets the first boot slot.
+    let shared_grub = match (p["mode"] == "whole", platform) {
+        (true, _) => None,
+        (false, Firmware::Ia32) => Some(r"\EFI\FurrOS\grubia32.efi"),
+        (false, Firmware::X64) => Some(r"\EFI\FurrOS\grubx64.efi"),
+        (false, Firmware::Bios) => return Err("UEFI is required for shared installs"),
+    };
+    if let Some(path) = shared_grub {
+        crate::efi::ensure_shared_grub(&state["esp"], path, check)?;
+    }
     if limine {
         chroot(&["furrboot-update", "--boot", dir])?;
         let menu = fs::read_to_string(firmware.join("limine/limine.conf"))
@@ -400,12 +411,7 @@ pub fn install(
         };
         let _ = writeln!(report, "@@W {tip}");
     }
-    if p["mode"] != "whole" {
-        let path = match platform {
-            Firmware::Ia32 => r"\EFI\FurrOS\grubia32.efi",
-            Firmware::X64 => r"\EFI\FurrOS\grubx64.efi",
-            Firmware::Bios => return Err("UEFI is required for shared installs"),
-        };
+    if let Some(path) = shared_grub {
         crate::efi::verify_entry(&state["esp"], path)?;
     }
     Ok(!limine)

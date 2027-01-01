@@ -19,7 +19,7 @@ fn argument<'a>(cmdline: &'a str, name: &str) -> Result<Option<&'a str>> {
     Ok(found)
 }
 
-fn guid(text: &str) -> bool {
+pub(super) fn guid(text: &str) -> bool {
     text.len() == 36
         && text.bytes().enumerate().all(|(i, b)| {
             if matches!(i, 8 | 13 | 18 | 23) {
