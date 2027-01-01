@@ -2,7 +2,7 @@
 //! prerelease. It never advances either of the global stable pointers.
 use super::{
     draft::{Trust, MANIFEST, REPO},
-    keyring, metadata,
+    keyring_from, metadata,
 };
 use crate::{arch, fetch, repository, strict_json};
 use anyhow::{ensure, Context, Result};
@@ -248,12 +248,22 @@ pub fn beta5(root: &Path, direct: bool) -> Result<()> {
     from_github(Channel::Beta5, root, direct)
 }
 
+// Mirrors may be installed without the build machine's checkout. Keep the
+// two public certificates with the binary and verify their pinned identities.
+fn mirror_keyring(output: &Path) -> Result<()> {
+    keyring_from(output, |role| match role {
+        "package" => Ok(include_bytes!("../../../furros-package-signing-public.asc").to_vec()),
+        "iso" => Ok(include_bytes!("../../../furros-iso-signing-public.asc").to_vec()),
+        _ => anyhow::bail!("Unknown release certificate: {role}"),
+    })
+}
+
 fn from_github(channel: Channel, root: &Path, direct: bool) -> Result<()> {
     let root = root.canonicalize()?;
     ensure!(root.is_dir(), "Expected downloads directory");
     let tmp = tempfile::tempdir()?;
     let cert = tmp.path().join("iso.gpg");
-    keyring(&cert)?;
+    mirror_keyring(&cert)?;
     let trust = Trust::stable(&cert);
     let meta = tmp.path().join("latest.json");
     let limit = 4 << 20;

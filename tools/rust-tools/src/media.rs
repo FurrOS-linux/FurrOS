@@ -60,11 +60,17 @@ pub(crate) fn image_names(v: &str) -> [String; 2] {
 }
 
 pub fn keyring(output: &Path) -> Result<()> {
-    let home = tempfile::tempdir()?;
-    for (role, expected) in KEYS {
+    keyring_from(output, |role| {
         let path = checkout().join(format!("tools/furros-{role}-signing-public.asc"));
         regular(&path)?;
-        let key = fs::read(&path)?;
+        Ok(fs::read(path)?)
+    })
+}
+
+fn keyring_from(output: &Path, certificate: impl Fn(&str) -> Result<Vec<u8>>) -> Result<()> {
+    let home = tempfile::tempdir()?;
+    for (role, expected) in KEYS {
+        let key = certificate(role)?;
         let mut inspect = Command::new("gpg");
         inspect
             .args(["--no-options", "--homedir"])

@@ -33,6 +33,20 @@ fn release(channel: Channel, src: &Path) -> Release {
 }
 
 #[test]
+fn embedded_certificates_are_checked_before_writing_a_new_keyring() {
+    let dir = tempfile::tempdir().unwrap();
+    let cert = dir.path().join("iso.gpg");
+    let bad = include_bytes!("../../../../furros-iso-signing-public.asc");
+    assert!(keyring_from(&cert, |_| Ok(bad.to_vec())).is_err());
+    assert!(!cert.exists());
+    mirror_keyring(&cert).unwrap();
+    let original = fs::read(&cert).unwrap();
+    assert!(!original.is_empty());
+    assert!(mirror_keyring(&cert).is_err());
+    assert_eq!(fs::read(&cert).unwrap(), original);
+}
+
+#[test]
 fn does_not_follow_the_checkout_or_a_draft() {
     let channel = Channel::Stable;
     assert!(channel.metadata_url().ends_with("/releases/latest"));
