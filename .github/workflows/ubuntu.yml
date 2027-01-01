@@ -118,13 +118,13 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-pexpect qemu-system-x86 ovmf squashfs-tools xorriso
-          # Exercise exactly the EFI template embedded in the Windows EXE.
+          # Keep the Windows QA fixture independent of retired preview URLs.
           template="$RUNNER_TEMP/ubuntu.efi"
-          tag=$(python3 -B -c 'from tools.migration.channel_46 import preview_tag; print(preview_tag())')
-          for domain in furros.ru furros.online furros.xyz; do
+          sha=9486c819957ad7439410589731bfcd53e2abbbebe7179bcc7fc7aa256a1a0ee2
+          for domain in furros.xyz furros.ru furros.online; do
             if curl -q --proto '=https' -fsSL --connect-timeout 10 --max-time 60 \
-                "https://$domain/downloads/releases/$tag/ubuntu.efi" -o "$template" &&
-                echo "9486c819957ad7439410589731bfcd53e2abbbebe7179bcc7fc7aa256a1a0ee2  $template" | sha256sum -c -; then
+                "https://$domain/downloads/templates/ubuntu-$sha.efi" -o "$template" &&
+                echo "$sha  $template" | sha256sum -c -; then
               break
             fi
             rm -f -- "$template"

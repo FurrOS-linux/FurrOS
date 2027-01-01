@@ -4,7 +4,7 @@ set -euo pipefail
 [[ -e /.dockerenv && $EUID = 0 && -f /src/VERSION && -d /out ]]
 [[ $FURROS_ARCH_SNAPSHOT =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]]
 case "$1" in
-    inspect) [[ -d /images && $FURROS_ISO_EDITION =~ ^(lite|offline|both)$ ]] ;;
+    inspect|inspect-development) [[ -d /images && $FURROS_ISO_EDITION =~ ^(lite|offline|both)$ ]] ;;
     kernel|package) ;;
     signed|development) [[ -d /packages && $FURROS_ISO_EDITION =~ ^(lite|offline)$ ]] ;;
     *) exit 2 ;;
@@ -12,7 +12,11 @@ esac
 printf "Server = https://archive.archlinux.org/repos/%s/\$repo/os/\$arch\n" "$FURROS_ARCH_SNAPSHOT" > /etc/pacman.d/mirrorlist
 pacman-key --init
 pacman-key --populate archlinux
-if [[ $1 == inspect ]]; then
+if [[ $1 == inspect || $1 == inspect-development ]]; then
+    boot_check=()
+    if [[ $1 == inspect-development ]]; then
+        boot_check=(--local-furrboot --furrboot-efi /src/bootloader/furrboot/target/x86_64-unknown-uefi/release/furrboot.efi)
+    fi
     pacman -Syyuu --needed --noconfirm libisoburn rust gcc squashfs-tools gettext libarchive
     pacman -Q squashfs-tools libisoburn gettext libarchive rust
     workspace=$(runuser -u nobody -- mktemp -d /var/tmp/inspect.XXXXXXXX)
@@ -26,7 +30,7 @@ if [[ $1 == inspect ]]; then
         [[ ${#images[@]} == 1 && -f ${images[0]} && ! -L ${images[0]} ]]
         runuser -u nobody -- "$workspace/target/release/verify_release_payload" --checkout /src \
             --iso "${images[0]}" --version "$version" --repository signed \
-            --require-furrboot --against-checkout > "/out/$edition.json"
+            --require-furrboot --against-checkout "${boot_check[@]}" > "/out/$edition.json"
     done
     exit 0
 fi

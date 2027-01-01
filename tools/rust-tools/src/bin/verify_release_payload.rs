@@ -15,6 +15,7 @@ const HELP: &str = "Usage: verify_release_payload (--root DIR | --iso IMAGE) --v
   --native-extractor PATH         Use a separate extract_live_root binary
   --require-furrboot              Require the signed FurrBoot package
   --furrboot-efi FILE             Match FurrBoot against a tested EFI image
+  --local-furrboot                Require the exact local EFI on a disposable offline build
   --check-published               Verify published indexes and stable mirrors";
 struct Cli {
     root: Option<PathBuf>,
@@ -33,6 +34,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli> {
         against_checkout: false,
         require_furrboot: false,
         expected_efi: None,
+        local_furrboot: false,
         published: false,
     };
     let mut repository = None;
@@ -65,6 +67,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli> {
             }
             "--against-checkout" if key == arg => options.against_checkout = true,
             "--require-furrboot" if key == arg => options.require_furrboot = true,
+            "--local-furrboot" if key == arg => options.local_furrboot = true,
             "--check-published" if key == arg => options.published = true,
             _ => bail!("Unexpected argument {arg}"),
         }
@@ -87,6 +90,13 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Cli> {
     } else {
         Repository::Any
     });
+    ensure!(
+        !options.local_furrboot
+            || (options.expected_efi.is_some()
+                && !options.published
+                && options.repository == Repository::Signed),
+        "--local-furrboot needs --furrboot-efi and a signed, unpublished repository"
+    );
     Ok(Cli {
         root,
         iso,
@@ -153,6 +163,10 @@ mod tests {
             "--root r --against-staging s --version v",
             "--iso a --repository test --version b",
             "--root a --version b --require-furrboot=off",
+            "--iso a --version b --local-furrboot",
+            "--iso a --version b --local-furrboot --furrboot-efi test --check-published",
+            "--iso a --version b --local-furrboot --furrboot-efi test --repository source",
+            "--root a --version b --local-furrboot --furrboot-efi test",
         ] {
             assert!(cli(bad).is_err(), "{bad}");
         }

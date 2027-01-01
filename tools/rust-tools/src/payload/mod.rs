@@ -31,11 +31,22 @@ pub struct Options {
     pub against_checkout: bool,
     pub require_furrboot: bool,
     pub expected_efi: Option<PathBuf>,
+    pub local_furrboot: bool,
     pub published: bool,
 }
 impl Options {
     fn repo_version(&self) -> &str {
         self.repository_version.as_deref().unwrap_or(&self.version)
+    }
+
+    fn allow_local_efi(&self, signer: &str, servers: &[String]) -> bool {
+        self.local_furrboot
+            && !self.published
+            && self.repo_version() == self.version
+            && self.repository == Repository::Signed
+            && self.expected_efi.is_some()
+            && !signer.eq_ignore_ascii_case(crate::arch::SIGNER)
+            && servers.is_empty()
     }
 }
 fn read_nonempty(path: &Path) -> Result<Vec<u8>> {
@@ -112,6 +123,7 @@ pub fn inspect(root: &Path, opts: &Options, iso: bool) -> Result<Value> {
         ensure!(
             opts.repository != Repository::Signed
                 && !opts.require_furrboot
+                && !opts.local_furrboot
                 && opts.expected_efi.is_none()
                 && !opts.published,
             "The ISO does not embed a signed FurrOS package repository"
@@ -226,18 +238,6 @@ pub fn inspect(root: &Path, opts: &Options, iso: bool) -> Result<Value> {
             packages[name]["version"] = json!(version);
         }
     }
-    if let Some(boot) = selected.get("furrboot") {
-        boot.furrboot(
-            &opts.checkout,
-            opts.expected_efi.as_deref(),
-            &mut packages["furrboot"],
-        )?;
-    } else {
-        ensure!(
-            !opts.require_furrboot && opts.expected_efi.is_none(),
-            "The signed repository does not contain FurrBoot"
-        );
-    }
     let config =
         String::from_utf8(package("furros-mirrorlist")?.read("etc/pacman.d/furros-mirrorlist")?)?;
     let servers = mirrors::servers(
@@ -246,6 +246,26 @@ pub fn inspect(root: &Path, opts: &Options, iso: bool) -> Result<Value> {
         opts.against_checkout && Layout::from(&opts.version) >= Layout::Center,
         opts.published,
     )?;
+    if opts.local_furrboot {
+        ensure!(
+            opts.allow_local_efi(&signer, &servers),
+            "Local FurrBoot requires a disposable offline repository and the original EFI"
+        );
+        report["local_furrboot"] = json!(true);
+    }
+    if let Some(boot) = selected.get("furrboot") {
+        boot.furrboot(
+            &opts.checkout,
+            opts.expected_efi.as_deref(),
+            opts.local_furrboot,
+            &mut packages["furrboot"],
+        )?;
+    } else {
+        ensure!(
+            !opts.require_furrboot && opts.expected_efi.is_none(),
+            "The signed repository does not contain FurrBoot"
+        );
+    }
     if opts.published {
         ensure!(
             !compatibility,
@@ -327,6 +347,33 @@ pub fn inspect_iso(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn development_efi_never_applies_to_official_or_online_packages() {
+        let mut opts = Options {
+            version: crate::arch::BETA.into(),
+            repository_version: None,
+            repository: Repository::Signed,
+            checkout: PathBuf::new(),
+            against_checkout: true,
+            require_furrboot: true,
+            expected_efi: Some("fresh.efi".into()),
+            local_furrboot: true,
+            published: false,
+        };
+        let disposable = "A".repeat(40);
+        assert!(opts.allow_local_efi(&disposable, &[]));
+        assert!(!opts.allow_local_efi(crate::arch::SIGNER, &[]));
+        assert!(!opts.allow_local_efi(&disposable, &["https://example.test/".into()]));
+        opts.published = true;
+        assert!(!opts.allow_local_efi(&disposable, &[]));
+        opts.published = false;
+        opts.repository_version = Some(crate::arch::STABLE.into());
+        assert!(!opts.allow_local_efi(&disposable, &[]));
+        opts.repository_version = None;
+        opts.expected_efi = None;
+        assert!(!opts.allow_local_efi(&disposable, &[]));
+    }
+
     #[test]
     fn stage_equality_includes_signatures_and_optional_archives() {
         let a = tempfile::tempdir().unwrap();

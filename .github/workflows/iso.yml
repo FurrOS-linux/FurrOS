@@ -203,6 +203,9 @@ jobs:
             rustup target add x86_64-unknown-uefi
             cargo build --locked --release --target x86_64-unknown-uefi --manifest-path bootloader/furrboot/Cargo.toml
           fi
+          if [[ $mode == development ]]; then
+            echo 'FURROS_INSPECT_MODE=inspect-development' >> "$GITHUB_ENV"
+          fi
           build() {
             mkdir -p "$1"
             docker run --pull=never --rm --privileged --platform linux/amd64 \
@@ -236,7 +239,7 @@ jobs:
             --mount "type=bind,source=$RUNNER_TEMP/furros-iso,target=/images,readonly" \
             --mount "type=bind,source=$reports,target=/out" \
             --env FURROS_ARCH_SNAPSHOT --env "FURROS_ISO_EDITION=$ISO_TARGET" \
-            "$ARCH_INSPECT_IMAGE" bash /src/tools/ci-arch-build.sh inspect
+            "$ARCH_INSPECT_IMAGE" bash /src/tools/ci-arch-build.sh "${FURROS_INSPECT_MODE:-inspect}"
           editions=("$ISO_TARGET")
           if [[ "$ISO_TARGET" == both ]]; then editions=(lite offline); fi
           for edition in "${editions[@]}"; do

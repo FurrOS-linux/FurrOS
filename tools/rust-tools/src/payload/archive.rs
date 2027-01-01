@@ -130,7 +130,13 @@ impl Archive {
                 .ends_with(&format!(" {member} -> {target}")))
     }
 
-    pub fn furrboot(&self, tree: &Path, expected: Option<&Path>, report: &mut Value) -> Result<()> {
+    pub fn furrboot(
+        &self,
+        tree: &Path,
+        expected: Option<&Path>,
+        local: bool,
+        report: &mut Value,
+    ) -> Result<()> {
         let sources = tree.join("bootloader/furros");
         let build = fs::read_to_string(sources.join("PKGBUILD"))?.replace("\r\n", "\n");
         let field = |key: &str| -> Result<String> {
@@ -168,31 +174,58 @@ impl Archive {
             bytes.starts_with(b"MZ"),
             "FurrBoot package does not contain a PE/COFF EFI image"
         );
-        if let Some(efi) = expected {
-            ensure!(
-                bytes == read_nonempty(efi)?,
-                "FurrBoot package contains a different EFI file from the tested build"
-            );
-        }
-        let sha = format!("{:x}", Sha256::digest(bytes));
         let pins = fs::read_to_string(tree.join("src/downloader/assets/furrboot.sha256"))?;
-        let pattern = Regex::new("^[a-f0-9]{64}$")?;
-        let mut listed = BTreeSet::new();
-        ensure!(
-            pins.lines()
-                .all(|l| pattern.is_match(l) && listed.insert(l))
-                && listed.contains(sha.as_str()),
-            "Check the signed FurrBoot file against the Windows repair list before release"
-        );
+        let sha = verify_efi_bytes(&bytes, expected, local, &pins)?;
         report["package_version"] = json!(version);
         report["efi_sha256"] = json!(sha);
         Ok(())
     }
 }
 
+// Disposable builds contain a fresh PE timestamp. The original build output
+// is the reference for that job only. Never add its hash to Windows repair.
+fn verify_efi_bytes(
+    bytes: &[u8],
+    expected: Option<&Path>,
+    local: bool,
+    pins: &str,
+) -> Result<String> {
+    ensure!(!local || expected.is_some(), "Missing local EFI reference");
+    if let Some(efi) = expected {
+        ensure!(
+            bytes == read_nonempty(efi)?,
+            "FurrBoot package contains a different EFI file from the tested build"
+        );
+    }
+    let sha = format!("{:x}", Sha256::digest(bytes));
+    let pattern = Regex::new("^[a-f0-9]{64}$")?;
+    let mut listed = BTreeSet::new();
+    ensure!(
+        pins.lines().all(|l| pattern.is_match(l) && listed.insert(l))
+            && !listed.is_empty()
+            && (local || listed.contains(sha.as_str())),
+        "Check the signed FurrBoot file against the Windows repair list before release"
+    );
+    Ok(sha)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn disposable_efi_requires_exact_bytes_and_cannot_authorize_a_release() {
+        let f = tempfile::NamedTempFile::new().unwrap();
+        let reference = Some(f.path());
+        let bytes = b"MZ-local";
+        fs::write(f.path(), bytes).unwrap();
+        let pins = format!("{:x}", Sha256::digest(b"MZ-official"));
+        let hash = verify_efi_bytes(bytes, reference, true, &pins).unwrap();
+        assert!(verify_efi_bytes(b"MZ-other", reference, true, &pins).is_err());
+        assert!(verify_efi_bytes(bytes, None, true, &pins).is_err());
+        assert!(verify_efi_bytes(bytes, reference, false, &pins).is_err());
+        assert!(verify_efi_bytes(bytes, reference, true, "").is_err());
+        assert!(verify_efi_bytes(bytes, reference, false, &hash).is_ok());
+    }
     #[test]
     fn directory_and_renamed_files() {
         let defs = staged::manifests(&crate::checkout().join("packages/staged")).unwrap();

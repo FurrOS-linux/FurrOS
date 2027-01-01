@@ -5,6 +5,9 @@ set -euo pipefail
 export LC_ALL=C TZ=UTC PYTHONDONTWRITEBYTECODE=1
 SRC=$(realpath "${1:-$(dirname "$0")/..}")
 OUT=$(realpath -m "${2:-./out}")
+if [[ -n ${FURROS_FURRBOOT_EFI:-} ]]; then
+    FURROS_FURRBOOT_EFI=$(realpath -e -- "$FURROS_FURRBOOT_EFI")
+fi
 BUILD_VERSION=${FURROS_BUILD_VERSION:-$(tr -d '\r' < "$SRC/VERSION")}
 REPOSITORY_VERSION=${FURROS_REPOSITORY_VERSION:-$BUILD_VERSION}
 ISO_EDITION=${FURROS_ISO_EDITION:-lite}
@@ -627,8 +630,12 @@ log 'Checking embedded packages with the Live installer'
 # image if only the private installer directory was refreshed.
 cmp "$installer/furros-installer" "$AIR/usr/local/bin/furros-installer"
 "$installer/furros-installer-backend" --verify-repository "$embedded_repo"
+boot_check=()
+if [[ $local_repo == 1 && -n ${FURROS_FURRBOOT_EFI:-} ]]; then
+    boot_check=(--local-furrboot --furrboot-efi "$FURROS_FURRBOOT_EFI")
+fi
 "$WORK/rust/release/verify_release_payload" --checkout "$SRC" --root "$AIR" --version "$BUILD_VERSION" \
-    --repository-version "$REPOSITORY_VERSION" --repository signed
+    --repository-version "$REPOSITORY_VERSION" --repository signed "${boot_check[@]}"
 if [[ $local_repo == 0 || $ISO_EDITION == lite || -n ${FURROS_NVIDIA_580_DIR:-} ]]; then
     (
         shopt -s nullglob
@@ -727,7 +734,7 @@ for iso in *.iso; do
     log "Checking packaged Live executable modes and signed payload"
     # Leave room for selected files and the fragmented-image fallback on the build volume.
     TMPDIR="$WORK" "$WORK/rust/release/verify_release_payload" --checkout "$SRC" --iso "$iso" --version "$BUILD_VERSION" \
-        --repository-version "$REPOSITORY_VERSION" --repository signed --against-checkout --against-staging "$AIR" \
+        --repository-version "$REPOSITORY_VERSION" --repository signed --against-checkout --against-staging "$AIR" "${boot_check[@]}" \
         > "$WORK/payload.json"
     mv -- "$WORK/payload.json" "$iso.payload.json"
     sha256sum "$iso" > "$iso.sha256"
