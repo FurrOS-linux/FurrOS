@@ -12,7 +12,7 @@ impl Downloads for Fixture {
     }
 }
 
-fn release(src: &Path) -> Release {
+fn release(channel: Channel, src: &Path) -> Release {
     let mut assets = Vec::new();
     for f in fs::read_dir(src).unwrap() {
         let path = f.unwrap().path();
@@ -25,39 +25,69 @@ fn release(src: &Path) -> Release {
     }
     Release {
         id: 41,
-        tag_name: tag(),
+        tag_name: channel.tag(),
         draft: false,
-        prerelease: false,
+        prerelease: channel == Channel::Beta5,
         assets,
     }
 }
 
 #[test]
 fn does_not_follow_the_checkout_or_a_draft() {
-    assert_eq!(tag(), "v1.0-beta.4.7");
-    assert_eq!(images()[0], "furros-1.0-beta.4.7-x86_64.iso");
+    let channel = Channel::Stable;
+    assert!(channel.metadata_url().ends_with("/releases/latest"));
+    assert!(Channel::Beta5
+        .metadata_url()
+        .ends_with("/releases/tags/v1.0-beta5"));
+    assert_eq!(channel.tag(), "v1.0-beta.4.7");
+    assert_eq!(channel.images()[0], "furros-1.0-beta.4.7-x86_64.iso");
     let dir = tempfile::tempdir().unwrap();
     let src = Fixture(dir.path().to_owned());
     let trust = Trust::stable(dir.path());
     for (name, draft, rc) in [
-        (tag(), true, false),
-        (tag(), false, true),
+        (channel.tag(), true, false),
+        (channel.tag(), false, true),
         (format!("v{}", arch::BETA), false, false),
     ] {
         let r = Release {
             tag_name: name,
             draft,
             prerelease: rc,
-            ..release(dir.path())
+            ..release(channel, dir.path())
         };
-        let e = sync(dir.path(), &src, r, &trust, true).unwrap_err();
+        let e = sync(channel, dir.path(), &src, r, &trust, true).unwrap_err();
         assert!(e.to_string().contains("Expected public stable"));
+    }
+    let channel = Channel::Beta5;
+    for (name, draft, prerelease) in [
+        (channel.tag(), true, true),
+        (channel.tag(), false, false),
+        (Channel::Stable.tag(), false, false),
+        (Channel::Stable.tag(), false, true),
+    ] {
+        let r = Release {
+            tag_name: name,
+            draft,
+            prerelease,
+            ..release(channel, dir.path())
+        };
+        let e = sync(channel, dir.path(), &src, r, &trust, true).unwrap_err();
+        assert!(e.to_string().contains("Expected public prerelease"));
     }
     assert!(dir.path().read_dir().unwrap().next().is_none());
 }
 
 #[test]
 fn real_signatures_repeated_sync_and_incomplete_inputs() {
+    check_signed_mirror(Channel::Stable);
+}
+
+#[test]
+fn signed_beta5_is_isolated_from_stable_and_needs_no_migration() {
+    check_signed_mirror(Channel::Beta5);
+}
+
+fn check_signed_mirror(channel: Channel) {
     use std::os::unix::fs::MetadataExt;
     let d = tempfile::tempdir().unwrap();
     let root = d.path();
@@ -103,13 +133,23 @@ fn real_signatures_repeated_sync_and_incomplete_inputs() {
         step: 65536,
         min: 131072,
     };
-    let [lite, offline] = images();
-    let exe = "FurrOS-Downloader-4.7-1.2.0.exe";
+    let [lite, offline] = channel.images();
+    let beta = channel == Channel::Beta5;
+    let beta_installer = format!(
+        "FurrOS-Downloader-beta5-{}.exe",
+        include_str!("../../../../../src/downloader/VERSION.combined").trim()
+    );
+    let exe = if beta {
+        beta_installer.as_str()
+    } else {
+        "FurrOS-Downloader-4.7-1.2.0.exe"
+    };
     let migration = "FurrOS-Migrate-to-4.7.sh";
-    for (idx, name) in [lite.as_str(), offline.as_str(), exe, migration]
-        .into_iter()
-        .enumerate()
-    {
+    let mut names = vec![lite.as_str(), offline.as_str(), exe];
+    if !beta {
+        names.push(migration);
+    }
+    for (idx, name) in names.into_iter().enumerate() {
         let p = dir.join(name);
         let data = vec![idx as u8; 131072 + 2048 * idx];
         fs::write(&p, &data).unwrap();
@@ -127,13 +167,13 @@ fn real_signatures_repeated_sync_and_incomplete_inputs() {
         }
     }
     let seal = || {
-        let files: BTreeMap<_, _> = release(&dir)
+        let files: BTreeMap<_, _> = release(channel, &dir)
             .assets
             .into_iter()
             .filter(|a| !a.name.starts_with(MANIFEST))
             .map(|a| (a.name, a.digest))
             .collect();
-        let data = json!({"repository":REPO,"tag":tag(),"release_id":41,"files":files});
+        let data = json!({"repository":REPO,"tag":channel.tag(),"release_id":41,"files":files});
         fs::write(dir.join(MANIFEST), serde_json::to_vec(&data).unwrap()).unwrap();
         run(gpg()
             .args(["--yes", "--detach-sign"])
@@ -141,43 +181,73 @@ fn real_signatures_repeated_sync_and_incomplete_inputs() {
     };
     seal();
     let src = Fixture(dir.clone());
-    let pointer = mirror.join("iso-current.json");
+    let stable = mirror.join("iso-current.json");
+    let pointer = if beta {
+        mirror.join("iso").join(channel.tag()).join("current.json")
+    } else {
+        stable.clone()
+    };
     let current = mirror.join("releases/current.json");
-    let direct = mirror.join("releases").join(tag());
-    let call = || sync(&mirror, &src, release(&dir), &trust, true);
-    let mut duplicate = release(&dir);
+    let direct = mirror.join("releases").join(channel.tag());
+    let call = || sync(channel, &mirror, &src, release(channel, &dir), &trust, true);
+    let mut duplicate = release(channel, &dir);
     duplicate.assets.push(duplicate.assets[0].clone());
-    assert!(sync(&mirror, &src, duplicate, &trust, true).is_err());
-    let mut foreign = release(&dir);
+    assert!(sync(channel, &mirror, &src, duplicate, &trust, true).is_err());
+    let mut foreign = release(channel, &dir);
     foreign.id += 1;
-    assert!(sync(&mirror, &src, foreign, &trust, false).is_err());
-    assert!(sync(&mirror, &src, release(&dir), &Trust::stable(&keys), true).is_err());
+    assert!(sync(channel, &mirror, &src, foreign, &trust, false).is_err());
+    assert!(sync(
+        channel,
+        &mirror,
+        &src,
+        release(channel, &dir),
+        &Trust::stable(&keys),
+        true
+    )
+    .is_err());
     assert!(!pointer.exists() && !current.exists());
     call().unwrap();
     let index = strict_json::object(&fs::read(&pointer).unwrap()).unwrap();
-    let head = strict_json::object(&fs::read(&current).unwrap()).unwrap();
-    assert_eq!(head["exe"], exe);
-    assert_eq!(head["revision"], index["revision"]);
+    assert_eq!(index["tag"], channel.tag());
+    if beta {
+        assert!(!stable.exists() && !current.exists());
+        fs::write(&stable, b"stable").unwrap();
+        fs::write(&current, b"still stable").unwrap();
+        assert!(direct.join(exe).is_file());
+        assert!(!direct.join(migration).exists());
+    } else {
+        let head = strict_json::object(&fs::read(&current).unwrap()).unwrap();
+        assert_eq!(head["exe"], exe);
+        assert_eq!(head["revision"], index["revision"]);
+    }
     assert_eq!(index["images"][1]["parts"][2], format!("{offline}.part3"));
     let stored = mirror
         .join("iso")
-        .join(tag())
-        .join(head["revision"].as_str().unwrap());
+        .join(channel.tag())
+        .join(index["revision"].as_str().unwrap());
     for file in [&lite, &offline] {
         assert_eq!(
             direct.join(file).metadata().unwrap().ino(),
             stored.join(file).metadata().unwrap().ino()
         );
     }
-    let updated = current.metadata().unwrap().ino();
+    let updated = pointer.metadata().unwrap().ino();
     call().unwrap();
-    assert_eq!(current.metadata().unwrap().ino(), updated);
+    assert_eq!(pointer.metadata().unwrap().ino(), updated);
+    if beta {
+        assert_eq!(fs::read(&stable).unwrap(), b"stable");
+        assert_eq!(fs::read(&current).unwrap(), b"still stable");
+    }
     fs::write(&pointer, "previous").unwrap();
     for name in [
         lite.clone(),
         format!("{offline}.part1"),
         exe.into(),
-        format!("{migration}.sig"),
+        if beta {
+            format!("{exe}.sig")
+        } else {
+            format!("{migration}.sig")
+        },
     ] {
         let p = direct.join(name);
         let mut old = fs::read(&p).unwrap();
@@ -191,14 +261,35 @@ fn real_signatures_repeated_sync_and_incomplete_inputs() {
     let isolated = folder(root, "other").unwrap();
     fs::write(dir.join(format!("{exe}.sig")), b"incorrect").unwrap();
     seal();
-    assert!(sync(&isolated, &src, release(&dir), &trust, true).is_err());
+    assert!(sync(
+        channel,
+        &isolated,
+        &src,
+        release(channel, &dir),
+        &trust,
+        true
+    )
+    .is_err());
     assert!(
         !isolated.join("iso-current.json").exists()
             && !isolated.join("releases/current.json").exists()
+            && !isolated
+                .join("iso")
+                .join(channel.tag())
+                .join("current.json")
+                .exists()
     );
     fs::remove_file(dir.join(format!("{offline}.part1"))).unwrap();
     seal();
-    assert!(sync(&mirror, &src, release(&dir), &trust, false).is_err());
+    assert!(sync(
+        channel,
+        &mirror,
+        &src,
+        release(channel, &dir),
+        &trust,
+        false
+    )
+    .is_err());
     assert_eq!(fs::read(&pointer).unwrap(), b"previous");
     run(Command::new("gpgconf")
         .arg("--homedir")

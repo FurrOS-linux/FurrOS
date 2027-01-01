@@ -1,4 +1,4 @@
-use super::{asset, download, folder, images, tag, Assets, Downloads, Trust};
+use super::{asset, download, folder, Assets, Channel, Downloads, Trust};
 use crate::{arch, digest, media, regular, repository, strict_json};
 use anyhow::{ensure, Context, Result};
 use regex::Regex;
@@ -168,6 +168,7 @@ fn image(
 }
 
 pub(super) fn inspect(
+    channel: Channel,
     src: &impl Downloads,
     dir: &Path,
     assets: &Assets,
@@ -176,11 +177,11 @@ pub(super) fn inspect(
     existing: bool,
 ) -> Result<Index> {
     let mut entries = Vec::new();
-    for iso in images() {
+    for iso in channel.images() {
         entries.push(image(src, dir, iso, assets, trust, existing)?);
     }
     let index = Index {
-        tag: tag(),
+        tag: channel.tag(),
         revision: rev.to_owned(),
         images: entries,
     };
@@ -233,6 +234,7 @@ fn prepare_program(
     trust.program(pending, name, max, asset(assets, name, max)?.hash()?)
 }
 pub(super) fn direct(
+    channel: Channel,
     src: &impl Downloads,
     root: &Path,
     dir: &Path,
@@ -240,7 +242,16 @@ pub(super) fn direct(
     assets: &Assets,
     trust: &Trust<'_>,
 ) -> Result<()> {
-    let exe = Regex::new(r"^FurrOS-Downloader-4\.7-[0-9]+\.[0-9]+\.[0-9]+\.exe$")?;
+    let exe = match channel {
+        Channel::Stable => Regex::new(r"^FurrOS-Downloader-4\.7-[0-9]+\.[0-9]+\.[0-9]+\.exe$")?,
+        Channel::Beta5 => {
+            let version = include_str!("../../../../../src/downloader/VERSION.combined").trim();
+            Regex::new(&format!(
+                r"^FurrOS-Downloader-beta5-{}\.exe$",
+                regex::escape(version)
+            ))?
+        }
+    };
     let mut found = assets.keys().filter(|n| exe.is_match(n));
     let exe = found.next().context("No Windows downloader")?;
     ensure!(found.next().is_none(), "Multiple Windows downloaders");
@@ -256,15 +267,17 @@ pub(super) fn direct(
     let work = tempfile::tempdir_in(&releases)?;
     let stage = folder(work.path(), "files")?;
     prepare_program(src, assets, &target, &stage, trust, exe, 128 << 20)?;
-    prepare_program(
-        src,
-        assets,
-        &target,
-        &stage,
-        trust,
-        "FurrOS-Migrate-to-4.7.sh",
-        16 << 20,
-    )?;
+    if channel == Channel::Stable {
+        prepare_program(
+            src,
+            assets,
+            &target,
+            &stage,
+            trust,
+            "FurrOS-Migrate-to-4.7.sh",
+            16 << 20,
+        )?;
+    }
     for item in &index.images {
         for name in item.paths() {
             let src = dir.join(name);
@@ -276,9 +289,6 @@ pub(super) fn direct(
             }
         }
     }
-    let [lite, offline] = images();
-    let latest: Value = json!({"tag":index.tag,"version":arch::STABLE,"iso":lite,"offline_iso":offline,
-        "exe":exe,"revision":index.revision});
     if exists_before {
         for f in fs::read_dir(&stage)? {
             let f = f?;
@@ -292,5 +302,11 @@ pub(super) fn direct(
     } else {
         repository::publish(&stage, &target)?;
     }
-    pointer(&releases.join("current.json"), &latest)
+    if channel == Channel::Stable {
+        let [lite, offline] = channel.images();
+        let latest: Value = json!({"tag":index.tag,"version":arch::STABLE,"iso":lite,"offline_iso":offline,
+            "exe":exe,"revision":index.revision});
+        pointer(&releases.join("current.json"), &latest)?;
+    }
+    Ok(())
 }

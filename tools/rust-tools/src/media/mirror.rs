@@ -1,5 +1,5 @@
-//! Synchronize the stable channel independently of the current RC checkout.
-//! Network requests only fetch immutable release assets or the public latest metadata.
+//! Synchronize signed public media. Only an explicit Beta 5 request may use a
+//! prerelease. It never advances either of the global stable pointers.
 use super::{
     draft::{Trust, MANIFEST, REPO},
     keyring, metadata,
@@ -18,11 +18,35 @@ mod index;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
 
-fn tag() -> String {
-    format!("v{}", arch::STABLE)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Channel {
+    Stable,
+    Beta5,
 }
-fn images() -> [String; 2] {
-    super::image_names(arch::STABLE)
+
+impl Channel {
+    fn version(self) -> &'static str {
+        match self {
+            Self::Stable => arch::STABLE,
+            Self::Beta5 => arch::BETA,
+        }
+    }
+
+    fn tag(self) -> String {
+        format!("v{}", self.version())
+    }
+
+    fn images(self) -> [String; 2] {
+        super::image_names(self.version())
+    }
+
+    fn metadata_url(self) -> String {
+        let endpoint = format!("https://api.github.com/repos/{REPO}/releases");
+        match self {
+            Self::Stable => format!("{endpoint}/latest"),
+            Self::Beta5 => format!("{endpoint}/tags/{}", self.tag()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -73,10 +97,10 @@ trait Downloads {
     fn fetch(&self, name: &str, dst: &Path, limit: u64) -> Result<()>;
 }
 
-struct Github;
+struct Github(Channel);
 impl Downloads for Github {
     fn fetch(&self, name: &str, dst: &Path, limit: u64) -> Result<()> {
-        let url = format!("{}/{}/{name}", fetch::RELEASES, tag());
+        let url = format!("{}/{}/{name}", fetch::RELEASES, self.0.tag());
         let target = repository::new_destination(dst)?;
         let ok = fetch::curl(&target, limit, 3600)
             .args(["-A", "FurrOS-ISO-mirror", "--", &url])
@@ -105,15 +129,24 @@ fn download(src: &impl Downloads, dir: &Path, item: &Asset) -> Result<()> {
 }
 
 fn inventory(
+    channel: Channel,
     src: &impl Downloads,
     dir: &Path,
     release: Release,
     trust: &Trust<'_>,
 ) -> Result<(String, Assets)> {
     ensure!(
-        !release.draft && !release.prerelease && release.tag_name == tag() && release.id > 0,
-        "Expected public stable release {}",
-        tag()
+        !release.draft
+            && release.prerelease == (channel == Channel::Beta5)
+            && release.tag_name == channel.tag()
+            && release.id > 0,
+        "Expected public {} {}",
+        if channel == Channel::Stable {
+            "stable release"
+        } else {
+            "prerelease"
+        },
+        channel.tag()
     );
     let mut assets = Assets::new();
     let allowed = Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_.+-]{0,178}$")?;
@@ -135,7 +168,7 @@ fn inventory(
     trust.signature(dir, MANIFEST)?;
     let seal: Seal = serde_json::from_value(strict_json::object(&fs::read(dir.join(MANIFEST))?)?)?;
     ensure!(
-        seal.repository == REPO && seal.tag == tag() && seal.release_id == release.id,
+        seal.repository == REPO && seal.tag == channel.tag() && seal.release_id == release.id,
         "Release metadata differs from the signed manifest"
     );
     let revision = assets
@@ -168,6 +201,7 @@ fn folder(root: &Path, name: &str) -> Result<PathBuf> {
 }
 
 fn sync(
+    channel: Channel,
     root: &Path,
     src: &impl Downloads,
     release: Release,
@@ -175,9 +209,10 @@ fn sync(
     direct: bool,
 ) -> Result<()> {
     let work = tempfile::tempdir_in(root)?;
-    let (revision, assets) = inventory(src, work.path(), release, trust)?;
+    let (revision, assets) = inventory(channel, src, work.path(), release, trust)?;
     let iso = folder(root, "iso")?;
-    let dest = folder(&iso, &tag())?.join(&revision);
+    let version = folder(&iso, &channel.tag())?;
+    let dest = version.join(&revision);
     let temp = tempfile::tempdir_in(&iso)?;
     let stage = temp.path().join("media");
     let existed = dest.try_exists()?;
@@ -191,17 +226,29 @@ fn sync(
         fs::create_dir(&stage)?;
         &stage
     };
-    let checked = index::inspect(src, dir, &assets, trust, &revision, existed)?;
+    let checked = index::inspect(channel, src, dir, &assets, trust, &revision, existed)?;
     if !existed {
         repository::publish(&stage, &dest)?;
     }
     if direct {
-        index::direct(src, root, &dest, &checked, &assets, trust)?;
+        index::direct(channel, src, root, &dest, &checked, &assets, trust)?;
     }
-    index::pointer(&root.join("iso-current.json"), &checked)
+    let pointer = match channel {
+        Channel::Stable => root.join("iso-current.json"),
+        Channel::Beta5 => version.join("current.json"),
+    };
+    index::pointer(&pointer, &checked)
 }
 
 pub fn stable(root: &Path, direct: bool) -> Result<()> {
+    from_github(Channel::Stable, root, direct)
+}
+
+pub fn beta5(root: &Path, direct: bool) -> Result<()> {
+    from_github(Channel::Beta5, root, direct)
+}
+
+fn from_github(channel: Channel, root: &Path, direct: bool) -> Result<()> {
     let root = root.canonicalize()?;
     ensure!(root.is_dir(), "Expected downloads directory");
     let tmp = tempfile::tempdir()?;
@@ -211,15 +258,10 @@ pub fn stable(root: &Path, direct: bool) -> Result<()> {
     let meta = tmp.path().join("latest.json");
     let limit = 4 << 20;
     let ok = fetch::curl(&meta, limit, 60)
-        .args([
-            "-A",
-            "FurrOS-ISO-mirror",
-            "--",
-            &format!("https://api.github.com/repos/{REPO}/releases/latest"),
-        ])
+        .args(["-A", "FurrOS-ISO-mirror", "--", &channel.metadata_url()])
         .status()?;
     ensure!(ok.success(), "Cannot download release metadata");
     metadata(&meta, limit)?;
     let release = serde_json::from_value(strict_json::object(&fs::read(meta)?)?)?;
-    sync(&root, &Github, release, &trust, direct)
+    sync(channel, &root, &Github(channel), release, &trust, direct)
 }
