@@ -52,6 +52,15 @@ for p in sorted(BRAND.glob("furros-*.png")):
     img_dir = WALLS / pkg / "contents/images"
     img_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(p, img_dir / "1920x1080.png")
+    if p.stem in ("furros-yuki", "furros-yuki-danyok"):
+        for width in g.YUKI_LAYOUTS:
+            if width == 1920:
+                continue
+            variant = BRAND / f"{width}x1080" / p.name
+            with Image.open(variant) as photo:
+                if photo.size != (width, 1080):
+                    raise ValueError(f"Incorrect wallpaper dimensions in {variant}")
+            shutil.copy2(variant, img_dir / f"{width}x1080.png")
     authors = [{"Name": "FurrOS"}]
     if artist := WALLPAPER_ARTISTS.get(p.name):
         authors.append({"Name": artist})

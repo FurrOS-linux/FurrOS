@@ -395,24 +395,35 @@ def yuki_portrait():
         return original.convert("RGBA").crop((570, 60, 1152, 924))
 
 
-def yuki_assets(output):
-    """Use the original drawings for the desktop, login, welcome and boot menus."""
+YUKI_LAYOUTS = {1920: (1, 1), 1728: (1, 1), 1440: (0.87, 0.8), 1350: (0.83, 0.71)}
+
+
+def yuki_wallpapers(output, portrait, cut, w, logo_scale, caption_scale):
+    """Recompose the original layers for each aspect ratio without cropping the sides."""
+    h = 1080
     output.mkdir(parents=True, exist_ok=True)
-    (output / "avatars").mkdir(exist_ok=True)
-    portrait = yuki_portrait()
-    cut = sticker(portrait, border=10, ink=3)
-    w, h = 1920, 1080
     bg = dalmatian_bg(w, h, seed=25)
     k = (h * 0.94) / portrait.height
     layer = cut.resize((round(cut.width * k), round(cut.height * k)), Image.LANCZOS)
     left = w - layer.width + 2
     bg.alpha_composite(layer, (left, 60))
-    lk = lockup(int(h * 0.11))
+    lk = lockup(int(h * 0.11 * logo_scale))
     # Centre the visible lockup in the empty area to the left of the sticker.
     edge = left + layer.getchannel("A").getbbox()[0]
     paste_center(bg, lk.crop(lk.getbbox()), edge / 2, h / 2)
     bg.convert("RGB").save(output / "furros-yuki.png")
+    excited_wallpaper(output / "furros-yuki-danyok.png", w, h, logo_scale, caption_scale)
 
+
+def yuki_assets(output):
+    """Use the original drawings for the desktop, login, welcome and boot menus."""
+    portrait = yuki_portrait()
+    cut = sticker(portrait, border=10, ink=3)
+    for w, scales in YUKI_LAYOUTS.items():
+        target = output if w == 1920 else output / f"{w}x1080"
+        yuki_wallpapers(target, portrait, cut, w, *scales)
+
+    (output / "avatars").mkdir(exist_ok=True)
     face = portrait.crop((104, 0, 536, 432))
     avatar = gradient(512, 512, (120, 28, 44), (38, 13, 27)).convert("RGBA")
     avatar.alpha_composite(sticker(face.resize((500, 500), Image.LANCZOS), border=7, ink=2), (-33, -16))
@@ -425,10 +436,9 @@ def yuki_assets(output):
     framed.save(output / "yuki-boot.png")
     framed.thumbnail((520, 520), Image.LANCZOS)
     framed.save(output / "yuki-small.png")
-    excited_wallpaper(output / "furros-yuki-danyok.png")
 
 
-def excited_wallpaper(path, w=1920, h=1080):
+def excited_wallpaper(path, w=1920, h=1080, logo_scale=1, caption_scale=1):
     """Keep the artists' edge-to-edge framing, with the original sprites facing each other."""
     base = dalmatian_bg(w, h, seed=25)
     # The artists' transparent sheet, framed to match the supplied 2560×1440 reference.
@@ -437,7 +447,8 @@ def excited_wallpaper(path, w=1920, h=1080):
             raise ValueError("Expected the original transparent 6061×3445 character sheet")
         for character, box in (("yuki", (0, 0, 1884, 3445)), ("danyok", (4145, 123, 6061, 2855))):
             sprite = original.crop(box)
-            sprite.save(path.parent / f"excited-{character}.png")
+            if w == 1920:
+                sprite.save(path.parent / f"excited-{character}.png")
             layer = sprite.resize((round(sprite.width * h / 2708), round(sprite.height * h / 2708)), Image.LANCZOS)
             x = round((box[0] - 592) * h / 2708)
             if character == "danyok":
@@ -445,11 +456,11 @@ def excited_wallpaper(path, w=1920, h=1080):
             y = round((box[1] - 123) * h / 2708)
             cut = sticker(layer, border=10, ink=3)
             base.alpha_composite(cut, (x - (cut.width - layer.width) // 2, y - (cut.height - layer.height) // 2))
-    lk = lockup(int(h * 0.11))
+    lk = lockup(int(h * 0.11 * logo_scale))
     paste_center(base, lk.crop(lk.getbbox()), w / 2, h * 0.46)
     d = ImageDraw.Draw(base)
     d.text((w // 2, round(h * 0.59)), "Данёк немного взволнован  •  Danyok is excited",
-           fill=CREAM, font=font(F_UI, round(h / 36)), anchor="mm", stroke_width=3, stroke_fill=BLACK)
+           fill=CREAM, font=font(F_UI, round(h / 36 * caption_scale)), anchor="mm", stroke_width=3, stroke_fill=BLACK)
     base.convert("RGB").save(path)
 
 

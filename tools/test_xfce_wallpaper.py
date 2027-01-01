@@ -26,7 +26,7 @@ timeout() {
     esac
 }
 wlr-randr() { return 25; }
-xfce_wallpaper "$2" "$HOME/default.png" "$HOME/wallpaper.conf"
+xfce_wallpaper "$2" "$HOME/default.png" "$HOME/wallpaper.conf" "$HOME/share"
 """
 
 
@@ -60,6 +60,71 @@ class ChangedOutput(unittest.TestCase):
 
     def wanted(self, img, count=2):
         return [f"{self.new}{i}/last-image={img}" for i in range(count)]
+
+    def install_yuki(self, duo=True):
+        share = self.home / "share"
+        art = share / "backgrounds/furros" / ("furros-yuki-danyok.png" if duo else "furros-yuki.png")
+        art.parent.mkdir(parents=True)
+        art.touch()
+        self.stock.unlink()
+        self.stock.symlink_to(art)
+        package = "FurrOS-YukiDanyok" if duo else "FurrOS-Yuki"
+        images = share / "wallpapers" / package / "contents/images"
+        images.mkdir(parents=True)
+        for width in (1350, 1440, 1728):
+            (images / f"{width}x1080.png").write_bytes(b"fixture")
+        return images
+
+    def test_x11_layout_per_connector_keeps_widescreen_and_inactive_outputs(self):
+        images = self.install_yuki()
+        self.env["OUTPUTS"] += ("\nHDMI-1 connected 1920x1080-1920+0"
+                                "\nDP-3 connected 1280x1024+1024+0"
+                                "\neDP-1 connected 1920x1200+2304+0")
+        expected = [f"{self.old}={self.stock}"]
+        for output, img in (("None-1", images / "1440x1080.png"), ("HDMI-1", self.stock),
+                            ("DP-3", images / "1350x1080.png"), ("eDP-1", images / "1728x1080.png")):
+            expected += [s.replace("None-1", output) for s in self.wanted(img)]
+        self.assertEqual(self.observe(f"{self.old} {self.saved}", "select"), sorted(expected))
+
+    def test_existing_variant_allows_new_output_without_resetting_workspaces(self):
+        images = self.install_yuki(duo=False)
+        rows = f"{self.old} {images / '1728x1080.png'}\n{self.new}0/image-style 3"
+        self.assertEqual(self.observe(rows), self.wanted(images / "1440x1080.png")[1:])
+
+    def test_missing_layout_falls_back_to_original(self):
+        (self.install_yuki() / "1440x1080.png").unlink()
+        self.assertEqual(self.observe("", "first"), self.wanted(self.stock))
+
+    def test_same_connector_changes_mode_but_keeps_manual_fit(self):
+        images = self.install_yuki()
+        rows = [f"{self.new}{i}/last-image {images / '1728x1080.png'}" for i in range(2)]
+        rows.append(f"{self.new}1/image-style 4")
+        self.assertEqual(self.observe("\n".join(rows)), self.wanted(images / "1440x1080.png")[:1])
+
+    def test_nominal_ratio_is_idempotent(self):
+        images = self.install_yuki(duo=False)
+        rows = [f"{self.new}{i}/last-image {images / '1440x1080.png'}" for i in range(2)]
+        self.assertEqual(self.observe("\n".join(rows)), [])
+
+    def test_layout_never_overrides_an_unrelated_saved_wallpaper(self):
+        images = self.install_yuki()
+        rows = f"{self.old} {images / '1728x1080.png'}\n{self.new}0/last-image {self.saved}"
+        self.assertEqual(self.observe(rows), [])
+
+    def test_wayland_current_mode_and_disabled_output(self):
+        images = self.install_yuki()
+        self.env.update(XDG_SESSION_TYPE="wayland", OUTPUTS=(
+            "None-1 panel\n  Enabled: yes\n  Modes:\n    1920x1080 px (preferred)\n"
+            "    1280x800 px (current)\nDP-1\n  Enabled: no\n    1280x1024 px (current)"))
+        self.assertEqual(self.observe("", "first"), self.wanted(images / "1728x1080.png", 4))
+
+    def test_user_wallpaper_with_same_name_and_command_in_monitor_data(self):
+        self.install_yuki()
+        custom = self.home / "furros-yuki-danyok.png"
+        custom.touch()
+        (self.home / "wallpaper.conf").write_text(f"WALLPAPER={custom}\n")
+        self.env["OUTPUTS"] = "None-1 connected 1280x1024+0+0  $(touch marker)"
+        self.assertEqual(self.observe(f"{self.old} {custom}"), self.wanted(custom))
 
     def test_new_connector_keeps_managed_image(self):
         self.assertEqual(self.observe(f"{self.old} {self.stock}"), self.wanted(self.stock))
