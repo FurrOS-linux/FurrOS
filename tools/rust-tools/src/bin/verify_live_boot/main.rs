@@ -1,7 +1,8 @@
 //! Verify actual Arch live boot files in ISO9660 and the appended EFI partition.
-//! Read-only. No loop devices, mounting, or running software from the ISO.
+//! Read-only by default. No loop devices, mounting, or running software from the ISO.
 mod headers;
 mod menus;
+mod order;
 
 use anyhow::{bail, ensure, Context, Result};
 use furros_build_tools::iso::{live_root, squashfs, xorriso};
@@ -110,7 +111,7 @@ fn inspect_modules(iso: &Path, root: &Path, versions: &[(&str, String)]) -> Resu
     Ok(())
 }
 
-fn inspect(iso: &Path, version: &str) -> Result<()> {
+fn inspect(iso: &Path, version: &str, normalize: bool) -> Result<()> {
     regular(iso)?;
     let iso = iso.canonicalize()?;
     let iso = iso.as_path();
@@ -123,6 +124,9 @@ fn inspect(iso: &Path, version: &str) -> Result<()> {
         "-end",
     ]))?;
     let layout = headers::layout(&report, iso.metadata()?.len())?;
+    if normalize {
+        order::normalize(iso, &layout)?;
+    }
     let tmp = tempdir()?;
     let root = tmp.path();
     let mut files = vec![
@@ -226,12 +230,18 @@ fn inspect(iso: &Path, version: &str) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let usage = "Usage: verify_live_boot IMAGE.iso VERSION";
+    let usage = "Usage: verify_live_boot [--order-efi] IMAGE.iso VERSION";
     match args.as_slice() {
         [flag] if flag == "--help" || flag == "-h" => println!("{usage}"),
         [iso, version] => inspect(
             &PathBuf::from(iso),
             version.to_str().context("Expected release version")?,
+            false,
+        )?,
+        [flag, iso, version] if flag == "--order-efi" => inspect(
+            &PathBuf::from(iso),
+            version.to_str().context("Expected release version")?,
+            true,
         )?,
         _ => bail!("{usage}"),
     }

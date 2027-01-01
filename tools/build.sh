@@ -722,7 +722,7 @@ cd "$OUT"
 for iso in *.iso; do
     if [[ $BUILD_VERSION == 1.0-beta5 ]]; then
         log "Checking BIOS and UEFI Live kernels, initramfs and media UUID"
-        TMPDIR="$WORK" "$WORK/rust/release/verify_live_boot" "$iso" "$BUILD_VERSION"
+        TMPDIR="$WORK" "$WORK/rust/release/verify_live_boot" --order-efi "$iso" "$BUILD_VERSION"
     fi
     log "Checking packaged Live executable modes and signed payload"
     # Leave room for selected files and the fragmented-image fallback on the build volume.

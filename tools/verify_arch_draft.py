@@ -46,8 +46,8 @@ def verify_archive(path, row):
 
 def assets_expected(inputs, images, programs):
     # Already installed clients also discover prereleases via loose package indexes.
-    # RC snapshots remain available to the builder inside the two verified archives.
-    required = {} if candidate.PRERELEASE else dict(inputs["offline"]["files"])
+    # Pin every loose file to the signed Offline set, alongside the two archives.
+    required = dict(inputs["offline"]["files"])
     for edition in arch.EDITIONS:
         required[arch.archive_name(edition)] = inputs[edition]["sha256"]
     for name in candidate.IMAGES:

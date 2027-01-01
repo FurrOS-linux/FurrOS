@@ -24,17 +24,17 @@ pub fn plan() -> Result<Value> {
     let v = arch::version()?;
     let label = arch::label(v);
     let candidate = v != arch::STABLE;
-    let repository = if candidate {
-        json!(["lite", "offline"].map(|edition| format!("arch-{edition}-{label}.tar")))
-    } else {
-        json!(["*.pkg.tar.zst", "furros.db", "furros.files"])
-    };
+    let mut repository = Vec::new();
+    if candidate {
+        repository.extend(["lite", "offline"].map(|edition| format!("arch-{edition}-{label}.tar")));
+    }
+    repository.extend(["*.pkg.tar.zst", "furros.db", "furros.files"].map(str::to_owned));
     Ok(json!({
         "version": v,
         "title": if candidate { "FurrOS 1.0-beta5 · ОТКРЫТЫЙ БЕТА-ТЕСТ" } else { "FurrOS 1.0 Beta 4.7" },
         "images": images()?,
         "repository": repository,
-        "migration": (!candidate).then_some("FurrOS-Migrate-to-4.7.sh"),
+        "migration": format!("FurrOS-Migrate-to-{label}.sh"),
         "prerelease": candidate,
         "downloader_component": component,
         "downloader_name": format!("FurrOS-Downloader-{label}-{component}.exe"),

@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Layout {
     pub uuid: String,
     pub efi_offset: u64,
+    pub efi_size: u64,
 }
 
 pub fn layout(text: &str, bytes: u64) -> Result<Layout> {
@@ -88,7 +89,11 @@ pub fn layout(text: &str, bytes: u64) -> Result<Layout> {
         &d[12..14],
         &d[14..]
     );
-    Ok(Layout { uuid, efi_offset })
+    Ok(Layout {
+        uuid,
+        efi_offset,
+        efi_size: *size,
+    })
 }
 
 // Linux/x86 boot protocol, fields header and kernel_version.

@@ -37,7 +37,7 @@ class ArchDraftTest(unittest.TestCase):
                     item = tarfile.TarInfo(name)
                     item.size = len(data)
                     archive.addfile(item, io.BytesIO(data))
-                    if edition == "offline" and not draft.candidate.PRERELEASE:
+                    if edition == "offline":
                         (self.assets / name).write_bytes(data)
             self.meta[edition] = dict(files=files, size=path.stat().st_size, sha256=digest(path.read_bytes()))
         self.inputs.write_text(json.dumps(self.meta), encoding="utf-8")
@@ -58,8 +58,9 @@ class ArchDraftTest(unittest.TestCase):
         self.media = self.enterContext(patch.object(draft.downloads, "verify"))
         plan = draft.candidate.plan()
         self.exe = plan["downloader_name"]
-        self.assertIsNone(plan["migration"])
-        for name in (self.exe,):
+        self.migrator = plan["migration"]
+        self.assertEqual(self.migrator, "FurrOS-Migrate-to-beta5.sh")
+        for name in (self.exe, self.migrator):
             (self.assets / name).write_bytes(name.encode())
             (self.assets / (name + ".sha256")).write_text(f"{digest(name.encode())}  {name}\n", encoding="ascii")
             (self.assets / (name + ".sig")).write_bytes(b"test")
@@ -82,7 +83,9 @@ class ArchDraftTest(unittest.TestCase):
 
     def test_asset_set_and_signed_seal(self):
         files, initial = self.check()
-        self.pgp.assert_called_once_with(self.exe.encode(), b"test")
+        self.assertEqual(self.pgp.call_count, 2)
+        for tool in (self.exe, self.migrator):
+            self.pgp.assert_any_call(tool.encode(), b"test")
         self.assertEqual(self.feed.call_count, 2)
         self.assertEqual(self.media.call_count, 2)
         data = self.exported()
@@ -144,21 +147,30 @@ class ArchDraftTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected"):
             self.check()
 
-    def test_published_candidate_is_not_an_update_for_stable(self):
+    def test_pre_channel_clients_discover_the_complete_verified_repository(self):
         files, _ = self.check()
         archives = {draft.arch.archive_name(e) for e in draft.arch.EDITIONS}
-        self.assertEqual(set(draft.candidate.plan()["repository"]), archives)
+        self.assertEqual(set(draft.candidate.plan()["repository"]),
+                         archives | {"*.pkg.tar.zst", "furros.db", "furros.files"})
         self.assertTrue(archives <= files.keys())
-        self.assertFalse(set(self.meta["offline"]["files"]) & files.keys())
+        for name, digest in self.meta["offline"]["files"].items():
+            self.assertEqual(files[name], "sha256:" + digest)
         exported = dict(self.exported(), draft=False)
         with patch.object(channel, "fetch", return_value=json.dumps([exported])):
-            self.assertEqual(channel.published_repositories("arch"), {})
-        for name in ("furros.db", "furros.db.sig"):
-            (self.assets / name).write_bytes((name + "offline").encode())
-        leaked = dict(self.exported(), draft=False)
-        with patch.object(channel, "fetch", return_value=json.dumps([leaked])):
             self.assertIn(channel.GITHUB + draft.arch.TAG, channel.published_repositories("arch"))
-        with self.assertRaisesRegex(ValueError, "unexpected"):
+
+    def test_pending_flat_repository_cannot_be_substituted(self):
+        index = self.assets / "furros.db"
+        index.write_bytes(b"other repository")
+        with self.assertRaisesRegex(ValueError, "checksum differs"):
+            self.check()
+        index.unlink()
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            self.check()
+
+    def test_migration_signature_is_mandatory(self):
+        (self.assets / (self.migrator + ".sig")).unlink()
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
             self.check()
 
     def test_stable_still_offers_loose_indexes(self):

@@ -1,4 +1,4 @@
-"""Offline inventory for Arch 4.7. Does not sign, publish or select a channel."""
+"""Offline inventory for the Arch release. Does not sign, publish or select a channel."""
 import argparse
 import hashlib
 import json
@@ -23,8 +23,8 @@ def plan():
         "title": "FurrOS 1.0-beta5 · ОТКРЫТЫЙ БЕТА-ТЕСТ" if PRERELEASE else "FurrOS 1.0 Beta 4.7",
         "images": IMAGES,
         "repository": ([f"arch-{edition}-{LABEL}.tar" for edition in ("lite", "offline")]
-                       if PRERELEASE else ["*.pkg.tar.zst", "furros.db", "furros.files"]),
-        "migration": None if PRERELEASE else "FurrOS-Migrate-to-4.7.sh",
+                       if PRERELEASE else []) + ["*.pkg.tar.zst", "furros.db", "furros.files"],
+        "migration": f"FurrOS-Migrate-to-{LABEL}.sh",
         "prerelease": PRERELEASE,
         "downloader_component": component,
         "downloader_name": f"FurrOS-Downloader-{LABEL}-{component}.exe",

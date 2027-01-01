@@ -16,32 +16,35 @@
 
 ## 1. Подготовь комплект 1.0-beta5
 
-Идёт подготовка к открытому бета-тесту. Устанавливай эту сборку на отдельный диск. Для проверки выбери один комплект.
+Если у тебя уже стоит FurrOS Arch, начни с [обновления или мигратора](tools/migration/README.md). Для новой установки выбери на [странице загрузки](https://furros.xyz/ru/download/) один образ.
 
-- **Lite** · `furros-1.0-beta5-x86_64.iso` и `FurrOS-Downloader-beta5-Lite.exe`. Во время установки нужен интернет.
-- **Offline** · `furros-offline-1.0-beta5-x86_64.iso` и `FurrOS-Downloader-beta5.exe`. Без сети доступны Xfce и Firefox.
+- **Lite** · `furros-1.0-beta5-x86_64.iso`. Во время установки нужен интернет.
+- **Offline** · `furros-offline-1.0-beta5-x86_64.iso`. Без сети доступны Xfce и Firefox.
 
-Положи оба файла и `SHA256SUMS` из одного проверенного источника в отдельную папку. Выполни проверку из этой папки. При ошибке остановись. В локальном комплекте EXE без подписи Authenticode. Сверка SHA-256 помогает обнаружить повреждение файлов. Для публичной поставки дополнительно проверь подпись ISO по независимо сверённому ключу.
+Оба образа поддерживает `FurrOS-Downloader-beta5-1.2.1.exe`. У EXE **тестовая подпись SignPath**. Windows может предупредить о недоверенном издателе. Оставь защиту включённой. Флешку также можно записать из ISO с помощью другой доверенной программы.
+
+Для проверки комплекта скачай в отдельную папку выбранный ISO, EXE и их файлы `.sha256`. Открой терминал в этой папке. Остановись при несовпадении сумм. Подлинность проверь отдельно по файлам `.sig` и независимо сверённому ключу FurrOS.
 
 Linux
 
 ~~~bash
-sha256sum --check SHA256SUMS
+sha256sum --check ./*.iso.sha256 ./*.exe.sha256
 ~~~
 
 Windows PowerShell
 
 ~~~powershell
-$items = @(Get-Content -LiteralPath .\SHA256SUMS -ErrorAction Stop)
-if ($items.Count -ne 2) { throw 'Expected an ISO and an EXE' }
-foreach ($line in $items) {
-    if ($line -notmatch '^([0-9a-f]{64}) [ *]([a-z0-9_.-]+\.(iso|exe))$') { throw 'Check SHA256SUMS' }
-    $expected = $Matches[1]
-    $file = $Matches[2]
-    if ((Get-FileHash -LiteralPath ".\$file" -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) {
-        throw "SHA-256 mismatch for $file"
+$files = @(Get-ChildItem -File | Where-Object { $_.Extension -in '.iso', '.exe' })
+if (@($files | Where-Object Extension -eq '.iso').Count -ne 1 -or
+    @($files | Where-Object Extension -eq '.exe').Count -ne 1) { throw 'Expected one ISO and one EXE' }
+foreach ($file in $files) {
+    $line = Get-Content -LiteralPath ($file.FullName + '.sha256') -Raw -ErrorAction Stop
+    if ($line.TrimEnd() -notmatch '^([0-9a-f]{64}) [ *]([a-z0-9_.-]+\.(iso|exe))$' -or
+        $Matches[2] -cne $file.Name) { throw 'Check the file name and its .sha256 file' }
+    if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash -ne $Matches[1]) {
+        throw "SHA-256 mismatch for $($file.Name)"
     }
-    "OK  $file"
+    "OK  $($file.Name)"
 }
 ~~~
 
@@ -130,32 +133,35 @@ foreach ($line in $items) {
 
 ## 1. Prepare a 1.0-beta5 kit
 
-The open beta is in preparation. Use a separate disk for this test. Pick one kit.
+If FurrOS Arch is already installed, see the [upgrade and migration guide](tools/migration/README.md). For a clean installation, choose one image on the [download page](https://furros.xyz/en/download/).
 
-- **Lite** · `furros-1.0-beta5-x86_64.iso` and `FurrOS-Downloader-beta5-Lite.exe`. You need internet access during installation.
-- **Offline** · `furros-offline-1.0-beta5-x86_64.iso` and `FurrOS-Downloader-beta5.exe`. You can install Xfce and Firefox without a network.
+- **Lite** · `furros-1.0-beta5-x86_64.iso` requires internet access during installation.
+- **Offline** · `furros-offline-1.0-beta5-x86_64.iso` includes Xfce and Firefox for installation without internet.
 
-Place both files and `SHA256SUMS` from the same trusted kit in a separate folder. Open a terminal in that folder and run the check. Stop if it fails. The local EXE has no Authenticode signature. A SHA-256 check detects file corruption. For a public build, also verify the ISO signature with a key whose fingerprint you confirmed independently.
+Both images work with `FurrOS-Downloader-beta5-1.2.1.exe`. The app uses a **SignPath test signature**. Windows may show an untrusted publisher warning. Keep protection enabled. You can also write the ISO to a USB drive using another trusted utility.
+
+Put one ISO, the EXE and their corresponding `.sha256` files in a separate folder. Open a terminal there. Stop on any mismatch. Verify authenticity separately using the `.sig` files and an independently confirmed FurrOS public key.
 
 Linux
 
 ~~~bash
-sha256sum --check SHA256SUMS
+sha256sum --check ./*.iso.sha256 ./*.exe.sha256
 ~~~
 
 Windows PowerShell
 
 ~~~powershell
-$items = @(Get-Content -LiteralPath .\SHA256SUMS -ErrorAction Stop)
-if ($items.Count -ne 2) { throw 'Expected an ISO and an EXE' }
-foreach ($line in $items) {
-    if ($line -notmatch '^([0-9a-f]{64}) [ *]([a-z0-9_.-]+\.(iso|exe))$') { throw 'Check SHA256SUMS' }
-    $expected = $Matches[1]
-    $file = $Matches[2]
-    if ((Get-FileHash -LiteralPath ".\$file" -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) {
-        throw "SHA-256 mismatch for $file"
+$files = @(Get-ChildItem -File | Where-Object { $_.Extension -in '.iso', '.exe' })
+if (@($files | Where-Object Extension -eq '.iso').Count -ne 1 -or
+    @($files | Where-Object Extension -eq '.exe').Count -ne 1) { throw 'Expected one ISO and one EXE' }
+foreach ($file in $files) {
+    $line = Get-Content -LiteralPath ($file.FullName + '.sha256') -Raw -ErrorAction Stop
+    if ($line.TrimEnd() -notmatch '^([0-9a-f]{64}) [ *]([a-z0-9_.-]+\.(iso|exe))$' -or
+        $Matches[2] -cne $file.Name) { throw 'Check the file name and its .sha256 file' }
+    if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash -ne $Matches[1]) {
+        throw "SHA-256 mismatch for $($file.Name)"
     }
-    "OK  $file"
+    "OK  $($file.Name)"
 }
 ~~~
 

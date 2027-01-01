@@ -267,17 +267,11 @@ pub(super) fn direct(
     let work = tempfile::tempdir_in(&releases)?;
     let stage = folder(work.path(), "files")?;
     prepare_program(src, assets, &target, &stage, trust, exe, 128 << 20)?;
-    if channel == Channel::Stable {
-        prepare_program(
-            src,
-            assets,
-            &target,
-            &stage,
-            trust,
-            "FurrOS-Migrate-to-4.7.sh",
-            16 << 20,
-        )?;
-    }
+    let migrator = match channel {
+        Channel::Stable => "FurrOS-Migrate-to-4.7.sh",
+        Channel::Beta5 => "FurrOS-Migrate-to-beta5.sh",
+    };
+    prepare_program(src, assets, &target, &stage, trust, migrator, 16 << 20)?;
     for item in &index.images {
         for name in item.paths() {
             let src = dir.join(name);

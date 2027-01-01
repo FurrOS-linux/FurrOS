@@ -97,7 +97,7 @@ fn real_signatures_repeated_sync_and_incomplete_inputs() {
 }
 
 #[test]
-fn signed_beta5_is_isolated_from_stable_and_needs_no_migration() {
+fn signed_beta5_requires_its_own_migrator_and_preserves_stable() {
     check_signed_mirror(Channel::Beta5);
 }
 
@@ -158,11 +158,12 @@ fn check_signed_mirror(channel: Channel) {
     } else {
         "FurrOS-Downloader-4.7-1.2.0.exe"
     };
-    let migration = "FurrOS-Migrate-to-4.7.sh";
-    let mut names = vec![lite.as_str(), offline.as_str(), exe];
-    if !beta {
-        names.push(migration);
-    }
+    let migration = if beta {
+        "FurrOS-Migrate-to-beta5.sh"
+    } else {
+        "FurrOS-Migrate-to-4.7.sh"
+    };
+    let names = [lite.as_str(), offline.as_str(), exe, migration];
     for (idx, name) in names.into_iter().enumerate() {
         let p = dir.join(name);
         let data = vec![idx as u8; 131072 + 2048 * idx];
@@ -228,7 +229,8 @@ fn check_signed_mirror(channel: Channel) {
         fs::write(&stable, b"stable").unwrap();
         fs::write(&current, b"still stable").unwrap();
         assert!(direct.join(exe).is_file());
-        assert!(!direct.join(migration).exists());
+        assert!(direct.join(migration).is_file());
+        assert!(!direct.join("FurrOS-Migrate-to-4.7.sh").exists());
     } else {
         let head = strict_json::object(&fs::read(&current).unwrap()).unwrap();
         assert_eq!(head["exe"], exe);
@@ -257,11 +259,8 @@ fn check_signed_mirror(channel: Channel) {
         lite.clone(),
         format!("{offline}.part1"),
         exe.into(),
-        if beta {
-            format!("{exe}.sig")
-        } else {
-            format!("{migration}.sig")
-        },
+        format!("{exe}.sig"),
+        format!("{migration}.sig"),
     ] {
         let p = direct.join(name);
         let mut old = fs::read(&p).unwrap();

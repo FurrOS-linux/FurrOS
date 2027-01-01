@@ -202,11 +202,9 @@ impl Trust<'_> {
         let inputs = inputs::read_manifest(input)?;
         arch::validate(&inputs)?;
         let pins = self.pins(images)?;
-        let mut required = if arch::version()? == arch::STABLE {
-            inputs::pins(&inputs["offline"]["files"])?
-        } else {
-            Files::new()
-        };
+        // Installed pre-channel updaters only discover releases with a flat pacman repo.
+        // Every public file must be byte-identical to the signed Offline inventory.
+        let mut required = inputs::pins(&inputs["offline"]["files"])?;
         for edition in arch::EDITIONS {
             required.insert(
                 arch::archive_name(edition)?,

@@ -25,7 +25,7 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(report["version"], (candidate.HERE.parent / "VERSION").read_text().strip())
         self.assertTrue(report["prerelease"])
         self.assertEqual(report["title"], "FurrOS 1.0-beta5 · ОТКРЫТЫЙ БЕТА-ТЕСТ")
-        self.assertIsNone(report["migration"])
+        self.assertEqual(report["migration"], "FurrOS-Migrate-to-beta5.sh")
         self.assertEqual(report["downloader_name"], f"FurrOS-Downloader-beta5-{report['downloader_component']}.exe")
         self.assertEqual(set(report["images"]), {
             "furros-1.0-beta5-x86_64.iso", "furros-offline-1.0-beta5-x86_64.iso",
