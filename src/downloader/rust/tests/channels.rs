@@ -75,7 +75,7 @@ fn separate_complete_channels() {
 }
 
 #[test]
-fn beta5_requires_a_matching_published_prerelease() {
+fn beta5_validates_the_same_pinned_images_before_and_after_promotion() {
     const VERSION5: &str = "1.0-beta5";
     let c = Channel::from_manifest(VERSION5, STABLE.replace(VERSION, VERSION5).as_bytes()).unwrap();
     let mut r = release(&c);
@@ -85,10 +85,20 @@ fn beta5_requires_a_matching_published_prerelease() {
         rejects(&c, &release(&other));
         rejects(&other, &r);
     }
-    r["draft"] = json!(true);
-    rejects(&c, &r);
-    r["draft"] = json!(false);
-    r["prerelease"] = json!(false);
+    for pre in [true, false] {
+        r["prerelease"] = json!(pre);
+        assert_eq!(c.select(&serde_json::to_vec(&r).unwrap()).unwrap().len(), 2);
+        let mut bad = r.clone();
+        bad["draft"] = json!(true);
+        rejects(&c, &bad);
+        let mut bad = r.clone();
+        bad["assets"][0]["digest"] = json!("sha256:00");
+        rejects(&c, &bad);
+        let mut bad = r.clone();
+        bad["tag_name"] = json!("v1.0-beta6");
+        rejects(&c, &bad);
+    }
+    r["prerelease"] = Value::Null;
     rejects(&c, &r);
 }
 

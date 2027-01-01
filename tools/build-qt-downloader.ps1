@@ -92,9 +92,9 @@ try {
             # No public ISO upload. Only consume the pre-measured manifest
             # from the manual job's exact checkout. Local builds require both ISOs.
             if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or
-                $env:GITHUB_REPOSITORY -cne 'FurrOS-linux/FurrOS' -or $env:GITHUB_REF -cne 'refs/heads/1.0-beta5' -or
+                $env:GITHUB_REPOSITORY -cne 'FurrOS-linux/FurrOS' -or $env:GITHUB_REF -cne 'refs/heads/main' -or
                 $env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$' -or (git -C $root rev-parse HEAD) -cne $env:GITHUB_SHA) {
-                throw 'Expected a manual test build on the Beta 5 branch'
+                throw 'Expected a manual test build on main for Beta 5'
             }
             & git -C $root ls-files --error-unmatch -- "tools/images-$os.json" | Out-Null
             if ($LASTEXITCODE) { throw 'Untracked release manifest' }

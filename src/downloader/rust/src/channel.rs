@@ -250,9 +250,12 @@ impl Channel {
             "Release has not been published"
         );
         let release: Release = serde_json::from_value(meta)?;
+        // GitHub clears the prerelease flag when a published beta becomes Latest.
+        // Keep the exact pinned tag and check every ISO component in both states.
         ensure!(
             release.tag_name == self.tag
-                && (self.tag == R4 || release.prerelease == (self.tag != PROMOTED_TAG)),
+                && (matches!(self.tag.as_str(), R4 | "v1.0-beta5")
+                    || release.prerelease == (self.tag != PROMOTED_TAG)),
             "Publication does not match the selected channel"
         );
         let mut builds = self.builds_for_assets(Some(&release.assets))?;

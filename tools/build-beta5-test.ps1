@@ -4,7 +4,7 @@ param([string]$ManifestSha256 = '')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_REPOSITORY -cne 'FurrOS-linux/FurrOS' -or
-    $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF -cne 'refs/heads/1.0-beta5' -or
+    $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REF -cne 'refs/heads/main' -or
     $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Expected a manual Beta 5 run' }
 $repo = Split-Path -Parent $PSScriptRoot
 $pinFile = Join-Path $repo 'tools\images-1.0-beta5.json'
@@ -60,6 +60,8 @@ if ((& rustc --version) -cnotlike 'rustc 1.101.0 *' -or (& gcc -dumpfullversion)
 & cargo fetch --locked --target x86_64-pc-windows-gnu --manifest-path "$repo\src\downloader\rust\Cargo.toml"
 if ($LASTEXITCODE) { throw 'Cannot prepare locked Rust dependencies' }
 $env:CARGO_NET_OFFLINE = 'true'
+& cargo test --release --locked --offline --manifest-path "$repo\src\downloader\rust\Cargo.toml" --test channels
+if ($LASTEXITCODE) { throw 'Release channel checks failed' }
 $common = @{ QtDir = $env:QT_ROOT; RuntimeDir = "$tools\qt-runtime" }
 if (!$ManifestSha256) {
     & "$PSScriptRoot\build-qt-downloader.ps1" -Demo -Destination "$tools\demo" @common
@@ -70,6 +72,6 @@ if (!$ManifestSha256) {
 # The SHA-256 comes from the operator who measured both images in private staging.
 # Read only tracked values. Never fetch build inputs from a supplied URL or release.
 & "$PSScriptRoot\build-qt-downloader.ps1" -ActionsManifestSha256 $ManifestSha256 -LiveTemplate $env:FURROS_DL_EFI -Destination "$repo\dist" @common
-$exe = Get-Item -LiteralPath "$repo\dist\FurrOS-Downloader-beta5-1.2.1.exe"
+$exe = Get-Item -LiteralPath "$repo\dist\FurrOS-Downloader-beta5-1.2.2.exe"
 if ($exe.Length -lt 1048576 -or (Get-AuthenticodeSignature $exe).Status -ne 'NotSigned') { throw 'Unexpected unsigned EXE' }
 Get-FileHash -LiteralPath $exe.FullName | Format-List

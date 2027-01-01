@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       beta5_test_manifest:
-        description: 'Beta 5 branch only. Blank runs Qt checks. Reviewed ISO manifest SHA-256 requests a test signature.'
+        description: 'Beta 5 on main only. Blank runs Qt checks. Reviewed ISO manifest SHA-256 requests a test signature.'
         type: string
         required: false
         default: ''
@@ -30,7 +30,7 @@ jobs:
   beta5-qt:
     if: >-
       github.repository == 'FurrOS-linux/FurrOS' && github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/1.0-beta5'
+      github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 40
     permissions:
@@ -51,7 +51,7 @@ jobs:
         id: unsigned
         with:
           archive: false
-          path: dist/FurrOS-Downloader-beta5-1.2.1.exe
+          path: dist/FurrOS-Downloader-beta5-1.2.2.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -59,7 +59,7 @@ jobs:
     needs: beta5-qt
     if: >-
       github.repository == 'FurrOS-linux/FurrOS' && github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/1.0-beta5' && inputs.beta5_test_manifest != '' &&
+      github.ref == 'refs/heads/main' && inputs.beta5_test_manifest != '' &&
       needs.beta5-qt.outputs.unsigned_id != ''
     runs-on: windows-latest
     timeout-minutes: 30
@@ -81,10 +81,10 @@ jobs:
         shell: pwsh
         run: |
           $files = @(Get-ChildItem signed -File -Recurse)
-          if ($files.Count -ne 1 -or $files[0].Name -cne 'FurrOS-Downloader-beta5-1.2.1.exe') { throw 'Expected one Beta 5 EXE' }
+          if ($files.Count -ne 1 -or $files[0].Name -cne 'FurrOS-Downloader-beta5-1.2.2.exe') { throw 'Expected one Beta 5 EXE' }
           $exe = $files[0]
           $info = $exe.VersionInfo
-          if ($info.ProductName -cne 'FurrOS' -or $info.ProductVersion -cne '1.2.1' -or !$info.IsPreRelease) { throw 'Wrong product' }
+          if ($info.ProductName -cne 'FurrOS' -or $info.ProductVersion -cne '1.2.2' -or !$info.IsPreRelease) { throw 'Wrong product' }
           $sig = Get-AuthenticodeSignature -LiteralPath $exe.FullName
           if (!$sig.SignerCertificate -or $sig.SignerCertificate.Subject -notlike '*Test certificate*FurrOS Downloader*' -or
               $sig.Status -notin 'Valid','NotTrusted','UnknownError') { throw 'Unexpected test signature' }
@@ -100,7 +100,7 @@ jobs:
   build:
     if: >-
       (!startsWith(github.ref, 'refs/tags/downloader-combined/v')) &&
-      !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/1.0-beta5')
+      !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     outputs:
       unsigned_id: ${{ steps.stable_unsigned.outputs.artifact-id }}
     runs-on: windows-latest
